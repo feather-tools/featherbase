@@ -13,16 +13,43 @@ export const anchorOf = (element: Element): Anchor => {
   return { left, top, bottom }
 }
 
+/** Between the box and the window's edges, in pixels. */
+const EDGE = 8
+
+/** Places the box under its anchor, and again whenever what is in it changes or the window does: higher up where there
+ *  is too little room below, and scrolling where the window is not as tall as it is. It is only moved, never drawn anew,
+ *  so what is typed in it and the focus stay. */
+function keepInWindow(box: HTMLElement, anchor: Anchor, width: number): () => void {
+  const { style } = box
+  let lowest = Infinity
+  function place() {
+    const room = window.innerHeight - 2 * EDGE, read = box.scrollTop
+    style.width = `${Math.min(width, window.innerWidth - 2 * EDGE)}px`
+    style.left = `${Math.max(EDGE, Math.min(anchor.left, window.innerWidth - width - 2 * EDGE))}px`
+    // As tall as it wants to be, with a list that floats out of it, as a picker's does.
+    style.height = style.overflowY = ''
+    const height = Math.max(box.offsetHeight, box.scrollHeight + box.offsetHeight - box.clientHeight)
+    if (height > room) { style.height = `${room}px`; style.overflowY = 'auto'; box.scrollTop = read }
+    // Once it has gone up it stays there: a search that finds fewer does not pull the box from under the person.
+    lowest = Math.max(EDGE, Math.min(lowest, anchor.bottom + 4, window.innerHeight - height - EDGE))
+    style.top = `${lowest}px`
+  }
+  const resized = () => { lowest = Infinity; place() }
+  const changed = new MutationObserver(place), grown = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(place)
+  place()
+  // A text box that grows as it is typed in changes nothing but its size.
+  grown?.observe(box)
+  changed.observe(box, { childList: true, subtree: true, characterData: true })
+  window.addEventListener('resize', resized)
+  return () => { changed.disconnect(); grown?.disconnect(); window.removeEventListener('resize', resized) }
+}
+
 /** The box itself, for a menu of a page's own: Escape, or a press anywhere else, closes it. `held`: something is typed
  *  in it, so a press elsewhere does not throw that away. `scrolls`: it may be taller than the window; a picker's list
  *  inside it then has to float. */
 export function PickMenu({ anchor, label, width = 320, held = false, scrolls = false, onClose, children }: { anchor: Anchor; label: string; /** In pixels. */ width?: number; held?: boolean; scrolls?: boolean; onClose: () => void; children: ReactNode }) {
   const box = useRef<HTMLDivElement>(null)
-  const [top, setTop] = useState(anchor.bottom + 4)
-  useLayoutEffect(() => {
-    const height = box.current?.offsetHeight ?? 0
-    setTop(Math.max(8, Math.min(anchor.bottom + 4, window.innerHeight - height - 8)))
-  }, [anchor])
+  useLayoutEffect(() => keepInWindow(box.current!, anchor, width), [anchor, width])
   useEffect(() => {
     const key = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose() }
     const away = (e: PointerEvent) => {
@@ -37,7 +64,7 @@ export function PickMenu({ anchor, label, width = 320, held = false, scrolls = f
   }, [onClose, held])
   return (
     <div ref={box} role="dialog" aria-label={label} data-testid="pick-menu"
-      className={raisedClasses(cx('fixed z-40', width < 240 ? 'p-1.5' : 'p-2', scrolls && 'max-h-[calc(100vh-1rem)] overflow-y-auto'))} style={{ width, left: Math.min(anchor.left, window.innerWidth - width - 16), top }}>
+      className={raisedClasses(cx('fixed z-40', width < 240 ? 'p-1.5' : 'p-2', scrolls && 'max-h-[calc(100vh-1rem)] overflow-y-auto'))} >
       {children}
     </div>
   )

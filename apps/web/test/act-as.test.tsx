@@ -49,7 +49,7 @@ test('a row\'s Activity names both people on a change made while acting, and on 
   expect(second).toHaveTextContent(/^Meena Leader\s*Title\s*Count the shelf twice → Hers again/)
   expect(within(second!).queryByTestId('acting-by')).toBeNull()
   // A comment written while acting says so too.
-  expect(within(timeline).getByTestId('activity-comment')).toHaveTextContent(/^Meena Leader · meena\.leader@example\.test · by Priya Tester \(acting\)/)
+  expect(within(timeline).getByTestId('activity-comment')).toHaveTextContent(/^Meena Leader · by Priya Tester \(acting\)/)
   // Both names are links to the people (the Administrator may open them).
   expect(within(first!).getByTestId('acting-by').querySelector('a[data-table="Person"]')).toHaveTextContent('Priya Tester')
 })
