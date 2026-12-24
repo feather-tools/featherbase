@@ -12,7 +12,7 @@ import { PersonLabel } from './PersonLabel'
  * - `inline` puts them after the name (reference cells, activity); a narrow space drops the role first, then
  *   the place, never the code.
  * - Several current codes: the main one, then a `+1 code` chip listing the others.
- * - No code: `role at place`. Nothing at all: the email. From outside: `Managing Director at Lakeside Fashions · Group Company`,
+ * - No code: `role at place`. Nothing at all: the name alone, or in a list to choose from (`choosing`) the email. From outside: `Managing Director at Lakeside Fashions · Group Company`,
  *   each where known, or `External`. Former staff: `Former Staff · left … · code`.
  * - An app's page that holds only a person's id draws `PersonById`, which reads who they are, once for the whole page.
  * - Everyone signed in reads these words; the server works them out. The name is a link only to someone who may open the
@@ -55,7 +55,7 @@ export const SeveralCodes: Story = {
 export const NoCode: Story = { args: { label: { role: 'Area Manager', place: 'North Cluster' } } }
 
 export const OnlyAnEmail: Story = {
-  args: { name: 'Visiting Auditor', label: { email: 'auditor@example.test' } },
+  args: { choosing: true, name: 'Visiting Auditor', label: { email: 'auditor@example.test' } },
   play: async ({ canvasElement }) => {
     await expect(within(canvasElement).getByTestId('person-meta')).toHaveTextContent('auditor@example.test')
   },

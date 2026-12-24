@@ -104,8 +104,8 @@ export async function namedPeople(ids: unknown, viewer: string): Promise<Record<
   // As in a list to choose from (personLines): the email only where two people would read the same.
   const alike = new Set([...needsEmail([...twins].map(([id, p]) => ({ id, ...p, person: labels.get(id) })))].flatMap((p) => (p.email ? [p.id] : [])))
   return Object.fromEntries(named.map(([id, name]) => {
-    const label = alike.has(id) ? { ...labels.get(id), email: twins.get(id)!.email! } : labels.get(id)
-    return [id, { id, name, ...(label ? { label } : {}), ...(alike.has(id) ? { alike: true as const } : {}), can_open: openable.has(id) }]
+    const label = alike.has(id) ? { ...labels.get(id), email: twins.get(id)!.email!, alike: true as const } : labels.get(id)
+    return [id, { id, name, ...(label ? { label } : {}), can_open: openable.has(id) }]
   }))
 }
 
@@ -202,7 +202,7 @@ export async function personLines(found: FoundPerson[], viewer: string, { wait =
   const labels = given ?? await personLabels(found.map((p) => p.row_id), viewer, wait)
   const told = found.map((p) => ({ ...p, title: p.name, person: { ...labels.get(p.row_id), ...(p.email ? { email: p.email } : {}) } }))
   const same = needsEmail(told)
-  return told.map((p) => ({ row_id: p.row_id, label: personLine(p.name, p.person, { withEmail: p.by_email || same.has(p), also: p.known }) }))
+  return told.map((p) => ({ row_id: p.row_id, label: personLine(p.name, p.person, { withEmail: p.by_email || same.has(p), choosing: true, also: p.known }) }))
 }
 
 /** The person picker's answer: a short list, however many are asked for. */

@@ -1,8 +1,9 @@
-import type { OutsideStanding, PersonLabel } from 'shared'
+import { needsEmail, type OutsideStanding, type PersonLabel } from 'shared'
 import { sql } from './db'
 import { scopedWhere } from './query'
 import { fieldKey, readableFields, readableTitles, recordKey as key, type RecordRef as Ref } from './record-titles'
 import { isSignedInPerson, ownCodes, shownCodes, type OwnCodes } from './person-codes'
+import { shownNames } from './person-name'
 import { describePeople, peopleDescriberState } from './person-standing'
 
 // #1345, #1810: the Person Label, the one source of who a person is. Every place that describes a person reads
@@ -46,7 +47,8 @@ async function tellable(ids: string[]): Promise<Map<string, Describable>> {
   return new Map(rows.map((r) => [r.row_id, r]))
 }
 
-/** The labels of `persons` as `viewer` may see them. A person nothing may be said of gets none. */
+/** The labels of `persons`, everyone one page or list names, as `viewer` may see them. A person nothing may be said of gets
+ *  none. Where two of them read the same, each is `alike`, if the viewer may read their email. */
 export async function personLabels(persons: readonly string[], viewer: string, wait = DESCRIBE_WAIT_MS): Promise<Map<string, PersonLabel>> {
   const wanted = [...new Set(persons.filter(Boolean))]
   const labels = new Map<string, PersonLabel>()
@@ -75,6 +77,9 @@ export async function personLabels(persons: readonly string[], viewer: string, w
     if (mine || Object.keys(told).length) labels.set(id, told)
     else labels.delete(id)
   }
+  const names = await shownNames(ids)
+  for (const { id, person } of needsEmail(ids.map((id) => ({ id, title: names.get(id) ?? '', person: labels.get(id) }))))
+    if (person?.email) labels.set(id, { ...person, alike: true })
   return labels
 }
 

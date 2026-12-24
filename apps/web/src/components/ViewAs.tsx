@@ -105,7 +105,7 @@ function PersonRow({ person, withEmail, onPick, word }: { person: ViewAsPerson; 
     <div className="flex items-center gap-2 rounded-control px-2 py-1.5 hover:bg-action-tint" data-testid="view-as-person">
       {/* In a picker the row's action wins: the name views as this person, it does not open their record. */}
       <button type="button" onClick={() => onPick(person)} data-testid="view-as-pick-name" className="min-w-0 flex-1 truncate text-left text-sm">
-        <PersonLabel rowId={person.person} name={person.name} label={person.label} withEmail={withEmail} canOpen={false} />
+        <PersonLabel rowId={person.person} name={person.name} label={person.label} withEmail={withEmail} choosing canOpen={false} />
       </button>
       <button type="button" onClick={() => onPick(person)} aria-label={`${word} ${person.name}`} data-testid="view-as-pick"
         className={buttonClasses({ variant: 'secondary', className: 'shrink-0 px-2 text-xs max-sm:min-h-11' })}>{word}</button>

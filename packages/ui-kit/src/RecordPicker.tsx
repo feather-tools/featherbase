@@ -53,7 +53,7 @@ function useChosenPerson(id: string | null, given: string | null | undefined): {
   if (given !== undefined) return { line: id && given, name: id && given }
   if (!id) return { line: null, name: null }
   if (person === undefined) return { line: '…', name: '…' }
-  return person ? { line: personLine(person.name, person.label, { withEmail: person.alike }), name: person.name } : { line: 'Unnamed person', name: 'Unnamed person' }
+  return person ? { line: personLine(person.name, person.label), name: person.name } : { line: 'Unnamed person', name: 'Unnamed person' }
 }
 
 /** A record an app's own search found, as the picker offers it. */
@@ -300,8 +300,8 @@ export function RecordPicker({
 
   const person = useChosenPerson(picker.peopleSearch && value ? String(value) : null, givenLabel)
   const valueLabel = picker.peopleSearch
-    // A list filter and a grid's narrow cell keep the name alone.
-    ? (forFilter || floating ? person.name : person.line)
+    // A list filter keeps the name alone.
+    ? (forFilter ? person.name : person.line)
     : givenLabel !== undefined ? givenLabel
     : picker.labelField && chosen.data ? String(chosen.data[picker.labelField] ?? '') || null : null
   // #881: the Table is the reader's only clue; the row's name stays private.
@@ -399,7 +399,7 @@ export function RecordPicker({
           if (floating && e.target.value === '') onChange(null)
           search(e.target.value)
         }}
-        className={recipe(className, showEnds ? 'pr-14' : 'pr-8')}
+        className={recipe(className, showEnds ? 'pr-14 text-ellipsis' : 'pr-8 text-ellipsis')}
         {...NOT_A_LOGIN}
         {...inputProps}
       />
