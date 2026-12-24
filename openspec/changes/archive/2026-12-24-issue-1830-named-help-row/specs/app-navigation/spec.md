@@ -3,10 +3,9 @@
 ### Requirement: An app gives its sidebar rows as data
 
 An app SHALL give its own sidebar rows as data, never markup: fixed sections in its manifest's `sidebar`, and
-changing rows through one runtime call. The platform SHALL draw both above its defaults, as it draws the Admin's own
-groups, marking the open row. A manifest SHALL NOT name a row after a platform piece; a row the app gives while running SHALL
-be drawn whatever its name, since people chose it (#1830). A row going to another site SHALL never be drawn, and
-nothing an app puts inside the sidebar element SHALL be drawn (#1385).
+changing rows through one runtime call. The platform SHALL draw both above its defaults, marking the open row, and
+nothing an app puts inside the sidebar element (#1385). A manifest SHALL NOT name a row after a platform piece; a row
+given at run time SHALL be drawn whatever its name (#1830). A row going to another site SHALL never be drawn.
 
 #### Scenario: Declared rows open under the app
 
