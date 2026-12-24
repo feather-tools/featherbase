@@ -1,14 +1,16 @@
-// #1740: what someone who may not reach a record is told, when it is there and when it is not. Saving already gives the
-// two the same answer (#1702). Each way below that still tells them apart is a known defect until the owner has chosen
-// the answer: `test.fails` holds it, and whoever fixes it moves it to SAME.
+// #1740: what someone who may not reach a record is told, when it is there and when it is not: the same, "You don't have
+// … permission" or, under a Data Scope, that it is outside what they may work with. Saving is also in save-row-missing-row.test.ts.
 import { describe, expect } from 'vitest'
 import { grantRole } from './fixtures'
-import type { TestClient } from 'feather-testing-postgres'
+import type { CreateUserFn, TestClient } from 'feather-testing-postgres'
+import { sql } from '../src/db'
+import { invalidateMeta } from '../src/meta'
 import { test } from './pg-test'
 
 const TABLE = 'Night Job'
 const THERE = 'JOB-1'
 const MISSING = 'JOB-9'
+const STORE = 'Night Store'
 const at = (id: string, suffix = '') => `/api/table/${encodeURIComponent(TABLE)}/${id}${suffix}`
 const about = (path: string, id: string) => `/api/${path}/${encodeURIComponent(TABLE)}/${id}`
 type Ask = (client: TestClient, id: string) => Promise<Response>
@@ -47,14 +49,39 @@ const WAYS: Record<string, Ask> = {
   'attaching a file to it': (client, id) => client.fetch('/api/upload_file', { method: 'POST', body: form(id) }),
   'printing it': send('GET', (id) => about('print', id)),
 }
-const SAME = ['changing it', 'starring it']
-
 async function jobs(admin: TestClient) {
+  await admin.post('/api/table_def', { name: STORE, id_pattern: 'prompt', columns: [{ column_name: 'city', column_type: 'Data' }] })
+  for (const row_id of ['STORE-A', 'STORE-B']) await admin.post('/api/save_row', { table: STORE, row: { row_id } })
   await admin.post('/api/table_def', { name: TABLE, id_pattern: 'prompt', is_submittable: true, columns: [
-    { column_name: 'title', column_type: 'Data' }, { column_name: 'stage', column_type: 'Choice', choices: 'Open\nApproved' }] })
-  await admin.post('/api/save_row', { table: TABLE, row: { row_id: THERE, title: 'Paint the hall', stage: 'Open' } })
+    { column_name: 'title', column_type: 'Data' }, { column_name: 'stage', column_type: 'Choice', choices: 'Open\nApproved' },
+    { column_name: 'store', column_type: 'Reference', reference_table: STORE },
+    { column_name: 'open_to_all', column_type: 'Check' }] })
+  await admin.post('/api/save_row', { table: TABLE, row: { row_id: THERE, title: 'Paint the hall', stage: 'Open', store: 'STORE-B' } })
   await admin.post('/api/save_row', { table: 'Workflow', row: { row_id: 'Night Job Steps', ref_table: TABLE, is_active: true, state_field: 'stage',
-    states: [{ state: 'Open' }, { state: 'Approved' }], transitions: [{ state: 'Open', action: 'Approve', next_state: 'Approved', allowed: 'System Manager' }] } })
+    states: [{ state: 'Open' }, { state: 'Approved' }], transitions: [{ state: 'Open', action: 'Approve', next_state: 'Approved', allowed: 'All' }] } })
+  // May comment and upload in general, so what answers is the record and not the comment or the file.
+  await grantRole(admin, { role: 'Remarker', table: ['Comment', 'File'], can_read: true, can_create: true })
+  // Not `create`: someone who may choose a new record's id learns which are taken by choosing one.
+  const all = { can_read: true, can_write: true, can_delete: true, can_submit: true, can_cancel: true, can_amend: true }
+  await grantRole(admin, { role: 'Night Lead', table: TABLE, ...all })
+  await grantRole(admin, { role: 'Night Owner', table: TABLE, ...all, own_rows_only: true })
+}
+
+/** Who may not reach the record, by what keeps it from them. */
+const STRANGERS: Record<string, (admin: TestClient, createUser: CreateUserFn) => Promise<TestClient>> = {
+  'no rights': (_, createUser) => createUser({ roles: ['Remarker'] }),
+  'their own records only': (_, createUser) => createUser({ roles: ['Remarker', 'Night Owner'] }),
+  'a Data Scope': async (admin, createUser) => {
+    const asha = await createUser({ roles: ['Remarker', 'Night Lead'] })
+    await admin.post('/api/save_row', { table: 'Data Scope', row: { person: asha.user, allow_table: STORE, for_value: 'STORE-A' } })
+    return asha
+  },
+  // Kept from everyone but the person who made it, a System Manager included.
+  'a private Table': async (_, createUser) => {
+    await sql`update table_def set access_policy = ${sql.json({ roles: ['All'], shared_column: 'open_to_all', inherit_column: null })} where name = ${TABLE}`
+    invalidateMeta(TABLE)
+    return createUser({ roles: ['System Manager'] })
+  },
 }
 
 /** The whole answer, with the id the person sent taken out: what is left must not say which of the two it was. */
@@ -63,32 +90,29 @@ async function told(client: TestClient, ask: Ask, id: string) {
   return { status: response.status, body: (await response.text()).replaceAll(id, '<id>') }
 }
 
-describe('someone with no rights on a record is told the same whether or not it is there', () => {
-  for (const [way, ask] of Object.entries(WAYS)) {
-    const held = SAME.includes(way) ? test : test.fails
-    held(SAME.includes(way) ? way : `${way} (#1740)`, async ({ admin, createUser }) => {
-      await jobs(admin)
-      // May comment and upload in general, so what answers is the record and not the comment or the file.
-      await grantRole(admin, { role: 'Remarker', table: ['Comment', 'File'], can_read: true, can_create: true })
-      const stranger = await createUser({ roles: ['Remarker'] })
-      expect(await told(stranger, ask, MISSING)).toEqual(await told(stranger, ask, THERE))
-    })
-  }
+describe('someone who may not reach a record is told the same whether or not it is there', () => {
+  for (const [kind, someone] of Object.entries(STRANGERS))
+    for (const [way, ask] of Object.entries(WAYS))
+      test(`${kind}: ${way}`, async ({ admin, createUser }) => {
+        await jobs(admin)
+        const stranger = await someone(admin, createUser)
+        const missing = await told(stranger, ask, MISSING)
+        expect(missing).toEqual(await told(stranger, ask, THERE))
+        expect(missing.body).not.toMatch(/STORE|not found/)
+      })
 })
 
-test.fails('a save outside a person\'s Data Scope does not say what it is outside of (#1740)', async ({ admin, createUser }) => {
+test('a Data Scope refusal is one sentence that does not say what the record holds', async ({ admin, createUser }) => {
   await jobs(admin)
-  const store = 'Night Store'
-  await admin.post('/api/table_def', { name: store, id_pattern: 'prompt', columns: [{ column_name: 'city', column_type: 'Data' }] })
-  for (const row_id of ['STORE-A', 'STORE-B']) await admin.post('/api/save_row', { table: store, row: { row_id } })
-  const sale = 'Night Sale'
-  await admin.post('/api/table_def', { name: sale, id_pattern: 'prompt', columns: [
-    { column_name: 'store', column_type: 'Reference', reference_table: store }, { column_name: 'note', column_type: 'Data' }] })
-  await admin.post('/api/save_row', { table: sale, row: { row_id: 'SALE-1', store: 'STORE-B' } })
-  await grantRole(admin, { role: 'Night Seller', table: [sale, store], can_read: true, can_write: true })
-  const asha = await createUser({ roles: ['Night Seller'] })
-  await admin.post('/api/save_row', { table: 'Data Scope', row: { person: asha.user, allow_table: store, for_value: 'STORE-A' } })
-  const change: Ask = (client, id) => client.fetch(`/api/table/${encodeURIComponent(sale)}/${id}`,
-    { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ note: 'x', updated_at: NOW }) })
-  expect(await told(asha, change, 'SALE-9')).toEqual(await told(asha, change, 'SALE-1'))
+  const asha = await STRANGERS['a Data Scope']!(admin, createUser)
+  const refused = { error: { type: 'PermissionError', message: 'This Night Job is outside what you may work with.' } }
+  expect(JSON.parse((await told(asha, WAYS['opening it']!, THERE)).body)).toEqual(refused)
+  expect(JSON.parse((await told(asha, WAYS['changing it']!, THERE)).body)).toEqual(refused)
+})
+
+test('someone who may read every record is told that one is not there', async ({ admin, createUser }) => {
+  await jobs(admin)
+  const lead = await createUser({ roles: ['Night Lead'] })
+  for (const way of ['opening it', 'deleting it', 'submitting it', 'renaming it', 'its activity'])
+    expect(await told(lead, WAYS[way]!, MISSING), way).toMatchObject({ status: 404, body: expect.stringContaining('Night Job <id> not found') })
 })
