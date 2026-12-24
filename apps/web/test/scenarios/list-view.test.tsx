@@ -873,7 +873,12 @@ async function statusTable(admin: Client, createUser: CreateUser, status: object
 }
 const addStatus = (as: Client, title: string, status: string) =>
   as.post<{ row_id: string }>(`/api/table/${TASK}`, { title, status })
-const statusOf = (title: string) => screen.findByRole('combobox', { name: `Status of ${title}` })
+const statusOf = (title: string) => screen.findByRole('button', { name: `Status of ${title}` })
+/** Opens the task's status menu and picks the choice with this label. */
+const pickStatus = async (title: string, label: string) => {
+  fireEvent.click(await statusOf(title))
+  fireEvent.click(await screen.findByRole('menuitem', { name: label }))
+}
 const storedStatus = async (as: Client, title: string) =>
   (await as.get<{ data: { status: string | null }[] }>(`/api/table/${TASK}?fields=${enc('["status"]')}&filters=${enc(JSON.stringify([['title', '=', title]]))}`)).data[0]!.status ?? null
 /** The cell's plain value, where nothing can be picked. */
@@ -891,15 +896,15 @@ describe('A choice column picked in the list', () => {
     await step('the task "Buy milk" that is Open', () => addStatus(admin, 'Buy milk', 'Open'))
     await step('the user picks WIP for "Buy milk" in the list', async () => {
       view = await openList(user, TASK)
-      const status = await statusOf('Buy milk')
-      // Its own choices, in their order, and no blank: the column is not required, so blank clears it.
-      expect([...(status as HTMLSelectElement).options].map((o) => o.text)).toEqual(['', 'Open', 'WIP', 'Waiting', 'Done'])
-      fireEvent.change(status, { target: { value: 'WIP' } })
+      fireEvent.click(await statusOf('Buy milk'))
+      // Its own choices, in their order, after None: the column is not required, so None clears it.
+      expect((await screen.findAllByRole('menuitem')).map((o) => o.textContent)).toEqual(['None', 'Open', 'WIP', 'Waiting', 'Done'])
+      fireEvent.click(screen.getByRole('menuitem', { name: 'WIP' }))
     })
     await step('"Buy milk" is WIP, and still WIP when the list is opened again', async () => {
       await waitFor(async () => expect(await storedStatus(admin, 'Buy milk')).toBe('WIP'))
       await openList(user, TASK)
-      expect(await statusOf('Buy milk')).toHaveValue('WIP')
+      expect(await statusOf('Buy milk')).toHaveTextContent('WIP')
     })
     await step('the user is still on the list, with no task open and none selected', () => {
       const at = (view.router.state as { location: { pathname: string; search: { pane?: unknown } } }).location
@@ -916,7 +921,7 @@ describe('A choice column picked in the list', () => {
     await step('the task "Buy milk" that is Waiting', () => addStatus(admin, 'Buy milk', 'Waiting'))
     await step('the user clears the status of "Buy milk" in the list', async () => {
       await openList(user, TASK)
-      fireEvent.change(await statusOf('Buy milk'), { target: { value: '' } })
+      await pickStatus('Buy milk', 'None')
     })
     await step('"Buy milk" has no status', async () => {
       await waitFor(async () => expect(await storedStatus(admin, 'Buy milk')).toBeNull())
@@ -937,13 +942,13 @@ describe('A choice column picked in the list', () => {
     })
     await step('the user opens the list', () => openList(user, TASK))
     await step('the user can pick the status of "Buy milk"', async () => {
-      fireEvent.change(await statusOf('Buy milk'), { target: { value: 'Done' } })
+      await pickStatus('Buy milk', 'Done')
       await waitFor(async () => expect(await storedStatus(admin, 'Buy milk')).toBe('Done'))
     })
     await step('the status of "Call the plumber" is plain text', async () => {
       const row = await plainStatus('Call the plumber')
       expect(row.getByTestId('cell-status')).toHaveTextContent('Open')
-      expect(row.queryByRole('combobox')).toBeNull()
+      expect(row.queryByRole('button', { name: /^Status of/ })).toBeNull()
     })
   })
 
@@ -965,7 +970,7 @@ describe('A choice column picked in the list', () => {
     await step('the status of "Buy milk" is plain text', async () => {
       const row = await plainStatus('Buy milk')
       expect(row.getByTestId('cell-status')).toHaveTextContent('Open')
-      expect(row.queryByRole('combobox')).toBeNull()
+      expect(row.queryByRole('button', { name: /^Status of/ })).toBeNull()
     })
   })
 
@@ -981,7 +986,7 @@ describe('A choice column picked in the list', () => {
     await step('a colleague renames it to "Call the plumber before noon" and the user then picks Done for it', async () => {
       const row = await admin.get<{ updated_at: string }>(`/api/table/${TASK}/${task.row_id}`)
       await patchDoc(admin, `/api/table/${TASK}/${task.row_id}`, { title: 'Call the plumber before noon', updated_at: row.updated_at })
-      fireEvent.change(await statusOf('Call the plumber'), { target: { value: 'Done' } })
+      await pickStatus('Call the plumber', 'Done')
     })
     await step('the task is still Open, and the list says someone else changed it first', async () => {
       const said = await screen.findByTestId('tick-refused')
@@ -990,7 +995,7 @@ describe('A choice column picked in the list', () => {
       expect(await storedStatus(admin, 'Call the plumber before noon')).toBe('Open')
     })
     await step('the list shows "Call the plumber before noon"', async () => {
-      expect(await statusOf('Call the plumber before noon')).toHaveValue('Open')
+      expect(await statusOf('Call the plumber before noon')).toHaveTextContent('Open')
     })
   })
 })

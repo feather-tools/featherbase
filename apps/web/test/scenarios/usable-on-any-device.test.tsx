@@ -43,13 +43,7 @@ async function openList(table: string, as: TestClient) {
 }
 
 const cardEls = () => within(screen.getByTestId('list-rows')).getAllByRole('listitem')
-/** The words a person sees: a status picker's options are not drawn until it is opened. */
-const text = (el: Element | null | undefined) => {
-  if (!el) return ''
-  const seen = el.cloneNode(true) as Element
-  for (const o of seen.querySelectorAll('option')) o.remove()
-  return (seen.textContent ?? '').replace(/\s+/g, ' ').trim()
-}
+const text = (el: Element | null | undefined) => (el?.textContent ?? '').replace(/\s+/g, ' ').trim()
 
 /** What one card shows: its title and link, the words beside the title, its labelled figures and its "N more" control. */
 function readCard(n: number) {

@@ -1,5 +1,5 @@
 // choice-in-list: what the list-view scenarios leave out. Labels and a required
-// column, the arrow keys, a refusal that is not a clash, bulk edit beside it,
+// column, one save at a time, a refusal that is not a clash, bulk edit beside it,
 // the phone cards and List And Record's cards.
 import { tableHref } from 'shared'
 import { fireEvent, screen, waitFor, within } from '@testing-library/react'
@@ -21,7 +21,12 @@ async function seed(admin: Admin, status: object = {}, extra: object[] = [], def
   for (const [row_id, title, s] of [['a', 'Buy milk', 'Open'], ['b', 'Send the invoice', 'Done']])
     await admin.post(`/api/table/${enc(CHORE)}`, { row_id, title, status: s })
 }
-const pick = (title: string) => screen.findByRole('combobox', { name: `Status of ${title}` }) as Promise<HTMLSelectElement>
+const pick = (title: string) => screen.findByRole('button', { name: `Status of ${title}` })
+/** Opens the row's menu and picks the choice with this label. */
+const choose = async (title: string, label: string) => {
+  fireEvent.click(await pick(title))
+  fireEvent.click(await screen.findByRole('menuitem', { name: label }))
+}
 const open = async (as: Admin) => { await renderApp(tableHref(CHORE), as); await pick('Buy milk') }
 const stored = async (admin: Admin, id: string) => (await admin.get<{ status: string | null }>(`/api/table/${enc(CHORE)}/${id}`)).status
 
@@ -31,13 +36,16 @@ afterEach(() => { window.matchMedia = realMatchMedia; vi.restoreAllMocks() })
 test('the choices read under their labels, and a required column offers no blank', async ({ admin }) => {
   await seed(admin, { reqd: true, default_value: 'Open', choice_labels: { WIP: 'In progress' } })
   await open(admin)
-  expect([...(await pick('Buy milk')).options].map((o) => [o.value, o.text])).toEqual([['Open', 'Open'], ['WIP', 'In progress'], ['Done', 'Done']])
+  fireEvent.click(await pick('Buy milk'))
+  expect((await screen.findAllByRole('menuitem')).map((o) => o.textContent)).toEqual(['Open', 'In progress', 'Done'])
+  // The one it has is marked.
+  expect(screen.getByRole('menuitem', { name: 'Open' })).toHaveAttribute('aria-current', 'true')
 })
 
 test('a status that may be changed keeps its coloured chip, which follows the pick: grey while saving, then the new colour', async ({ admin }) => {
   await seed(admin)
   await open(admin)
-  const chip = async (title: string) => (await pick(title)).parentElement!.querySelector('[data-chip]')
+  const chip = async (title: string) => (await pick(title)).querySelector('[data-chip]')
   // Open is live (green), Done is finished (grey), as the plain cell draws them.
   expect(await chip('Buy milk')).toHaveAttribute('data-chip', 'green')
   expect(await chip('Buy milk')).toHaveTextContent('Open')
@@ -48,7 +56,7 @@ test('a status that may be changed keeps its coloured chip, which follows the pi
     if (init?.method === 'PATCH') await held
     return real(input, init)
   })
-  fireEvent.change(await pick('Buy milk'), { target: { value: 'WIP' } })
+  await choose('Buy milk', 'WIP')
   await waitFor(async () => expect(await chip('Buy milk')).toHaveTextContent('Saving…'))
   expect(await chip('Buy milk')).toHaveAttribute('data-chip', 'grey')
   release()
@@ -65,17 +73,15 @@ test('a refused pick puts the old colour back', async ({ admin }) => {
     if (init?.method === 'PATCH') throw new TypeError('Failed to fetch')
     return real(input, init)
   })
-  fireEvent.change(await pick('Buy milk'), { target: { value: 'Done' } })
+  await choose('Buy milk', 'Done')
   await screen.findByTestId('tick-refused')
-  await waitFor(async () => expect((await pick('Buy milk')).parentElement!.querySelector('[data-chip]')).toHaveAttribute('data-chip', 'green'))
-  expect(await pick('Buy milk')).toHaveValue('Open')
+  await waitFor(async () => expect((await pick('Buy milk')).querySelector('[data-chip]')).toHaveAttribute('data-chip', 'green'))
+  expect(await pick('Buy milk')).toHaveTextContent('Open')
 })
 
-test('an arrow key opens the list instead of saving; a pick saves once, and a pick while it saves does nothing', async ({ admin }) => {
+test('a pick saves once: no menu opens while it saves, and picking the value it has saves nothing', async ({ admin }) => {
   await seed(admin)
   await open(admin)
-  const shown = vi.fn()
-  Object.defineProperty(HTMLSelectElement.prototype, 'showPicker', { value: shown, configurable: true })
   let release!: () => void
   const held = new Promise<void>((resolve) => { release = resolve })
   let saves = 0
@@ -84,21 +90,18 @@ test('an arrow key opens the list instead of saving; a pick saves once, and a pi
     if (init?.method === 'PATCH') { saves++; await held }
     return real(input, init)
   })
+  await choose('Buy milk', 'WIP')
   const milk = await pick('Buy milk')
-  milk.focus()
-  expect(fireEvent.keyDown(milk, { key: 'ArrowDown' })).toBe(false)
-  expect(shown).toHaveBeenCalledOnce()
-  expect(saves).toBe(0)
-  fireEvent.change(milk, { target: { value: 'WIP' } })
   await waitFor(() => expect(milk).toHaveAttribute('aria-busy', 'true'))
-  expect(milk).toHaveValue('WIP')
-  fireEvent.change(milk, { target: { value: 'Done' } })
-  expect(milk).toHaveValue('WIP')
+  expect(screen.queryByRole('menu')).toBeNull()
+  fireEvent.click(milk)
+  expect(screen.queryByRole('menu')).toBeNull()
   release()
-  await waitFor(() => expect(milk).not.toHaveAttribute('aria-busy'))
-  expect(saves).toBe(1)
+  await waitFor(async () => expect(await pick('Buy milk')).not.toHaveAttribute('aria-busy'))
   expect(await stored(admin, 'a')).toBe('WIP')
-  delete (HTMLSelectElement.prototype as { showPicker?: unknown }).showPicker
+  await choose('Buy milk', 'WIP')
+  expect(screen.queryByRole('menu')).toBeNull()
+  expect(saves).toBe(1)
 })
 
 test('a pick the server refuses goes back, with the reason and a link to the row', async ({ admin, createUser }) => {
@@ -110,11 +113,11 @@ test('a pick the server refuses goes back, with the reason and a link to the row
   await waitFor(() => expect(screen.getAllByTestId('cell-status').map((c) => c.textContent)).toContain('Done'))
   // Their share ends while they have the list open.
   await admin.fetch(`/api/table/Share/${enc(share.row_id)}`, { method: 'DELETE' })
-  fireEvent.change(await pick('Buy milk'), { target: { value: 'Done' } })
+  await choose('Buy milk', 'Done')
   const said = await screen.findByTestId('tick-refused')
   expect(said).toHaveTextContent(/^“Status” was not saved on Buy milk: .*permi/i)
   expect(within(said).getByRole('link', { name: 'Buy milk' })).toHaveAttribute('href', expect.stringContaining('/row/a'))
-  await waitFor(() => expect(screen.queryByRole('combobox', { name: 'Status of Buy milk' })).toBeNull())
+  await waitFor(() => expect(screen.queryByRole('button', { name: 'Status of Buy milk' })).toBeNull())
   expect(await stored(admin, 'a')).toBe('Open')
 })
 
@@ -128,7 +131,7 @@ test('picking rows and bulk edit work as before beside it', async ({ admin }) =>
   if (value instanceof HTMLSelectElement) await user.selectOptions(value, 'WIP')
   else await user.type(value, 'WIP')
   await user.click(screen.getByTestId('bulk-edit-apply'))
-  await waitFor(async () => expect(await pick('Buy milk')).toHaveValue('WIP'))
+  await waitFor(async () => expect(await pick('Buy milk')).toHaveTextContent('WIP'))
   expect(await stored(admin, 'b')).toBe('Done')
 })
 
@@ -140,7 +143,7 @@ describe('where a list is cards', () => {
     await seed(admin, {}, FOUR)
     await open(admin)
     expect(screen.getAllByTestId('card-more')).toHaveLength(2)
-    fireEvent.change(await pick('Buy milk'), { target: { value: 'WIP' } })
+    await choose('Buy milk', 'WIP')
     await waitFor(async () => expect(await stored(admin, 'a')).toBe('WIP'))
   })
 
@@ -148,7 +151,7 @@ describe('where a list is cards', () => {
     await seed(admin, {}, FOUR.slice(0, 1), { queue: true })
     await open(admin)
     expect(screen.getAllByTestId('record-card')).toHaveLength(2)
-    fireEvent.change(await pick('Buy milk'), { target: { value: 'WIP' } })
+    await choose('Buy milk', 'WIP')
     await waitFor(async () => expect(await stored(admin, 'a')).toBe('WIP'))
     expect(screen.getAllByTestId('record-panel-empty')).toHaveLength(1)
   })

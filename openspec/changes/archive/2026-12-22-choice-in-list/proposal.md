@@ -17,5 +17,5 @@ A to-do list built from a definition file alone has one Status column of several
 
 ## Impact
 
-- Web: the list's tick code (`ListTicks`) learns a choice value beside yes/no; the list's cell draws the look kit's select where the person may change it, in the table, on phone cards and in List And Record's cards.
+- Web: the list's tick code (`ListTicks`) learns a choice value beside yes/no; the list's cell draws a button that opens the UI kit's choice menu where the person may change it, in the table, on phone cards and in List And Record's cards.
 - Server: none. The list's `writable` answer already covers any column, and already leaves out a Workflow's state column.

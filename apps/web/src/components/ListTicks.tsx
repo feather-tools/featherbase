@@ -1,7 +1,7 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { choiceLabel, rowDisplayTitle } from 'shared'
-import { ChevronDown, Notice, RecordLink, RoundTick, tagClasses } from '@featherbase/ui-kit'
+import { ChevronDown, ChoiceMenu, Notice, RecordLink, RoundTick, anchorOf, tagClasses, type Anchor } from '@featherbase/ui-kit'
 import { ApiError, api, type ListResult } from '../lib/api'
 import { isPickColumn, isTickColumn, type ListColumn } from '../lib/list-view-columns'
 import type { TableMeta } from '../lib/meta'
@@ -138,50 +138,50 @@ export function TickCell({ row, column }: { row: Row; column: ListColumn }) {
 export function ChoiceCell({ row, column, plain }: { row: Row; column: ListColumn; plain: ReactNode }) {
   const ticks = useContext(ListTicksContext)
   const { t } = useI18n()
+  const [at, setAt] = useState<Anchor | null>(null)
   const title = ticks?.title(row) ?? String(row.row_id)
   const shownTitle = usePrincipalLabels([title])
   if (!ticks?.mayChange(row, column.column_name)) return <>{plain}</>
   const raw = ticks.valueOf(row, column.column_name)
   const value = raw == null ? '' : String(raw)
   const choices = (column.choices ?? '').split('\n').filter(Boolean)
-  // A value no longer among the choices still shows; blank is offered unless the column is required.
-  const offered = [...(value && !choices.includes(value) ? [value] : []), ...choices]
+  // A value no longer among the choices still shows; None clears it, unless the column is required.
+  const offered: { value: string | null; label: string }[] = [
+    ...(column.reqd ? [] : [{ value: null, label: NONE }]),
+    ...[...(value && !choices.includes(value) ? [value] : []), ...choices].map((o) => ({ value: o, label: choiceLabel(o, column.choice_labels, t) })),
+  ]
   const saving = ticks.isSaving(row)
   const chevron = <ChevronDown aria-hidden size={13} strokeWidth={2.25} className="-mr-0.5 shrink-0 opacity-70" />
   return (
-    // The chip the list draws for this value, with a chevron; the select lies over it, clear, so a click on the chip
-    // opens the browser's own list. The chip follows what is on screen: grey while it saves, then the new colour.
-    <span className="relative inline-flex max-w-full rounded-full align-middle has-[select:focus-visible]:outline-2 has-[select:focus-visible]:outline-offset-1 has-[select:focus-visible]:outline-focus">
-      {/* The face reads as the plain cell does, under the same test id; the options stay in the select. */}
-      <span className="contents" data-testid={`cell-${column.column_name}`}>
-        {value ? (
-          <Indicator value={value} label={choiceLabel(value, column.choice_labels, t)} hue={saving ? 'grey' : undefined}
-            after={<>{saving && <span className="font-normal">· Saving…</span>}{chevron}</>} />
-        ) : (
-          <span className={tagClasses('gap-1 rounded-full')} data-chip="none">{saving && 'Saving…'}{chevron}</span>
-        )}
-      </span>
-      {!value && !saving && <span className="sr-only">None</span>}
-    <select
-      aria-label={`${column.label} of ${shownTitle(title)}`}
-      aria-busy={ticks.isSaving(row) || undefined}
-      data-testid={`pick-${column.column_name}`}
-      value={value}
-      onChange={(e) => { if (!ticks.isSaving(row)) ticks.change(row, column, e.target.value === '' ? null : e.target.value) }}
-      // A closed select changes its value at each arrow key in some browsers, which here would save at each press:
-      // the arrows open its list instead, and only a pick saves.
-      onKeyDown={(e) => {
-        if ((e.key !== 'ArrowDown' && e.key !== 'ArrowUp') || e.altKey) return
-        const select = e.currentTarget
-        if (typeof select.showPicker !== 'function') return
-        e.preventDefault()
-        try { select.showPicker() } catch { /* no picker without a person's gesture */ }
-      }}
-      className="absolute inset-0 size-full cursor-pointer appearance-none rounded-full opacity-0"
-    >
-      {(!column.reqd || value === '') && <option value="" />}
-      {offered.map((o) => <option key={o} value={o}>{choiceLabel(o, column.choice_labels, t)}</option>)}
-    </select>
-    </span>
+    <>
+      {/* The chip the list draws for this value, with a chevron: a button that opens the kit's own menu (#1819), as
+          the shared list's does. The chip follows what is on screen: grey while it saves, then the new colour. */}
+      <button type="button" aria-haspopup="menu" aria-label={`${column.label} of ${shownTitle(title)}`} aria-busy={saving || undefined}
+        data-testid={`pick-${column.column_name}`} onClick={(e) => { if (!saving) setAt(anchorOf(e.currentTarget)) }}
+        className="inline-flex max-w-full cursor-pointer rounded-full border-0 bg-transparent p-0 align-middle focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-focus">
+        {/* The face reads as the plain cell does, under the same test id. */}
+        <span className="contents" data-testid={`cell-${column.column_name}`}>
+          {value ? (
+            <Indicator value={value} label={choiceLabel(value, column.choice_labels, t)} hue={saving ? 'grey' : undefined}
+              after={<>{saving && <span className="font-normal">· Saving…</span>}{chevron}</>} />
+          ) : (
+            <span className={tagClasses('gap-1 rounded-full')} data-chip="none">{saving && 'Saving…'}{chevron}</span>
+          )}
+        </span>
+        {!value && !saving && <span className="sr-only">{NONE}</span>}
+      </button>
+      {at && (
+        <ChoiceMenu anchor={at} label={column.label} onClose={() => setAt(null)}
+          options={offered.map((o) => ({ label: o.label, on: (o.value ?? '') === value }))}
+          onPick={(_, i) => {
+            setAt(null)
+            const picked = offered[i]!.value
+            if ((picked ?? '') !== value) ticks.change(row, column, picked)
+          }} />
+      )}
+    </>
   )
 }
+
+/** What a choice cell says of no value, on its face and in its menu. */
+const NONE = 'None'

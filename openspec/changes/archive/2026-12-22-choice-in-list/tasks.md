@@ -5,7 +5,7 @@
 ## 2. The list
 
 - [x] 2.1 Bound scenarios for a status changed in the list
-- [x] 2.2 The choice cell: the look kit's select, the tick's save path, plain where it may not be changed
+- [x] 2.2 The choice cell: the UI kit's choice menu, the tick's save path, plain where it may not be changed
 - [x] 2.3 Keyboard, phone cards and List And Record's cards; bulk edit beside it
 
 ## 3. Verify
