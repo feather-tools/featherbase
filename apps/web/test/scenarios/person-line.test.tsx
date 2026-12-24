@@ -128,7 +128,7 @@ scenario("The line under a record's title", async ({ admin, createUser }, step) 
   })
   await step('they open the Task in the panel beside its list', async () => {
     await open(reader, '')
-    const line = (await screen.findByRole('link', { name: 'Count shelf 4' }, LONG)).closest('tr')!
+    const line = (await within(await screen.findByTestId('list-rows', undefined, LONG)).findByRole('link', { name: 'Count shelf 4' }, LONG)).closest('tr')!
     await userEvent.click(within(line).getAllByRole('cell').at(-1)!)
   })
   await step('the panel reads the same, and is no link', async () => {

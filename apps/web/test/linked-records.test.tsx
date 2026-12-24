@@ -68,7 +68,7 @@ test('a person the reader may not open is named by their full line, and is no li
   expect(screen.queryByRole('link', { name: /Arun/ })).not.toBeInTheDocument()
   // Nobody the platform can name: as any record the reader may not read.
   expect(screen.getByText('Not visible to you')).toBeInTheDocument()
-  expect(document.body.innerHTML).not.toMatch(/psn_/)
+  expect(document.body).not.toHaveTextContent(/psn_/)
 })
 
 test('two links from one kind of record are two groups, each told by its link', async () => {

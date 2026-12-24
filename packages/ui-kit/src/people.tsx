@@ -2,7 +2,7 @@
 // same line as everywhere (person-label.ts), read through the page's PlatformCalls. Everyone a page draws at once is
 // asked for in one call, never one call each.
 import { useEffect, useState } from 'react'
-import { SYSTEM_ACTOR_LABELS, OPAQUE_ID, type NamedPerson } from 'shared'
+import { SYSTEM_ACTOR_LABELS, OPAQUE_ID, personLine, type NamedPerson } from 'shared'
 import { PersonLabel } from './PersonLabel'
 import { LinkChip } from './LinkChip'
 import { usePlatform, type PlatformCalls } from './platform'
@@ -62,11 +62,21 @@ export function PersonById({ id, given, layout = 'inline', ...rest }: { id: stri
   return <PersonLabel rowId={id} name={given ?? (person === undefined ? '…' : 'Unnamed person')} canOpen={false} layout={layout} {...rest} />
 }
 
-/** A linked record the viewer may not open. Who a person is, is told to everyone signed in (#1810), so they read by their
- *  line, as plain text; anything else, and nobody the platform can name, is only "Not visible to you". */
-export function UnseenRecord({ table, rowId }: { table: string; rowId: string }) {
-  const person = useNamedPerson(table === 'Person' && OPAQUE_ID.test(rowId) ? rowId : null)
+/** Whether a linked record is a person the platform names by their line (`LinkedPerson`); its own actors are not. */
+export const namesAPerson = (table: string, rowId: string) => table === 'Person' && OPAQUE_ID.test(rowId)
+
+/** A person a record points to, under its title or in its panel (#1810): the one line everyone reads, a link where the
+ *  viewer may open them, cut with an ellipsis where it is narrow. The hover words say all of it. */
+export function LinkedPerson({ rowId, onNavigate }: { rowId: string; onNavigate?: () => void }) {
+  const person = useNamedPerson(rowId)
   if (person === undefined) return <span className="text-sm text-ink-subtle">…</span>
-  if (person) return <PersonLabel rowId={rowId} name={person.name} label={person.label} canOpen={false} layout="inline" className="text-sm" />
-  return <LinkChip label="" unreadable />
+  if (!person) return <LinkChip label="" unreadable />
+  // Their other codes stay on their own record, so the line is the same for every reader.
+  const { more_codes: _, ...label } = person.label ?? {}
+  return (
+    <span data-testid="linked-person" title={personLine(person.name, label)} className="inline-flex min-w-0 max-w-full text-sm">
+      <PersonLabel rowId={rowId} name={person.name} label={label} canOpen={person.can_open} layout="inline" onNavigate={onNavigate}
+        className="[container-type:normal] [&>[data-record-link]]:truncate" />
+    </span>
+  )
 }
