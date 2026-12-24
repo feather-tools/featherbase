@@ -3,7 +3,7 @@ import { describe, expect } from 'vitest'
 import { test } from '../pg-test'
 import { scenarioFor } from '../scenario'
 import { drainJobs, enqueue } from '../../src/jobs'
-import { activity, answer, ask, conversationWorld, follow, loseAccess, one, say, toldOf } from '../conversation-world'
+import { activity, answer, ask, closeUnanswered, conversationWorld, follow, loseAccess, one, say, toldOf } from '../conversation-world'
 
 const scenario = scenarioFor(test, 'notifications-email-and-webhooks')
 type World = Awaited<ReturnType<typeof conversationWorld>>
@@ -33,6 +33,22 @@ describe('notifications-email-and-webhooks', () => {
     await step('Asha and Ravi each have one reminder about it', async () => {
       expect(await reminders(w.asha)).toEqual(['Ravi Nair has not answered your question yet'])
       expect(await reminders(w.ravi)).toEqual(['Asha Rao still waits for your answer to a question'])
+    })
+  })
+
+  scenario('Asha closes her question to Ravi', async ({ admin, createUser }, step) => {
+    let w!: World, question!: string
+    await step(/^Asha asked Ravi/, async () => {
+      w = await conversationWorld(admin, createUser)
+      question = await ask(w.asha, w.racks, w.ravi, 'Which supplier?', { needed_by: yesterday() })
+      await follow(w.ravi, w.racks, 'Muted')
+    })
+    await step(/^Asha closes the question/, () => closeUnanswered(w.asha, question, 'Found it on the bill'))
+    await step('Ravi is told that no answer is needed, and why', async () =>
+      expect(await toldOf(w.ravi)).toEqual(['Asha Rao closed a question to you. No answer is needed: Found it on the bill', 'Asha Rao has a question for you']))
+    await step('the daily work of the system reminds nobody', async () => {
+      await dailyWorkTwice()
+      expect([...await reminders(w.asha), ...await reminders(w.ravi)]).toEqual([])
     })
   })
 

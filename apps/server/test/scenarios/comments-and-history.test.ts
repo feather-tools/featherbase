@@ -3,7 +3,7 @@ import { describe, expect } from 'vitest'
 import { test } from '../pg-test'
 import { scenarioFor } from '../scenario'
 import { expectRefused } from '../fixtures'
-import { answer, ask, close, conversationWorld, one, passOn, say, seen, toldOf } from '../conversation-world'
+import { answer, ask, close, closeUnanswered, collected, conversationWorld, one, passOn, say, seen, toldOf, waiting } from '../conversation-world'
 
 const scenario = scenarioFor(test, 'comments-and-history')
 type World = Awaited<ReturnType<typeof conversationWorld>>
@@ -156,6 +156,29 @@ describe('comments-and-history', () => {
     await step('it is refused, and the question stays answered', async () => {
       await expectRefused(call, 403)
       expect((await one(w.ravi, w.racks, 'Which supplier?'))!.question!.state).toBe('Answered')
+    })
+  })
+
+  scenario('Asha found it out herself', async ({ admin, createUser }, step) => {
+    let w!: Awaited<ReturnType<typeof conversationWorld>>, question!: string
+    await step(/^Asha asked Ravi/, async () => { w = await conversationWorld(admin, createUser); question = await ask(w.asha, w.racks, w.ravi, 'Which supplier?'); expect(await waiting(w.ravi)).toBe(1) })
+    await step(/^Asha closes the question/, () => closeUnanswered(w.asha, question, ' Found it on the bill '))
+    await step(/^the question is closed without an answer/, async () =>
+      expect((await one(w.dev, w.racks, 'Which supplier?'))!.question).toMatchObject({ state: 'Closed', no_longer_needed: { words: 'Found it on the bill' } }))
+    await step('no question waits for Ravi', async () => {
+      expect(await waiting(w.ravi)).toBe(0)
+      expect((await collected(w.ravi, 'to_me')).total).toBe(0)
+    })
+  })
+
+  scenario("Ravi can't close a question he was asked", async ({ admin, createUser }, step) => {
+    let w!: Awaited<ReturnType<typeof conversationWorld>>, call!: Promise<unknown>
+    let question!: string
+    await step(/^Asha asked Ravi/, async () => { w = await conversationWorld(admin, createUser); question = await ask(w.asha, w.racks, w.ravi, 'Which supplier?') })
+    await step(/^Ravi tries to close the question/, async () => { call = closeUnanswered(w.ravi, question, 'Not mine'); await call.catch(() => {}) })
+    await step('it is refused, and the question still waits for Ravi', async () => {
+      await expectRefused(call, 403)
+      expect(await waiting(w.ravi)).toBe(1)
     })
   })
 })

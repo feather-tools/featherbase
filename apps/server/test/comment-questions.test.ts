@@ -7,7 +7,7 @@ import { expectRefused, grantRole, patchDoc } from './fixtures'
 import { sql } from '../src/db'
 import { onEvent } from '../src/realtime'
 import { invalidateSources } from '../src/sources/registry'
-import { answer, ask, close, collected, conversationWorld, follow, loseAccess, one, passOn, say, seen, toldOf, waiting } from './conversation-world'
+import { answer, ask, close, closeUnanswered, collected, conversationWorld, follow, loseAccess, one, passOn, say, seen, toldOf, waiting } from './conversation-world'
 import type { TestClient } from 'feather-testing-postgres'
 
 // #1654: what holds a question together when a comment is written or edited directly, not through a screen.
@@ -65,11 +65,31 @@ describe('a question', () => {
     await expectRefused(close(w.asha, question), 409, 'already closed')
   })
 
+  test('is closed unanswered only while it waits, and only by an asker who may still comment', async ({ admin, createUser }) => {
+    const w = await conversationWorld(admin, createUser)
+    const question = await ask(w.asha, w.racks, w.ravi, 'Which?')
+    await answer(w.ravi, w.racks, question, 'This')
+    await expectRefused(closeUnanswered(w.asha, question, 'Found it'), 409, 'has an answer now')
+    await close(w.asha, question)
+    expect((await one(w.asha, w.racks, 'Which?'))!.question!.no_longer_needed).toBeNull()
+    await expectRefused(closeUnanswered(w.asha, question), 409, 'already closed')
+    // without a reason; and Ravi, who can no longer open the record, is not told
+    const other = await ask(w.asha, w.racks, w.ravi, 'When?')
+    await loseAccess(w.ravi)
+    await closeUnanswered(w.asha, other)
+    expect((await one(w.asha, w.racks, 'When?'))!.question!.no_longer_needed).toEqual({ words: null })
+    expect((await toldOf(w.ravi)).filter((told) => told.includes('No answer is needed'))).toEqual([])
+    const third = await ask(w.asha, w.racks, w.dev, 'Who?')
+    await sql`delete from has_role where parent = ${w.asha.user!} and role = 'Conv Commenter'`
+    expect((await one(w.asha, w.racks, 'Who?'))!.may).not.toContain('close_unanswered')
+    await expectRefused(closeUnanswered(w.asha, third, 'Hm'), 403)
+  })
+
   test('offers each person only what they may do', async ({ admin, createUser }) => {
     const w = await conversationWorld(admin, createUser)
     const question = await ask(w.asha, w.racks, w.ravi, 'Which?')
     const may = async (who: TestClient) => (await one(who, w.racks, 'Which?'))!.may
-    expect([await may(w.asha), await may(w.ravi), await may(w.dev)]).toEqual([['reply', 'answer', 'edit'], ['reply', 'answer', 'pass_on'], ['reply', 'answer']])
+    expect([await may(w.asha), await may(w.ravi), await may(w.dev)]).toEqual([['reply', 'answer', 'close_unanswered', 'edit'], ['reply', 'answer', 'pass_on'], ['reply', 'answer']])
     await answer(w.ravi, w.racks, question, 'This')
     expect([await may(w.asha), await may(w.ravi)]).toEqual([['reply', 'close', 'ask_again', 'edit'], ['reply']])
   })

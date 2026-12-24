@@ -299,6 +299,27 @@ describe('a question', () => {
     expect(await screen.findByRole('status')).toHaveTextContent('Passed on to Meena.')
   })
 
+  test('still waiting, is closed by its asker with or without a reason', async () => {
+    const { onClose } = draw({ comments: [asked(['reply', 'answer', 'close_unanswered', 'edit'])] })
+    expect(buttons()).toEqual(['Close Question', 'Answer', 'Reply', 'More'])
+    await press('Close Question')
+    expect(screen.getByText('Kavitha is told that no answer is needed.')).toBeInTheDocument()
+    expect(screen.getByText('Ctrl+Enter to close')).toBeInTheDocument()
+    await userEvent.type(screen.getByRole('textbox', { name: 'Why It Is No Longer Needed (Optional)' }), 'Found it')
+    await press('Close Question')
+    expect(onClose).toHaveBeenLastCalledWith('Q', 'Found it')
+    expect(await screen.findByRole('status')).toHaveTextContent('Question closed.')
+    await press('Close Question')
+    await press('Close Question')
+    expect(onClose).toHaveBeenLastCalledWith('Q', '')
+  })
+
+  test.each([['Found it', 'Closed without an answer'], [null, 'Closed without an answer']])('closed unanswered with the reason %s says so', (words, state) => {
+    draw({ comments: [asked([], { state: 'Closed', no_longer_needed: { words } })] })
+    expect(entry('Question by Priya Raman')).toHaveTextContent(state)
+    expect(screen.queryByText(/No longer needed/)?.textContent ?? null).toBe(words && `No longer needed: “${words}”`)
+  })
+
   test('is closed by whoever may; a refusal is shown under it', async () => {
     const onClose = vi.fn<ConversationProps['onClose']>().mockRejectedValueOnce(new Error('Only Priya Raman can close it.')).mockResolvedValue(undefined)
     draw({ comments: [asked(['close'], { state: 'Answered' })], onClose })

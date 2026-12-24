@@ -11,7 +11,7 @@ export const READER = 'Conv Reader'
 
 export interface Shaped {
   row_id: string; content: string; created_by: string; author_name: string; kind: string; reply_to: string | null; reply_as: string | null; only_me: boolean
-  question: null | { state: string; with: { row_id: string; name: string }; needed_by: string | null; overdue: boolean; passes: { from: { name: string }; to: { name: string }; words: string | null }[] }
+  question: null | { state: string; no_longer_needed: null | { words: string | null }; with: { row_id: string; name: string }; needed_by: string | null; overdue: boolean; passes: { from: { name: string }; to: { name: string }; words: string | null }[] }
   may: string[]
 }
 export interface Collected { total: number; counts: Record<'to_me' | 'asked' | 'notes' | 'decisions', number>; people: Record<string, { can_open: boolean }>; items: (Shaped & { record: { table: string; row_id: string; title: string }; replies: Shaped[] })[] }
@@ -41,6 +41,8 @@ export const ask = (who: TestClient, record: Place, of: TestClient, content: str
 export const answer = (who: TestClient, record: Place, question: string, content: string) => say(who, record, content, { reply_to: question, reply_as: 'Answer' })
 export const passOn = (who: TestClient, question: string, to: TestClient, words?: string) => who.post(`/api/questions/${question}/pass_on`, { to: to.user, words })
 export const close = (who: TestClient, question: string) => who.post(`/api/questions/${question}/close`, {})
+/** Closes a question nobody answered; `words` say why, and may be empty. */
+export const closeUnanswered = (who: TestClient, question: string, words = '') => who.post(`/api/questions/${question}/close`, { words })
 export const follow = (who: TestClient, record: Place, mode: string) => who.post(`/api/conversation/${at(record)}/follow`, { mode })
 
 export const activity = (who: TestClient, record: Place) => who.get<{ comments: Shaped[]; follow: string; people: Record<string, { can_open: boolean; name?: string; label?: { code?: string } }>; versions: { data: { changed: [string, unknown, unknown][] } }[] }>(`/api/activity/${at(record)}`)
