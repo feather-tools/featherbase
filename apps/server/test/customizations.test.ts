@@ -93,7 +93,7 @@ describe('CUST-005: export/import customizations', () => {
   })
 
   for (const enabled of [false, true]) {
-    test(`#800 collaboration flags ${enabled} leave parent-row authorization unchanged`, async ({ admin, createUser }) => {
+    test(`#800 collaboration flags ${enabled} leave parent-row authorization unchanged, but tags switched off are refused (#1656)`, async ({ admin, createUser }) => {
       await admin.post('/api/table_def', { name: DT, columns: [{ column_name: 'title', column_type: 'Data' }] })
       await admin.post('/api/import_customizations', {
         property_setters: ['enable_assignments', 'enable_tags', 'enable_files', 'enable_discussion'].map((property) => ({
@@ -117,7 +117,9 @@ describe('CUST-005: export/import customizations', () => {
           const body = { table: DT, row_id: target.row_id }
           if (allowed) {
             await actor.post('/api/assign', { ...body, assign_to: reader.user })
-            await actor.post('/api/tags', { ...body, tag: 'permitted' })
+            const tagged = actor.post('/api/tags', { ...body, tag: 'permitted' })
+            if (enabled) await tagged
+            else await expectApiError(tagged, { status: 417, type: 'ValidationError' })
             await actor.post('/api/save_row', {
               table: 'Comment', row: { ref_table: DT, ref_name: target.row_id, content: 'Permitted discussion' },
             })
@@ -143,7 +145,7 @@ describe('CUST-005: export/import customizations', () => {
           const activityPath = `/api/activity/${encodeURIComponent(DT)}/${target.row_id}`
           const tagsPath = `/api/tags/${encodeURIComponent(DT)}/${target.row_id}`
           if (allowed) {
-            expect(await actor.get(tagsPath)).toEqual({ tags: ['permitted'] })
+            expect(await actor.get(tagsPath)).toEqual({ tags: enabled ? ['permitted'] : [] })
             expect(await actor.get(activityPath)).toMatchObject({ comments: [expect.objectContaining({ content: 'Permitted discussion' })] })
           } else {
             await expectApiError(actor.get(tagsPath), { status: 403, type: 'PermissionError' })

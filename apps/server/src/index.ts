@@ -21,7 +21,7 @@ import { actingAs, runViewingAs } from './view-as-context'
 import { actSession, actingMarks, mySessions, undoActSession } from './act-as'
 import { rowPeople } from './row-people'
 import { actorNames } from './actor-names'
-import { ROW_KEY, fileColumns, getMeta, resolveTableName } from './meta'
+import { ROW_KEY, fileColumns, getMeta, offersTags, resolveTableName } from './meta'
 import { tableStorageIdentity } from './table-engine'
 import { deleteDoc, getDoc, revokeGrant, rowCapabilities, saveDoc, writableCells } from './document'
 import { columnsReadOnRecords, rowForCaller } from './row-readers'
@@ -1902,8 +1902,10 @@ app.post('/api/tags', async (c) => {
   // An address ending in /. or /.. is another one, so such a tag could never be taken off.
   if (/^\.{1,2}$/.test(tag.trim())) throw new AppError('ValidationError', 'A tag cannot be "." or ".."')
   // #1021: tagged through its base row, never through a view.
-  assertNotView(await getMeta(table), 'tagged')
+  const meta = await getMeta(table)
+  assertNotView(meta, 'tagged')
   await getDoc(table, name, who(c))
+  if (!offersTags(meta)) throw new AppError('ValidationError', `${table} takes no tags`)
   // One tag, however it is spelled: the spelling in use is kept, and a row carries it once.
   const key = tagKey(tag)
   await sql`

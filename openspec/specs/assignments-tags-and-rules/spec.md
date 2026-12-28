@@ -66,6 +66,21 @@ And the Tasks use one tag, "Follow up", on two Tasks
 - **WHEN** a user who cannot read a row tries to see or add its tags
 - **THEN** they are refused
 
+### Requirement: Take no new tags where they are switched off
+
+Where an administrator has switched tags off for a Table, the server SHALL refuse a new tag on its rows, whoever asks and
+from wherever. The tags its rows already have SHALL still be shown.
+
+#### Scenario: Tags are switched off for a Table
+
+```gherkin
+Given a Task tagged "Follow up"
+And an administrator has switched tags off for Tasks
+When the user tags the Task "Urgent"
+Then it is refused, saying the Table takes no tags
+And the Task still shows only "Follow up"
+```
+
 ### Requirement: Auto-assign new rows with a rule
 
 The user SHALL be able to set up a rule that, whenever a new row of a

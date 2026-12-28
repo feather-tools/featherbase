@@ -115,6 +115,22 @@ describe('the tags in use (#1656)', () => {
       expect(await admin.get(`/api/tags/${encodeURIComponent(TASK)}`)).toEqual({ tags: [{ tag: 'Follow up', count: 2 }] })
     })
   })
+  scenario('Tags are switched off for a Table', async ({ admin }, step) => {
+    let row_id = '', asked!: Promise<unknown>
+    await step('a Task tagged "Follow up"', async () => {
+      await admin.post('/api/table_def', { name: TASK, columns: [{ column_name: 'title', column_type: 'Data' }] })
+      row_id = (await admin.post<{ row_id: string }>('/api/save_row', { table: TASK, row: { title: 'Count the stock' } })).row_id
+      await admin.post('/api/tags', { table: TASK, row_id, tag: 'Follow up' })
+    })
+    await step('an administrator has switched tags off for Tasks', () =>
+      admin.post('/api/save_row', { table: 'Metadata Override', row: { table_name: TASK, property: 'enable_tags', value: 'false' } }))
+    await step('the user tags the Task "Urgent"', () => { asked = admin.post('/api/tags', { table: TASK, row_id, tag: 'Urgent' }); asked.catch(() => {}) })
+    await step('it is refused, saying the Table takes no tags', () =>
+      expectApiError(asked, { status: 417, message: expect.stringContaining('takes no tags') }))
+    await step('the Task still shows only "Follow up"', async () => {
+      expect(await admin.get(`/api/tags/${encodeURIComponent(TASK)}/${row_id}`)).toEqual({ tags: ['Follow up'] })
+    })
+  })
   scenario('A person is offered only the tags of rows they may read', async ({ admin, createUser }, step) => {
     let user!: TestClient, offered: unknown
     const task = async (as: TestClient, tag: string) => {

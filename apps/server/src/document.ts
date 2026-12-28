@@ -17,7 +17,7 @@ import { UNTICK_INSTEAD, assertNothingRetained, deleteInstead, repointRowActivit
 import { rowLabel } from './row-titles'
 import { allowedTables, anyTableLinkHolder, linkableTable, repointAnyTableLinks } from './any-table-link'
 import { EVERYONE_ROLES_FIELD, checkEveryoneRoles, parseEveryoneRoles } from './everyone-roles'
-import { fileColumns, ROW_KEY, defaultValueFor, getMeta, physicalRowKey, type TableMeta } from './meta'
+import { fileColumns, ROW_KEY, defaultValueFor, getMeta, offersTags, physicalRowKey, type TableMeta } from './meta'
 import { RESERVED_COLUMNS, canRetire, seriesKey, storedRelation, tableName, tableRelation } from './table-engine'
 import { runHooks, type HookContext } from './controllers'
 import { gridRows } from './grid-rows'
@@ -2369,7 +2369,7 @@ function rowCapabilitiesFor(table: string, name: string, user: string): Promise<
       cancel: Boolean(meta.is_submittable) && row.submission_status === 'submitted' && await rowGrant('cancel'),
       amend: Boolean(meta.is_submittable) && row.submission_status === 'cancelled' && await rowGrant('amend'),
       assign: await createIn('ToDo'),
-      tag: meta.enable_tags && meta.kind !== 'settings', // where the Table offers them, tags, unlike ToDo/Comment/File creation, need only row read
+      tag: offersTags(meta), // where the Table offers them, tags, unlike ToDo/Comment/File creation, need only row read
       comment: await createIn('Comment'),
       upload: write || await createIn('File'), // as /api/upload_file decides: changing the row includes attaching to it
     }
