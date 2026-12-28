@@ -90,14 +90,16 @@ Record their questions and which answers they got wrong. Explain those again ano
 
 ## 7. The hand-over to Siraj
 
-One page, in this order:
+Five lines he can read in a minute, in their words:
 
-1. What changes for people, with a picture.
-2. **What you need to decide**, each with a recommendation.
-3. The done checklist, with what they saw on each line.
-4. What they chose and why, and where they were unsure.
-5. What they asked, what was hard to understand, and the quiz answers they got wrong.
-6. How to try it in two minutes.
+1. **What changes for the user.**
+2. **What I decided, and why.**
+3. **What I need from you**, with my recommendation. Never a question without one.
+4. **What I'm least sure about.**
+5. **How to try it in two minutes.**
+
+Under them, folded (`<details>`): the done checklist with what they saw on each line, the three mockups with the pick, and
+what they asked, found hard to understand or got wrong in the quiz.
 
 Post it as a comment on the PR, never as a file in a commit: a comment can be deleted, but a commit in this public repository
 keeps the file for good. Show it to them first. Write about the feature, not the person, and leave out names, client data and
