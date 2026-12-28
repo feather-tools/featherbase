@@ -1,7 +1,7 @@
 // Tagging, on an ordinary day (#1656). Meena plans visits and works on the Visits app's own page. She adds, sees, picks and
-// removes tags, on more than one visit, puts back one
-// she took off by mistake, and comes back; Arun, who may only read visits, sees who took a tag off. What she may not do, and what goes wrong, is tested where it is
-// decided: the server's rules in apps/server/test/tags.test.ts, the screen's in apps/web/test/tags.test.tsx.
+// removes tags, on more than one visit, puts back one she took off by mistake, and comes back; Arun, who may only read
+// visits, sees who took a tag off. What she may not do, and what goes wrong, is tested where it is decided: the server's
+// rules in apps/server/test/tags.test.ts, the screen's in apps/web/test/tags.test.tsx.
 import type { Session } from 'feather-testing-core/playwright'
 import { ensureApp, ensurePerson, tour, type Person } from './tour'
 

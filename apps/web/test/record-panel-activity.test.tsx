@@ -6,6 +6,11 @@ import { rowHref } from 'shared'
 import { sql } from 'server/src/db'
 import { makeTable, patchDoc } from 'server/test/fixtures'
 import { test, expect, renderApp } from './pg-test'
+import { bridgeRealtime } from './realtime-bridge'
+import { afterEach } from 'vitest'
+
+let stopBridge: ReturnType<typeof bridgeRealtime> | undefined
+afterEach(() => { stopBridge?.(); stopBridge = undefined })
 
 test('says who commented, who tagged it, whom it was shared with until when, and nothing of a creation twice', async ({ admin, createUser }) => {
   const COURSE = await makeTable(admin, { name: 'Course', id_pattern: 'prompt', title_column: 'title', columns: ['title'] })
@@ -28,6 +33,7 @@ test('says who commented, who tagged it, whom it was shared with until when, and
   await sql`insert into version ${sql({ row_id: 'v-made', created_by: 'Administrator', updated_by: 'Administrator', submission_status: 'draft', ref_table: 'Course Place', ref_name: 'P1',
     data: sql.json({ created: true, agent: { token_id: 't', token_label: 'Desk agent' } }) as never })}`
 
+  stopBridge = bridgeRealtime()
   await renderApp(rowHref('Course', 'C1'), admin)
   fireEvent.click(await screen.findByRole('tab', { name: 'Links' }))
   fireEvent.click(await within(await screen.findByTestId('record-links')).findByRole('link', { name: 'Loom By The Door' }))
@@ -45,4 +51,8 @@ test('says who commented, who tagged it, whom it was shared with until when, and
   expect(byNobody).toHaveTextContent('·')
   expect(within(timeline).getByTestId('activity-created')).toHaveTextContent(/Administrator created this via Desk agent · /)
   expect(timeline.textContent?.match(/created/g)).toHaveLength(1)
+  // Someone else tags it while the panel is open.
+  await waitFor(() => expect(JSON.parse(document.documentElement.dataset.realtimeChannels ?? '[]')).toContain('row:Course Place:P1'))
+  await admin.post('/api/tags', { table: 'Course Place', row_id: 'P1', tag: 'squeaks' })
+  await said('added the tag squeaks')
 })

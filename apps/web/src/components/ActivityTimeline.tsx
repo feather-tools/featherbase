@@ -21,7 +21,7 @@ export function ActivityTimeline({ table, name, bare = false, latest }: {
   latest?: number
 }) {
   // The same read as the comments and history panel's: a comment made there is drawn here too.
-  const activity = usePlatformRead<RecordActivity>(activityPath(table, name), { topics: [COMMENTS_TOPIC, tagsPath(table, name)] })
+  const activity = usePlatformRead<RecordActivity>(activityPath(table, name), { topics: [COMMENTS_TOPIC, tagsPath(table, name)], live: { table, row: name } })
 
   const entries = useMemo<Entry[]>(() => {
     const out: Entry[] = []

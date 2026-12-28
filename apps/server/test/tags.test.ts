@@ -9,11 +9,12 @@ import { expectRefused, grantRole } from './fixtures'
 const DT = 'Tag Srv DT'
 
 // Each test builds its Table + document inside its own sandbox transaction.
-async function setup(admin: TestClient) {
+async function setup(admin: TestClient, settings: Record<string, unknown> = {}) {
   await admin.post('/api/table_def', {
     name: DT,
     id_pattern: 'prompt',
     columns: [{ column_name: 'title', column_type: 'Data' }],
+    ...settings,
   })
   await admin.post(`/api/table/${encodeURIComponent(DT)}`, { row_id: 't1', title: 'x' })
 }
@@ -96,8 +97,8 @@ describe('Who may see and change them', () => {
 })
 
 describe('What its history keeps of them', () => {
-  test('only what happened, once: not a tag it has already, nor one taken off that is not there', async ({ admin }) => {
-    await setup(admin)
+  test('only what happened, once, also where the Table keeps no track of changes: not a tag it has already, nor one taken off that is not there', async ({ admin }) => {
+    await setup(admin, { track_changes: false })
     for (const spelling of ['Urgent', 'urgent']) await tag(admin, spelling)
     for (const spelling of ['urgent', 'urgent', 'never']) await admin.delete(`${tagPath}/${spelling}`)
     expect(await told(admin)).toEqual(['added Urgent', 'removed Urgent'])

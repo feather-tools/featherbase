@@ -217,6 +217,15 @@ describe('Putting back one just taken off', () => {
     await saysRemoved(hasTags(add(session.clickButton('Tag'), 'VIP'), 'Email', 'urgent', 'VIP'))
   })
 
+  test('a tag undone, and later taken off by someone else, is not offered as theirs to undo', async ({ admin }) => {
+    await customers(admin, { 'C-1': ['urgent'] })
+    const { session } = open(admin)
+    await hasTags(session.clickButton('Remove urgent').clickButton('Undo removing urgent'), 'urgent')
+    await admin.delete('/api/tags/Customer/C-1/urgent')
+    act(() => { window.dispatchEvent(new Event('focus')) })
+    await saysRemoved(hasTags(session))
+  })
+
   test('a refused Undo says why, and the tag is not shown as back', async ({ admin, createUser }) => {
     await customers(admin, { 'C-1': ['urgent', 'vip'] })
     const { guest, withdraw } = await sharedWith(admin, createUser)
