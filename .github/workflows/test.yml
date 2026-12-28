@@ -175,6 +175,11 @@ jobs:
       - name: Validate E2E suite uses DSL fixtures
         if: ${{ needs.changes.outputs.nightly == 'true' }}
         run: pnpm check:e2e-dsl
+
+      - name: The test notices speak when they should, and never refuse
+        if: ${{ needs.changes.outputs.nightly == 'true' }}
+        run: pnpm check:test-notices
+
       # #1070: each fenced spec scenario runs on exactly one runner.
       - name: Every spec scenario has one runner
         if: ${{ needs.changes.outputs.nightly == 'true' }}
