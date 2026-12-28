@@ -1,4 +1,4 @@
-// ADR 0030 §4: a package's page imports React, @featherbase/ui-kit and @featherbase/sdk by name, and the
+// ADR 0037 §4: a package's page imports React, @featherbase/ui-kit and @featherbase/sdk by name, and the
 // platform answers each name at run time. The server writes the import map and the platform's stylesheet
 // into the page, and serves the modules under their build's version.
 import { mkdtempSync, mkdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs'

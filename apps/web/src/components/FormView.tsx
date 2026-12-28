@@ -26,7 +26,6 @@ import {
   useFormArrangement,
 } from './FormArrangement'
 import { Assignments } from './Assignments'
-import { Tags } from './Tags'
 import { Comments } from './Comments'
 import { PersonSignInMethods, managedBySignIn } from './PersonSignInMethods'
 import { SaveState } from './SaveState'
@@ -54,7 +53,7 @@ import { ChangeRecord } from './ChangeRecord'
 import { refreshWaitingAfterSave } from '../pages/WaitingForAccess'
 import { INSTANCE_HEALTH_QUERY_KEY } from '../pages/InstanceHealth'
 import { ArchivedBanner } from './ArchiveTable'
-import { ContentTabs, RecordPagesProvider, ShareButton, SharedWithYou, commentAnchor, useRecordChanged, buttonClasses, menuItemClasses, MENU_GROUP_CLASSES, cardClasses, inputClasses, pillClasses, touchLinkClasses, raisedClasses } from '@featherbase/ui-kit'
+import { ContentTabs, RecordPagesProvider, ShareButton, SharedWithYou, Tags, commentAnchor, useRecordChanged, buttonClasses, menuItemClasses, MENU_GROUP_CLASSES, cardClasses, inputClasses, pillClasses, touchLinkClasses, raisedClasses } from '@featherbase/ui-kit'
 import { ChangedElsewhere, LeaveWarning, useChangedElsewhere } from '@featherbase/ui-kit'
 import { RecordChips } from './RecordChips'
 import type { Row } from './form-row'
@@ -923,6 +922,8 @@ export function FormView({
           )}
         </div>
       </div>
+      {/* #1656: its tags, a detail on a line of their own: as many as there are, they move nothing beside the heading. */}
+      {!isNew && <Tags table={table} row={name} className="-mt-2 mb-4" />}
       {/* #1661: who shared this record with the viewer, when that is how they open it. */}
       {!isNew && <SharedWithYou table={table} row={name} className="mb-4" />}
       {/* #1273 (verifier): a Person's page shows its link chips under its header too, to jump from (D3). */}
@@ -1171,18 +1172,17 @@ export function FormView({
         ) },
         { id: 'Map', label: 'Map', content: <RowMap table={table} name={name} /> },
         { id: 'Activity', label: 'Activity', content: <div className="space-y-6">
-          {/* The feed is read as text, so it keeps a reading width; People, Tags And Files use the whole width. */}
+          {/* The feed is read as text, so it keeps a reading width; People And Files use the whole width. */}
           <div className="max-w-4xl">
             {/* A ticket a comment became opens where this person works with it. */}
             <RecordPagesProvider pageFor={ownPages}><Comments table={table} name={name} /></RecordPagesProvider>
           </div>
           {/* #1273: what the Collaboration tab held, as a section of Activity. */}
-          <section aria-labelledby="people-tags-files" data-testid="activity-collaboration" className="space-y-3">
-            <h3 id="people-tags-files" className="text-[15px] font-semibold text-ink">People, Tags And Files</h3>
-            <p className="text-sm text-ink-muted">People, tags and files for this record. Disabled features show existing content read-only.</p>
-            <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-3">
+          <section aria-labelledby="people-files" data-testid="activity-collaboration" className="space-y-3">
+            <h3 id="people-files" className="text-[15px] font-semibold text-ink">People And Files</h3>
+            <p className="text-sm text-ink-muted">People and files for this record. Disabled features show existing content read-only.</p>
+            <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-2">
               <Assignments table={table} name={name} readOnly={!m.enable_assignments || !access.data?.assign} />
-              <Tags table={table} name={name} readOnly={!m.enable_tags || !access.data?.tag} />
               <Attachments table={m.view_of ?? table} name={name} readOnly={!m.enable_files} />
             </div>
           </section>

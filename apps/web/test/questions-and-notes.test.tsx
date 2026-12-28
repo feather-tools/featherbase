@@ -33,9 +33,9 @@ scenario('Ravi answers from the page', async ({ admin, createUser }, step) => {
     expect(within(await row()).getByText('2')).toBeInTheDocument()
 
     await userEvent.click(within(late!).getByRole('button', { name: 'Open this question' }))
-    await userEvent.click(within(late!).getByRole('button', { name: 'Answer' }))
+    await userEvent.click(within(late!).getByRole('button', { name: 'Reply' }))
     await userEvent.type(within(late!).getByRole('textbox'), 'The second one')
-    await userEvent.click(within(late!).getByRole('button', { name: 'Answer' }))
+    await userEvent.click(within(late!).getByRole('button', { name: 'Reply' }))
     expect(await screen.findByText('Answered. Asha can now close it or ask again.')).toBeInTheDocument()
   })
   await step("the sidebar's number goes from 2 to 1", async () => {
@@ -93,7 +93,7 @@ test('the sidebar row unfolds to the waiting questions, stays unfolded, and each
   await userEvent.click(await screen.findByRole('button', { name: 'Show the questions waiting for you' }))
   await userEvent.click(await screen.findByRole('link', { name: 'Who has the key?' }))
   const item = (await items()).find((i) => i.textContent!.includes('Who has the key?'))!
-  expect(await within(item).findByRole('button', { name: 'Answer' })).toBeInTheDocument()
+  expect(await within(item).findByRole('button', { name: 'Reply' })).toBeInTheDocument()
   expect(within(await row()).queryByRole('link', { name: 'Which supplier?' })).toBeNull()
 
   await waitFor(async () => expect(JSON.stringify(await w.ravi.get('/api/user_settings/__navigation'))).toContain('"questionsOpen":true'))
@@ -104,7 +104,7 @@ test('the sidebar row unfolds to the waiting questions, stays unfolded, and each
 
 test('notes are found by their words, and decisions by reach', async ({ admin, createUser }) => {
   const w = await conversationWorld(admin, createUser)
-  await say(w.asha, w.racks, 'Call before noon', { kind: 'Note', only_me: true })
+  await say(w.asha, w.racks, 'Call before noon', { kind: 'Note' })
   await say(w.asha, w.lakeside, 'Repair form: https://example.com/form', { kind: 'Note' })
   await say(w.ravi, w.racks, 'We buy from the second one', { kind: 'Decision' })
   await say(w.ravi, w.lakeside, 'Closed on Sundays', { kind: 'Decision' })
@@ -114,7 +114,7 @@ test('notes are found by their words, and decisions by reach', async ({ admin, c
   expect(await screen.findByText('Nothing Here')).toBeInTheDocument()
   await userEvent.click(await screen.findByRole('tab', { name: 'My Notes 2' }))
   for (const item of await items()) expect(within(item).getByText(fmtDay(new Date()))).toBeInTheDocument()
-  expect((await items()).map((i) => [i.textContent!.includes('Only you'), i.textContent!.includes('Everyone who can open it')])).toEqual([[false, true], [true, false]])
+  expect(screen.getAllByRole('columnheader').map((head) => head.textContent)).toEqual(['Note', 'About', 'Written'])
   await userEvent.type(screen.getByRole('searchbox', { name: 'Search' }), 'repair')
   await waitFor(async () => expect(await items()).toHaveLength(1))
   expect(screen.getByRole('link', { name: 'https://example.com/form' })).toHaveAttribute('href', 'https://example.com/form')
@@ -147,10 +147,32 @@ test('a link copied here opens the record, not this page', async ({ admin, creat
   expect(await screen.findByRole('tab', { name: 'Activity' })).toHaveAttribute('aria-selected', 'true')
 })
 
+test('an answer begun here is on its record, and one begun there is here (#1777)', async ({ admin, createUser }) => {
+  sessionStorage.clear()
+  onTestFinished(() => sessionStorage.clear())
+  const w = await conversationWorld(admin, createUser)
+  await admin.post('/api/save_row', { table: 'Metadata Override', row: { table_name: ORDER, property: 'enable_discussion', value: 'true' } })
+  await ask(w.asha, w.racks, w.ravi, 'Which supplier?')
+  const words = () => screen.findByRole('textbox', { name: 'Your Reply' })
+  renderApp(QUESTIONS_AND_NOTES_PATH, w.ravi)
+  await userEvent.click(await screen.findByRole('button', { name: 'Open this question' }))
+  await userEvent.click(await screen.findByRole('button', { name: 'Reply' }))
+  await userEvent.type(await words(), 'The second')
+  cleanup()
+  renderApp(rowHref(w.racks.table, w.racks.row_id), w.ravi)
+  await userEvent.click(await screen.findByRole('tab', { name: 'Activity' }))
+  expect(await words()).toHaveValue('The second')
+  await userEvent.type(await words(), ' one')
+  cleanup()
+  renderApp(QUESTIONS_AND_NOTES_PATH, w.ravi)
+  await userEvent.click(await screen.findByRole('button', { name: 'Open this question' }))
+  expect(await words()).toHaveValue('The second one')
+})
+
 test('a list that could not be read is asked for again, and a long one shows more', async ({ admin, createUser }) => {
   const w = await conversationWorld(admin, createUser)
   const kept = Array.from({ length: 52 }, (_, n) => `Note ${n + 1}`)
-  for (const words of kept) await say(w.asha, w.racks, words, { kind: 'Note', only_me: true })
+  for (const words of kept) await say(w.asha, w.racks, words, { kind: 'Note' })
   const real = globalThis.fetch
   let down = true
   const wire = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => (down && String(input).includes('/api/questions_and_notes?')

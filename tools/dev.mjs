@@ -558,7 +558,7 @@ function workspaceMatches(pattern, folder) {
 }
 
 /**
- * A client's repository is one install (#1625, ADR 0030 §3): a root
+ * A client's repository is one install (#1625, ADR 0037 §3): a root
  * package.json whose workspaces are its packages, and one lockfile beside it.
  * Anything else is refused, saying what to change: the layout before, a
  * lockfile in each package, is not read.
@@ -1011,7 +1011,7 @@ export async function main(argv) {
   await prepareInstance(instance, env, command.environment)
 
   step('Starting the API and the web app')
-  runTool('pnpm', ['--filter', 'web', 'build:modules'], { cwd: root, env }) // ADR 0030 §4: the modules packages' pages import (the dev-tooling stream wires --watch)
+  runTool('pnpm', ['--filter', 'web', 'build:modules'], { cwd: root, env }) // ADR 0037 §4: the modules packages' pages import (the dev-tooling stream wires --watch)
   const server = join(root, 'apps/server')
   const web = join(root, 'apps/web')
   const children = [

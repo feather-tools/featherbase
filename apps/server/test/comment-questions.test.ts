@@ -7,7 +7,7 @@ import { expectRefused, grantRole, patchDoc } from './fixtures'
 import { sql } from '../src/db'
 import { onEvent } from '../src/realtime'
 import { invalidateSources } from '../src/sources/registry'
-import { answer, ask, close, collected, conversationWorld, follow, loseAccess, one, passOn, say, seen, toldOf, waiting } from './conversation-world'
+import { answer, ask, close, closeUnanswered, collected, conversationWorld, follow, loseAccess, one, passOn, say, seen, toldOf, waiting, yesterday } from './conversation-world'
 import type { TestClient } from 'feather-testing-postgres'
 
 // #1654: what holds a question together when a comment is written or edited directly, not through a screen.
@@ -23,10 +23,8 @@ describe('a comment written directly', () => {
     await expectRefused(say(w.asha, w.racks, 'Who?', { kind: 'Question' }), 417, 'who the question is for')
     await expectRefused(ask(w.asha, w.racks, w.asha, 'Me?'), 417, 'someone else')
     await expectRefused(say(w.asha, w.racks, 'x', { asked_of: w.ravi.user }), 417, 'Only a question')
-    await expectRefused(say(w.asha, w.racks, 'x', { only_me: true }), 417, 'Only a note')
-    await expectRefused(say(w.asha, w.racks, 'x', { reply_as: 'Answer' }), 417)
-    await expectRefused(say(w.asha, w.racks, 'x', { reply_to: plain, only_me: true }), 417, 'Only a note')
-    await expectRefused(say(w.asha, w.racks, 'x', { reply_to: plain, reply_as: 'Answer' }), 417, 'Only a question can be answered')
+    await expectRefused(say(w.asha, w.racks, 'x', { reply_as: 'Ask Again' }), 417)
+    await expectRefused(say(w.asha, w.racks, 'x', { reply_to: plain, reply_as: 'Ask Again' }), 417, 'Only a question can be asked again')
     await expectRefused(say(w.asha, w.racks, 'x', { reply_to: plain, kind: 'Note' }), 417, 'plain comment')
     await expectRefused(say(w.asha, w.lakeside, 'x', { reply_to: plain }), 417, 'not on this record')
     expect(await seen(w.asha, w.racks)).toHaveLength(1)
@@ -45,6 +43,13 @@ describe('a comment written directly', () => {
     const { people } = await admin.get<{ people: { row_id: string }[] }>(`/api/conversation/${encodeURIComponent(w.racks.table)}/${w.racks.row_id}/people?q=`)
     expect(people.map((p) => p.row_id).sort()).toEqual([w.asha.user, w.ravi.user, w.dev.user].sort())
   })
+
+  test('whom a question may be put to says whether the asker may open them (#1827)', async ({ admin, createUser }) => {
+    const w = await conversationWorld(admin, createUser)
+    const ravi = async (as: TestClient) => (await as.get<{ people: { can_open: boolean }[] }>(`/api/conversation/${encodeURIComponent(w.racks.table)}/${w.racks.row_id}/people?q=Ravi`)).people.map((p) => p.can_open)
+    expect(await ravi(admin)).toEqual([true])
+    expect(await ravi(w.asha)).toEqual([false])
+  })
 })
 
 describe('a question', () => {
@@ -55,7 +60,8 @@ describe('a question', () => {
     await expectRefused(close(w.asha, question), 409, 'no answer yet')
     await expectRefused(again(w.asha), 409)
     await answer(w.dev, w.racks, question, 'The first')
-    await expectRefused(answer(w.ravi, w.racks, question, 'The second'), 409, 'already answered')
+    await say(w.ravi, w.racks, 'I agree', { reply_to: question })
+    expect((await seen(w.asha, w.racks)).filter((c) => c.reply_to).map((c) => [c.content, c.reply_as])).toEqual([['The first', 'Answer'], ['I agree', null]])
     await expectRefused(passOn(w.ravi, question, w.dev), 409, 'already answered')
     await expectRefused(again(w.ravi), 403)
     await again(w.asha)
@@ -65,11 +71,37 @@ describe('a question', () => {
     await expectRefused(close(w.asha, question), 409, 'already closed')
   })
 
+  test('is closed unanswered only while it waits, and only by an asker who may still comment', async ({ admin, createUser }) => {
+    const w = await conversationWorld(admin, createUser)
+    const question = await ask(w.asha, w.racks, w.ravi, 'Which?')
+    await answer(w.ravi, w.racks, question, 'This')
+    await expectRefused(closeUnanswered(w.asha, question, 'Found it'), 409, 'has an answer now')
+    await close(w.asha, question)
+    expect((await one(w.asha, w.racks, 'Which?'))!.question!.no_longer_needed).toBeNull()
+    await expectRefused(closeUnanswered(w.asha, question), 409, 'already closed')
+    // without a reason; and Ravi, who can no longer open the record, is not told
+    const other = await ask(w.asha, w.racks, w.ravi, 'When?')
+    await loseAccess(w.ravi)
+    await closeUnanswered(w.asha, other)
+    expect((await one(w.asha, w.racks, 'When?'))!.question!.no_longer_needed).toEqual({ words: null })
+    expect((await toldOf(w.ravi)).filter((told) => told.includes('No answer is needed'))).toEqual([])
+    // whoever was still writing under it only adds to the talk, and passing it on says what happened
+    const gone = await ask(w.asha, w.racks, w.dev, 'Where?')
+    await closeUnanswered(w.asha, gone)
+    await say(w.dev, w.racks, 'Here', { reply_to: gone })
+    expect([(await one(w.dev, w.racks, 'Where?'))!.question!.state, (await one(w.dev, w.racks, 'Here'))!.reply_as]).toEqual(['Closed', null])
+    await expectRefused(passOn(w.dev, gone, w.meena), 409, 'was closed')
+    const third = await ask(w.asha, w.racks, w.dev, 'Who?')
+    await sql`delete from has_role where parent = ${w.asha.user!} and role = 'Conv Commenter'`
+    expect((await one(w.asha, w.racks, 'Who?'))!.may).not.toContain('close_unanswered')
+    await expectRefused(closeUnanswered(w.asha, third, 'Hm'), 403)
+  })
+
   test('offers each person only what they may do', async ({ admin, createUser }) => {
     const w = await conversationWorld(admin, createUser)
     const question = await ask(w.asha, w.racks, w.ravi, 'Which?')
     const may = async (who: TestClient) => (await one(who, w.racks, 'Which?'))!.may
-    expect([await may(w.asha), await may(w.ravi), await may(w.dev)]).toEqual([['reply', 'answer', 'edit'], ['reply', 'answer', 'pass_on'], ['reply', 'answer']])
+    expect([await may(w.asha), await may(w.ravi), await may(w.dev)]).toEqual([['reply', 'close_unanswered', 'edit'], ['reply', 'answer', 'pass_on'], ['reply', 'answer']])
     await answer(w.ravi, w.racks, question, 'This')
     expect([await may(w.asha), await may(w.ravi)]).toEqual([['reply', 'close', 'ask_again', 'edit'], ['reply']])
   })
@@ -112,13 +144,13 @@ test('only its writer changes what a comment is', async ({ admin, createUser }) 
   expect((await one(w.ravi, w.racks, 'We buy two'))!.kind).toBe('Decision')
 })
 
-test('a reply stays a plain comment, and a note kept to oneself stays a note', async ({ admin, createUser }) => {
+test('a reply stays a plain comment, and a note may become a decision', async ({ admin, createUser }) => {
   const w = await conversationWorld(admin, createUser)
   const reply = await say(w.asha, w.racks, 'From Monday', { reply_to: await say(w.asha, w.racks, 'We buy two') })
   await expectRefused(edit(w.asha, reply, { kind: 'Decision' }), 417)
-  const note = await say(w.asha, w.racks, 'Ask for a discount', { kind: 'Note', only_me: true })
-  await expectRefused(edit(w.asha, note, { kind: 'Decision' }), 417)
-  expect((await one(w.asha, w.racks, 'Ask for a discount'))!).toMatchObject({ kind: 'Note', only_me: true })
+  const note = await say(w.asha, w.racks, 'Ask for a discount', { kind: 'Note' })
+  await edit(w.asha, note, { kind: 'Decision' })
+  expect((await one(w.ravi, w.racks, 'Ask for a discount'))!.kind).toBe('Decision')
 })
 
 test('only a question is passed on or closed', async ({ admin, createUser }) => {
@@ -151,6 +183,15 @@ describe('being told', () => {
     await say(w.asha, w.racks, 'See this @ravi-1654')
     expect(await toldOf(w.ravi)).toEqual(['Asha Rao has a question for you', 'Asha Rao mentioned you in a comment'])
     expect(await toldOf(w.asha)).toEqual([])
+  })
+
+  test('a question needs a day that has not passed: today will do', async ({ admin, createUser }) => {
+    const w = await conversationWorld(admin, createUser)
+    const needed = (needed_by: string) => say(w.asha, w.racks, 'Which?', { kind: 'Question', asked_of: w.ravi.user, needed_by })
+    await expectRefused(needed(yesterday()), 417, 'That day has passed. Choose today or a later day.')
+    expect(await seen(w.asha, w.racks)).toEqual([])
+    await needed(new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date()))
+    expect(await seen(w.asha, w.racks)).toMatchObject([{ question: { overdue: false } }])
   })
 
   test('a reminder skips whoever can no longer open the record', async ({ admin, createUser }) => {

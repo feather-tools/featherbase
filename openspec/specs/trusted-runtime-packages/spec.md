@@ -1084,7 +1084,7 @@ Then that app's catalog entry shows Placement as taken over and names the instal
 
 An app SHALL be able to name any role, page or stored Table of the instance, not
 only its own, wherever a person's permissions then decide what happens. Only the
-walls that stop two apps breaking each other on install or upgrade remain (ADR 0030).
+walls that stop two apps breaking each other on install or upgrade remain (ADR 0037).
 
 #### Normative details for the whole requirement
 
@@ -1163,7 +1163,7 @@ the app's Tables, naming the Table and column that link, and SHALL remove nothin
 
 ### Requirement: An app's page shows a record's tags as the Admin does
 
-An app's page SHALL be able to show a record's tags with the platform's own component, and declare nothing to do it. The tags it shows and the changes made there SHALL be the same as in the Admin, for any app's Table. Its reads and changes name the version of every app the page was loaded with, so a page from before an upgrade is asked to reload.
+An app's page SHALL be able to show a record's tags with the platform's own component, and declare nothing to do it. The tags it shows and the changes made there SHALL be the same as in the Admin, for any app's Table. A change is offered only where the Table offers tags and the server would take it from this person. Its reads and changes name the version of every app the page was loaded with, so a page from before an upgrade is asked to reload.
 
 #### Scenario: A record's tags are the same on an app's page and in the Admin
 
@@ -1174,6 +1174,13 @@ Then the Admin's form for the Task shows the tag "cold"
 When the Task is tagged "fragile" in the Admin
 Then the app's page shows "cold" and "fragile"
 ```
+
+#### Scenario: Meena tags her visits as she goes through them
+
+Proven in a real browser, on the app's own page, by the tour `apps/web/tours/tags.tour.ts`.
+
+- **WHEN** Meena tags one visit "customer visit" and "urgent", is offered both on the next and picks "urgent", adds a new tag on a third, and goes back to the first and removes "urgent"
+- **THEN** the first visit has only "customer visit", and the second is still "urgent"
 
 ### Requirement: Remove an app that is switched off
 
@@ -1237,7 +1244,7 @@ And removing the Stores app is refused
 
 ### Requirement: A removal takes only what the app created
 
-A Table the app took over, and a role another app also uses, SHALL stay. So does every record of another app, even one that pointed at a removed row.
+A Table the app took over, and a role another app also uses, SHALL stay. So does every record of another app, even one that pointed at a removed row. Such a Table SHALL stay in the section of the sidebar that the app moved it into, and the preview says which.
 
 #### Scenario: A Table it took over is an ordinary Table again
 
@@ -1304,6 +1311,37 @@ When the user deletes the order, for good or not
 Then the delete is refused
 And the order is still there
 ```
+
+### Requirement: An app can ask whether email leaves the site
+
+Featherbase SHALL tell an app's reads, actions and jobs whether an email sent now leaves the site for a real inbox, so
+that no page of the app says a person was told by email when nobody was (#1829).
+
+#### Scenario: A site without a mail server
+
+- **WHEN** an app asks whether email leaves a site that has no mail server
+- **THEN** the answer is no
+
+#### Scenario: A site with a mail server
+
+- **WHEN** an app asks the same on a site with a mail server connected
+- **THEN** the answer is yes
+
+### Requirement: An app can ask whether one person is reached by email
+
+Featherbase SHALL tell an app's reads and actions whether an email sent now would reach one person: the site sends
+email, and the person is enabled and has an address. The answer SHALL be only yes or no, never the address or the
+reason (#1829).
+
+#### Scenario: A person who can be reached
+
+- **WHEN** an app asks about an enabled person with an address, on a site with a mail server
+- **THEN** the answer is yes
+
+#### Scenario: A person who cannot be reached
+
+- **WHEN** the person has no address, is disabled or is unknown, or the site has no mail server
+- **THEN** the answer is no, and the app is not told which
 
 ## Deferred
 

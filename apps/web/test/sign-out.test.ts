@@ -22,6 +22,19 @@ describe('signOut', () => {
     expect(await signOut()).toEqual({ ok: false })
   })
 
+  // #1777
+  test('forgets words not sent yet once the session ends, though the page continues as another account; not before', async () => {
+    const words = 'featherbase:unsent:["one","Order","A","new"]'
+    sessionStorage.setItem(words, '{}')
+    answer(503, { error: { type: 'ServiceUnavailableError', message: 'Try again' } })
+    await signOut()
+    expect(sessionStorage.getItem(words)).toBe('{}')
+    answer(200, { token: 'next-token', user: { row_id: 'psn_2', email: null, full_name: 'Made-up' } })
+    expect((await signOut()).ok).toBe(true)
+    expect(sessionStorage.getItem(words)).toBeNull()
+    clearSession()
+  })
+
   test('keeps unconfirmed visits when sign-out fails', async () => {
     const owner = 'history-incomplete-sign-out'
     setSession('still-valid-token', { row_id: owner, email: null, full_name: null })

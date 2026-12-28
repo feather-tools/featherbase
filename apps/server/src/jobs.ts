@@ -230,6 +230,15 @@ async function handBack(job: string, method: string): Promise<boolean> {
   return Boolean(back)
 }
 
+/** #1814: a schedule's next run, counted from when this one was due (or was handed back, if a server without its
+ *  handler did that), so a run that started late or took long does not move the schedule. Times already missed are skipped. */
+function nextRunAt(claimed: postgres.Row, everySeconds: number): Date {
+  const every = everySeconds * 1000
+  const due = new Date((claimed.handed_back_at ?? claimed.run_at ?? new Date()) as string | Date).getTime()
+  const missed = Math.max(0, Math.floor((Date.now() - due) / every))
+  return new Date(due + (missed + 1) * every)
+}
+
 async function runClaimed(claimed: postgres.Row): Promise<boolean> {
   const method = claimed.method as string
   const attempt = Number(claimed.attempts) + 1
@@ -316,7 +325,7 @@ async function runClaimed(claimed: postgres.Row): Promise<boolean> {
           const every = cadenceSeconds(administered.cadence)
           await enqueue(method, payload, {
             maxAttempts,
-            runAt: new Date(Date.now() + every * 1000),
+            runAt: nextRunAt(claimed, every),
             repeatEvery: every,
             trigger: 'schedule',
           })
@@ -326,7 +335,7 @@ async function runClaimed(claimed: postgres.Row): Promise<boolean> {
         if (every > 0)
           await enqueue(method, payload, {
             maxAttempts,
-            runAt: new Date(Date.now() + every * 1000),
+            runAt: nextRunAt(claimed, every),
             repeatEvery: every,
             trigger: 'schedule',
           })
@@ -359,7 +368,7 @@ async function runClaimed(claimed: postgres.Row): Promise<boolean> {
           const every = cadenceSeconds(administered.cadence)
           await enqueue(method, payload, {
             maxAttempts,
-            runAt: new Date(Date.now() + every * 1000),
+            runAt: nextRunAt(claimed, every),
             repeatEvery: every,
             trigger: 'schedule',
           })

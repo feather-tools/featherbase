@@ -343,7 +343,7 @@
 
     <section class="spec" id="chip" data-title="Chip">
       <h2 class="fb-section-title">Chip And Tag</h2>
-      <p class="fb-text fb-muted">A chip is a tinted pill with a meaning. A status is green when live, amber when not yet and grey when finished, with a dot. A category takes one of eight tints (blue, teal, violet, pink, orange, lime, cyan, yellow) and keeps it on every page. Red is kept for a data problem. A tag (<code>fb-tag</code>) is the neutral one, for a source, a reach or a level.</p>
+      <p class="fb-text fb-muted">A chip is a tinted pill with a meaning. A status is green when live, amber when not yet and grey when finished, with a dot. A category takes one of 24 tints (blue, teal, violet, pink, orange, lime, cyan, yellow, sky, indigo, purple, brown, and a deeper one of each, <code>deepblue</code> and so on) and keeps it on every page. Red is kept for a data problem. A tag (<code>fb-tag</code>) is the neutral one, for a source, a reach or a level.</p>
       <div class="spec-demo">
         <div class="fb-stack fb-stack--tight">
           <div class="fb-row">
@@ -361,6 +361,22 @@
             <span class="fb-chip fb-chip--lime">Outlet</span>
             <span class="fb-chip fb-chip--cyan">Online</span>
             <span class="fb-chip fb-chip--yellow">Seasonal</span>
+            <span class="fb-chip fb-chip--sky">Weekend</span>
+            <span class="fb-chip fb-chip--indigo">Bulk</span>
+            <span class="fb-chip fb-chip--purple">Gifting</span>
+            <span class="fb-chip fb-chip--brown">Uniform</span>
+            <span class="fb-chip fb-chip--deepblue">Clearance</span>
+            <span class="fb-chip fb-chip--deepteal">New season</span>
+            <span class="fb-chip fb-chip--deepviolet">Members</span>
+            <span class="fb-chip fb-chip--deeppink">Workwear</span>
+            <span class="fb-chip fb-chip--deeporange">Daily</span>
+            <span class="fb-chip fb-chip--deeplime">Made to order</span>
+            <span class="fb-chip fb-chip--deepcyan">Export</span>
+            <span class="fb-chip fb-chip--deepyellow">Travel</span>
+            <span class="fb-chip fb-chip--deepsky">Sports</span>
+            <span class="fb-chip fb-chip--deepindigo">Sleepwear</span>
+            <span class="fb-chip fb-chip--deeppurple">Accessories</span>
+            <span class="fb-chip fb-chip--deepbrown">Heritage</span>
           </div>
           <div class="fb-row">
             <span class="fb-chip fb-chip--compact fb-chip--green">Open</span>
@@ -464,6 +480,71 @@
           <div><span class="fb-person"><a class="fb-record-link" href="#" data-table="Person" data-row="TN-10001"><span class="fb-record-name">Arun Prakash</span> <span class="fb-record-detail">· TN-10001 · Store Manager at Lakeside</span></a></span></div>
           <div><span class="fb-person"><a class="fb-record-link fb-record-link--two-lines" href="#" data-table="Person" data-row="TN-10002"><span class="fb-record-name">Arun Prakash</span><span class="fb-record-detail">TN-10002 · Cashier at Hill Road</span></a><span class="fb-person-more">+1 code</span></span></div>
           <div><span class="fb-person"><span class="fb-record-link fb-record-link--two-lines fb-record-link--text" data-table="Person" data-row="TN-10001"><span class="fb-record-name">Arun Prakash</span><span class="fb-record-detail">TN-10001 · Store Manager at Lakeside</span></span></span></div>
+        </div>
+      </div>
+      <pre class="spec-code"></pre>
+    </section>
+
+    <section class="spec" id="comments-and-history" data-title="Comments And History">
+      <h2 class="fb-section-title">Comments And History</h2>
+      <p class="fb-text fb-muted">What happened to a record, by day. A day's heading folds and opens it. Each entry has its time beside it. A change is one row for each column: its name, then what it was and what it is, with a dash for nothing. When one person makes several changes one after another, only the first says who. A question has a coloured line down its left, a note a dotted line all round, a decision a frame and stronger words; a plain comment has nothing. A question says in small words where it stands, in amber when it waits for the person reading. The box to write in is one line until somebody writes. Then it looks like the comment it will be, its button says what it does, and a question says who is told and when.</p>
+      <div class="spec-demo fb-stack">
+        <div class="fb-write-line"><span>Write a comment</span><button class="fb-write-tab fb-write-tab--question" type="button"><span class="fb-icon fb-icon--circle-help" aria-hidden="true"></span>Question</button><button class="fb-write-tab fb-write-tab--note" type="button"><span class="fb-icon fb-icon--sticky-note" aria-hidden="true"></span>Note</button><button class="fb-write-tab fb-write-tab--decision" type="button"><span class="fb-icon fb-icon--gavel" aria-hidden="true"></span>Decision</button></div>
+        <div class="fb-write-box fb-write-box--question">
+          <div class="fb-write-tabs" role="group" aria-label="Kind"><button class="fb-write-tab fb-write-tab--comment" type="button" aria-pressed="false"><span class="fb-icon fb-icon--message-circle" aria-hidden="true"></span>Comment</button><button class="fb-write-tab fb-write-tab--question" type="button" aria-pressed="true"><span class="fb-icon fb-icon--circle-help" aria-hidden="true"></span>Question</button><button class="fb-write-tab fb-write-tab--note" type="button" aria-pressed="false"><span class="fb-icon fb-icon--sticky-note" aria-hidden="true"></span>Note</button><button class="fb-write-tab fb-write-tab--decision" type="button" aria-pressed="false"><span class="fb-icon fb-icon--gavel" aria-hidden="true"></span>Decision</button></div>
+          <div class="fb-write-body">
+            <textarea aria-label="What do you want to know?">Can the planners use the floor 1 printer today?</textarea>
+            <div class="fb-write-sentence">For <span class="fb-write-person"><a class="fb-record-link" href="#" data-table="Person" data-row="TN-10014"><span class="fb-record-name">Kavitha Ram</span></a> <button class="fb-text-button" type="button" aria-label="Choose Someone Else">×</button></span> needed by <input class="fb-input" type="date" value="2026-12-26" aria-label="Needed By (Optional)"> <span class="fb-small fb-muted">optional</span></div>
+            <p class="fb-small fb-muted">Kavitha is told now. If nobody has answered by 26-Dec, both of you get a reminder.</p>
+            <div class="fb-row" style="justify-content: flex-end"><span class="fb-small fb-muted">⌘ Enter to send</span><button class="fb-button fb-button--quiet" type="button">Cancel</button><button class="fb-button fb-button--primary" type="button">Ask Question</button></div>
+          </div>
+        </div>
+        <div class="fb-history">
+          <h3 class="fb-history-day"><span class="fb-icon fb-icon--chevron-down" aria-hidden="true"></span>Today, 24-Dec</h3>
+          <div class="fb-history-entry">
+            <time class="fb-history-time">8:43 am</time>
+            <dl class="fb-history-change">
+              <div class="fb-history-wide"><a class="fb-record-link" href="#" data-table="Person" data-row="TN-10001"><span class="fb-record-name">Arun Prakash</span></a></div>
+              <dt>Status</dt><dd>In Progress → <strong>Done</strong></dd>
+            </dl>
+          </div>
+          <div class="fb-history-entry">
+            <time class="fb-history-time">8:28 am</time>
+            <dl class="fb-history-change">
+              <dt>Status</dt><dd>Open → <strong>In Progress</strong></dd>
+              <dt>Needed By</dt><dd>— → <strong>26-Dec-2026</strong></dd>
+            </dl>
+          </div>
+          <div class="fb-history-entry">
+            <time class="fb-history-time">8:20 am</time>
+            <article class="fb-comment fb-comment--question">
+              <div class="fb-comment-head"><span class="fb-comment-kind"><span class="fb-icon fb-icon--circle-help" aria-hidden="true"></span>Question</span> <a class="fb-record-link" href="#" data-table="Person" data-row="TN-10001"><span class="fb-record-name">Arun Prakash</span> <span class="fb-record-detail">· TN-10001 · Store Manager at Lakeside</span></a> <span>for <a class="fb-record-link" href="#" data-table="Person" data-row="TN-10014"><span class="fb-record-name">Kavitha Ram</span></a></span> <span class="fb-small fb-caution">· Waiting for you, by 26-Dec</span></div>
+              <p class="fb-comment-words">Is the tray still under warranty?</p>
+              <button class="fb-text-button" type="button">Reply</button>
+            </article>
+          </div>
+          <div class="fb-history-entry">
+            <time class="fb-history-time">8:12 am</time>
+            <article class="fb-comment fb-comment--note">
+              <div class="fb-comment-head"><span class="fb-comment-kind"><span class="fb-icon fb-icon--sticky-note" aria-hidden="true"></span>Note</span> <a class="fb-record-link" href="#" data-table="Person" data-row="TN-10014"><span class="fb-record-name">Kavitha Ram</span> <span class="fb-record-detail">· TN-10014 · Planner at Head Office</span></a></div>
+              <p class="fb-comment-words">Service desk: quote the serial number on the back.</p>
+            </article>
+          </div>
+          <div class="fb-history-entry">
+            <time class="fb-history-time">8:05 am</time>
+            <article class="fb-comment fb-comment--decision">
+              <div class="fb-comment-head"><span class="fb-comment-kind"><span class="fb-icon fb-icon--gavel" aria-hidden="true"></span>Decision</span> <a class="fb-record-link" href="#" data-table="Person" data-row="TN-10001"><span class="fb-record-name">Arun Prakash</span> <span class="fb-record-detail">· TN-10001 · Store Manager at Lakeside</span></a></div>
+              <p class="fb-comment-words">We replace the roller, not the whole printer.</p>
+            </article>
+          </div>
+          <div class="fb-history-entry">
+            <time class="fb-history-time">8:01 am</time>
+            <article class="fb-comment">
+              <div class="fb-comment-head"><a class="fb-record-link" href="#" data-table="Person" data-row="TN-10014"><span class="fb-record-name">Kavitha Ram</span> <span class="fb-record-detail">· TN-10014 · Planner at Head Office</span></a></div>
+              <p class="fb-comment-words">The left tray still sticks.</p>
+            </article>
+          </div>
+          <h3 class="fb-history-day"><span class="fb-icon fb-icon--chevron-right" aria-hidden="true"></span>Yesterday, 23-Dec <span class="fb-small fb-subtle" style="font-weight: 400">2 changes, 1 comment</span></h3>
         </div>
       </div>
       <pre class="spec-code"></pre>

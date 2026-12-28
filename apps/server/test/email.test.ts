@@ -65,7 +65,7 @@ describe('EML-001: send test email', () => {
 })
 
 describe('EML-002: queued email delivery', () => {
-  test('transitions queued -> sent and delivers exactly one copy', async () => {
+  test('transitions queued -> stored and delivers exactly one copy', async () => {
     await setup()
     const name = await queueEmail({ to: 'q@x.com', subject: 'Queued Subject', body: 'hi' })
 
@@ -77,7 +77,7 @@ describe('EML-002: queued email delivery', () => {
     await drainDueJobs()
 
     const [after] = await sql`select send_status from email_queue where row_id = ${name}`
-    expect(after.send_status).toBe('sent')
+    expect(after.send_status).toBe('stored')
 
     const sink = await sql`select mail_to, subject from email_sink where subject = 'Queued Subject'`
     expect(sink).toHaveLength(1)
@@ -87,7 +87,7 @@ describe('EML-002: queued email delivery', () => {
   test('re-draining does not send a second copy (idempotent claim)', async () => {
     await setup()
     // Isolated form of the legacy test: deliver one queued email first, then
-    // re-drain — the claim already flipped the row to sent, so no second copy.
+    // re-drain — the claim already flipped the row to stored, so no second copy.
     await queueEmail({ to: 'q@x.com', subject: 'Queued Subject', body: 'hi' })
     await drainDueJobs()
     const before = (await sql`select count(*)::int as c from email_sink`)[0].c as number

@@ -17,7 +17,7 @@ import { WITHHELD_MESSAGE, assertNoSecret, holdsSecret, readyAppSetup, secretNam
 import { IDENTIFIER_SYSTEM_KEY } from './identifiers'
 import { saveDoc } from './document'
 import { logAccess, logActivity } from './audit'
-import { queueEmail } from './email'
+import { emailLeavesSite, queueEmail } from './email'
 import { recordUndeliveredNotice, systemManagerEmails } from './system-notice'
 import { runAsSystemActor } from './system-actor'
 import { callerDocuments, linkedTables } from './runtime-actions'
@@ -27,7 +27,7 @@ import { getMeta } from './meta'
 import { tableRelation } from './table-engine'
 import { getSystemSettings } from './settings'
 import { randomBytes } from 'node:crypto'
-import { publishUserEvent } from './realtime'
+import { publishTableEvent, publishUserEvent } from './realtime'
 import { send as sendToPerson } from './runtime-mail'
 import { NEW_LOAD_PAYLOAD, copyTarget, declaredCopy, loadMoves } from './read-only-copy'
 
@@ -84,7 +84,7 @@ export function validateAppJobs(app: string, manifest: {
   if (!jobs.length) return
   if (!manifest.server) throw new Error('Declared jobs require a server module')
   const datasets = new Set((manifest.datasets ?? []).map((d) => d.name))
-  // ADR 0030: a job may read every row of any stored Table, another app's included. One the app
+  // ADR 0037: a job may read every row of any stored Table, another app's included. One the app
   // declares is checked here; any other when the job reads it (storedTable below).
   const declared = new Map((manifest.tables ?? []).map((t) => [t.name, t]))
   const stored = (t: { system?: boolean; data_source?: string | null; kind?: string }) => !t.system && !t.data_source && (!t.kind || t.kind === 'table')
@@ -100,7 +100,7 @@ export function validateAppJobs(app: string, manifest: {
     if (job.documents) {
       const documents = job.documents
       if (!documents.tables.includes(documents.owner_table)) throw new Error('A document job must declare its owner Table')
-      // ADR 0030: any app's stored Tables; one the app does not declare is checked when the job runs.
+      // ADR 0037: any app's stored Tables; one the app does not declare is checked when the job runs.
       for (const name of documents.tables) {
         const table = declared.get(name)
         if (table && !stored(table)) throw new Error('A document job may name only stored Tables')
@@ -201,13 +201,14 @@ function runAppJob(app: string, job: JobDeclaration, handler: RuntimeJobHandler,
       return holdsSecret(ready.kept.values, line) ? WITHHELD_MESSAGE : line
     }
     let documentScopeOpen = true
+    const changedTables = new Set<string>()
     let pendingOwners: Promise<void> | undefined
     let documentFailure: unknown
     // #1428: every row of a Table the job declares, read-only; anything else refused and recorded.
     const allRowsOf = new Set(job.readsAllRows ?? [])
     const readableTable = async (table: unknown): Promise<string> => {
       if (typeof table !== 'string' || !allRowsOf.has(table)) await refuseAccess('the Table it asked to read', 'reads_all_rows')
-      // ADR 0030: any app's Table; a platform system Table, whose people are read only through read_people, never.
+      // ADR 0037: any app's Table; a platform system Table, whose people are read only through read_people, never.
       const meta = await getMeta(table as string)
       if (meta.system || meta.data_source || meta.kind !== 'table')
         await refuseAccess('the Table it asked to read', 'reads_all_rows', `The job ${actor} may read every row only of stored Tables, not ${meta.name}`)
@@ -235,7 +236,7 @@ function runAppJob(app: string, job: JobDeclaration, handler: RuntimeJobHandler,
           const user = String(owner.created_by)
           const [person] = await sql`select enabled, replaced_by from person where row_id = ${user} for update`
           if (!person?.enabled || person.replaced_by || !(await admittedToTable(user, meta.name))) return
-          const access = callerDocuments(app, [...declaration.tables], user)
+          const access = callerDocuments(app, [...declaration.tables], user, [], async (table) => { changedTables.add(table) })
           let ownerScopeOpen = true
           const documents = Object.freeze(Object.fromEntries(Object.entries(access.documents).map(([name, operation]) => [
             name, async (table: string, ...args: unknown[]) => {
@@ -294,6 +295,7 @@ function runAppJob(app: string, job: JobDeclaration, handler: RuntimeJobHandler,
         },
       }),
       email: Object.freeze({
+        leavesSite: emailLeavesSite(),
         systemManagers: (message: { subject: string; body: string }) => {
           // Read once, here, into the platform's own strings: what is checked
           // is what is sent, whatever the app does to its object meanwhile
@@ -326,8 +328,12 @@ function runAppJob(app: string, job: JobDeclaration, handler: RuntimeJobHandler,
       }
       // Keep the job open until every owner scope has closed: an unawaited
       // callback cannot commit a write after the job has already succeeded.
-      if (job.documents) await withTransaction(run)
-      else await run()
+      if (job.documents) {
+        await withTransaction(run)
+        // #1689: told once the whole job has committed, once for each Table however many owners it ran for. What its
+        // saves themselves cause, such as a mail to send, is written inside the transaction, so it can't be lost.
+        for (const table of changedTables) publishTableEvent(table)
+      } else await run()
     } catch (error) {
       if (refusedGrant) {
         // The owner transaction rolled back its writes, including the first
@@ -458,7 +464,7 @@ function snapshotNote(message: unknown): Readonly<Record<string, unknown>> {
   return Object.freeze(Object.fromEntries(NOTE_FIELDS.map((field) => [field, (message as Record<string, unknown>)[field]])))
 }
 
-/** The snapshot as the platform's own strings, or a refusal. ADR 0030: a link names a row of any Table;
+/** The snapshot as the platform's own strings, or a refusal. ADR 0037: a link names a row of any Table;
  *  whether the person may open it is their permissions' answer. */
 function validNote(note: Readonly<Record<string, unknown>>): Readonly<Note> {
   const { subject, body, email, path, ref_table, reference_name } = note

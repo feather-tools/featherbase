@@ -59,7 +59,7 @@ export function ActivityTimeline({ table, name, bare = false, latest }: {
   }, [activity.data])
 
   // #421: a changed value reads the way the rest of the Admin shows it.
-  const format = useChangeFormat(table, '∅')
+  const format = useChangeFormat(table, '—')
   const columnLabel = format.label
   const columnType = format.type
   const fmt = format.value

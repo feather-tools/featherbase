@@ -23,7 +23,7 @@ test('the packages an app may depend on are the UI kit, the SDK, the test kit an
   ])
 })
 
-test('the UI kit and the SDK ship types, the kit its one code file, and only the exports a package may use (ADR 0030 §4, #1675)', () => {
+test('the UI kit and the SDK ship types, the kit its one code file, and only the exports a package may use (ADR 0037 §4, #1675)', () => {
   const [kit, sdk] = APP_PACKAGES
   assert.deepEqual(kit.types.exports, {
     // Outside a page (a server bundle) the kit's name has code for its formatters only.
@@ -146,8 +146,8 @@ test('packing writes one tarball per package, the same bytes each time', { timeo
       const listed = execFileSync('tar', ['-tzf', path.join(first, tarball)], { encoding: 'utf8' }).split('\n').filter(Boolean)
       assert.ok(listed.includes('package/src/index.d.ts'), `${tarball}: its types`)
       assert.ok(listed.includes('package/node_modules/shared/src/index.d.ts'), `${tarball}: shared's types are carried inside`)
-      // ADR 0030 §4: a client repository holds no platform runtime code, only types (and the preset its build runs).
-      // ADR 0030 §4: a client repository holds no platform runtime code, only types, the preset its build
+      // ADR 0037 §4: a client repository holds no platform runtime code, only types (and the preset its build runs).
+      // ADR 0037 §4: a client repository holds no platform runtime code, only types, the preset its build
       // runs, and the kit's one pure file of formatters, for server bundles (#1675).
       assert.deepEqual(listed.filter((f) => !f.endsWith('.d.ts')).sort(), ['package/node_modules/shared/package.json', 'package/package.json', ...own].sort(), tarball)
     }

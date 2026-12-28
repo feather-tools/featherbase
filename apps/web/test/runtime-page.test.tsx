@@ -97,16 +97,16 @@ describe('what a page\'s script asks of fb', () => {
   test('an installed app\'s own action', async ({ admin }) => {
     await besideApps(admin)
     const { row_id, updated_at } = await fb().create('actionproof.work', { row_id: 'plan', title: 'Plan' })
-    await fb().run('actionproof/transform', { source: row_id, updatedAt: updated_at })
-    expect([...await fb().list('actionproof.destination')]).toMatchObject([{ title: 'Plan / destination' }])
+    const answered = await fb().run('actionproof/transform', { source: row_id, updatedAt: updated_at })
+    const [destination] = await fb().list('actionproof.destination')
+    expect(destination).toMatchObject({ title: 'Plan / destination' })
+    expect(answered).toEqual({ destination: destination!.row_id, source: 'plan', marker: 37 })
   })
 
-  // A known defect (#1785): the page guide tells an agent to write fb.read('tickets/queue', payload), and the server
-  // takes a read's payload only as { payload }, so every such read is refused. Only that refusal fails this test.
-  test.fails('an installed app\'s own read, as the page guide writes it', async ({ admin }) => {
+  test('an installed app\'s own read, as the page guide writes it: the app is given the payload and its answer comes back as it was', async ({ admin }) => {
     await besideApps(admin)
-    const refused = await fb().read('barproof/malformed', {}).then(() => null, (error: Error) => error.message)
-    expect(refused).not.toBe('Expected { payload }')
+    expect(await fb().read('barproof/malformed')).toEqual([{ value: 'N1' }])
+    expect(await fb().read('barproof/by_report', { report: 'Stock' })).toEqual([{ value: 'Stock', label: '{"report":"Stock"}' }])
   })
 
   test('a choice kept in the page\'s address, there again when it is opened from it', async ({ admin }) => {

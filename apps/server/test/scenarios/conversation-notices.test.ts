@@ -2,13 +2,13 @@
 import { describe, expect } from 'vitest'
 import { test } from '../pg-test'
 import { scenarioFor } from '../scenario'
+import { sql } from '../../src/db'
 import { drainJobs, enqueue } from '../../src/jobs'
-import { activity, answer, ask, conversationWorld, follow, loseAccess, one, say, toldOf } from '../conversation-world'
+import { activity, answer, ask, closeUnanswered, conversationWorld, follow, loseAccess, one, say, toldOf, yesterday } from '../conversation-world'
 
 const scenario = scenarioFor(test, 'notifications-email-and-webhooks')
 type World = Awaited<ReturnType<typeof conversationWorld>>
 
-const yesterday = () => new Date(Date.now() - 36 * 3_600_000).toISOString().slice(0, 10)
 const dailyWorkTwice = async () => { for (const _ of [1, 2]) { await enqueue('remind_questions', {}, { runAt: new Date(0) }); await drainJobs() } }
 const reminders = async (who: Parameters<typeof toldOf>[0]) => (await toldOf(who)).filter((s) => /not answered|still waits/.test(s))
 
@@ -22,6 +22,21 @@ describe('notifications-email-and-webhooks', () => {
     await step('Asha was told that Ravi answered her question', async () => expect(await toldOf(w.asha)).toEqual(['Ravi Nair answered your question']))
   })
 
+  scenario('Asha is answered on a record she muted', async ({ admin, createUser }, step) => {
+    let w!: World, question!: string
+    await step('Asha asked Ravi "Which supplier?" on the order "Racks", and then muted its conversation', async () => {
+      w = await conversationWorld(admin, createUser)
+      await sql`update person set username = 'asha-1654' where row_id = ${w.asha.user!}`
+      question = await ask(w.asha, w.racks, w.ravi, 'Which supplier?')
+      await follow(w.asha, w.racks, 'Muted')
+    })
+    await step('Dev comments "They arrived, @asha-1654" on "Racks" and Ravi answers the question', async () => {
+      await say(w.dev, w.racks, 'They arrived, @asha-1654'); await answer(w.ravi, w.racks, question, 'The second one')
+    })
+    await step("Asha is told that Ravi answered her question, and nothing about Dev's comment", async () =>
+      expect(await toldOf(w.asha)).toEqual(['Ravi Nair answered your question']))
+  })
+
   scenario('The day passes', async ({ admin, createUser }, step) => {
     let w!: World
     await step('Asha asked Ravi "Which supplier?" on the order "Racks", needed by yesterday, and nobody answered', async () => {
@@ -33,6 +48,22 @@ describe('notifications-email-and-webhooks', () => {
     await step('Asha and Ravi each have one reminder about it', async () => {
       expect(await reminders(w.asha)).toEqual(['Ravi Nair has not answered your question yet'])
       expect(await reminders(w.ravi)).toEqual(['Asha Rao still waits for your answer to a question'])
+    })
+  })
+
+  scenario('Asha closes her question to Ravi', async ({ admin, createUser }, step) => {
+    let w!: World, question!: string
+    await step(/^Asha asked Ravi/, async () => {
+      w = await conversationWorld(admin, createUser)
+      question = await ask(w.asha, w.racks, w.ravi, 'Which supplier?', { needed_by: yesterday() })
+      await follow(w.ravi, w.racks, 'Muted')
+    })
+    await step(/^Asha closes the question/, () => closeUnanswered(w.asha, question, 'Found it on the bill'))
+    await step('Ravi is told that no answer is needed, and why', async () =>
+      expect(await toldOf(w.ravi)).toEqual(['Asha Rao closed a question to you. No answer is needed: Found it on the bill', 'Asha Rao has a question for you']))
+    await step('the daily work of the system reminds nobody', async () => {
+      await dailyWorkTwice()
+      expect([...await reminders(w.asha), ...await reminders(w.ravi)]).toEqual([])
     })
   })
 

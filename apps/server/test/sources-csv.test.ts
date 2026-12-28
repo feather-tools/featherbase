@@ -1,7 +1,7 @@
 // M1: csv-folder sources — dbt seed files edited through the Admin. The
 // fixture folder mimics a dbt seeds/ directory; byte stability of untouched
 // records is the load-bearing property (reviewable git diffs).
-import { afterAll, beforeAll, beforeEach, describe, expect } from 'vitest'
+import { afterAll, beforeAll, beforeEach, describe, expect, vi } from 'vitest'
 import { chmodSync, mkdtempSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync, utimesSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
@@ -269,6 +269,32 @@ describe('M1: csv-folder source', () => {
     // Row 3 is row 2 now.
     expect(await admin.get(`/api/table/${enc}/2`)).toMatchObject({ store_code: 'CHN' })
     expect(await admin.get('/api/stars')).toEqual({ stars: [] })
+  })
+
+  test('a slow source holds back only its own stars (#1682)', async ({ admin }) => {
+    const [stores] = await makeCsvSource(admin)
+    await admin.post('/api/table_def', { name: 'Star Errand', id_pattern: 'prompt', title_column: 'title', columns: [{ column_name: 'title', column_type: 'Data' }] })
+    await admin.post('/api/save_row', { table: 'Star Errand', row: { row_id: 'E-1', title: 'Order the paint' } })
+    await admin.put('/api/stars', { table: 'Star Errand', row_id: 'E-1' })
+    await admin.put('/api/stars', { table: stores, row_id: '2' })
+    let answer!: () => void
+    const answered = new Promise<void>((resolve) => { answer = resolve })
+    const byItself = setTimeout(answer, 10_000) // so a failure is a failure, not a hang
+    const real = csvFolderDriver.getList.bind(csvFolderDriver)
+    const slow = vi.spyOn(csvFolderDriver, 'getList').mockImplementation(async (...args) => { await answered; return real(...args) })
+    try {
+      const errand = { table: 'Star Errand', row_id: 'E-1', title: 'Order the paint' }
+      expect(await admin.get('/api/stars')).toMatchObject({ stars: [errand], waiting_for: [stores] })
+      const all = admin.get('/api/stars?wait=all')
+      answer()
+      const whole = await all
+      expect(whole).toMatchObject({ stars: [{ table: stores, row_id: '2' }, errand] })
+      expect(whole).not.toHaveProperty('waiting_for')
+    } finally {
+      clearTimeout(byItself)
+      answer()
+      slow.mockRestore()
+    }
   })
 
   test('a stale delete conflicts instead of removing the shifted row', async ({ admin }) => {

@@ -1,11 +1,12 @@
 // UI-021: a Table's rows on a month calendar, the same in the Admin and on any app's page (#1663). It reads and
 // saves through the page's PlatformCalls (platform.ts), and asks the list read which rows this person may change on
 // their date column, with their own rights (table-views.ts).
-import { useState, type ReactNode } from 'react'
+import { useRef, useState, type ReactNode } from 'react'
 import { buttonClasses } from './Button'
 import { fmtMonthYear } from './format'
 import { Writes } from './LookOnly'
 import { RecordLink } from './RecordLink'
+import { CARRIED_CLASSES, useCarry } from './carry'
 import { cx } from './cx'
 import { usePlatform, usePlatformChange, usePlatformRead } from './platform'
 import { changeable, endColumnOf, readableColumnsOf, saveAsShown, tablePath, titleColumnOf, viewMetaPath, viewRowsPath, type ViewMeta, type ViewRow, type ViewRows } from './table-views'
@@ -42,7 +43,8 @@ export function Calendar({
   const changed = usePlatformChange()
   const meta = usePlatformRead<ViewMeta>(viewMetaPath(table))
   const [error, setError] = useState<string | null>(null)
-  const [dragging, setDragging] = useState<{ row: ViewRow; from: string } | null>(null)
+  const root = useRef<HTMLDivElement>(null)
+  const [dragging, carry] = useCarry<{ row: ViewRow; from: string }>(root, drop)
   // The month shown, as its first day; this month to begin with.
   const [view, setView] = useState(() => new Date(new Date().getFullYear(), new Date().getMonth(), 1))
 
@@ -91,18 +93,15 @@ export function Calendar({
     await changed(tablePath(table))
   }
 
-  function drop(e: React.PointerEvent) {
-    if (!dragging) return
-    const to = document.elementFromPoint(e.clientX, e.clientY)?.closest('[data-date]')?.getAttribute('data-date')
-    const event = dragging
-    setDragging(null)
+  function drop(event: { row: ViewRow; from: string }, onto: Element) {
+    const to = onto.closest('[data-date]')?.getAttribute('data-date')
     if (to) void move(event.row, event.from, to)
   }
 
   const shiftMonth = (delta: number) => setView(new Date(view.getFullYear(), view.getMonth() + delta, 1))
 
   return (
-    <div data-testid="calendar-view" onPointerUp={drop}>
+    <div ref={root} data-testid="calendar-view">
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-3">
           {title}
@@ -140,13 +139,10 @@ export function Calendar({
                       data-testid="cal-event"
                       data-event={id}
                       data-movable={String(mayMove)}
-                      onPointerDown={mayMove ? () => setDragging({ row, from: key }) : undefined}
-                      className={cx('truncate rounded bg-action-tint px-1 py-0.5 text-xs text-action', mayMove && 'cursor-grab', dragging?.row.row_id === row.row_id && 'opacity-50')}
+                      {...(mayMove && carry({ row, from: key }))}
+                      className={cx('truncate rounded bg-action-tint px-1 py-0.5 text-xs text-action', mayMove && CARRIED_CLASSES, dragging?.row.row_id === row.row_id && 'opacity-50')}
                     >
-                      {/* A press on the name opens the record; it does not pick the event up. */}
-                      <span onPointerDown={(e) => e.stopPropagation()}>
-                        <RecordLink table={table} rowId={id} name={String(row[titleColumn] ?? id)} onNavigate={onOpen} className="hover:underline" />
-                      </span>
+                      <RecordLink table={table} rowId={id} name={String(row[titleColumn] ?? id)} onNavigate={onOpen} className="hover:underline" />
                     </div>
                   )
                 })}

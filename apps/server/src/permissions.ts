@@ -112,7 +112,7 @@ export const OPEN_ROLES: readonly string[] = ['All', 'Guest']
 // PERM-002/003/009: role-based Table permissions from Permission rows.
 // Administrator (and System Manager holders) bypass all checks so a fresh
 // Table with no Permission rows is still manageable.
-type PermAction =
+export type PermAction =
   | 'read'
   | 'write'
   | 'create'
@@ -268,7 +268,7 @@ export async function assertPermission(
  *
  * `admin` is THE rule for "can use Admin": whoami's capability, the sign-in
  * landing and "Open Admin" all read it. It needs a Table grant of the
- * principal's own or a shared row, on any Table. ADR 0030 took down #659's
+ * principal's own or a shared row, on any Table. ADR 0037 took down #659's
  * exception for the Tables of apps with pages of their own: an app's
  * Tables are Tables like any other, and the person's roles decide.
  */
@@ -300,7 +300,7 @@ export async function tableAccessFor(
   return {
     readable: names((r) => r.can_read),
     // Through a role of the principal's own, never only through All: an app open to everyone is no one's
-    // in particular. The sign-in landing (#659, kept by ADR 0030) reads these two.
+    // in particular. The sign-in landing (#659, kept by ADR 0037) reads these two.
     readableByOwnRole: names((r) => r.can_read && r.role !== 'All'),
     ownReach: active.filter((r) => r.role !== 'All').map((r) => ({
       table: String(r.ref_table), grantApp: r.owner_app == null ? null : String(r.owner_app), tableApp: r.table_app == null ? null : String(r.table_app) })),
@@ -352,6 +352,7 @@ export interface TableScope {
 
 interface ScopedTable {
   name: string
+  label?: string | null
   columns: { column_name: string; column_type: string; reference_table?: string | null; reference_base?: string }[]
   scope_on?: string[] | null
   scope_required?: boolean | null
@@ -394,34 +395,34 @@ export function requiresScope(meta: ScopedTable): boolean {
   return Boolean(meta.scope_on?.length && meta.scope_required)
 }
 
-// Throws when a row (or its reference values) falls outside the user's
-// permitted values.
+/** #1740: said alike whatever keeps a row from someone: it never says which value, nor whether the row is there. */
+export const outOfReach = (meta: { name: string; label?: string | null }): AppError =>
+  new AppError('PermissionError', `This ${meta.label?.trim() || meta.name} is outside what you may work with.`)
+
+/** Throws when a row (or its reference values) falls outside the user's permitted values. A row as they are saving it
+ *  (`given`) is refused naming the value they gave; a stored one never says what it holds. */
 export function checkUserPermissions(
   user: string,
   meta: ScopedTable,
   row: Record<string, unknown>,
   map: Map<string, Set<string>>,
+  as: 'stored' | 'given' = 'stored',
 ) {
+  const refused = (message: string) => as === 'given' ? new AppError('PermissionError', message) : outOfReach(meta)
   const scope = tableScope(meta, map)
   if (!scope) return
   if (scope.none)
     throw new AppError('PermissionError', `${meta.name} rows are open only to people whose Data Scope names a ${[...new Set(scope.missing)].join(' and a ')}`)
   if (scope.own && row.row_id != null && !scope.own.has(String(row.row_id)))
-    throw new AppError(
-      'PermissionError',
-      `${meta.name} ${String(row.row_id)} is outside your permitted values`,
-    )
+    throw refused(`${meta.name} ${String(row.row_id)} is outside your permitted values`)
   for (const ref of scope.refs) {
     const value = Object.hasOwn(row, ref.column) ? row[ref.column] : undefined
     if (value == null || value === '') {
       if (ref.unsetPasses) continue
-      throw new AppError('PermissionError', `A ${meta.name} row must name a ${ref.table} within your permitted values`)
+      throw refused(`A ${meta.name} row must name a ${ref.table} within your permitted values`)
     }
     if (!ref.allowed.has(String(value)))
-      throw new AppError(
-        'PermissionError',
-        `${ref.table} ${String(value)} is outside your permitted values`,
-      )
+      throw refused(`${ref.table} ${String(value)} is outside your permitted values`)
   }
 }
 

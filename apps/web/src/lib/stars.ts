@@ -1,4 +1,4 @@
-import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { skipToken, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
 import { useToast } from '@featherbase/ui-kit'
 import { api, ApiError } from './api'
 
@@ -17,6 +17,27 @@ export interface Star {
 type Ref = Pick<Star, 'table' | 'row_id'>
 
 const KEY = ['stars']
+// #1682: the Tables whose outside data source has not answered yet, while the other stars show.
+const WAITING = ['stars-waiting']
+interface Answer { stars: Star[]; waiting_for?: string[] }
+// Counts the reads and the changes, so a slow source's answer never lands on a newer list.
+let turn = 0
+
+async function readStars(client: QueryClient): Promise<Star[]> {
+  const mine = ++turn
+  const first = await api.get<Answer>('/api/stars')
+  if (!first.waiting_for) { client.setQueryData(WAITING, []); return first.stars }
+  const whole = api.get<Answer>('/api/stars?wait=all').then((r) => r.stars)
+  // A list already on the page stays there until the whole of the new one is in, so no star seems lost.
+  if (client.getQueryData(KEY)) return whole.catch(() => first.stars)
+  client.setQueryData(WAITING, first.waiting_for)
+  void whole.catch(() => null).then((stars) => {
+    if (mine !== turn) return
+    if (stars) client.setQueryData(KEY, stars)
+    client.setQueryData(WAITING, [])
+  })
+  return first.stars
+}
 export const starKey = (s: Ref) => JSON.stringify([s.table, s.row_id])
 const same = (a: Ref) => (b: Ref) => a.table === b.table && a.row_id === b.row_id
 
@@ -24,16 +45,21 @@ export function useStars(enabled = true) {
   return useQuery({
     queryKey: KEY,
     enabled,
-    queryFn: () => api.get<{ stars: Star[] }>('/api/stars').then((r) => r.stars),
+    queryFn: ({ client }) => readStars(client),
     // Every row's star reads this: a page of rows asks once. Changes ask again (below, and SidebarStarred).
     staleTime: 30_000,
   })
 }
 
-export function useTableStars(table: string, enabled = true): { ready: boolean; ids: string[]; has: (rowId: string) => boolean } {
-  const { data } = useStars(enabled)
+/** The Tables whose stars are still being read. */
+export const useWaitingStars = (): string[] => useQuery<string[]>({ queryKey: WAITING, queryFn: skipToken }).data ?? []
+
+/** `retry` is there only when the stars could not be read: it asks for them again. */
+export function useTableStars(table: string, enabled = true): { ready: boolean; retry?: () => void; ids: string[]; has: (rowId: string) => boolean } {
+  const { data, isError, refetch } = useStars(enabled)
+  const waiting = useWaitingStars()
   const ids = (data ?? []).filter((s) => s.table === table).map((s) => s.row_id)
-  return { ready: data !== undefined, ids, has: (rowId) => ids.includes(rowId) }
+  return { ready: data !== undefined && !waiting.includes(table), ...(!data && isError ? { retry: () => void refetch() } : {}), ids, has: (rowId) => ids.includes(rowId) }
 }
 
 /** `list` with `ref` put just above `above`, or at the bottom. */
@@ -58,6 +84,7 @@ export function useStarChange() {
 
   async function change(next: (list: Star[]) => Star[], save: () => Promise<unknown>) {
     onTheWay++
+    turn++
     try {
       await queryClient.cancelQueries({ queryKey: KEY })
       const before = queryClient.getQueryData<Star[]>(KEY)

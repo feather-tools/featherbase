@@ -92,7 +92,7 @@ describe('Tickets: assigning a ticket emails the person assigned (#1001)', () =>
     await loadJobs()
     await sql`update background_job set run_at = now() where job_status = 'queued' and run_at > now() and run_at <= clock_timestamp()`
     await drainJobs()
-    expect((await mailFor(ticket))[0].send_status).toBe('sent')
+    expect((await mailFor(ticket))[0].send_status).toBe('stored')
     expect(await sql`select mail_to from email_sink where subject = 'Ticket assigned to you: Plant address is wrong'`)
       .toEqual([{ mail_to: 'worker@tickets.example.test' }])
   })

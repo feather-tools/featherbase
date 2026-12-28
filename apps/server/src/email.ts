@@ -105,6 +105,9 @@ export function mailTransport(): 'smtp' | 'email_sink' {
   }
 }
 
+/** #1829: whether an email sent now leaves this site for a real inbox. False: it is only stored in the Email Sink. */
+export const emailLeavesSite = (): boolean => mailTransport() === 'smtp'
+
 // Read per send, not at import, so a changed environment needs no restart of
 // this module (and the tests can switch transports). Blank means unset.
 export function readSmtpConfig(env: Record<string, string | undefined> = processEnvironment()): SmtpConfig | null {
@@ -352,7 +355,7 @@ export async function sendTestEmail(to: string): Promise<void> {
 }
 
 // EML-002: queue an email; a background job delivers it and flips the row
-// queued -> sent (or error). Returns the Email Queue name.
+// queued -> sent (or error; or stored, on a site with no mail server, #1829). Returns the Email Queue name.
 export async function queueEmail(msg: MailMessage): Promise<string> {
   const from = msg.from ?? (await defaultSender())
   const name = id()
@@ -389,10 +392,11 @@ export async function queueEmail(msg: MailMessage): Promise<string> {
 registerJob('send_email', async (payload, ctx) => {
   const queueName = String(payload.queue ?? '')
   // Claim the row: only deliver if not yet sent (idempotent under retries).
+  // #1829: with no mail server the email is only stored, and is never sent later.
   // An `error` row is claimable too: a failed send fails its job at once
   // (below), so the only run that finds one is a person's retry (#334).
   const [row] = await sql`
-    update email_queue set send_status = 'sent', updated_at = now()
+    update email_queue set send_status = ${emailLeavesSite() ? 'sent' : 'stored'}, updated_at = now()
     where row_id = ${queueName} and send_status in ('queued', 'error')
     returning *`
   if (!row) return // already delivered or missing — no double-send

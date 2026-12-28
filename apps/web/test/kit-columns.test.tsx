@@ -157,7 +157,7 @@ test("an attachment is uploaded with the person's own rights, privately, for the
   const file = new File(['png'], 'gate.png', { type: 'image/png' })
   fireEvent.change(picker, { target: { files: [file] } })
   await waitFor(() => expect(changed).toHaveBeenLastCalledWith('/private/files/0123456789abcdef_gate.png'))
-  expect(uploads).toEqual([{ file, table: 'visits.visit', row: 'VIS-1', private: true }])
+  expect(uploads).toEqual([{ file, table: 'visits.visit', row: 'VIS-1', column: 'photo', private: true }])
   expect(await screen.findByRole('link', { name: 'gate.png' })).toHaveAttribute('href', '/private/files/0123456789abcdef_gate.png')
 })
 

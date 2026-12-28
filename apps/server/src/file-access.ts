@@ -1,19 +1,10 @@
-import { sql } from './db'
 import { getDoc } from './document'
-import { orWhenRefused } from './errors'
-import { getMeta } from './meta'
+import { AppError, orWhenRefused } from './errors'
+import { maySeeFile, recordOf } from './file-columns'
 import { assertPermission } from './permissions'
-import { tableRelation } from './table-engine'
+import { refusalSubject } from './refusals'
 
-export interface FilePlace { row_id?: unknown; ref_table?: unknown; ref_name?: unknown; created_by?: unknown }
-
-/** #1735: a sub-table row has no standing of its own, so what is on one is on the record the row is on. */
-async function recordOf(table: string, row: string): Promise<{ table: string; row: string }> {
-  const meta = await getMeta(table)
-  if (meta.kind !== 'sub_table') return { table, row }
-  const [line] = await sql`select parenttype, parent from ${sql(await tableRelation(table))} where ${sql(meta.row_key)} = ${row}`
-  return line?.parenttype && line.parent ? { table: String(line.parenttype), row: String(line.parent) } : { table, row }
-}
+export interface FilePlace { row_id?: unknown; ref_table?: unknown; ref_name?: unknown; ref_column?: unknown; file_url?: unknown; created_by?: unknown }
 
 /** The record a file is on, or nothing while it is on none. */
 export async function recordOfFile(file: FilePlace) {
@@ -21,7 +12,8 @@ export async function recordOfFile(file: FilePlace) {
 }
 
 /**
- * Whether this person may open a private file; refused if not. One on a record opens as the record does. One on none
+ * Whether this person may open a private file; refused if not. One on a record opens as the record does, and
+ * (#1751) only to someone who may read the column it was put in. One on none
  * opens for whoever may read the File row, and (#1735) for the person who uploaded it for a Table, while they may still
  * read that Table: the form they chose it on shows it before the save puts it on the record. Answers which, because a
  * link that works on its own would outlive an uploader's access.
@@ -30,6 +22,8 @@ export async function assertMayOpenFile(file: FilePlace, user: string): Promise<
   const record = await recordOfFile(file)
   if (record) {
     await getDoc(record.table, record.row, user)
+    if (!(await maySeeFile({ ...file }, user)))
+      throw new AppError('PermissionError', `${refusalSubject(user)} have read permission on the column this file is in.`)
     return 'access'
   }
   const byFileAccess = () => getDoc('File', String(file.row_id), user).then(() => 'access' as const)

@@ -27,7 +27,7 @@ test("each app shows its icon and what it is for; the current one is ticked; Fea
   const { menu } = await openSwitcher(screen, WAIT)
   const tickets = menu.querySelector<HTMLElement>('[data-app="tickets"]')!
   expect(tickets).toHaveTextContent('Ask for help or a change, and follow it to done')
-  expect(tickets.querySelector('svg')).not.toBeNull()
+  expect(tickets.querySelector('svg')).toHaveClass('lucide-ticket') // #1775
   expect(tickets).toHaveAttribute('aria-checked', 'false')
   // The Admin is last, in a group of its own set apart by space (#1348: never a line), and is the one ticked here.
   expect(rows(menu).at(-1)?.dataset.title).toBe('Featherbase')

@@ -138,7 +138,7 @@ export function AttachControl({ table, row, column, value, onChange, inputProps 
     setBusy(true)
     setUploadError(null)
     try {
-      const body = await calls.upload<{ file_url: string }>({ file, table, row, private: isPrivate })
+      const body = await calls.upload<{ file_url: string }>({ file, table, row, column: column.column_name, private: isPrivate })
       onChange(body.file_url)
     } catch (err) {
       setUploadError(err instanceof Error ? err.message : 'Upload failed')

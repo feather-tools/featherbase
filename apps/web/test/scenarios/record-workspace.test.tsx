@@ -4,6 +4,7 @@
 // against the real in-process server. The Plant row for Tenkasi (9154) is the
 // running example.
 import { cleanup, configure, screen, waitFor, within } from '@testing-library/react'
+import { addTag } from '../tag-line'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, vi } from 'vitest'
 import { rowHref, tableHref } from 'shared'
@@ -85,9 +86,7 @@ const area = (name: string) => userEvent.click(screen.getByRole('tab', { name })
 
 async function tagPlant(as: Client) {
   await openRow(as)
-  await area('Activity')
-  await userEvent.type(await screen.findByTestId('tag-input'), 'priority')
-  await onScreen().clickButton('Add')
+  await addTag(await screen.findByTestId('tags-panel'), 'priority')
   await onScreen().within(byTestId('tag-chip'), (el) => el.assertText('priority'))
   expect(screen.getByRole('button', { name: 'Remove priority' })).toBeVisible()
 }
@@ -194,7 +193,7 @@ describe('record-workspace', () => {
       for (const id of ['assign-to', 'attach-file', 'attachment-delete']) expect(screen.queryByTestId(id)).not.toBeInTheDocument()
       await onScreen().clickButton('Activity')
       await screen.findByTestId('activity-timeline')
-      expect(screen.queryByTestId('comment-input')).not.toBeInTheDocument()
+      expect(screen.queryByRole('region', { name: 'Write' })).not.toBeInTheDocument()
     })
     await step('the reader can still label Tenkasi with a tag', () => tagPlant(reader))
     await step('selecting Tenkasi offers no unavailable bulk mutations', async () => {
@@ -208,7 +207,10 @@ describe('record-workspace', () => {
 
   scenario('Existing collaboration remains readable when disabled', async ({ admin }, step) => {
     await step('Tenkasi has an assignment, a tag, a file and a discussion', () => collaborate(admin))
-    await step('the user opens Tenkasi with collaboration disabled', () => openRow(admin))
+    await step('the user opens Tenkasi with collaboration disabled', async () => {
+      await admin.post('/api/save_row', { table: 'Metadata Override', row: { table_name: 'Plant', property: 'enable_tags', value: 'false' } })
+      await openRow(admin)
+    })
     await step('the existing collaboration is readable without collaboration mutation controls', async () => {
       await onScreen().clickButton('Activity')
       const me = await admin.get<{ full_name: string }>(`/api/table/Person/${encodeURIComponent(admin.user!)}`)
@@ -219,7 +221,7 @@ describe('record-workspace', () => {
         expect(screen.queryByTestId(id)).not.toBeInTheDocument()
       await onScreen().clickButton('Activity')
       await onScreen().within(byTestId('activity-timeline'), (el) => el.assertText('Supplier called'))
-      expect(screen.queryByTestId('comment-input')).not.toBeInTheDocument()
+      expect(screen.queryByRole('region', { name: 'Write' })).not.toBeInTheDocument()
     })
     await step('the user can still consult its audit history', async () => {
       await onScreen().clickButton('Activity')
@@ -228,17 +230,14 @@ describe('record-workspace', () => {
   })
 
   scenario('Only explicitly enabled collaboration can be added', async ({ admin }, step) => {
-    await step('the Plant Table explicitly enables tags alone', async () => {
-      await plant(admin)
-      await admin.post('/api/save_row', { table: 'Metadata Override', row: { table_name: 'Plant', property: 'enable_tags', value: 'true' } })
-    })
+    await step('a Plant Table with nothing switched on or off', () => plant(admin))
     await step('the user labels Tenkasi with a tag', () => tagPlant(admin))
     await step('the tag is saved and the other empty collaboration features stay absent', async () => {
       expect(await admin.get('/api/tags/Plant/9154')).toEqual({ tags: ['priority'] })
       for (const id of ['assignments-panel', 'attachments-panel']) expect(screen.queryByTestId(id)).not.toBeInTheDocument()
       await onScreen().clickButton('Activity')
       await screen.findByTestId('activity-timeline')
-      expect(screen.queryByTestId('comment-input')).not.toBeInTheDocument()
+      expect(screen.queryByRole('region', { name: 'Write' })).not.toBeInTheDocument()
     })
   })
 

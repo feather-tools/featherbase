@@ -6,10 +6,11 @@ import { Conversation, type ConversationComment, type ConversationPeople, type C
 
 /**
  * **The comments and history of one record (#1654)**, the same panel in the Admin and on an app's page: comments,
- * questions, notes and decisions with the record's own changes between them, in the order they happened, and the box
- * to write the next.
+ * questions, notes and decisions with the record's own changes between them, day by day (#1793), and the box to write
+ * the next at the same end as the newest.
  *
- * - It fetches nothing: the page gives the comments, the changes in words, and what to call. A refused call shows its
+ * - It fetches nothing but how the person likes to read a history (View): the page gives the comments, the changes, and
+ *   what to call. A refused call shows its
  *   words where the person pressed, and keeps what they typed.
  * - `may` on each comment is the server's word on what the viewer may do, and the only thing that decides the buttons.
  * - `mayComment` is its word on whether there is a box to write in. What changes something is in `<Writes>`: while
@@ -45,7 +46,7 @@ const FOUND = [ARUN, PRIYA, MEENA, KAVITHA].map((p) => {
 })
 
 function said(row_id: string, by: typeof ARUN, at: string, content: string, more: Partial<ConversationComment> = {}): ConversationComment {
-  return { row_id, content, created_by: by.row_id, author_name: by.name, created_at: `${at}:00`, updated_at: `${at}:00`, kind: 'Comment', reply_to: null, reply_as: null, only_me: false, question: null, may: ['reply'], ...more }
+  return { row_id, content, created_by: by.row_id, author_name: by.name, created_at: `${at}:00`, updated_at: `${at}:00`, kind: 'Comment', reply_to: null, reply_as: null, question: null, may: ['reply'], ...more }
 }
 
 const warranty = said('Q1', KAVITHA, '2026-12-21T10:10', 'Is this printer still under warranty?', {
@@ -64,6 +65,9 @@ const calls = {
   onComment: settled, onReply: settled, onPassOn: settled, onClose: settled, onEdit: settled, onFollow: settled, onMakeTicket: settled,
   findPeople: async (query: string) => FOUND.filter((p) => p.label.toLowerCase().includes(query.toLowerCase())),
 }
+const change = (column: string, from: string, to: string) => (
+  <dl className="grid grid-cols-[7rem_minmax(0,1fr)] gap-x-3"><dt className="text-ink-subtle">{column}</dt><dd>{from} → <span className="font-medium text-ink">{to}</span></dd></dl>
+)
 const empty: ConversationProps = { comments: [], changes: [], follow: 'Following', mayComment: true, people, ...calls }
 
 export const Everything: Story = {
@@ -80,8 +84,8 @@ export const Everything: Story = {
       waiting,
     ],
     changes: [
-      { key: 'v1', by: PRIYA, at: '2026-12-21T09:12:00', content: 'raised this ticket' },
-      { key: 'v2', by: ARUN, at: '2026-12-21T09:58:00', content: 'changed Status from New to In progress' },
+      { key: 'v1', by: PRIYA, at: '2026-12-21T09:12:00', did: 'raised this ticket' },
+      { key: 'v2', by: ARUN, at: '2026-12-21T09:58:00', details: change('Status', 'New', 'In progress') },
     ],
   },
   render: function Page(args) {
@@ -111,6 +115,14 @@ const choose = (kind: string): Story['play'] => async ({ canvasElement }) => {
   await userEvent.click(within(within(canvasElement).getByRole('group', { name: 'Kind' })).getByRole('button', { name: kind }))
 }
 
+export const Writing: Story = {
+  args: empty,
+  play: async ({ canvasElement }) => {
+    await userEvent.click(within(canvasElement).getByRole('button', { name: 'Write a comment' }))
+    await userEvent.keyboard('The roller has arrived. It is in the store room.')
+  },
+}
+
 export const Asking: Story = {
   args: empty,
   play: async (context) => {
@@ -119,7 +131,7 @@ export const Asking: Story = {
     await userEvent.type(c.getByRole('textbox', { name: 'What do you want to know?' }), 'When can the service desk come?')
     await userEvent.type(c.getByRole('combobox', { name: 'Who Is It For?' }), 'arun')
     await userEvent.click(await c.findByRole('option', { name: /Arun Das/ }))
-    await userEvent.type(c.getByLabelText('Needed By (Optional)'), '2026-12-23')
+    await userEvent.type(c.getByLabelText('Needed By (Optional)'), '2030-12-23')
   },
 }
 
@@ -133,13 +145,7 @@ export const ChoosingAPerson: Story = {
   },
 }
 
-export const WritingANote: Story = {
-  args: empty,
-  play: async (context) => {
-    await choose('Note')!(context)
-    await userEvent.selectOptions(within(context.canvasElement).getByRole('combobox', { name: 'Seen by' }), 'me')
-  },
-}
+export const WritingANote: Story = { args: empty, play: choose('Note') }
 
 export const RecordingADecision: Story = { args: empty, play: choose('Decision') }
 
@@ -148,8 +154,15 @@ const opens = (button: string): Story['play'] => async ({ canvasElement }) => {
 }
 
 export const WaitingForYou: Story = { args: { ...empty, comments: [waiting] } }
-export const Answering: Story = { args: WaitingForYou.args, play: opens('Answer') }
-export const PassingOn: Story = { args: WaitingForYou.args, play: opens('Pass On') }
+export const Answering: Story = { args: WaitingForYou.args, play: opens('Reply') }
+export const PassingOn: Story = {
+  args: WaitingForYou.args,
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await userEvent.click(c.getByRole('button', { name: 'More' }))
+    await userEvent.click(c.getByRole('menuitem', { name: 'Pass On' }))
+  },
+}
 
 export const Overdue: Story = {
   args: { ...empty, comments: [{ ...waiting, may: ['reply', 'answer'], question: { ...waiting.question!, needed_by: '2026-12-21', overdue: true } }] },
@@ -162,8 +175,19 @@ export const Closed: Story = {
   args: { ...empty, comments: [{ ...warranty, may: ['reply'], question: { ...warranty.question!, state: 'Closed' } }, answer] },
 }
 
-export const NoteOnlyYouSee: Story = {
-  args: { ...empty, comments: [said('P2', KAVITHA, '2026-12-17T10:00', 'Ask for the yearly price next time. The second supplier hinted at 12% less.', { kind: 'Note', only_me: true, may: ['reply', 'edit'] })] },
+export const EveryKind: Story = {
+  args: {
+    ...empty,
+    comments: [
+      light, waiting,
+      said('P2', KAVITHA, '2026-12-17T10:00', 'Ask for the yearly price next time.', { kind: 'Note' }),
+      said('P3', KAVITHA, '2026-12-17T09:00', 'We repair it this once.', { kind: 'Decision' }),
+    ],
+  },
+}
+
+export const YourNote: Story = {
+  args: { ...empty, comments: [said('P2', KAVITHA, '2026-12-17T10:00', 'Ask for the yearly price next time. The second supplier hinted at 12% less.', { kind: 'Note', may: ['reply', 'edit'] })] },
 }
 
 export const More: Story = { args: { ...empty, comments: [{ ...light, may: ['reply', 'edit', 'make_ticket'] }] }, play: opens('More') }
@@ -212,4 +236,38 @@ export const PeopleYouMayNotOpen: Story = {
 
 export const Acting: Story = {
   args: { ...empty, comments: [{ ...light, acting: { tester: 'IT-2003', tester_name: 'Arun Das', person: 'PR-1007' } }] },
+}
+
+/** Reply and More show over a comment's first line, which leaves them room and goes on below. */
+export const InANarrowPanel: Story = {
+  args: { ...empty, comments: [light, waiting, warranty] },
+  decorators: [(Story) => <div style={{ width: 330 }}><Story /></div>],
+  play: async ({ canvasElement }) => {
+    for (const comment of within(canvasElement).getAllByRole('article')) {
+      const tools = within(comment).getByRole('button', { name: 'More' }).parentElement!.parentElement!.getBoundingClientRect()
+      const line = document.createRange()
+      line.selectNodeContents(within(comment).getByTestId('comment-author').parentElement!)
+      const covered = [...line.getClientRects()].filter((r) => r.width > 0 && r.right > tools.left && r.left < tools.right && r.bottom > tools.top && r.top < tools.bottom)
+      await expect(covered).toEqual([])
+    }
+  },
+}
+
+/** While typing, the blue line goes round the box; the look of its kind stays inside it, on a page that scrolls too. */
+export const TypingInEachKind: Story = {
+  args: empty,
+  decorators: [(Story) => <div data-testid="page" style={{ overflow: 'auto' }}><Story /></div>],
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await userEvent.click(c.getByRole('button', { name: 'Write a comment' }))
+    for (const kind of ['Question', 'Note', 'Decision', 'Comment']) {
+      await userEvent.click(within(c.getByRole('group', { name: 'Kind' })).getByRole('button', { name: kind }))
+      await userEvent.type(within(c.getByRole('region', { name: 'Write' })).getAllByRole('textbox')[0]!, 'a')
+      const { outlineStyle, outlineWidth, outlineOffset } = getComputedStyle(c.getByRole('region', { name: 'Write' }).firstElementChild!)
+      const reach = parseFloat(outlineOffset) + parseFloat(outlineWidth)
+      const [page, box] = [c.getByTestId('page'), c.getByRole('region', { name: 'Write' }).firstElementChild!].map((el) => el!.getBoundingClientRect())
+      await expect({ kind, outlineStyle, outlineWidth, outside: parseFloat(outlineOffset) >= 0, whole: box!.left - reach >= page!.left && box!.right + reach <= page!.right })
+        .toEqual({ kind, outlineStyle: 'solid', outlineWidth: '2px', outside: true, whole: true })
+    }
+  },
 }

@@ -5,7 +5,9 @@ import { test } from '../pg-test'
 import { scenarioFor } from '../scenario'
 import { sql } from '../../src/db'
 import { getRoles } from '../../src/permissions'
-import { syncOrgChartRoles } from '../../src/org-chart-roles'
+import { syncOrgChartRoles, whyOf } from '../../src/org-chart-roles'
+import { resolvePersonScope } from '../../src/person-scope'
+import { findScopeProvider } from '../../src/runtime-packages'
 import { APP, installed, removeChartFolders, roster, turnOn } from '../chart-proof-app'
 
 const scenario = scenarioFor(test, 'app-roles-from-org-chart')
@@ -103,5 +105,35 @@ describe('app-roles-from-org-chart', () => {
       expect(await holds(people.leader)).toBe(false)
       expect(await holds(people.manager)).toBe(false)
     })
+  })
+
+  // #1814: a company of thousands took over half an hour, one person at a time, while every other job waited.
+  scenario('Three hundred people, twelve with a place', async ({ admin, createUser }, step) => {
+    const people = Array.from({ length: 300 }, (_, i) => `psn_many${String(i).padStart(3, '0')}`)
+    const placed = people.filter((_, i) => i % 25 === 0)
+    const reads = async () => Number((await sql`select pg_stat_get_xact_numscans('placeroster.position'::regclass) as n`)[0].n)
+    let read = 0
+    await step('300 made-up people, of whom 12 have a place on the org chart', async () => {
+      await installed(admin, createUser)
+      await sql`delete from placeroster.position`
+      await sql`insert into person ${sql(people.map((row_id) => ({ row_id, full_name: row_id, enabled: true })))}`
+      // one place each, and every other one a second
+      await sql`insert into placeroster.position ${sql(placed.flatMap((person, i) => ['North', 'South'].slice(0, 1 + (i % 2)).map((store) =>
+        ({ row_id: `${person}-${store}`, person, place: `${store} ${i}`, store, section: 'kids' }))))}`
+    })
+    await step('the rule runs', async () => {
+      const before = await reads()
+      await syncOrgChartRoles()
+      read = await reads() - before
+    })
+    await step('those 12 hold "Chart Reader", each with the places they have when looked up alone', async () => {
+      const held = await sql`select person, why from app_role_from_org_chart where app = ${APP} and app_role = 'Chart Reader' order by person`
+      const provider = await findScopeProvider()
+      const alone = []
+      for (const person of placed) alone.push({ person, why: whyOf(await resolvePersonScope(person, provider)) })
+      expect(held).toEqual(alone)
+      expect(held).toHaveLength(12)
+    })
+    await step('the org chart was read for many people at a time', () => expect(read).toBeLessThan(30))
   })
 })

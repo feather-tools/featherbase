@@ -1,7 +1,7 @@
 // #1654: a record's comments and history are one conversation on an app's page and in the Admin. As in
 // ui-kit-data.test.tsx (#1653): the app's page is the kit's Comments alone, the Admin is its real form.
 import { join, resolve } from 'node:path'
-import { act, cleanup, render, screen, within } from '@testing-library/react'
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach } from 'vitest'
 import { tableSlug } from 'shared'
@@ -12,6 +12,7 @@ import { discoverPackages } from 'server/src/runtime-packages'
 import { scenarioFor } from 'server/test/scenario'
 import type { TestClient } from 'feather-testing-postgres'
 import { test, expect, renderApp } from '../pg-test'
+import { commentBox } from '../comment-box'
 
 const scenario = scenarioFor(test, 'comments-and-history')
 const OTHER = join(resolve('../..'), 'test-apps/other')
@@ -61,19 +62,19 @@ scenario("A question asked on an app's page is answered in the Admin", async ({ 
     await userEvent.click(write.getByRole('button', { name: 'Question' }))
     await userEvent.type(write.getByRole('combobox', { name: 'Who Is It For?' }), 'Ravi')
     await userEvent.click(await screen.findByRole('option', { name: /Ravi Nair/ }, LONG))
-    await userEvent.type(write.getByTestId('comment-input'), 'Is it cold enough?')
-    await userEvent.click(write.getByRole('button', { name: 'Ask' }))
+    await userEvent.type(await commentBox(), 'Is it cold enough?')
+    await userEvent.click(write.getByRole('button', { name: 'Ask Question' }))
     await screen.findByText('Is it cold enough?', { selector: '[data-testid="comment-content"]' }, LONG)
   })
   await step("the Admin's form for the Task shows the question, waiting for Ravi", async () => {
     const asked = await question(await inTheAdmin(ravi, row))
-    expect(asked).toHaveTextContent(/Is it cold enough\?.*Waiting for an answer.*For Ravi Nair/)
+    await waitFor(() => expect(asked).toHaveTextContent(/for Ravi Nair.*Waiting for you.*Is it cold enough\?/), LONG)
   })
   await step('Ravi answers "Yes, since noon" in the Admin', async () => {
     const asked = within(await question(screen.getByTestId('activity-timeline')))
-    await userEvent.click(await asked.findByRole('button', { name: 'Answer' }, LONG))
+    await userEvent.click(await asked.findByRole('button', { name: 'Reply' }, LONG))
     await userEvent.type(asked.getByRole('textbox'), 'Yes, since noon')
-    await userEvent.click(asked.getAllByRole('button', { name: 'Answer' }).at(-1)!)
+    await userEvent.click(asked.getAllByRole('button', { name: 'Reply' }).at(-1)!)
     await asked.findByText('Yes, since noon', {}, LONG)
   })
   await step('the app\'s page shows the question as answered with "Yes, since noon"', async () =>
@@ -115,21 +116,21 @@ scenario('A change to a long description', async ({ admin }, step) => {
     changes = await within(await onThePage(admin, row, STORE)).findAllByTestId('activity-version', {}, LONG)
     expect(changes).toHaveLength(2)
   })
-  const text = () => within(changes[0]!).getByText(/Opens at nine/)
+  const text = () => within(changes[1]!).getByText(/Opens at nine/)
   await step('the long description is folded to two lines and offers to show more', async () => {
-    expect(changes[0]).toHaveTextContent(/changed description · .*From\s*A small shop\.\s*To\s*Opens at nine/i)
+    expect(changes[1]).toHaveTextContent(/description\s*From\s*A small shop\.\s*To\s*Opens at nine/i)
     expect(text()).toHaveClass('line-clamp-2')
-    expect(within(changes[0]!).getByRole('button', { name: 'Show more' })).toHaveAttribute('aria-expanded', 'false')
+    expect(within(changes[1]!).getByRole('button', { name: 'Show more' })).toHaveAttribute('aria-expanded', 'false')
   })
   await step('showing more opens all of it, and it can be folded again', async () => {
-    await userEvent.click(within(changes[0]!).getByRole('button', { name: 'Show more' }))
+    await userEvent.click(within(changes[1]!).getByRole('button', { name: 'Show more' }))
     expect(text()).not.toHaveClass('line-clamp-2')
     expect(text().textContent).toBe(description)
-    await userEvent.click(within(changes[0]!).getByRole('button', { name: 'Show less' }))
+    await userEvent.click(within(changes[1]!).getByRole('button', { name: 'Show less' }))
     expect(text()).toHaveClass('line-clamp-2')
   })
-  await step('the change of city reads in one sentence, with nothing to open', async () => {
-    expect(changes[1]).toHaveTextContent(/changed city from Kochi to Kollam/i)
-    expect(within(changes[1]!).queryByRole('button')).toBeNull()
+  await step('the change of city reads "Kochi → Kollam", with nothing to open', async () => {
+    expect(changes[0]).toHaveTextContent(/city\s*Kochi → Kollam/i)
+    expect(within(changes[0]!).queryByRole('button')).toBeNull()
   })
 }, 90_000)

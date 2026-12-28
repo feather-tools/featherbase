@@ -12,8 +12,9 @@ import { test as pgTest } from './pg-test'
 import { availableRuntimeVersions, discoverPackages, findScopeProvider, runPackageRead } from '../src/runtime-packages'
 import { sql } from '../src/db'
 import { getRoles } from '../src/permissions'
-import { resolvePersonScope, type ScopeProviderBinding } from '../src/person-scope'
+import { resolvePersonScope, resolvePersonScopes, type ScopeProviderBinding } from '../src/person-scope'
 import { invalidateMeta } from '../src/meta'
+import { tableRelation } from '../src/table-engine'
 import { expectApiError, expectRefused, expectStatus, makeTable, tableRef } from './fixtures'
 import { newIdentifierId } from '../src/person-identifiers'
 import { runHealthChecks } from '../src/instance-health'
@@ -1032,5 +1033,150 @@ describe('a scope provider checking whether a Table is installed', () => {
     })
     await expect(resolvePersonScope(user.user!, binding)).rejects.toMatchObject({ reason: 'provider' })
     await expect(later!.available('placeroster.position')).rejects.toThrow()
+  })
+})
+
+// #1814: many people asked about together share their reads; each must get what they get alone.
+describe('many people at once', () => {
+  type Docs = Parameters<ScopeProviderBinding['provide']>[0]['documents']
+  type Row = Record<string, unknown>
+  const PEOPLE = Array.from({ length: 40 }, (_, i) => `psn_crowd${i}`)
+  /** People, and a Table of rows naming them: person i has i % 4 rows, each with a number, a day and a store. */
+  async function crowd(admin: TestClient, provide: (documents: Docs, person: string) => Promise<unknown>) {
+    const { name } = await makeTable(admin, { name: 'Crowd Roster', columns: ['who', 'store', 'floor:Int', 'since:Date'] })
+    await sql`update table_def set decides_scope = true where name = ${name}`
+    invalidateMeta()
+    await sql`insert into person ${sql(PEOPLE.map((row_id) => ({ row_id, full_name: row_id, enabled: true })))}`
+    await sql`insert into ${sql(await tableRelation(name))} ${sql(PEOPLE.flatMap((who, i) => Array.from({ length: i % 4 }, (_, n) =>
+      ({ row_id: `R${String(99 - i)}-${n}`, who, store: n ? 'South' : 'North', floor: i % 5, since: `2026-01-0${1 + n}` }))))}`
+    const binding: ScopeProviderBinding = { app: 'crowdproof', title: 'Crowd proof', version: '1.0.0', tables: [name], identifiers: [],
+      provide: (async ({ documents, person }: { documents: Docs; person: { id: string } }) => provide(documents, person.id)) as never }
+    return binding
+  }
+  const alone = async (binding: ScopeProviderBinding) => {
+    const answers = new Map<string, unknown>()
+    for (const person of PEOPLE) answers.set(person, await resolvePersonScope(person, binding).catch((error: unknown) => error))
+    return answers
+  }
+  const said = (rows: Row[]) => rows.map((row) => JSON.stringify(row))
+  const T = 'Crowd Roster'
+  const reads: [string, (documents: Docs, person: string) => Promise<string[]>][] = [
+    ['their own rows, the filtered column not asked for', async (d, who) => said(await d.list(T, { filters: [['who', '=', who]], fields: ['store', 'since'], order_by: 'row_id asc' }))],
+    ['their own rows by a list of values, newest first', async (d, who) => said(await d.list(T, { filters: [['who', 'in', [who, 'psn_crowd3']]], fields: ['row_id', 'who'], order_by: 'since desc' }))],
+    ['only some of their rows', async (d, who) => said(await d.list(T, { filters: [['who', '=', who]], limit_page_length: 2 }))],
+    ['a second page', async (d, who) => said(await d.list(T, { filters: [['who', '=', who]], order_by: 'row_id asc', limit_start: 1, limit_page_length: 1 }))],
+    ['two filters, one of them their own', async (d, who) => said(await d.list(T, { filters: [['store', '=', Number(who.slice(9)) % 2 ? 'North' : 'South'], ['who', '=', who]], fields: ['row_id'] }))],
+    ['a number and a day given as text, and a number as a number', async (d, who) => [
+      ...said(await d.list(T, { filters: [['floor', '=', Number(who.slice(9)) % 5]], fields: ['row_id'] })),
+      ...said(await d.list(T, { filters: [['floor', '=', String(Number(who.slice(9)) % 5)]], fields: ['row_id'], limit_page_length: 500 })),
+      ...said(await d.list(T, { filters: [['since', '=', `2026-01-0${1 + (Number(who.slice(9)) % 3)}`]], fields: ['row_id'], limit_page_length: 500 }))]],
+    ['nothing asked for but the Table', async (d) => said(await d.list(T))],
+    ['a row, then the rows it leads to', async (d, who) => {
+      const [first] = await d.list(T, { filters: [['who', '=', who]], order_by: 'row_id asc' }) as Row[]
+      if (!first) return []
+      const row = await d.get(T, String(first.row_id)) as Row
+      return said(await d.list(T, { filters: [['store', '=', String(row.store)]], fields: ['row_id', 'store'], limit_page_length: 500 }))
+    }],
+  ]
+
+  for (const [what, ask] of reads)
+    test(`each gets what they get alone: ${what}`, async ({ admin }) => {
+      const binding = await crowd(admin, async (documents, person) => (await ask(documents, person)).slice(0, 50).map((label, i) => ({ label: `${i} ${label}`.slice(0, 200), filters: { store: ['N1'] } })))
+      const together = await resolvePersonScopes(PEOPLE, binding)
+      expect(together).toEqual(await alone(binding))
+      expect([...together.values()].some((answer) => Array.isArray(answer))).toBe(true)
+    })
+
+  test('more rows than one list answers with leave no one short', async ({ admin }) => {
+    const binding = await crowd(admin, async (documents, person) => {
+      const rows = await documents.list(T, { filters: [['who', '=', person]], fields: ['row_id'], limit_page_length: 500 })
+      return rows.length ? [{ label: `${rows.length} rows`, filters: { store: ['N1'] } }] : []
+    })
+    await sql`insert into ${sql(await tableRelation(T))} ${sql(PEOPLE.flatMap((who, i) => Array.from({ length: 60 }, (_, n) => ({ row_id: `More${i}-${n}`, who, store: 'East' }))))}`
+    const together = await resolvePersonScopes(PEOPLE, binding)
+    expect(PEOPLE.map((person) => (together.get(person) as readonly { label: string }[])[0].label)).toEqual(PEOPLE.map((_, i) => `${60 + (i % 4)} rows`))
+  })
+
+  test('one person’s failure is theirs alone, and changing a row changes nobody else’s', async ({ admin }) => {
+    const binding = await crowd(admin, async (documents, person) => {
+      if (person === 'psn_crowd1') throw new Error('no')
+      if (person === 'psn_crowd2') void documents.list(T) // not awaited
+      if (person === 'psn_crowd3') await documents.list('Not Declared').catch(() => [])
+      const rows = await documents.list(T, { order_by: 'row_id asc', limit_page_length: 1, fields: ['store'] }) as Row[]
+      const store = String(rows[0].store)
+      rows[0].store = person
+      return person === 'psn_crowd4' ? [] : [{ label: store, filters: { store: [store] } }]
+    })
+    const together = await resolvePersonScopes(PEOPLE, binding)
+    expect([1, 2, 3, 4].map((i) => (together.get(`psn_crowd${i}`) as { reason?: string }).reason)).toEqual(['provider', 'provider', 'provider', 'scope'])
+    expect(new Set(PEOPLE.slice(5).map((person) => JSON.stringify(together.get(person)))).size).toBe(1)
+    expect(together.get('psn_crowd9')).toMatchObject([{ label: expect.stringMatching(/^(North|South)$/) }])
+  })
+
+  test('a read the database fails refuses everyone who asked for it, and says so as a refusal, for one person too', async ({ admin }) => {
+    const binding = await crowd(admin, async (documents, person) => {
+      if (person !== 'psn_crowd0') await documents.list(T, { filters: [['who', '=', person]], fields: ['store'] })
+      return [{ label: 'North', filters: { store: ['N1'] } }]
+    })
+    await sql`alter table ${sql(await tableRelation(T))} drop column store`
+    const together = await resolvePersonScopes(PEOPLE, binding)
+    expect(PEOPLE.map((person) => (together.get(person) as { reason?: string }).reason)).toEqual([undefined, ...PEOPLE.slice(1).map(() => 'provider')])
+    await expect(resolvePersonScope('psn_crowd1', binding)).rejects.toMatchObject({ reason: 'provider' })
+  })
+
+  // A provider may make people wait for each other: whoever waits on a read is answered although not everyone does.
+  const own = (documents: Docs, person: string) => documents.list(T, { filters: [['who', '=', person]], fields: ['row_id'], order_by: 'row_id asc' }) as Promise<Row[]>
+  const placed = (rows: Row[]) => [{ label: `${rows.length} rows`, filters: { store: ['N1'] } }]
+  const waitingOnOthers: [string, () => (documents: Docs, person: string) => Promise<unknown>][] = [
+    ['one read in flight, kept between calls', () => {
+      let stores: Promise<unknown> | undefined
+      return async (documents, person) => {
+        await (stores ??= documents.list(T, { fields: ['store'] }))
+        return placed(await own(documents, person))
+      }
+    }],
+    ['a lock, one person at a time', () => {
+      let turn: Promise<unknown> = Promise.resolve()
+      return (documents, person) => {
+        const mine = turn.then(async () => placed(await own(documents, person)))
+        turn = mine
+        return mine
+      }
+    }],
+    ['a limit of three at a time', () => {
+      let free = 3
+      const queue: (() => void)[] = []
+      return async (documents, person) => {
+        if (free) free--
+        else await new Promise<void>((go) => queue.push(go))
+        try {
+          await documents.list(T, { fields: ['store'] })
+          return placed(await own(documents, person))
+        } finally { const next = queue.shift(); if (next) next(); else free++ }
+      }
+    }],
+  ]
+  for (const [what, provider] of waitingOnOthers)
+    test(`people who wait for each other are all answered: ${what}`, async ({ admin }) => {
+      const binding = await crowd(admin, provider())
+      const together = await resolvePersonScopes(PEOPLE, binding)
+      expect(PEOPLE.map((person) => together.get(person))).toEqual(PEOPLE.map((_, i) => placed(Array.from({ length: i % 4 }))))
+    })
+
+  test('a limit no list accepts is refused, never read as no place', async ({ admin }) => {
+    for (const limit of [Number.NaN, 2.5]) {
+      const binding = await crowd(admin, async (documents, person) => placed(await documents.list(T, { filters: [['who', '=', person]], limit_page_length: limit }) as Row[]))
+      const together = await resolvePersonScopes(PEOPLE, binding)
+      expect([...together.values()].every((answer) => (answer as { reason?: string }).reason === 'provider')).toBe(true)
+      await sql`delete from person where row_id in ${sql(PEOPLE)}`
+      await admin.delete(`/api/table_def/${encodeURIComponent(T)}`)
+    }
+  })
+
+  test('nobody is answered while people’s roles cannot be read', async ({ admin }) => {
+    const binding = await crowd(admin, async () => [{ label: 'North', filters: { store: ['N1'] } }])
+    await sql`alter table has_role rename to has_role_away`
+    const together = await resolvePersonScopes(PEOPLE, binding)
+    expect([...together.values()].every((answer) => (answer as { reason?: string }).reason === 'provider')).toBe(true)
   })
 })

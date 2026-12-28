@@ -5,7 +5,7 @@ import { addStar, clearFinishedStars, listStars, moveStar, removeStar } from './
 // #1650: a person's own stars on records. Each route acts for the caller alone.
 export const starRoutes = new Hono<Env>()
 
-starRoutes.get('/api/stars', async (c) => c.json({ stars: await listStars(who(c)) }))
+starRoutes.get('/api/stars', async (c) => c.json(await listStars(who(c), c.req.query('wait') === 'all')))
 
 starRoutes.put('/api/stars', async (c) => {
   await addStar(who(c), await c.req.json())

@@ -10,7 +10,6 @@ import { actorNames, namesFor } from './actor-names'
 import { openablePeople } from './people-directory'
 import { personLabels } from './person-labels'
 import { COMMENT_COLUMNS, followOf, peopleIn, shapeComments } from './conversation'
-import { hiddenNotesLeftOut } from './private-notes'
 import { countingShares } from './permissions'
 import { readsRow } from './runtime-mail'
 import type { ActingMark } from './view-as-context'
@@ -55,7 +54,7 @@ export async function repointRowActivity(tx: typeof sql, table: string, oldId: s
     delete from ${tx(`${PLATFORM_SCHEMA}.tag_link`)} old
     where old.ref_table = ${table} and old.ref_name = ${oldId}
       and exists (select 1 from ${tx(`${PLATFORM_SCHEMA}.tag_link`)} t
-                  where t.ref_table = ${table} and t.ref_name = ${newId} and t.tag = old.tag)`
+                  where t.ref_table = ${table} and t.ref_name = ${newId} and t.tag_key = old.tag_key)`
   // #1654: likewise someone's choice to follow the target id's conversation; the renamed row's own choice stands.
   await tx`
     delete from ${tx(`${PLATFORM_SCHEMA}.conversation_follow`)} t
@@ -145,7 +144,7 @@ export async function documentActivity(table: string, name: string, user: string
   const visibleFields = new Set(Object.keys(visibleDoc).filter((field) => !bookkeeping.has(field)))
   const [comments, everyVersion] = await Promise.all([
     sql`select ${COMMENT_COLUMNS()} from comment
-        where comment.ref_table = ${table} and comment.ref_name = ${name} and ${hiddenNotesLeftOut('Comment', 'comment', user)} order by comment.created_at asc`,
+        where comment.ref_table = ${table} and comment.ref_name = ${name} order by comment.created_at asc`,
     sql`select data, created_by, created_at from version
         where ref_table = ${table} and ref_name = ${name} order by created_at asc`,
   ])

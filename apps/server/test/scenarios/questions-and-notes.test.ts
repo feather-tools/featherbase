@@ -58,7 +58,7 @@ describe('questions-and-notes', () => {
     let w!: World
     await step('Asha kept the note "Repair form: https://example.com/form" on the store "Lakeside" and the note "Call before noon" on the order "Racks"', async () => {
       w = await conversationWorld(admin, createUser)
-      await say(w.asha, w.lakeside, 'Repair form: https://example.com/form', { kind: 'Note' }); await say(w.asha, w.racks, 'Call before noon', { kind: 'Note', only_me: true })
+      await say(w.asha, w.lakeside, 'Repair form: https://example.com/form', { kind: 'Note' }); await say(w.asha, w.racks, 'Call before noon', { kind: 'Note' })
       expect((await collected(w.asha, 'notes')).total).toBe(2)
     })
     let list!: Awaited<ReturnType<typeof collected>>

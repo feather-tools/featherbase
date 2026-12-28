@@ -7,7 +7,7 @@ export function RowStar({ table, rowId, name, size }: { table: string; rowId: st
   const stars = useTableStars(table)
   const change = useStarChange()
   return (
-    <StarButton size={size} name={name} on={stars.has(rowId)} disabled={!stars.ready}
+    <StarButton size={size} name={name} on={stars.has(rowId)} disabled={!stars.ready && !stars.retry} onRetry={stars.retry}
       onChange={(on) => change.star({ table, row_id: rowId, title: name }, on)} />
   )
 }

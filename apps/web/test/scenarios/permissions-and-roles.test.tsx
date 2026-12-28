@@ -221,11 +221,11 @@ describe('permissions-and-roles', () => {
       const timeline = await screen.findByTestId('activity-timeline', {}, { timeout: 10_000 })
       await waitFor(() => expect(within(timeline).getAllByTestId('activity-version')[0]).toHaveTextContent(/Administrator created/))
     })
-    await step('it shows "Roles: ∅ → Rh Clerk"', async () => {
+    await step('it shows "Roles" as "— → Rh Clerk"', async () => {
       const timeline = screen.getByTestId('activity-timeline')
       await waitFor(() => {
         const diffs = within(timeline).getAllByTestId('activity-diff').map((d) => d.textContent)
-        expect(diffs).toContainEqual(expect.stringContaining('Roles: ∅ → Rh Clerk'))
+        expect(diffs).toContainEqual(expect.stringContaining('Roles— → Rh Clerk'))
       })
     })
   })

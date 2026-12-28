@@ -2,6 +2,7 @@ import { renameNamingColumn, tableSlug } from 'shared'
 import { sql, type TxSql } from './db'
 import { AppError } from './errors'
 import { assertNotSystemWritten } from './system-written'
+import { renameFileColumn } from './file-column-names'
 import { renameColumnInSyncRules, renameTableInSyncRules } from './master-sync-names'
 import { type TableMeta, getMeta, invalidateMeta } from './meta'
 import { policyColumns } from './access-policy'
@@ -75,6 +76,8 @@ export async function renameColumn(
       where target_table = ${meta.name} and key_column = ${from}`
     // #936: a master sync rule naming this column keeps working.
     await renameColumnInSyncRules(tx, meta.name, from, target)
+    // #1751: and the files that were put in it.
+    await renameFileColumn(tx as unknown as typeof sql, meta.name, from, target)
     // A Sub-table's children name their column on every row, in
     // `parentfield`, and every child read filters on it (document.ts
     // loadChildren). Renaming only the column_def would leave them addressed
@@ -107,6 +110,8 @@ export async function renameColumn(
       where name = ${meta.name} and ${from} = any(search_columns)`
     // #1345: and the column through which each row is a person's record.
     await tx`update table_def set person_column = ${target} where name = ${meta.name} and person_column = ${from}`
+    // needs-column: what needs the column follows it.
+    await tx`update column_def set needs_column = ${target} where parent = ${meta.name} and needs_column = ${from}`
     await tx`update metadata_override set value = ${target}
       where table_name = ${meta.name} and column_name is null and property = 'person_column' and trim(value) = ${from}`
     // A Metadata Override names them as text ("login, email"): rename it there too.

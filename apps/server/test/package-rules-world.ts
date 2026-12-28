@@ -1,4 +1,4 @@
-// ADR 0030 §1: packages that add rules to a Table that is not their own, for the server's and the web's tests.
+// ADR 0037 §1: packages that add rules to a Table that is not their own, for the server's and the web's tests.
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import type { TestClient } from 'feather-testing-postgres'

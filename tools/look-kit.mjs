@@ -20,7 +20,7 @@ import { fileURLToPath } from 'node:url'
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const SHOP_FLOOR = join(ROOT, 'packages/ui-kit')
 export const SOURCE = join(SHOP_FLOOR, 'src/styles.css')
-/** The tokens' own file (ADR 0030 §4), which styles.css imports. */
+/** The tokens' own file (ADR 0037 §4), which styles.css imports. */
 export const THEME = join(SHOP_FLOOR, 'src/theme.css')
 /** The tokens and the stylesheet, as one text: the light tokens are in theme.css, the dark ones in styles.css. */
 export const tokenSource = () => readFileSync(THEME, 'utf8') + readFileSync(SOURCE, 'utf8')
@@ -33,6 +33,7 @@ export const ICONS = [
   'arrow-down', 'arrow-up', 'calendar-days', 'chart-column', 'check', 'chevron-down', 'chevron-left', 'chevron-right',
   'circle-check', 'circle-x', 'clock', 'external-link', 'house', 'inbox', 'info', 'list-checks', 'pencil', 'plus',
   'search', 'target', 'triangle-alert', 'user-round', 'x',
+  'circle-help', 'message-circle', 'sticky-note', 'gavel', 'ellipsis',
 ]
 
 /** The font subsets embedded: Latin, and Latin Extended, which holds the rupee sign. */
@@ -188,7 +189,11 @@ const pascal = (kebab) => kebab.replace(/(^|-)([a-z0-9])/g, (_, __, ch) => ch.to
 export function iconSvg(name) {
   const file = join(SHOP_FLOOR, 'node_modules/lucide-react/dist/esm/icons', `${name}.mjs`)
   if (!existsSync(file)) throw new Error(`No lucide icon named ${name} (looked for ${relative(ROOT, file)}; run pnpm install)`)
-  const node = /node:\s*(\[[\s\S]*?\])\s*\n\};/.exec(readFileSync(file, 'utf8'))
+  const source = readFileSync(file, 'utf8')
+  // An icon lucide renamed keeps its old name as a file that only points at the new one.
+  const renamed = /export \{ default \} from '\.\/([\w-]+)\.mjs'/.exec(source)
+  if (renamed) return iconSvg(renamed[1])
+  const node = /node:\s*(\[[\s\S]*?\])\s*\n\};/.exec(source)
   if (!node) throw new Error(`Cannot read the shapes of the lucide icon ${name}`)
   // A shape is ["path", { d: "...", key: "..." }], on one line or spread over several.
   const shapes = [...node[1].matchAll(/\[\s*"(\w+)",\s*\{([^}]*)\}\s*\]/g)].map(([, tag, attrs]) => {

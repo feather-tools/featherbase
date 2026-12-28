@@ -22,13 +22,15 @@ describe('#800 row action capabilities', () => {
     const url = settings.rowUrl(settings.name)
     await grantRole(admin, { role: 'Cap800 Settings Reader', table: settings.name, tier: 'basic', can_read: true })
     const user = await createUser({ roles: ['Cap800 Settings Reader'] })
-    expect(await user.get(`${url}:capabilities`)).toEqual(readerCapabilities)
+    // #1656: one record has no others to share a tag with.
+    const reads = { ...readerCapabilities, tag: false }
+    expect(await user.get(`${url}:capabilities`)).toEqual(reads)
     const [write] = await grantRole(admin, { role: 'Cap800 Settings Reader', table: settings.name, tier: 'basic', can_write: true })
-    expect(await user.get(`${url}:capabilities`)).toEqual({ ...readerCapabilities, ...writes })
+    expect(await user.get(`${url}:capabilities`)).toEqual({ ...reads, ...writes })
     await user.post('/api/save_row', { table: settings.name, row: { title: 'Saved settings' } })
     expect(await admin.get(url)).toMatchObject({ title: 'Saved settings' })
     await admin.delete(tableRef('Permission').rowUrl(write))
-    expect(await user.get(`${url}:capabilities`)).toEqual(readerCapabilities)
+    expect(await user.get(`${url}:capabilities`)).toEqual(reads)
     await expectRefused(user.post('/api/save_row', { table: settings.name, row: { title: 'Forbidden' } }), 403)
   })
 
@@ -178,7 +180,7 @@ describe('#800 row action capabilities', () => {
     await grantRole(admin, { role: 'Cap800 Own Reader', table: ['ToDo', 'Comment', 'File'], tier: 'basic', can_create: true })
     const user = await createUser({ roles: ['Cap800 Own Reader'] })
     const row = await admin.post<{ row_id: string }>('/api/save_row', { table: DT, row: { title: 'Unreadable' } })
-    for (const [id, status] of [[row.row_id, 403], ['missing-cap800', 404]] as const) {
+    for (const [id, status] of [[row.row_id, 403], ['missing-cap800', 403]] as const) {
       const normal = await user.fetch(rows.rowUrl(id))
       const descriptor = await user.fetch(capabilities(id))
       expect(descriptor.status).toBe(status)

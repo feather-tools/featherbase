@@ -1,4 +1,5 @@
 import { describe, expect } from 'vitest'
+import { issueSession } from '../src/auth'
 import { sql } from '../src/db'
 import { invalidateMeta } from '../src/meta'
 import { onEvent } from '../src/realtime'
@@ -238,5 +239,22 @@ describe('See a row\'s whole history in order', () => {
     )
     expect(activity.comments.map((c) => c.content)).toEqual(['renamed to b'])
     expect(activity.versions).toEqual([])
+  })
+})
+
+// #1777: what a page keeps of words not sent yet, it keeps under whose the answer is.
+describe('whose a conversation is read as', () => {
+  test('one sign-in reads the same everywhere; another sign-in of the same person, and another person, read apart', async ({ admin, createUser }) => {
+    const row = await commentWorld(admin)
+    const asha = await createUser({ roles: ['Cmt Req Reader'] })
+    const ravi = await createUser({ roles: ['Cmt Req Reader'] })
+    const asked = async (token: string, path: string) =>
+      ((await (await admin.fetch(path, { headers: { authorization: `Bearer ${token}` } })).json()) as { viewer: string }).viewer
+    const record = `/api/activity/${encodeURIComponent(CMT_DT)}/${row.row_id}`
+    const own = await asked(asha.token!, record)
+    expect(own).toMatch(/\S/)
+    expect(await asked(asha.token!, '/api/questions_and_notes?list=to_me')).toBe(own)
+    expect(await asked((await issueSession(asha.user!)).token, record)).not.toBe(own)
+    expect(await asked(ravi.token!, record)).not.toBe(own)
   })
 })

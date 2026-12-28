@@ -6,6 +6,11 @@ import { Writes } from './LookOnly'
 import { usePlatform, usePlatformChange, usePlatformRead } from './platform'
 
 const STARS = '/api/stars'
+interface Stars {
+  stars: { table: string; row_id: string }[]
+  /** The Tables whose outside data source has not answered yet. */
+  waiting_for?: string[]
+}
 /** The topic every read of the person's stars shares: a star changed in one place redraws the others, the platform's
  *  sidebar included. */
 export const STARS_TOPIC = 'stars'
@@ -17,11 +22,16 @@ export function RecordStar({ table, row, name, size }: { table: string; row: str
   const calls = usePlatform()
   const changed = usePlatformChange()
   // One read serves every star on the page.
-  const stars = usePlatformRead<{ stars: { table: string; row_id: string }[] }>(STARS, { topics: [STARS_TOPIC] })
+  const first = usePlatformRead<Stars>(STARS, { topics: [STARS_TOPIC] })
+  // #1682: an outside data source that is slow holds back only the stars on its own Tables, which are read again.
+  const waiting = first.data?.waiting_for
+  const whole = usePlatformRead<Stars>(waiting ? `${STARS}?wait=all` : null, { topics: [STARS_TOPIC] })
+  const stars = whole.data ?? first.data
+  const known = !!stars && (!waiting?.includes(table) || !!whole.data || !!whole.error)
   // What was just asked for, shown until the server's own answer is in.
   const [asked, setAsked] = useState<boolean | null>(null)
   const [error, setError] = useState<string | null>(null)
-  const on = asked ?? !!stars.data?.stars.some((s) => s.table === table && s.row_id === row)
+  const on = asked ?? !!stars?.stars.some((s) => s.table === table && s.row_id === row)
 
   // The star keeps the focus while it saves, so it is not disabled: a press meanwhile is what the person wants now, and
   // is saved after the one on its way.
@@ -49,7 +59,8 @@ export function RecordStar({ table, row, name, size }: { table: string; row: str
   return (
     <Writes>
       <span className="relative inline-flex shrink-0" onBlur={() => setError(null)}>
-        <StarButton on={on} name={name} size={size} disabled={!stars.data} onChange={(next) => void change(next)} />
+        <StarButton on={on} name={name} size={size} disabled={!known && !first.error} onChange={(next) => void change(next)}
+          onRetry={!stars && first.error ? () => void first.refresh() : undefined} />
         {/* over the page, below the star: it moves nothing in a list's row or beside a title */}
         {error && <span role="alert" className="absolute left-0 top-full z-10 mt-1 w-max max-w-64 whitespace-normal rounded-control border border-border bg-surface px-2 py-1 text-xs font-normal text-negative shadow-raised">{error}</span>}
       </span>

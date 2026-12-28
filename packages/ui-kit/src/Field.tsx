@@ -99,9 +99,10 @@ export function growingClasses(field: string): string {
   return cx(field.replace(/(^| )min-h-control(?= |$)/, ''), 'field-sizing-content min-h-16 max-h-80 resize-y supports-[field-sizing:content]:resize-none py-2')
 }
 
-/** A box for long text. */
-export function TextArea({ className, rows = 3, ...rest }: TextareaHTMLAttributes<HTMLTextAreaElement> & { ref?: Ref<HTMLTextAreaElement> }) {
-  return <textarea rows={rows} className={growingClasses(inputClasses(className))} {...rest} />
+/** A box for long text. `bare`: it is inside something that draws the line, and turns it blue. */
+export function TextArea({ className, rows = 3, bare = false, ...rest }: TextareaHTMLAttributes<HTMLTextAreaElement> & { ref?: Ref<HTMLTextAreaElement>; bare?: boolean }) {
+  const look = bare ? recipe('block w-full bg-transparent text-control text-ink placeholder:text-ink-subtle focus:outline-hidden', className) : inputClasses(className)
+  return <textarea rows={rows} className={growingClasses(look)} {...rest} />
 }
 
 /** A choice from a list (Dropdown), in the kit's field style. */

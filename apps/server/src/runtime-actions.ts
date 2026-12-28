@@ -9,6 +9,7 @@ import { inAppTransaction, sql } from './db'
 import { withStablePermissionReads } from './permission-reads'
 import { appOperation, assertAppAvailable, assertStillServing, servingIdentity } from './app-lifecycle'
 import { canonicalJson, recordAppAccessRefusal, withAppAuthorization, type DeclaredAppOperation } from './app-access'
+import { afterDocumentCommit } from './action-transaction'
 import { AppError } from './errors'
 import { noteTarget } from './request-context'
 import { PLATFORM_ROLES, assertSystemManager, getRoles, getRolesMany } from './permissions'
@@ -20,9 +21,10 @@ import { NOT_WHILE_ACTING, actingAs } from './view-as-context'
 import { holdBeforeRowLock } from './row-lock-order'
 import { documentActivity, retainedDocumentCounts } from './document-activity'
 import { countDocs, getList } from './query'
+import { publishTableEvent, type TellChanged } from './realtime'
 import { logActivity } from './audit'
 import { assertNoSecret, readyAppSetup, withSecretsKept, type AppSetup, type ReadySetup } from './app-settings'
-import { callerMail, readsRow } from './runtime-mail'
+import { callerMail, mailAnswers, readsRow } from './runtime-mail'
 import { appDatasets, recordPlaceDrops, type DatasetDeclaration, type DropProvenance, type DropVersions, type PlaceDrop } from './app-datasets'
 import { baseTablesReader, proposalsReader, proposalsWriter, type BaseTablesDeclaration } from './change-proposals'
 
@@ -103,7 +105,18 @@ export async function callerRoles(user: string): Promise<readonly string[]> {
   return Object.freeze([...new Set(await getRoles(user))].sort())
 }
 
-export function callerDocuments(app: string, allowed: string[], user: string, linked: string[] = []) {
+/** #1689: the pages watching a Table hear, once the action's changes are saved, that it changed: once for each Table. */
+function tellingOnce(): TellChanged {
+  const told = new Set<string>()
+  return async (table) => {
+    if (told.has(table)) return
+    told.add(table)
+    await afterDocumentCommit(async () => publishTableEvent(table))
+  }
+}
+
+/** `changed` hears of each Table a row was changed in. */
+export function callerDocuments(app: string, allowed: string[], user: string, linked: string[] = [], changed: TellChanged = tellingOnce()) {
   let open = true
   const readOnly = (table: string) => !allowed.includes(table) && linked.includes(table)
   let pending: Promise<unknown> | undefined
@@ -156,9 +169,10 @@ export function callerDocuments(app: string, allowed: string[], user: string, li
       await locked(values.ref_table, values.ref_name)
     }
     const saved = await saveDoc(table, values, user, insert ? 'insert' : 'upsert')
+    await changed(table)
     // Recheck the finalized row, including defaults and trusted validation
     // hooks, rather than trusting only the incoming payload's references.
-    await assertUserPermissions(user, meta, saved)
+    await assertUserPermissions(user, meta, saved, 'given')
     for (const column of meta.columns) {
       // Comment's Table pointer is authorized through its concrete target,
       // not by granting callers broad access to platform Table metadata.
@@ -209,6 +223,7 @@ export function callerDocuments(app: string, allowed: string[], user: string, li
       if (!(await enabledPeople([person], user)).length) reject('A row is handed over only to an enabled person')
       await locked(table, id)
       await sql`update ${sql(await tableRelation(table))} set created_by = ${person}, updated_by = ${user}, updated_at = now() where ${sql(meta.row_key)} = ${id}`
+      await changed(table)
     }),
     // #925, #1661: whether the caller reads this row because setReaders names
     // them or a person shared it with them. Never fails the handler.
@@ -245,6 +260,7 @@ export function callerDocuments(app: string, allowed: string[], user: string, li
       await locked(table, id)
       if (typeof updatedAt !== 'string') reject('Delete requires updatedAt')
       await deleteDoc(table, id, user, { expectUpdatedAt: updatedAt })
+      await changed(table)
     }),
   })
   return { documents, async close() {
@@ -287,9 +303,10 @@ export function executeRuntimeAction(app: string, name: string, input: unknown, 
       }
       const { settings, secrets, kept } = await readyAppSetup(app, await (contribution.setup?.() ?? NO_SETUP), contribution.operations.get(name)?.declaration.needs)
       // #1418: the app's read-only copies read like a linked Table: the current load, never written.
-      const context = callerDocuments(app, contribution.tables, user, [...linkedTables(settings), ...appCopyTables(app)])
+      const changed = tellingOnce()
+      const context = callerDocuments(app, contribution.tables, user, [...linkedTables(settings), ...appCopyTables(app)], changed)
       const base = baseTablesReader(app, contribution.baseTables, linkedTables(settings))
-      const proposals = proposalsWriter(app, contribution.baseTables, linkedTables(settings), user, contribution.entryTable)
+      const proposals = proposalsWriter(app, contribution.baseTables, linkedTables(settings), user, contribution.entryTable, changed)
       // Serialized inside the guard (Codex round 2 on #670): a getter on the
       // result is the app's code running, and may log or throw a secret.
       const json = await withSecretsKept(kept, async () => {
@@ -382,7 +399,7 @@ const CLOSED_DOCUMENTS: RuntimeReadContext['documents'] = Object.freeze({ get: c
 const CLOSED_BASE_TABLES: RuntimeReadContext['baseTables'] = Object.freeze({ list: closedDocuments, available: closedDocuments, changedBy: closedDocuments })
 const CLOSED_PROPOSALS: RuntimeReadContext['changeProposals'] = Object.freeze({ list: closedDocuments, mayDecide: closedDocuments, mayDecideMany: closedDocuments, routeFor: closedDocuments, modeOf: closedDocuments })
 
-/** #1482: the Request Log names the row a read is about. ADR 0030: a row of any Table, another app's too. */
+/** #1482: the Request Log names the row a read is about. ADR 0037: a row of any Table, another app's too. */
 function recordNoter() {
   return (table: unknown, row: unknown): void => {
     if (typeof table !== 'string' || !table || typeof row !== 'string' || !row)
@@ -412,7 +429,7 @@ async function runRead(app: string, name: string, user: string, handler: Runtime
     places: authorization.places, outbound: !inAppTransaction(), deferWrite, provenance })
   const json = await withSecretsKept(kept, async () => {
     try {
-      return canonicalJson(await handler(Object.freeze({ user, userName: await ownDisplayName(user), roles: await callerRoles(user), people: callerPeople(user, app), payload, prepared, authorization, settings, secrets, reject, documents, baseTables, changeProposals, datasets, recordView, noteRecord: recordNoter(), reports: reportsFor(authorization.places, { secrets }) })))
+      return canonicalJson(await handler(Object.freeze({ user, userName: await ownDisplayName(user), roles: await callerRoles(user), people: callerPeople(user, app), payload, prepared, authorization, settings, secrets, reject, mail: mailAnswers(), documents, baseTables, changeProposals, datasets, recordView, noteRecord: recordNoter(), reports: reportsFor(authorization.places, { secrets }) })))
     } finally { await close() }
   })
   assertNoSecret(kept, JSON.parse(json))

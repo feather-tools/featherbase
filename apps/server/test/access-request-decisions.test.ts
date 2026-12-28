@@ -333,7 +333,7 @@ describe("an app's own access in the drawer (#1173)", () => {
     expect(await response.json()).toEqual({ dismissed: id })
   })
 
-  // ADR 0030: the opener may be any role, another package's included, but it is given to people, so never a platform role.
+  // ADR 0037: the opener may be any role, another package's included, but it is given to people, so never a platform role.
   test.each([
     ['System Manager', "The app's access opener is given to people, so it cannot be the platform role System Manager"],
     ['Tickets Support', undefined],

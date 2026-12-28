@@ -100,7 +100,7 @@ const EXPLICIT: Record<string, Record<string, ColumnSpec>> = {
   client_script: { ref_table: code, script: text },
   column_def: { '*': code, label: text },
   // #1654: who a question is with; what a comment is and answers.
-  comment: { ref_table: code, ref_name: on('ref_table'), content: text, kind: code, reply_to: code, reply_as: code, asked_of: id, question_state: code },
+  comment: { ref_table: code, ref_name: on('ref_table'), content: text, kind: code, reply_to: code, reply_as: code, asked_of: id, question_state: code, no_longer_needed: text },
   conversation_follow: { ref_table: code, ref_name: on('ref_table'), person: id, mode: code },
   comment_ticket: { comment: code, ticket: code },
   question_pass: { comment: code, from_person: id, to_person: id, words: text },
@@ -131,7 +131,7 @@ const EXPLICIT: Record<string, Record<string, ColumnSpec>> = {
   },
   email_rule: { '*': code, subject: text, message: text },
   email_sink: { '*': text },
-  file: { file_name: text, file_url: code, mime_type: code, ref_table: code, ref_name: on('ref_table'), thumbnail_url: code },
+  file: { file_name: text, file_url: code, mime_type: code, ref_table: code, ref_name: on('ref_table'), ref_column: code, thumbnail_url: code },
   // #629: glossary terms are prose about words; the rest name apps, Tables and columns.
   glossary_term: { term: text, app: code, definition: text, examples: text, app_key: code, app_wording: text, picture: code },
   glossary_avoid_word: { word: text, reason: text },
@@ -196,7 +196,7 @@ const EXPLICIT: Record<string, Record<string, ColumnSpec>> = {
   table_view_default: { ref_table: code, page: code, settings: text, undoes: code },
   // #1650: whose star, and on which row.
   starred_record: { person: id, ref_table: code, ref_name: on('ref_table') },
-  tag_link: { ref_table: code, ref_name: on('ref_table'), tag: code },
+  tag_link: { ref_table: code, ref_name: on('ref_table'), tag: code, tag_key: code },
   todo: { allocated_to: id, ref_table: code, reference_name: on('ref_table'), description: text, todo_status: code, priority: code },
   translation: { language: code, source_text: text, translated_text: text },
   user_event: { kind: code, ref_key: text, label: text, sub_label: text, path: text },

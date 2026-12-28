@@ -15,7 +15,7 @@ import type { TestClient } from 'feather-testing-postgres'
 import { overrideVariable } from '../../src/env'
 import { invalidateSources } from '../../src/sources/registry'
 import { sql } from '../../src/db'
-import { runOneJob } from '../../src/jobs'
+import { registerJob, runOneJob } from '../../src/jobs'
 import { registerCopyRefreshJobs } from '../../src/copy-refresh'
 import { buildStandin, changeStandin, STANDIN_TOKENS } from '../motherduck-standin'
 import { test } from '../pg-test'
@@ -243,6 +243,43 @@ describe('background-and-scheduled-jobs', () => {
       const method = plants.job!.method
       expect(await sql`select row_id from scheduled_job where method = ${method}`).toHaveLength(0)
       expect(await sql`select row_id from background_job where method = ${method} and job_status = 'queued'`).toHaveLength(0)
+    })
+  })
+})
+
+// #1814: a daily job that took 35 minutes ran 35 minutes later every day.
+describe('a schedule keeps its time', () => {
+  const METHOD = 'keeps_its_time'
+  const MINUTE = 60_000
+  /** The job, scheduled so, and due 35 minutes ago. */
+  async function dueLate(cadence: string): Promise<Date> {
+    registerJob(METHOD, async () => {})
+    const due = new Date(Date.now() - 35 * MINUTE)
+    await sql`delete from background_job`
+    await sql`insert into scheduled_job ${sql({ row_id: METHOD, method: METHOD, cadence, enabled: true })}`
+    await sql`insert into background_job ${sql({ row_id: METHOD, method: METHOD, job_status: 'queued', attempts: 0, max_attempts: 3, run_at: due, trigger: 'schedule' })}`
+    return due
+  }
+  const waiting = async () => (await sql`select run_at from background_job where method = ${METHOD} and job_status = 'queued'`).map((row) => new Date(row.run_at as string))
+
+  scenario('A daily job that ran late', async ({}, step) => {
+    let due!: Date
+    await step('a daily job was due 35 minutes ago', async () => { due = await dueLate('daily') })
+    await step('it runs', () => runOneJob())
+    await step('its next run is due a day after the time it was due, not a day from now', async () =>
+      expect(await waiting()).toEqual([new Date(due.getTime() + 24 * 60 * MINUTE)]))
+  })
+
+  scenario('A job every minute that missed half an hour', async ({}, step) => {
+    let due!: Date
+    await step('a job that runs every minute was due 35 minutes ago', async () => { due = await dueLate('every minute') })
+    await step('it runs', () => runOneJob())
+    await step('one next run is waiting, due within a minute', async () => {
+      const next = await waiting()
+      expect(next).toHaveLength(1)
+      expect(next[0]!.getTime()).toBeGreaterThan(Date.now() - 5_000)
+      expect(next[0]!.getTime()).toBeLessThanOrEqual(Date.now() + MINUTE)
+      expect((next[0]!.getTime() - due.getTime()) % MINUTE).toBe(0)
     })
   })
 })

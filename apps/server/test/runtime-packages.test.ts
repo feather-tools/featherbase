@@ -43,7 +43,7 @@ async function giftApp(change: (manifest: Record<string, any>) => void, server =
   }
   return directory
 }
-const TICKETS_ENTRY = { name: 'tickets', title: 'Tickets', href: '/tickets/', summary: 'Ask for help or a change, and follow it to done', icon: 'inbox',
+const TICKETS_ENTRY = { name: 'tickets', title: 'Tickets', href: '/tickets/', summary: 'Ask for help or a change, and follow it to done', icon: 'ticket',
   accent: 'green', recordPages: { 'tickets.ticket': '/tickets/?ticket={row}', 'tickets.request': '/tickets/?ticket={row}' } }
 
 describe('Rejected runtime artifacts never become applications', () => {
@@ -986,16 +986,16 @@ describe('An app declares its phone tabs', () => {
     } finally { await rm(directory, { recursive: true, force: true }) }
   })
 
-  // ADR 0030: a tab may open a page of this site outside the app: another package's, or the Admin.
+  // ADR 0037: a tab may open a page of this site outside the app: another package's, or the Admin.
   test('a tab starting with / opens that page of this site as it is', async ({ admin }) => {
     const directory = await otherWith({ tabs: { version: 1, items: [
-      { label: 'Today', icon: 'home', path: '' }, { label: 'Tickets', icon: 'inbox', path: '/tickets/' },
+      { label: 'Today', icon: 'home', path: '' }, { label: 'Tickets', icon: 'ticket', path: '/tickets/' },
     ] } })
     try {
       expect(await discoverPackages([directory])).toEqual([])
       await admin.post('/api/install_app', { name: 'other' })
       expect((await admin.get<{ tabs: unknown[] }[]>('/api/app_catalog'))[0].tabs).toEqual([
-        { label: 'Today', icon: 'home', href: '/other/' }, { label: 'Tickets', icon: 'inbox', href: '/tickets/' },
+        { label: 'Today', icon: 'home', href: '/other/' }, { label: 'Tickets', icon: 'ticket', href: '/tickets/' },
       ])
     } finally { await rm(directory, { recursive: true, force: true }) }
   })
@@ -1096,7 +1096,7 @@ describe('An app declares its phone tabs', () => {
     } finally { await rm(directory, { recursive: true, force: true }) }
   })
 
-  // ADR 0030: a sidebar row may be for any role, the platform's or another package's; holding it decides who sees it.
+  // ADR 0037: a sidebar row may be for any role, the platform's or another package's; holding it decides who sees it.
   test('#1385 slice 5: a declared sidebar row for a role the app does not create shows only to its holders', async ({ admin, createUser }) => {
     const directory = await otherWith({
       sidebar: { version: 1, sections: [{ id: 'pages', items: [
@@ -1139,7 +1139,7 @@ describe('An app declares its phone tabs', () => {
       ['an invisible label', { version: 1, items: [item({ path: 'a' }), item({ path: 'b', label: '\u200b' })] }],
       ['a label with a direction override', { version: 1, items: [item({ path: 'a' }), item({ path: 'b', label: 'Tab\u202e' })] }],
       ['an extra field', { version: 1, items: [item({ path: 'a' }), item({ path: 'b', badge: 3 })] }],
-      // ADR 0030: '/admin' and '/' are pages of this site, so they are tabs now; another site never is.
+      // ADR 0037: '/admin' and '/' are pages of this site, so they are tabs now; another site never is.
       ...['../admin', 'a/../../admin', 'https://elsewhere.example', '//elsewhere.example', '/\\elsewhere.example', 'a?b', 'a#b', 'A', 'a//b', 'a/', 'a\nb', 'a\\b', '%2e%2e', 'a b', '/a b', 'javascript:alert(1)'].map(
         (path): [string, unknown] => [`the path ${path}`, { version: 1, items: [item({ path: 'ok' }), item({ path })] }]),
     ]

@@ -562,6 +562,23 @@ While an editable form has unsaved changes, a bar SHALL stay in view at the foot
 - **WHEN** the person switches tabs on the same row, or leaves a new row holding only prefilled values nobody changed
 - **THEN** nothing asks
 
+### Requirement: A field waits for the field it needs
+
+A field that needs another field filled first SHALL be greyed out, and cannot be changed, while
+that field is empty, and SHALL be open as soon as it is filled. Emptying the needed field SHALL
+empty the waiting one.
+
+#### Scenario: The assignee waits for a project
+
+```gherkin
+Given a new task, whose assignee needs the project
+Then the assignee is greyed out
+When the user picks the project Garden
+Then the assignee can be filled
+When the user picks Asha as the assignee and empties the project
+Then the assignee is empty and greyed out
+```
+
 ### Requirement: An app's page picks linked rows as the Admin does
 
 An app's page SHALL be able to place the platform's own picker for a field that links to another Table's rows. Naming the Table is enough, and the page SHALL declare nothing else. The picker SHALL search and show rows as the Admin's does, by their title, and SHALL offer only the rows the server's search gives this person. A chosen row SHALL be a way to it, beside its box, where this person can open it, unless the page gives its own ways.
@@ -708,3 +725,12 @@ Given a field holding "Kochi" whose list is open
 When the user presses Escape
 Then the list closes and the field still holds "Kochi"
 ```
+
+### Requirement: A read-only row shows its lists of rows
+
+On a row the user can only read, each list of rows it holds SHALL show as rows under their column names, each value by its type and each linked record by its name, with nothing to change, add or remove them. A column of the list that the user may not read SHALL be left out.
+
+#### Scenario: A reader opens a glossary term
+
+- **WHEN** someone who may only read glossary terms opens a term that names two words to avoid
+- **THEN** both words are listed under the column Word, as a System Manager sees them, and nothing there can be changed

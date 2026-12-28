@@ -20,6 +20,7 @@ import { getSystemSettings } from './settings'
 import { readsRow } from './runtime-mail'
 import { isBound } from './sources/dispatch'
 import { canRetire, tableRelation } from './table-engine'
+import { heldFiles, putFileColumnsBack, rememberFileColumns } from './file-columns'
 import { gridRows } from './grid-rows'
 import { actingAs, asOneself, type ActingMark } from './view-as-context'
 import { sessionScope } from './view-as'
@@ -53,7 +54,7 @@ export async function recordActingChange(ctx: HookContext, kind: 'created' | 'ch
     kind,
     // A grid's rows before the change: as the save path kept them before writing the new ones, or as they
     // are, where the change left the grids alone (a retirement, a change that sent none, a delete).
-    before: kind === 'created' ? null : ctx.tx.json(image(ctx.meta, kind === 'deleted' ? ctx.row : ctx.old!, ctx.oldGrids ?? await gridRows(ctx.meta, rowId, ctx.tx))) as never,
+    before: kind === 'created' ? null : ctx.tx.json(image(ctx.meta, kind === 'deleted' ? ctx.row : ctx.old!, ctx.oldGrids ?? await gridRows(ctx.meta, rowId, ctx.tx), ctx.movedFiles ?? {})) as never,
     after: kind === 'deleted' ? null : ctx.tx.json(image(ctx.meta, ctx.row, await gridRows(ctx.meta, rowId, ctx.tx))) as never,
     shown: ctx.tx.json(shown) as never,
     title: title == null || title === '' ? null : String(title),
@@ -75,13 +76,15 @@ export async function recordActingRow(table: string, rowId: string, kind: 'creat
 
 /** Where a change's snapshot keeps the row's grids (#1498): their rows as stored, by grid column. */
 const GRIDS = '_grids'
+/** And the files the change moved to another file column (#1855): the column each remembered before, by file. */
+const FILES = '_files'
 const gridColumns = (meta: TableMeta) => meta.columns.filter((c) => c.column_type === 'Sub-table')
 
 /** A row as stored, its grids' rows beside it under GRIDS rather than as the hook carries them. */
-function image(meta: TableMeta, row: Row, grids: Record<string, Row[]> | null): never {
+function image(meta: TableMeta, row: Row, grids: Record<string, Row[]> | null, files?: Record<string, string>): never {
   const names = new Set(gridColumns(meta).map((c) => c.column_name))
   const own = Object.fromEntries(Object.entries(row).filter(([key]) => !names.has(key)))
-  return JSON.parse(JSON.stringify(grids ? { ...own, [GRIDS]: grids } : own)) as never
+  return JSON.parse(JSON.stringify({ ...own, ...(grids ? { [GRIDS]: grids } : {}), ...(files ? { [FILES]: files } : {}) })) as never
 }
 
 const sameInstant = (a: unknown, b: unknown) => a != null && b != null && new Date(a as string).getTime() === new Date(b as string).getTime()
@@ -325,6 +328,8 @@ async function undoAsOneself(user: SessionUser, id: string) {
       const undone: Row[] = []
       state.reason = await tx.savepoint(async (sp) => {
         let to: Row | null | undefined
+        const db = sp as unknown as Db
+        const filesBefore = await heldFiles(db, meta!, rowId)
         for (const change of changes) {
           if (to && change.after && !sameInstant((change.after as Row).updated_at, to.updated_at)) break
           if (change.kind === 'created') {
@@ -339,7 +344,7 @@ async function undoAsOneself(user: SessionUser, id: string) {
             const before = change.before as Row
             const after = change.after as Row
             // updated_by always differs or is restored to itself, so there is always a field to set.
-            const fields = Object.keys(before).filter((f) => f === 'updated_by' || (f !== 'updated_at' && f !== GRIDS && f !== key(meta!) && JSON.stringify(before[f]) !== JSON.stringify(after[f])))
+            const fields = Object.keys(before).filter((f) => f === 'updated_by' || (f !== 'updated_at' && f !== GRIDS && f !== FILES && f !== key(meta!) && JSON.stringify(before[f]) !== JSON.stringify(after[f])))
             // Stamped now, so an open form of the row knows it changed under it.
             await sp`update ${sp(relation!)} set (${sp(fields)}) = (select ${sp(fields)} from jsonb_populate_record(null::${sp(relation!)}, ${sp.json(before as never)})),
               updated_at = clock_timestamp() where ${sp(key(meta!))} = ${rowId}`
@@ -347,6 +352,13 @@ async function undoAsOneself(user: SessionUser, id: string) {
           }
           to = change.kind === 'created' ? null : change.before as Row
           undone.push(change)
+        }
+        // #1751, #1855: a file is back in the column it was in, and remembers what it remembered then, whoever undoes
+        // it. A change recorded before that was kept goes by what the person undoing it may read.
+        if (to) {
+          const kept = undone.map((change) => (change.before as Row)[FILES] as Record<string, string> | undefined)
+          for (const left of kept) if (left) await putFileColumnsBack(db, meta!, rowId, left)
+          await rememberFileColumns(db, meta!, rowId, String(to.created_by), kept.every(Boolean) ? null : user.row_id, filesBefore)
         }
         state.to = to
         return undefined

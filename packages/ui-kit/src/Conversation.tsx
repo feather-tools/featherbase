@@ -1,20 +1,21 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import type { PersonLabel } from 'shared'
 import { Button } from './Button'
-import { cardClasses } from './Card'
-import { ActingMark, ConversationEntry, PersonLink, commentAnchor } from './ConversationEntry'
-import { MentionArea, MenuButton, PersonField, filledIn, useCall, type FoundMention, type FoundPerson } from './ConversationParts'
-import { Field, Select, TextInput } from './Field'
-import { fmtInstant } from './format'
-import { ChevronDown } from './icons'
+import { Composer } from './Composer'
+import { ActingMark, ConversationEntry, PersonLink, When, besideTimeClasses, commentAnchor, type TimeSide } from './ConversationEntry'
+import { MenuButton, useCall, type FoundMention, type FoundPerson } from './ConversationParts'
+import { ConversationView, DAYS, ORDERS, SIDES, type Shown } from './ConversationView'
+import { fmtDayHeading, timelineDayKey } from './format'
+import { ChevronDown, ChevronRight } from './icons'
 import { Writes } from './LookOnly'
 import { Notice } from './Notice'
-import { Segmented } from './Segmented'
+import { useSavedChoice } from './saved-choice'
+import type { UnsentWords } from './unsent-words'
 
 // #1654: the comments and history of one record, the same panel on every page: what was asked, noted, decided and
 // changed, in the order it happened, and the box to write the next. The agreed design: docs/design/mockups/comments/.
 //
-// It draws and asks; it fetches nothing. The page gives what the server answered and what to call. A call's promise
+// It draws and asks; it fetches nothing but how the person likes to read a history (#1793). The page gives what the server answered and what to call. A call's promise
 // settles once the page has the new state (it refreshes `comments`, `follow` itself); one that rejects with an Error
 // has its words shown where the person pressed, and nothing they typed is lost.
 
@@ -37,8 +38,6 @@ export interface ConversationComment {
   /** The comment whose thread this is in; threads are one level deep. */
   reply_to: string | null
   reply_as: 'Answer' | 'Ask Again' | null
-  /** A note only its writer sees. */
-  only_me: boolean
   question: null | {
     state: 'Open' | 'Answered' | 'Closed'
     with: ConversationPerson
@@ -46,20 +45,24 @@ export interface ConversationComment {
     needed_by: string | null
     overdue: boolean
     passes: { from: ConversationPerson; to: ConversationPerson; words: string | null; at: string }[]
+    /** Closed by its asker before anybody answered, and why (#1787). */
+    no_longer_needed?: { words: string | null } | null
   }
-  /** What the viewer may do with it: the server's word, and the only thing that decides the buttons. */
-  may: ('reply' | 'answer' | 'pass_on' | 'close' | 'ask_again' | 'edit' | 'make_ticket')[]
+  /** What the viewer may do with it: the server's word, and the only thing that decides the buttons. `answer`: their
+   *  reply would be the question's answer (#1794). */
+  may: ('reply' | 'answer' | 'pass_on' | 'close' | 'close_unanswered' | 'ask_again' | 'edit' | 'make_ticket')[]
   /** The tickets made from it, where the page knows them. */
   became?: { table: string; row_id: string; name: string; status?: string }[]
 }
 
-/** A change to the record, already in words: "changed Status from New to In progress". */
+/** A change to the record. */
 export interface ConversationChange {
   key: string
   by: ConversationPerson
   at: string
-  content: ReactNode
-  /** Under the line: each of several changes, a reason. */
+  /** What the person did, after their name: "created this". Left out where the rows below say it all. */
+  did?: ReactNode
+  /** Below: a row for each changed column, a reason. */
   details?: ReactNode
   acting?: ConversationComment['acting']
   /** Made by an agent, with the access token of this name (#1101). */
@@ -76,10 +79,12 @@ export interface ConversationProps {
   /** The server's word on whether the viewer may write here; without it there is no box to write in. */
   mayComment: boolean
   people?: ConversationPeople
-  onComment: (comment: { kind: CommentKind; content: string; asked_of?: string; needed_by?: string; only_me?: boolean }) => Promise<unknown>
-  onReply: (commentId: string, reply: { content: string; reply_as?: 'Answer' | 'Ask Again' }) => Promise<unknown>
+  onComment: (comment: { kind: CommentKind; content: string; asked_of?: string; needed_by?: string }) => Promise<unknown>
+  /** Resolves to the reply as saved: only the server knows whether it was the answer. */
+  onReply: (commentId: string, reply: { content: string; reply_as?: 'Ask Again' }) => Promise<{ reply_as?: string | null } | void>
   onPassOn: (commentId: string, pass: { to: string; words: string }) => Promise<unknown>
-  onClose: (commentId: string) => Promise<unknown>
+  /** `noLongerNeeded`: why, or nothing, for a question that still waits. */
+  onClose: (commentId: string, noLongerNeeded?: string) => Promise<unknown>
   onEdit: (comment: ConversationComment, edit: { content?: string; kind?: Exclude<CommentKind, 'Question'> }) => Promise<unknown>
   onFollow: (mode: FollowMode) => Promise<unknown>
   /** People who can open this record, by part of a name; everyone for an empty query. */
@@ -87,119 +92,182 @@ export interface ConversationProps {
   /** People to suggest after an @; none are suggested without it. */
   findMentions?: (query: string) => Promise<FoundMention[]>
   onMakeTicket: (commentId: string, title: string) => Promise<unknown>
-}
-
-const KINDS: Record<CommentKind, { placeholder: string; button: string }> = {
-  Comment: { placeholder: 'Write a comment. Use @ to name someone.', button: 'Comment' },
-  Question: { placeholder: 'What do you want to know?', button: 'Ask' },
-  Note: { placeholder: 'A link, a number, an idea worth finding again', button: 'Keep Note' },
-  Decision: { placeholder: 'What was decided?', button: 'Record Decision' },
-}
-
-function Composer({ onComment, findPeople, findMentions, onStart, onPosted }: Pick<ConversationProps, 'onComment' | 'findPeople' | 'findMentions'> & { onStart: () => void; onPosted: () => void }) {
-  const box = useRef<HTMLElement>(null)
-  const { busy, refusal, run } = useCall()
-  const [kind, setKind] = useState<CommentKind>('Comment')
-  const [text, setText] = useState('')
-  const [person, setPerson] = useState<FoundPerson | null>(null)
-  const [neededBy, setNeededBy] = useState('')
-  const [seenBy, setSeenBy] = useState('all')
-  const { placeholder, button } = KINDS[kind]
-
-  async function post() {
-    const content = text.trim()
-    if (!filledIn(box.current) || !content) return
-    onStart()
-    const sent = await run(() => onComment({
-      kind, content,
-      ...(kind === 'Question' && { asked_of: person!.row_id, ...(neededBy && { needed_by: neededBy }) }),
-      ...(kind === 'Note' && seenBy === 'me' && { only_me: true }),
-    }))
-    if (sent) onPosted()
-  }
-  return (
-    <section ref={box} aria-label="Write" className={cardClasses('flex flex-col gap-2 px-4 py-3.5')}>
-      <Segmented label="Kind" value={kind} onChange={setKind} options={(Object.keys(KINDS) as CommentKind[]).map((value) => ({ value, label: value }))} />
-      <MentionArea aria-label={placeholder} placeholder={placeholder} required readOnly={busy} data-testid="comment-input" value={text} onText={setText} findMentions={findMentions} />
-      {kind === 'Question' && (
-        <>
-          <div className="grid grid-cols-[1fr_12rem] gap-3">
-            <PersonField label="Who Is It For?" chosen={person} onChoose={setPerson} findPeople={findPeople} disabled={busy} />
-            <Field label="Needed By (Optional)">
-              <TextInput type="date" disabled={busy} value={neededBy} onChange={(event) => setNeededBy(event.target.value)} />
-            </Field>
-          </div>
-          <p className="text-sm text-ink-muted">They are told now. If there is a date and nobody has answered by then, both of you get a reminder.</p>
-        </>
-      )}
-      {refusal && <Notice tone="negative">{refusal}</Notice>}
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <Select aria-label="Seen by" className="w-76" disabled={busy} value={kind === 'Note' ? seenBy : 'all'} onChange={(event) => setSeenBy(event.target.value)}>
-          <option value="all">Seen by: Everyone who can open this</option>
-          {kind === 'Note' && <option value="me">Seen by: Only me</option>}
-        </Select>
-        <Button variant="primary" loading={busy} data-testid="comment-submit" onClick={post}>{button}</Button>
-      </div>
-    </section>
-  )
+  /** Where what is not sent yet is kept (#1777); without it, it lasts as long as the panel is drawn. */
+  unsent?: UnsentWords
 }
 
 const FOLLOW: { mode: FollowMode; button: string; hint: string }[] = [
   { mode: 'Following', button: 'Following', hint: 'Told about every comment here' },
   { mode: 'Only When Named', button: 'Follow', hint: 'Told about a question to you, or an @ with your name' },
-  { mode: 'Muted', button: 'Muted', hint: 'Told only about a question to you' },
+  { mode: 'Muted', button: 'Muted', hint: 'Told only about a question to you, or an answer to yours' },
 ]
 
-type Shown = 'Everything' | 'Questions' | 'Notes' | 'Decisions' | 'Changes'
-const SHOWN: Record<Shown, CommentKind | 'Change' | null> = { Everything: null, Questions: 'Question', Notes: 'Note', Decisions: 'Decision', Changes: 'Change' }
+/** The entries under one day. */
+interface Day { key: string; date: Date; entries: Entry[] }
+type Entry = { key: string; at: string } & ({ kind: CommentKind; comment: ConversationComment; change: null } | { kind: 'Change'; comment: null; change: ConversationChange })
 
-export function Conversation({ comments, changes, follow, mayComment, people = {}, onComment, onFollow, findPeople, findMentions, ...actions }: ConversationProps) {
+/** The entries by day, days and entries both in the order given. */
+function daysOf(entries: Entry[]): Day[] {
+  const days: Day[] = []
+  for (const entry of entries) {
+    const date = new Date(entry.at)
+    const key = timelineDayKey(date)
+    if (days.at(-1)?.key !== key) days.push({ key, date, entries: [] })
+    days.at(-1)!.entries.push(entry)
+  }
+  return days
+}
+
+const counted = (n: number, word: string) => (n ? [`${n} ${word}${n === 1 ? '' : 's'}`] : [])
+
+/** What happened in a folded day: "1 change, 1 comment, 1 question waiting". */
+function DaySummary({ entries }: { entries: Entry[] }) {
+  const waiting = entries.filter((e) => e.comment?.question?.state === 'Open').length
+  const of = (kind: Entry['kind']) => entries.filter((e) => e.kind === kind).length
+  const did = [...counted(of('Change'), 'change'), ...counted(of('Comment'), 'comment'), ...counted(of('Question') - waiting, 'question'), ...counted(of('Note'), 'note'), ...counted(of('Decision'), 'decision')]
+  return (
+    <span className="text-xs font-normal text-ink-subtle">
+      {did.join(', ')}{did.length > 0 && waiting > 0 && ', '}{waiting > 0 && <span className="font-medium text-caution">{counted(waiting, 'question')[0]} waiting</span>}
+    </span>
+  )
+}
+
+/** One change. `named`: whether to say who made it, which the change before it may have said already. */
+function Change({ change, named, people, side }: { change: ConversationChange; named: boolean; people: ConversationPeople; side: TimeSide }) {
+  return (
+    <div data-testid={change.key === 'created' ? 'activity-created' : 'activity-version'} className={besideTimeClasses(side)}>
+      <div className="flex min-w-0 flex-col gap-0.5 px-4 text-xs text-ink-muted">
+        {(named || change.did) && (
+          <p>
+            {named && <><PersonLink person={change.by} people={people} />{change.acting && <ActingMark acting={change.acting} beside={change.by.row_id} people={people} />}{change.did && ' '}</>}
+            {change.did}{change.agent && <>{' '}<span data-testid="activity-via" className="rounded-full bg-subtle px-1.5 py-px text-ink-subtle wrap-anywhere">via {change.agent}</span></>}
+          </p>
+        )}
+        {change.details}
+      </div>
+      <When at={change.at} />
+    </div>
+  )
+}
+
+/** Whether a change's maker is the one the change above it named. */
+const sameMaker = (a: ConversationChange, b: ConversationChange) => a.by.row_id === b.by.row_id && a.acting?.tester === b.acting?.tester && a.agent === b.agent
+
+const SHOWN: Record<Shown, Entry['kind'] | null> = { Everything: null, Questions: 'Question', Notes: 'Note', Decisions: 'Decision', Changes: 'Change' }
+
+export function Conversation({ comments, changes, follow, mayComment, people = {}, onComment, onFollow, findPeople, findMentions, unsent, ...actions }: ConversationProps) {
   const title = useId()
   const section = useRef<HTMLElement>(null)
   const [show, setShow] = useState<Shown>('Everything')
+  const [order, setOrder] = useSavedChoice('comments.order', 'Newest first', { valid: ORDERS })
+  const [folding, setFolding] = useSavedChoice('comments.days', 'Open', { valid: DAYS })
+  const [side, setSide] = useSavedChoice('comments.time', 'Left', { valid: SIDES })
+  /** The days the person opened or folded one by one, over what they chose for all. */
+  const [own, setOwn] = useState<Record<string, boolean>>({})
   const [said, setSaid] = useState<string | null>(null)
-  const [posted, setPosted] = useState(0)
   const following = useCall()
 
-  const lines = [
-    ...comments.filter((c) => !c.reply_to).map((comment) => ({ key: comment.row_id, at: comment.created_at, kind: comment.kind, comment, change: null })),
-    ...changes.map((change) => ({ key: `change-${change.key}`, at: change.at, kind: 'Change' as const, comment: null, change })),
+  const newestFirst = order === 'Newest first'
+  const inView = ({ kind }: Entry) => !SHOWN[show] || SHOWN[show] === kind
+  const entries = [
+    ...comments.filter((c) => !c.reply_to).map((comment): Entry => ({ key: comment.row_id, at: comment.created_at, kind: comment.kind, comment, change: null })),
+    ...changes.map((change): Entry => ({ key: `change-${change.key}`, at: change.at, kind: 'Change', comment: null, change })),
   ].sort((a, b) => Date.parse(a.at) - Date.parse(b.at))
-  const inView = (kind: CommentKind | 'Change') => !SHOWN[show] || SHOWN[show] === kind
+  const latest = entries.filter(inView).at(-1)
+  const days = daysOf(newestFirst ? entries.reverse() : entries)
+  const isOpen = (day: Day) => own[day.key] ?? (folding === 'Open' || day.entries.includes(latest!))
+  /** Shows an entry of this kind, on this day, whatever hides it: another kind being shown, or its day being folded. */
+  const reveal = (kind: Entry['kind'], on: Date) => {
+    setShow((was) => (SHOWN[was] && SHOWN[was] !== kind ? 'Everything' : was))
+    setOwn((was) => ({ ...was, [timelineDayKey(on)]: true }))
+  }
+  // A comment just posted is seen where it lands: hidden, it would look lost.
+  const post: typeof onComment = async (comment) => { await onComment(comment); reveal(comment.kind, new Date()) }
   const replies = (id: string) => comments.filter((c) => c.reply_to === id).sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at))
 
-  // A copied link opens at its comment, which arrives after the page does; once, so a later refresh doesn't move it.
-  const arrived = useRef(false)
+  // A copied link opens at its comment, which arrives after the page does. Once for each link followed, so a later refresh doesn't move the page.
+  const followed = useRef('')
+  const [target, setTarget] = useState<string | null>(null)
+  const [presses, setPresses] = useState(0)
   useEffect(() => {
-    const target = comments.find((c) => location.hash === `#${commentAnchor(c.row_id)}`)
-    if (arrived.current || !target) return
-    arrived.current = true
+    const press = () => { followed.current = ''; setPresses((n) => n + 1) }
+    window.addEventListener('hashchange', press)
+    return () => window.removeEventListener('hashchange', press)
+  }, [])
+  useEffect(() => {
+    const { hash } = location
+    const named = hash === followed.current ? undefined : comments.find((c) => hash === `#${commentAnchor(c.row_id)}`)
+    const comment = named?.reply_to ? comments.find((c) => c.row_id === named.reply_to) : named
+    if (!comment) return
+    followed.current = hash
+    reveal(comment.kind, new Date(comment.created_at))
+    setTarget(comment.row_id)
+  }, [comments, presses])
+  useEffect(() => {
+    if (!target) return
     // The platform's own parts are drawn in shadow roots, which the document's own search doesn't reach.
-    section.current?.querySelector(`#${CSS.escape(commentAnchor(target.reply_to ?? target.row_id))}`)?.scrollIntoView({ block: 'center' })
-  }, [comments])
+    section.current?.querySelector(`#${CSS.escape(commentAnchor(target))}`)?.scrollIntoView({ block: 'center' })
+    setTarget(null)
+  }, [target])
 
+  /** The changes that say who made them: the first of those one person makes one after another. */
+  const naming = (day: Day) => day.entries.filter(inView).filter((entry, i, shown) => {
+    const above = shown[i - 1]?.change
+    return entry.change && !(above && sameMaker(above, entry.change))
+  })
+  // Both ends hold their place in the page's own list, so changing the order moves them and nothing in them is lost.
+  const history = (
+    <div key="history" className="flex flex-col gap-4">
+      {days.map((day) => {
+        const shown = day.entries.filter(inView)
+        const open = isOpen(day)
+        const heading = fmtDayHeading(day.date)
+        const named = naming(day)
+        const Fold = open ? ChevronDown : ChevronRight
+        return (
+          <section key={day.key} aria-label={heading} hidden={!shown.length} className="flex flex-col gap-2.5">
+            <h3>
+              <button type="button" aria-expanded={open} onClick={() => setOwn({ ...own, [day.key]: !open })}
+                className="flex min-h-6 w-full items-center gap-x-2 rounded-control text-left text-[13px] font-semibold text-ink after:h-px after:min-w-4 after:flex-1 after:bg-border after:content-[''] focus-visible:outline-2 focus-visible:outline-focus pointer-coarse:min-h-control">
+                <Fold aria-hidden size={16} className="shrink-0 text-ink-subtle" />
+                <span className="flex flex-wrap items-baseline gap-x-2">{heading}{!open && <DaySummary entries={shown} />}</span>
+              </button>
+            </h3>
+            <div hidden={!open} className="flex flex-col gap-3">
+              {day.entries.map((entry) => entry.comment
+                ? <ConversationEntry key={entry.key} comment={entry.comment} replies={replies(entry.comment.row_id)} people={people} actions={{ ...actions, findPeople, findMentions }} hidden={!inView(entry)} time={side} unsent={unsent} onSaid={setSaid} />
+                : inView(entry) && <Change key={entry.key} change={entry.change} named={named.includes(entry)} people={people} side={side} />)}
+            </div>
+          </section>
+        )
+      })}
+      {!latest && <p className="text-sm text-ink-muted">Nothing of this kind here yet.</p>}
+    </div>
+  )
+  const write = (
+    <div key="write" className="flex flex-col gap-3">
+      {mayComment && <Writes><Composer onComment={post} findPeople={findPeople} findMentions={findMentions} unsent={unsent} onStart={() => setSaid(null)} /></Writes>}
+      {said && <Notice tone="positive">{said}</Notice>}
+    </div>
+  )
+  // The room at its edges is for the blue line round the writing box, which a page that scrolls would cut off.
   return (
-    <section ref={section} aria-labelledby={title} data-testid="activity-timeline" className="flex max-w-4xl flex-col gap-3">
+    <section ref={section} aria-labelledby={title} data-testid="activity-timeline" className="flex max-w-4xl flex-col gap-3 px-1 pb-1">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 id={title} className="text-base font-semibold text-ink">Comments And History</h2>
-        <Writes><MenuButton align="right" busy={following.busy} label={FOLLOW.find((f) => f.mode === follow)!.button} icon={<ChevronDown aria-hidden data-chevron size={16} />}
-          items={FOLLOW.map(({ mode, hint }) => ({ label: mode, hint, checked: mode === follow, onPick: () => void following.run(() => onFollow(mode)) }))} /></Writes>
+        <div className="flex items-center gap-2">
+          <ConversationView show={show} onShow={setShow} order={order} onOrder={setOrder} days={folding} onDays={(next) => { setOwn({}); setFolding(next) }} side={side} onSide={setSide} />
+          <Writes><MenuButton align="right" busy={following.busy} label={FOLLOW.find((f) => f.mode === follow)!.button} icon={<ChevronDown aria-hidden data-chevron size={16} />}
+            items={FOLLOW.map(({ mode, hint }) => ({ label: mode, hint, checked: mode === follow, onPick: () => void following.run(() => onFollow(mode)) }))} /></Writes>
+        </div>
       </div>
       {following.refusal && <Notice tone="negative">{following.refusal}</Notice>}
-      <Segmented label="Show" className="max-w-full flex-wrap" value={show} onChange={setShow} options={(Object.keys(SHOWN) as Shown[]).map((value) => ({ value, label: value }))} />
-      {lines.map(({ key, kind, comment, change }) => comment
-        ? <ConversationEntry key={key} comment={comment} replies={replies(comment.row_id)} people={people} actions={{ ...actions, findPeople, findMentions }} hidden={!inView(kind)} onSaid={setSaid} />
-        : (
-          <div key={key} hidden={!inView(kind)} data-testid={change.key === 'created' ? 'activity-created' : 'activity-version'} className="px-4 text-xs text-ink-muted">
-            <PersonLink person={change.by} people={people} />
-            {change.acting && <ActingMark acting={change.acting} beside={change.by.row_id} people={people} />}{' '}
-            {change.content}{change.agent && <>{' '}<span data-testid="activity-via" className="rounded-full bg-subtle px-1.5 py-px text-ink-subtle wrap-anywhere">via {change.agent}</span></>} · <span className="whitespace-nowrap" data-testid="activity-time">{fmtInstant(change.at)}</span>
-            {change.details}
-          </div>
-        ))}
-      {!lines.some((line) => inView(line.kind)) && <p className="text-sm text-ink-muted">Nothing of this kind here yet.</p>}
-      {mayComment && <Writes><Composer key={posted} onComment={onComment} findPeople={findPeople} findMentions={findMentions} onStart={() => setSaid(null)} onPosted={() => setPosted(posted + 1)} /></Writes>}
-      {said && <Notice tone="positive">{said}</Notice>}
+      {show !== 'Everything' && (
+        <p className="flex flex-wrap items-center gap-x-1 text-sm text-ink-muted">
+          <span>Showing only {show.toLowerCase()}</span><Button variant="quiet" onClick={() => setShow('Everything')}>Show everything</Button>
+        </p>
+      )}
+      {newestFirst ? [write, history] : [history, write]}
     </section>
   )
 }

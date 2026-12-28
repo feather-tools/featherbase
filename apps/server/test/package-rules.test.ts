@@ -1,4 +1,4 @@
-// ADR 0030 §1: a package may add rules (a validator, a destructive guard) to a Table that is not its own,
+// ADR 0037 §1: a package may add rules (a validator, a destructive guard) to a Table that is not its own,
 // visibly: declared in its featherbase.json `rules`, listed for the Table's settings page in the order they
 // run, every refusal naming its package, and paused while the package is switched off.
 import { afterEach, describe, expect } from 'vitest'
