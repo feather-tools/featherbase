@@ -24,6 +24,8 @@ const hasTags = (s: Session, ...tags: string[]) => s.within(byTestId('tag-list')
 /** The open list, from its first line to its last, each tag with its number. */
 const offers = (s: Session, ...lines: string[]) => s.within('[role="listbox"]', (list) => list.assertExactText(lines.join('')))
 const isTicked = (s: Session, line: string) => s.within('[role="option"][aria-selected="true"]', (option) => option.assertExactText(line))
+/** What the page says was just taken off, each with its Undo; nothing when it names none. */
+const saysRemoved = (s: Session, ...tags: string[]) => s.within(byTestId('tags-removed'), (said) => said.assertExactText(tags.map((tag) => `Removed “${tag}”Undo`).join('')))
 const isClosed = (s: Session) => s.until('the list is closed', () => !screen.queryByRole('dialog'))
 const onAdd = (s: Session) => s.until('the keyboard is on "+ Tag"', () => document.activeElement === screen.queryByTestId('tag-add'))
 
@@ -47,8 +49,9 @@ function open(as: TestClient, row = 'C-1') {
   const calls: PlatformCalls = { ...pageCalls, get: async <T,>(path: string, ...rest: unknown[]) => {
     try { return await (pageCalls.get as (path: string, ...rest: unknown[]) => Promise<T>)(path, ...rest) } finally { answered.push(path) }
   } }
-  render(<PlatformProvider calls={calls}><Tags table="Customer" row={row} /></PlatformProvider>)
-  return { session: onScreen(), answered }
+  const page = (at: string) => <PlatformProvider calls={calls}><Tags table="Customer" row={at} /></PlatformProvider>
+  const { rerender } = render(page(row))
+  return { session: onScreen(), answered, show: (next: string) => rerender(page(next)) }
 }
 
 /** Someone who may open C-1 only because it is shared with them, until `withdraw`. */
@@ -90,9 +93,10 @@ describe('Seeing the tags', () => {
       .within(`[role="listbox"] ${chip}`, (tag) => tag.assertText('Email'))
   })
 
-  test('"+ Tag" and each × are in a part of the page that changes something, which View as stops', async ({ admin }) => {
+  test('"+ Tag", each × and Undo are in a part of the page that changes something, which View as stops', async ({ admin }) => {
     await customers(admin, { 'C-1': ['urgent'] })
-    await open(admin).session.within('[data-writes]', (part) => part.within(byTestId('tag-list'), (line) => line.assertExactText('urgentTag')))
+    await open(admin).session.within('[data-writes]', (part) => part.within(byTestId('tag-list'), (line) => line.assertExactText('urgentTag'))
+      .clickButton('Remove urgent').assertExactText('TagRemoved “urgent”Undo'))
   })
 })
 
@@ -199,6 +203,36 @@ describe('Removing one', () => {
     // Changes are made in order, so once the new one shows, whatever Backspace took off is gone.
     await hasTags(add(session, 'new'), 'Email', 'Hosting', 'new')
     await hasTags(add(session.pressKey('Backspace'), 'other'), 'Email', 'Hosting', 'other')
+  })
+})
+
+describe('Putting back one just taken off', () => {
+  test('each tag taken off, by × or by Backspace, has its own Undo, which goes once the tag is back', async ({ admin }) => {
+    await customers(admin, { 'C-1': ['Email', 'urgent', 'vip'] })
+    const { session } = open(admin)
+    await saysRemoved(hasTags(session.clickButton('Remove urgent'), 'Email', 'vip'), 'urgent')
+    await saysRemoved(hasTags(session.clickButton('Tag').pressKey('Backspace').pressKey('Escape'), 'Email'), 'urgent', 'vip')
+    await onAdd(saysRemoved(hasTags(session.clickButton('Undo removing urgent'), 'Email', 'urgent'), 'vip'))
+    // Typed again rather than undone: nothing is left to undo.
+    await saysRemoved(hasTags(add(session.clickButton('Tag'), 'VIP'), 'Email', 'urgent', 'VIP'))
+  })
+
+  test('a refused Undo says why, and the tag is not shown as back', async ({ admin, createUser }) => {
+    await customers(admin, { 'C-1': ['urgent', 'vip'] })
+    const { guest, withdraw } = await sharedWith(admin, createUser)
+    const { session } = open(guest)
+    await saysRemoved(session.clickButton('Remove urgent'), 'urgent')
+    await withdraw()
+    await session.clickButton('Undo removing urgent').within(byTestId('tag-error'), (why) => why.assertText('permission'))
+    await saysRemoved(hasTags(session, 'vip'), 'urgent')
+  })
+
+  test('what was taken off one record is not offered on the next one shown in its place', async ({ admin }) => {
+    await customers(admin, { 'C-1': ['urgent'], 'C-2': ['vip'] })
+    const { session, show } = open(admin)
+    await saysRemoved(session.clickButton('Remove urgent'), 'urgent')
+    show('C-2')
+    await saysRemoved(hasTags(session, 'vip'))
   })
 })
 

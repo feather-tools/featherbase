@@ -7,7 +7,7 @@ import { sql } from 'server/src/db'
 import { makeTable, patchDoc } from 'server/test/fixtures'
 import { test, expect, renderApp } from './pg-test'
 
-test('says who commented, whom it was shared with until when, and nothing of a creation twice', async ({ admin, createUser }) => {
+test('says who commented, who tagged it, whom it was shared with until when, and nothing of a creation twice', async ({ admin, createUser }) => {
   const COURSE = await makeTable(admin, { name: 'Course', id_pattern: 'prompt', title_column: 'title', columns: ['title'] })
   const PLACE = await makeTable(admin, { name: 'Course Place', id_pattern: 'prompt', title_column: 'title', enable_discussion: true,
     columns: ['title', { column_name: 'course', column_type: 'Reference', reference_table: 'Course', in_list_view: true }] })
@@ -22,6 +22,8 @@ test('says who commented, whom it was shared with until when, and nothing of a c
   const [share] = (await admin.get<RecordShares>('/api/shares/Course Place/P1')).shares
   await patchDoc(admin, `/api/shares/${share!.id}`, { may: 'edit' })
   await admin.fetch(`/api/shares/${share!.id}`, { method: 'DELETE' })
+  await admin.post('/api/tags', { table: 'Course Place', row_id: 'P1', tag: 'urgent' })
+  await admin.fetch('/api/tags/Course Place/P1/urgent', { method: 'DELETE' })
   // What an agent's creation leaves beside the row, only to carry its mark.
   await sql`insert into version ${sql({ row_id: 'v-made', created_by: 'Administrator', updated_by: 'Administrator', submission_status: 'draft', ref_table: 'Course Place', ref_name: 'P1',
     data: sql.json({ created: true, agent: { token_id: 't', token_label: 'Desk agent' } }) as never })}`
@@ -34,6 +36,8 @@ test('says who commented, whom it was shared with until when, and nothing of a c
   await said('shared this with Suresh Example, to view, until 31-Jan-2099')
   await said('changed the share with Suresh Example: to edit, until 31-Jan-2099')
   await said('took this back from Suresh Example')
+  await said('added the tag urgent')
+  await said('removed the tag urgent')
   await said('Ask @[Suresh Example] about the loom')
   expect(within(timeline).getByText('@[Suresh Example]')).toHaveClass('text-action')
   const [byAdministrator, byNobody] = within(timeline).getAllByTestId('comment-initials')
