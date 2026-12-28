@@ -19,7 +19,7 @@
  * to the same checksum on any machine, so an app's lockfile changes when what
  * it depends on changed, and only then.
  *
- * @featherbase/ui-kit and @featherbase/sdk ship types only (ADR 0030 §4): a
+ * @featherbase/ui-kit and @featherbase/sdk ship types only (ADR 0037 §4): a
  * package's page gets their code from the platform at run time, so a client
  * repository holds none of it, only the .d.ts files of the pinned commit to
  * typecheck against. Of their code only the Vite preset ships, the one file a
@@ -120,7 +120,7 @@ export function carried(pkg, workspace) {
 }
 
 /** The package.json a tarball holds. `workspace`: the workspace packages' own package.json, by name.
- *  `declared`: an app's featherbase.json, which states its version (ADR 0030 §3). */
+ *  `declared`: an app's featherbase.json, which states its version (ADR 0037 §3). */
 export function packedManifest(pkg, workspace, declared) {
   const { private: _private, devDependencies: _dev, scripts: _scripts, files: _files, featherbase: _manifest, engines: _engines, ...kept } = pkg
   if (isApp(pkg)) {
@@ -270,7 +270,7 @@ export function pack(output) {
       const pkg = readJson(path.join(source, 'package.json'))
       const stage = path.join(staging, 'stage', tarball.replace(/\.tgz$/, ''))
       if (types) {
-        // ADR 0030 §4: the declarations and the files the types name, never the package's code.
+        // ADR 0037 §4: the declarations and the files the types name, never the package's code.
         const own = path.join(declarations, path.basename(folder))
         const files = reachedDeclarations(own, typesEntries(types))
         const shared = path.join(declarations, 'shared')

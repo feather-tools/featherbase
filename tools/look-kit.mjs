@@ -20,7 +20,7 @@ import { fileURLToPath } from 'node:url'
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const SHOP_FLOOR = join(ROOT, 'packages/ui-kit')
 export const SOURCE = join(SHOP_FLOOR, 'src/styles.css')
-/** The tokens' own file (ADR 0030 §4), which styles.css imports. */
+/** The tokens' own file (ADR 0037 §4), which styles.css imports. */
 export const THEME = join(SHOP_FLOOR, 'src/theme.css')
 /** The tokens and the stylesheet, as one text: the light tokens are in theme.css, the dark ones in styles.css. */
 export const tokenSource = () => readFileSync(THEME, 'utf8') + readFileSync(SOURCE, 'utf8')

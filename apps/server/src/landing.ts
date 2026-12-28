@@ -73,7 +73,7 @@ export async function landingAfterSignIn(session: SignedInSession, host: string,
     return { landing: appHref(here.opens) }
   }
 
-  // #659's landing, kept by ADR 0030 until modules replace it: someone whose own roles reach only a
+  // #659's landing, kept by ADR 0037 §1: someone whose own roles reach only a
   // package with pages of its own goes there, handed to its address where it has one. The Admin is
   // open to them too, when they choose it.
   const home = await packageHome(person)

@@ -1,4 +1,4 @@
-// The platform's modules for packages' pages (ADR 0030 §4, "way 3"): one ES module for each name a
+// The platform's modules for packages' pages (ADR 0037 §4, "way 3"): one ES module for each name a
 // package's build leaves out (PLATFORM_MODULES, the preset's own list), the platform's stylesheet, and
 // a manifest the server reads to write the import map (apps/server/src/platform-modules.ts).
 //

@@ -83,7 +83,7 @@ the token's label.
 | Rules for working here (issues, branches, reviews, hard rules) | [CLAUDE.md](CLAUDE.md) |
 | What the system promises | [`openspec/specs/`](openspec/specs/), the sole authority on behaviour |
 | What words mean, and the ones retired | [CONTEXT.md](CONTEXT.md) |
-| Why it is built this way | [`adr/`](adr/) (accepted ADRs are never edited) |
+| Why it is built this way | [`adr/`](adr/) (edited in place, so each says what is in force now) |
 | Where code lives | [How it fits together](#how-it-fits-together) |
 
 Four invariants hold everywhere: everything derives from Table metadata; all

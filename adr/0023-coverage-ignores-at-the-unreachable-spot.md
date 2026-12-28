@@ -1,6 +1,6 @@
 # ADR 0023: Coverage ignores sit at the unreachable spot, with a reason, after research
 
-**Status:** Accepted · **Date:** 2026-11-10 · **Supersedes in part:** [ADR 0017](0017-backend-coverage-non-regression-baselines.md)'s "no new exclusions or ignores" rule, for code no test can reach
+**Status:** Accepted · **Date:** 2026-11-10 · **Supersedes in part:** ADR 0017's "no new exclusions or ignores" rule, for code no test can reach
 
 ## Context and Problem Statement
 

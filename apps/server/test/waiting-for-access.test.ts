@@ -122,7 +122,7 @@ describe('opening something without access is the request', () => {
 
   // Found on production staging (10-Nov-2026): a person who belongs in an app was sent to the Admin
   // first, and its no-access page emailed every System Manager. Their app is where they go instead.
-  // ADR 0030: a grant of their own on a package's Table opens the Admin, so they can open Featherbase.
+  // ADR 0037: a grant of their own on a package's Table opens the Admin, so they can open Featherbase.
   test("someone with a role of their own on a package's Table can open Featherbase: no request, no mail", async ({ admin, createUser }) => {
     await managers()
     await installOther(admin)

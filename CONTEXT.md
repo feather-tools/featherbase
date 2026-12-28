@@ -196,7 +196,7 @@ _Avoid_: core (as a layer name), framework
 Something people open and switch between, such as Tickets, HR or the Admin. It can
 show any Table or page, whoever made it: it is not a wall, and only a person's
 permissions limit what they see. It owns the Tables it brings only for installing
-and upgrading, so that two apps can't break each other (ADR 0033). It comes in two
+and upgrading, so that two apps can't break each other (ADR 0037). It comes in two
 kinds, product apps and client apps (ADR 0013).
 _Avoid_: package, runtime package and module (for an app; they stay in code and file
 names, such as the site file's `packages` list), plugin

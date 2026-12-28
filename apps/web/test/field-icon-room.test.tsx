@@ -1,5 +1,5 @@
 // A field with an icon or a button over it leaves room for it, in an app as in the Admin. An app's page has two
-// stylesheets, the platform's and then the app's own (ADR 0030 §4), and the app's holds only the classes the app writes
+// stylesheets, the platform's and then the app's own (ADR 0037 §4), and the app's holds only the classes the app writes
 // itself. A field that carries both `px-3` and `pl-10` gets the app's `px-3` last, so the icon lies on the words.
 import { cleanup, render, screen } from '@testing-library/react'
 import { afterAll, afterEach, beforeAll, expect, test, vi } from 'vitest'

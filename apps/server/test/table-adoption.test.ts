@@ -309,7 +309,7 @@ describe("the differences from what an app declares cover a Table it took over",
   })
 })
 
-// ADR 0030, the walls kept: a switched-off app's Tables refuse every request. A Table it took over by a
+// ADR 0037, the walls kept: a switched-off app's Tables refuse every request. A Table it took over by a
 // plain name is its Table too, so it refuses while the app is off (row 22's gap), and serves again once on.
 describe('a Table an app took over, while the app is switched off', () => {
   test('refuses its readers, and serves them again once the app is back on', async ({ admin, createUser }) => {
@@ -325,7 +325,7 @@ describe('a Table an app took over, while the app is switched off', () => {
   })
 })
 
-// ADR 0030: an uninstall drops its Tables only when nothing that stays links to them, the check
+// ADR 0037: an uninstall drops its Tables only when nothing that stays links to them, the check
 // deleting a Table makes. Before, `drop table … cascade` went past the link and broke it. (Only an app
 // registered in code or installed from a manifest uninstalls; a runtime package is switched off instead.)
 describe('uninstalling an app whose Table another Table links to', () => {

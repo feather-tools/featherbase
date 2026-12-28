@@ -1,6 +1,6 @@
 # ADR 0025: MySQL is not a supported data source
 
-**Status:** Accepted · **Date:** 2026-11-11 · **Supersedes in part:** the MySQL provisions of [ADR 0007](0007-app-and-database-topology.md) (MySQL among the source engines), [ADR 0012](0012-coverage-targets-and-dead-code.md) (MySQL among the services the suite needs), [ADR 0016](0016-backend-coverage-includes-branches.md) and [ADR 0017](0017-backend-coverage-non-regression-baselines.md) (coverage measured with MySQL enabled), and [ADR 0023](0023-coverage-ignores-at-the-unreachable-spot.md) (the MySQL driver counted only where it runs) · **Issue:** [#1199](https://github.com/siraj-samsudeen/featherbase/issues/1199)
+**Status:** Accepted · **Date:** 2026-11-11 · **Supersedes in part:** the MySQL provisions of [ADR 0007](0007-app-and-database-topology.md) (MySQL among the source engines), [ADR 0012](0012-coverage-targets-and-dead-code.md) (MySQL among the services the suite needs), ADR 0016 and ADR 0017 (coverage measured with MySQL enabled), and [ADR 0023](0023-coverage-ignores-at-the-unreachable-spot.md) (the MySQL driver counted only where it runs) · **Issue:** [#1199](https://github.com/siraj-samsudeen/featherbase/issues/1199)
 
 ## Context and Problem Statement
 
