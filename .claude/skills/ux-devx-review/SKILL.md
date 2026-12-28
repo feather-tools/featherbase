@@ -91,7 +91,8 @@ What makes the tests themselves good, as far as we know now:
 
 ### Then decide: hardest to change first
 
-1. **Data.** What do we store? What would be painful to change once it is full?
+1. **Data.** Show it as Excel sheets with a few rows. What does this design make easy, and what does it prevent? What would be
+   painful to change once it is full?
 2. **Business rules.** Who may do what, and what must always be true? Does the server hold to it, or only the screen?
 3. **Patterns.** How is the code designed and organised? Does it follow a way we already have, or start a new one that
    others will copy?

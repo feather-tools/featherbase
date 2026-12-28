@@ -62,14 +62,32 @@ Keep all three and the pick: they are evidence for the PR.
 
 ## 3. The building blocks
 
+### The data, as they would see it in Excel
+
+You design the tables; they see what the design means. Draw each table as a sheet with a few made-up rows, the same people
+and records as in the mockups. Then **do something ordinary to the sheet and show what happens**: what this design makes easy,
+and what it prevents. The surprise is what they remember, so show it, don't explain it.
+
+For tags, *Siraj wants "urgent" to read "very urgent" everywhere*:
+
+- **The word is written on each visit.** Every visit with "urgent" has to change. *Easy:* anyone types a new tag, nobody looks
+  after a list. *Prevents:* renaming a tag in one go.
+- **The visits point to a sheet of tags.** One cell changes and every visit follows. *Easy:* renaming, a colour or an
+  explanation for each tag. *Prevents:* nothing, but someone has to look after the sheet, or it fills up with near-twins.
+
+Show two designs when both are sensible, and one when there is no real choice. Pick the ordinary things that part them: two
+people do it at once, it is spelled two ways, it is renamed, it is removed and someone asks who did it, it must still show what
+was true last year. Then ask: *which of these will your users run into?* Their answer decides. Say what you would pick, and
+why, after theirs.
+
+### Who, and what happens after
+
 Walk one example through the chosen screen, and offer options for those that apply:
 
-1. **What do we store?** Which table, one row for what? Draw two or three example rows. What if two people type the same
-   thing differently?
-2. **Who may see it, and who may change it?** Take someone who may only read the record.
-3. **What goes in the activity log?** Who will want to know later who did this?
-4. **Which other records does it point to?** Each one shown is a link.
-5. **What if someone changes their mind,** or does it by mistake?
+1. **Who may see it, and who may change it?** Take someone who may only read the record.
+2. **Who will want to know later who did this?** Try whether the record's history shows it; don't assume so.
+3. **Which other records does it point to?** Each one shown is a link.
+4. **What if someone changes their mind,** or does it by mistake?
 
 How it behaves when it is slow, empty, refused, used by many at once or on a large table is yours to work out. Tell them
 only what a user would notice, and ask only if it changes the screen.
@@ -125,7 +143,8 @@ It has a public part and a private part.
 4. **What I'm least sure about.**
 5. **How to try it in two minutes.**
 
-Under them, folded (`<details>`): the done checklist with what they saw on each line, and the three mockups with the pick.
+Under them, folded (`<details>`): the done checklist with what they saw on each line, the three mockups with the pick, and
+**the data**: the sheets, the design not taken, and what this one prevents.
 A comment, never a file in a commit: this repository is public and a commit keeps the file for good. Write about the
 feature, not the person, and leave out client data.
 
