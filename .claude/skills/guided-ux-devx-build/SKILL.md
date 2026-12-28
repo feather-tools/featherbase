@@ -62,14 +62,21 @@ Keep all three and the pick: they are evidence for the PR.
 
 ## 3. The building blocks
 
-Walk one example through the chosen screen, and offer options for those that apply:
+**The data first, and let them see it.** You design it; they see the real tables, and what each design makes easy and what it
+prevents. That is what stays with them. Follow [the tags example](data-example.md):
 
-1. **What do we store?** Which table, one row for what? Draw two or three example rows. What if two people type the same
-   thing differently?
-2. **Who may see it, and who may change it?** Take someone who may only read the record.
-3. **What goes in the activity log?** Who will want to know later who did this?
-4. **Which other records does it point to?** Each one shown is a link.
-5. **What if someone changes their mind,** or does it by mistake?
+1. **What is a table?** Show a real one from this feature, with a few rows and its own names.
+2. **Where does the new fact live?** Show the two or three sensible ways as tables with the same rows. For each: what it makes
+   easy, what it prevents. Say which one Featherbase has, or which you would pick, after they have looked.
+3. **Then something ordinary happens:** it is renamed, spelled two ways, removed, or done by two people at once. Look at what
+   has to change in the tables.
+
+Then walk one example through the chosen screen, and offer options for those that apply:
+
+1. **Who may see it, and who may change it?** Take someone who may only read the record.
+2. **What goes in the activity log?** Who will want to know later who did this?
+3. **Which other records does it point to?** Each one shown is a link.
+4. **What if someone changes their mind,** or does it by mistake?
 
 How it behaves when it is slow, empty, refused, used by many at once or on a large table is yours to work out. Tell them
 only what a user would notice, and ask only if it changes the screen.
