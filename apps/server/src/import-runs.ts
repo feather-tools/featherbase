@@ -6,6 +6,7 @@ import { rowsSeenBy, type TouchedRow } from './actions/collection-import'
 import { sql } from './db'
 import { ROW_KEY, type TableMeta } from './meta'
 import { ownerColumns } from './own-rows'
+import { isBeside } from './record-history'
 import { hasPermission, hasSharedRow, isPrivileged, permissionScope } from './permissions'
 import { platformRelation } from './platform-schema'
 import { tableName, tableRelation } from './table-engine'
@@ -107,6 +108,7 @@ export async function putBack(table: string, runId: string, ids: string[]): Prom
   if (!ids.length) return new Set()
   const last = await sql<{ ref_name: string; undid: string | null }[]>`select distinct on (ref_name) ref_name, data->>'import_revert' as undid from version
     where ref_table = ${table} and ref_name = any(${ids}) and created_at >= (select created_at from table_def where name = ${table})
+      and not ${isBeside()}
     order by ref_name, created_at desc, row_id desc`
   return new Set(last.filter((v) => v.undid === runId).map((v) => String(v.ref_name)))
 }

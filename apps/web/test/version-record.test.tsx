@@ -89,6 +89,21 @@ test('#825: the stored JSON stays available, collapsed, and is no longer the mai
   expect(within(raw).getByText('Raw JSON')).toBeInTheDocument()
 })
 
+test('a tag added or removed, and a share, are said in the words of the record\'s history', async ({ admin, createUser }) => {
+  const { rowId } = await editedPlant(admin)
+  const suresh = await createUser({ fullName: 'Suresh Example', roles: [] })
+  await admin.post('/api/tags', { table: T, row_id: rowId, tag: 'urgent' })
+  await admin.fetch(`/api/tags/${ENC}/${rowId}/urgent`, { method: 'DELETE' })
+  await admin.post('/api/shares', { table: T, row_id: rowId, person: suresh.user, may: 'view', ends_on: null })
+  const kept = await sql`select row_id from version where ref_table = ${T} and (data ? 'tag' or data ? 'sharing') order by created_at`
+  const said = ['Administrator added the tag urgent', 'Administrator removed the tag urgent', 'Administrator shared this with Suresh Example, to view']
+  for (const [i, words] of said.entries()) {
+    const record = await openVersion(admin, String(kept[i]!.row_id))
+    await waitFor(() => expect(within(record).getByTestId('change-beside')).toHaveTextContent(words))
+    expect(within(record).queryByText('No field changes')).not.toBeInTheDocument()
+  }
+})
+
 test('#825: an import, an undo and a kept correction say so; no field changes says so', async ({ admin }) => {
   const { rowId } = await editedPlant(admin)
   let n = 0
