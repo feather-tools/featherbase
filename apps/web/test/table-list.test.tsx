@@ -462,6 +462,18 @@ test("a Table whose rows can't be retired offers no Status", async () => {
   expect(screen.queryByRole('group', { name: 'Status' })).not.toBeInTheDocument()
 })
 
+test('a connected Table, whose rows live in another database, has no Tags button', async () => {
+  renderList()
+  await rowsShown(['Item 25'])
+  expect(screen.getByRole('button', { name: 'Tags' })).toBeInTheDocument()
+  cleanup()
+  forgetPlatformReads()
+  meta = { ...META, data_source: 'warehouse' } as typeof META
+  renderList()
+  await rowsShown(['Item 25'])
+  expect(screen.queryByRole('button', { name: 'Tags' })).not.toBeInTheDocument()
+})
+
 test("a link column's field box narrows the list to the row picked in it", async () => {
   meta = WITH_SUPPLIER
   renderList()
