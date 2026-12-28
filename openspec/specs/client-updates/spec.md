@@ -1,4 +1,4 @@
-# client-updates Specification
+# Client Updates
 
 ## Purpose
 Keep a client's site on a current Featherbase version without anyone having to remember it, and ask its owner only when an update can't be taken back.
