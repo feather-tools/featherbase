@@ -38,6 +38,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           ref: main
+          fetch-depth: 0
           path: client
           persist-credentials: false
       - name: Featherbase, with its whole history

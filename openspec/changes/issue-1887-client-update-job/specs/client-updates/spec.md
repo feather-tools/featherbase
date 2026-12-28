@@ -30,7 +30,7 @@ Then nobody is told anything
 
 ### Requirement: An update that can be undone may go live by itself
 
-When every test passes and everything the update changes in the database can be undone, the update SHALL go live by itself if the site's owner chose that. Otherwise it SHALL wait for the owner. If the site does not take an update that went live by itself, the owner SHALL be told.
+When every test passes and everything the update changes in the database can be undone, the update SHALL go live by itself if the site's owner chose that. Otherwise it SHALL wait for the owner. Once somebody has gone back from an update, none SHALL go live by itself until the owner says yes to one. If the site does not take an update that went live by itself, the owner SHALL be told.
 
 #### Scenario: A safe update goes live
 
@@ -48,6 +48,15 @@ And the owner is not asked anything
 Given Acme's owner chose that every update waits
 And the update changes nothing in the database
 When its tests pass
+Then the update waits for the owner
+```
+
+#### Scenario: The owner went back
+
+```gherkin
+Given a safe update of Acme's went live by itself
+And Acme's owner went back to the version before
+When the update runs again
 Then the update waits for the owner
 ```
 

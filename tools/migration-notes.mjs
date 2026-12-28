@@ -18,10 +18,11 @@ const HOW = `Say at the top of the file what it changes and whether it can be un
 
 /** What a "yes" can't be true of, as far as the SQL shows. */
 const TAKES_AWAY = [
-  [/\bdrop\s+(table|column|schema|type)\b/i, 'drops something'],
-  [/\brename\s+(to|column|constraint)\b/i, 'renames something'],
+  [/\bdrop\s+(?!not\s+null|default|trigger|function|index)/i, 'drops something'],
+  [/\brename\b/i, 'renames something'],
   [/\b(delete\s+from|truncate)\b/i, 'deletes rows'],
-  [/\bset\s+not\s+null\b/i, 'makes a column required, which the version before does not fill'],
+  [/\balter\s+(column\s+)?\S+\s+(set\s+data\s+)?type\b/i, "changes a column's type"],
+  [/\bset\s+not\s+null\b|\badd\s+(column\s+)?(if\s+not\s+exists\s+)?\S+(?![^,;]*\bdefault\b)[^,;]*\bnot\s+null\b/i, 'makes a column required, which the version before does not fill'],
 ]
 
 /** { changes, undo: true | false, why } as the file says it; null when it does not say both. */

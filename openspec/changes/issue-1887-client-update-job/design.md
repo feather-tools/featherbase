@@ -16,11 +16,11 @@ flowchart LR
 
 1. **Safe means: every test passes and every database change can be undone** (owner, 28-Dec-2026). Rejected: any database change waits, which the issue began with. On 8 of the 16 working days in the month before, there was one, so the owner would be asked about every second update.
 
-2. **A database change says so itself, in two comment lines in its file.** `Changes:` and `Can be undone: yes|no`, with the reason. Rejected: writing a down step for each change, which is code nobody runs until the worst moment; and guessing from the SQL alone, which can't see that a note stops being private. The mark is the author's word, and with decision 1 it decides what goes live unattended. So what can be read from the SQL is refused when it contradicts a "yes": dropping or renaming something, deleting rows, or making a column required.
+2. **A database change says so itself, in two comment lines in its file.** `Changes:` and `Can be undone: yes|no`, with the reason. Rejected: writing a down step for each change, which is code nobody runs until the worst moment; and guessing from the SQL alone, which can't see that a note stops being private. The mark is the author's word, and with decision 1 it decides what goes live unattended. So what can be read from the SQL is refused when it contradicts a "yes": dropping or renaming something, deleting rows, changing a column's type, or making a column required.
 
 3. **The test is the client's own image build.** Rejected: a second recipe in the job, which would drift from the one the host runs.
 
-4. **Two jobs, and only the second may write.** The first builds and tests other people's code with read access only, and hands over a patch. The second runs none of it. Rejected: one job, where every installed npm package could push to a live site.
+4. **Two jobs, and only the second may write.** The first builds and tests other people's code with read access only, and hands over a patch. The second runs none of it, and refuses a patch that touches anything but the version, the packed packages and the lockfile. What a bad package could still do is change those packed files. Rejected: one job, where every installed npm package would hold the right to write to the client's repository.
 
 5. **The owner says yes by merging a pull request** (owner, 28-Dec-2026). Rejected: an issue only, which needs a further step each time. A failing update is an issue instead, since a private repository on GitHub's free plan has no draft pull requests and a Merge button would be wrong there.
 

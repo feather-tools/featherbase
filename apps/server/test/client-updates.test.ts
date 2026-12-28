@@ -2,16 +2,18 @@
 // temp folder: Featherbase, and Acme's apps with their GitHub remote. Made up here: whether an image is published, the
 // packing and the image build (a dry run on a client's repository covers those), and GitHub's own answers.
 import { execFileSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { afterEach, describe, expect, it, test } from 'vitest'
-import { BRANCH, deliver, message, pinOf, plainTitle, prepare, whatFailed, type Built } from '../../../tools/client-update.mjs'
+import { afterEach, describe, expect, it, test, vi } from 'vitest'
+import { BRANCH, buildSites, deliver, message, pinOf, plainTitle, prepare, whatFailed, type Built } from '../../../tools/client-update.mjs'
 import { checkFolder, noteProblem, readNote } from '../../../tools/migration-notes.mjs'
 import { scenarioFor } from './scenario'
 
 const scenario = scenarioFor(test, 'client-updates')
+// Each night runs git some fifty times: a second when the machine is free, far more when it is busy.
+vi.setConfig({ testTimeout: 90_000 })
 const temps: string[] = []
 afterEach(() => { for (const folder of temps.splice(0)) rmSync(folder, { recursive: true, force: true }) })
 
@@ -39,11 +41,13 @@ function world() {
 
   const unpublished = new Set<string>()
   const messages: { kind: string; number: number; title: string; body: string; open: boolean; to: string }[] = []
-  let host = 'success', pullsAllowed = true
+  let host = 'success', pullsAllowed = true, mergedTip = '', failOn = ''
   const gh = (...args: string[]) => {
     const [kind, action, number] = args, value = (name: string) => args[args.indexOf(`--${name}`) + 1]!
-    if (kind === 'api') return JSON.stringify({ state: host, total_count: 1 })
+    if (kind === 'api') return JSON.stringify({ state: host === 'silent' ? 'pending' : host, total_count: host === 'silent' ? 0 : 1 })
     if (kind === 'label') return ''
+    if (action === 'list' && value('state') === 'merged') return JSON.stringify(mergedTip ? [{ headRefOid: mergedTip }] : [])
+    if (failOn && action === 'list' && kind === failOn) throw new Error('HTTP 502')
     if (action === 'list') return JSON.stringify(messages.filter((m) => m.open && m.kind === kind).map((m) => ({ number: m.number })))
     const found = messages.find((m) => String(m.number) === number)!
     if (action === 'close') found.open = false
@@ -60,16 +64,24 @@ function world() {
     release: (files: Record<string, string>, words: string) => commit(platform, files, words),
     open: () => messages.filter((m) => m.open),
     hostIs: (state: string) => { host = state },
+    gitHubFails: (kind: string) => { failOn = kind },
+    /** Someone changes Acme's main by hand: its version, or anything else. */
+    ownerCommits(files: Record<string, string>) {
+      git(client, 'fetch', '-q', 'origin'); git(client, 'checkout', '-qfB', 'main', 'origin/main')
+      commit(client, files, 'By hand'); git(client, 'push', '-q', 'origin', 'main')
+    },
+    squashMerge: () => { mergedTip = git(remote, 'rev-parse', BRANCH) },
     refusePulls: () => { pullsAllowed = false },
     /** One run: a fresh checkout of Acme's main, as the workflow has it. */
-    async night({ safeUpdates = 'go-live', built = { passed: true } as Built } = {}) {
+    async night({ safeUpdates = 'go-live', built = { passed: true } as Built, between = () => {}, extra = '' } = {}) {
       git(client, 'fetch', '-q', 'origin'); git(client, 'checkout', '-qfB', 'main', 'origin/main')
       const result = await prepare({
-        client, platform, out, tip: 'main', isPublished: (sha) => !unpublished.has(sha), build: () => built,
+        client, platform, out, tip: 'main', isPublished: (sha) => !unpublished.has(sha), build: () => { if (extra) { writeFileSync(join(client, extra), 'more'); git(client, 'add', extra) } return built },
         pack: (at) => writeFileSync(join(at, '.featherbase/kit.tgz'), Buffer.from([0, 255, messages.length, 1])),
       })
       git(client, 'checkout', '-qf', 'HEAD')
       git(client, 'reset', '-q', '--hard')
+      between()
       return { result, decision: await deliver({ client, out, safeUpdates, login: 'meena', gh, wait: async () => {} }) }
     },
     personAddsWork() {
@@ -128,6 +140,17 @@ describe('client-updates', () => {
     })
   })
 
+  scenario('The owner went back', async (_, step) => {
+    const acme = world()
+    await step("a safe update of Acme's went live by itself", async () => { acme.release({ 'apps/web/src/list.ts': '1' }, 'A list'); await acme.night() })
+    await step("Acme's owner went back to the version before", () => acme.ownerCommits({ Dockerfile: `# Acme\nARG FEATHERBASE_SHA=${acme.first}\n` }))
+    await step('the update runs again', async () => { acme.release({ 'apps/web/src/list.ts': '2' }, 'More'); expect((await acme.night()).decision).toBe('waits') })
+    await step('the update waits for the owner', () => {
+      expect(acme.acmePin('main')).toBe(acme.first)
+      expect(acme.open()).toMatchObject([{ kind: 'pr', title: 'Featherbase update waiting: you went back from a newer version' }])
+    })
+  })
+
   scenario('The site does not take the update', async (_, step) => {
     const acme = world()
     await step("a safe update of Acme's went live by itself", () => { acme.release({ 'apps/web/src/list.ts': '1' }, 'A list') })
@@ -136,6 +159,9 @@ describe('client-updates', () => {
       expect(acme.open()).toMatchObject([{ kind: 'issue', title: 'Featherbase update went out, but the site did not take it', body: expect.stringContaining('still runs the version before') }])
       // Nothing newer the next night, and the site has still not taken it: the message stays.
       expect((await acme.night()).decision).toBe('nothing')
+      expect(acme.open()).toHaveLength(1)
+      acme.hostIs('silent')
+      await acme.night()
       expect(acme.open()).toHaveLength(1)
       acme.hostIs('success')
       await acme.night()
@@ -220,6 +246,82 @@ describe('client-updates', () => {
   })
 })
 
+describe('what must not go wrong between two nights', () => {
+  const waiting = async () => {
+    const acme = world()
+    acme.release({ 'apps/server/migrations/0002_notes.sql': PRIVATE_NOTES }, 'No private notes')
+    await acme.night()
+    expect(acme.open()).toMatchObject([{ kind: 'pr' }])
+    return acme
+  }
+  it('an update that fails takes away yesterday’s Merge button before its branch moves', async () => {
+    const acme = await waiting(), was = acme.branchTip()
+    acme.release({ 'apps/web/src/list.ts': '1' }, 'Broken')
+    acme.gitHubFails('pr')
+    await expect(acme.night({ built: FAILED })).rejects.toThrow('502')
+    expect(acme.branchTip()).toBe(was)
+    acme.gitHubFails('')
+    await acme.night({ built: FAILED })
+    expect(acme.open()).toMatchObject([{ kind: 'issue' }])
+  })
+  it('a message left open is closed when somebody moves the site by hand and nothing is newer', async () => {
+    const acme = await waiting()
+    acme.ownerCommits({ Dockerfile: `# Acme\nARG FEATHERBASE_SHA=${acme.release({ 'apps/web/src/list.ts': '1' }, 'More')}\n` })
+    await acme.night()
+    expect(acme.open()).toEqual([])
+  })
+  it('an update that goes live closes the one that waited', async () => {
+    const acme = world()
+    acme.release({ 'apps/web/src/list.ts': '1' }, 'A list')
+    await acme.night({ safeUpdates: 'wait' })
+    expect((await acme.night()).decision).toBe('goes live')
+    expect(acme.open()).toEqual([])
+  })
+  it('a host that never says the site started is told to the owner', async () => {
+    const acme = world()
+    acme.release({ 'apps/web/src/list.ts': '1' }, 'A list')
+    acme.hostIs('silent')
+    await acme.night()
+    expect(acme.open()).toMatchObject([{ kind: 'issue', body: expect.stringContaining('has not said that it started') }])
+  })
+  it('a change to the apps while the update was tested stops it', async () => {
+    const acme = world()
+    acme.release({ 'apps/web/src/list.ts': '1' }, 'A list')
+    await expect(acme.night({ between: () => acme.ownerCommits({ 'projects/new.ts': '1' }) })).rejects.toThrow('moved on')
+    expect(acme.acmePin('main')).toBe(acme.first)
+  })
+  it('a person’s work that was merged as one squashed commit no longer holds the branch', async () => {
+    const acme = await waiting()
+    acme.personAddsWork()
+    acme.squashMerge()
+    acme.release({ 'apps/web/src/list.ts': '1' }, 'More')
+    expect((await acme.night()).decision).toBe('waits')
+  })
+  it('an update that changes anything but the version and the packed files is refused', async () => {
+    const acme = world()
+    acme.release({ 'apps/web/src/list.ts': '1' }, 'A list')
+    await expect(acme.night({ extra: 'evil.ts' })).rejects.toThrow('The update changes evil.ts')
+    expect(acme.acmePin('main')).toBe(acme.first)
+  })
+})
+
+describe('the image build', () => {
+  it('says the update failed when Docker fails, for any one of the sites', () => {
+    const root = mkdtempSync(join(tmpdir(), 'client-build-'))
+    temps.push(root)
+    const files: Record<string, string> = { 'featherbase-repo.json': '{"name":"acme"}', 'sites/one.json': '{}', 'sites/two.json': '{}', 'bin/docker': '#!/bin/sh\ncase "$*" in *acme/two*) echo "== hr, test: FAILED"; exit 1;; esac\n' }
+    for (const [file, text] of Object.entries(files)) { mkdirSync(dirname(join(root, file)), { recursive: true }); writeFileSync(join(root, file), text) }
+    chmodSync(join(root, 'bin/docker'), 0o755)
+    const path = process.env.PATH
+    process.env.PATH = `${join(root, 'bin')}:${path}`
+    try {
+      expect(buildSites(root, root)).toMatchObject({ passed: false, failures: [{ app: 'hr' }] })
+      rmSync(join(root, 'sites/two.json'))
+      expect(buildSites(root, root)).toEqual({ passed: true })
+    } finally { process.env.PATH = path }
+  })
+})
+
 describe('the owner is told, whatever GitHub allows', () => {
   it('without the setting that lets a job open pull requests, an issue says how to switch it on', async () => {
     const acme = world()
@@ -242,6 +344,10 @@ describe('the words', () => {
       '#31 99.0 ℹ tests 155', '#31 99.0 ℹ fail 1', '#31 99.0 STOP: projects, check, in 60 seconds.', '#31 ERROR: process "/bin/sh -c node" did not complete', '99.0 ℹ tests 155'].join('\n')
     expect(whatFailed(log).failures).toEqual([{ app: 'projects', tests: 155, failed: 1, names: ['a comment is written'] }])
   })
+  it('names the requirements that fail in an app that checks its own', () => {
+    const log = ['== projects, check: FAILED', '155 requirements: 143 pass, 12 fail, 0 without a test.', 'STOP, 25:', 'Failed: Task 2.1 a comment is added  (locator.fill: Timeout)', 'Task 2.1 A comment can be added.  -> Core, fails', 'STOP: projects, check, in 572 seconds.'].map((line) => `#21 572.1 ${line}`).join('\n')
+    expect(whatFailed(log).failures).toEqual([{ app: 'projects', tests: 155, failed: 12, names: ['A comment can be added.'] }])
+  })
   it('a build that fails before any test shows what it said last', () => {
     const built = { passed: false as const, ...whatFailed('#9 1.0 npm error network') }
     expect(message({ from: 'a'.repeat(40), to: 'b'.repeat(40), built, database: [], news: { titles: [], unseen: 1 } })).toMatchObject({
@@ -253,6 +359,10 @@ describe('the words', () => {
 })
 
 describe('the platform’s own database changes', () => {
+  it.each(['drop constraint t_key', 'drop only_me', 'rename colour to shade', 'alter column n type bigint', 'add column n int not null', 'alter column n set not null'])('"yes" is refused for: %s', (sql) =>
+    expect(noteProblem('0300_a.sql', `-- Changes: A.\n-- Can be undone: yes. B.\nalter table task ${sql};`)).toContain('says it can be undone'))
+  it.each(["add column n int not null default 0", 'add column n text', 'alter column n drop not null'])('"yes" may be true of: %s', (sql) =>
+    expect(noteProblem('0300_a.sql', `-- Changes: A.\n-- Can be undone: yes. B.\nalter table task ${sql};`)).toBeNull())
   const folder = join(dirname(fileURLToPath(import.meta.url)), '../migrations')
   it('each new one says what it changes and whether it can be undone', () => {
     const { silent, problems } = checkFolder(folder)
