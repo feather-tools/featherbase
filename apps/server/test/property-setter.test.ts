@@ -31,12 +31,12 @@ async function addLabelSetter(admin: TestClient) {
 }
 
 describe('CUST-002: metadata overrides', () => {
-  test('#800 existing and new Tables default every collaboration flag to false over HTTP', async ({ admin }) => {
+  test('#800 existing and new Tables offer tags, and assigning, files and discussion only once switched on (#1656)', async ({ admin }) => {
     await makeDT(admin)
     const tables = await sql<{ name: string }[]>`select name from table_def order by name`
     for (const { name } of tables) {
       expect(await admin.get(tableRef(name).metaUrl)).toMatchObject({
-        enable_assignments: false, enable_tags: false, enable_files: false, enable_discussion: false,
+        enable_assignments: false, enable_tags: true, enable_files: false, enable_discussion: false,
       })
     }
   })
@@ -46,38 +46,40 @@ describe('CUST-002: metadata overrides', () => {
     const response = await admin.fetch('/api/save_row', {
       method: 'POST',
       body: JSON.stringify({ table: 'Metadata Override', row: {
-        table_name: DT, property: 'enable_tags', value: 'yes',
+        table_name: DT, property: 'enable_files', value: 'yes',
       } }),
     })
     await expectStatus(response, 417)
     expect(await response.json()).toMatchObject({ error: { type: 'ValidationError' } })
-    expect(await admin.get(tableRef(DT).metaUrl)).toMatchObject({ enable_tags: false })
+    expect(await admin.get(tableRef(DT).metaUrl)).toMatchObject({ enable_files: false })
   })
 
   for (const property of ['enable_assignments', 'enable_tags', 'enable_files', 'enable_discussion']) {
-    test(`#800 ${property} independently enables and invalidates warmed HTTP metadata on edit and delete`, async ({ admin }) => {
+    test(`#800 ${property} is switched by itself and invalidates warmed HTTP metadata on edit and delete`, async ({ admin }) => {
       await makeDT(admin)
       const metaUrl = tableRef(DT).metaUrl
-      const defaults = { enable_assignments: false, enable_tags: false, enable_files: false, enable_discussion: false }
+      const defaults = { enable_assignments: false, enable_tags: true, enable_files: false, enable_discussion: false }
+      const [on, off] = property === 'enable_tags' ? [false, true] : [true, false]
+      const value = (v: boolean) => (v ? '1' : '0')
       expect(await admin.get(metaUrl)).toMatchObject(defaults)
       const saved = await admin.post<{ row_id: string }>('/api/save_row', {
         table: 'Metadata Override',
-        row: { table_name: DT, property, value: '1' },
+        row: { table_name: DT, property, value: value(on) },
       })
-      expect(await admin.get(metaUrl)).toMatchObject({ ...defaults, [property]: true })
+      expect(await admin.get(metaUrl)).toMatchObject({ ...defaults, [property]: on })
       const overrideUrl = tableRef('Metadata Override').rowUrl(saved.row_id)
       // An edited override has retained history and is intentionally undeletable.
       // Exercise deletion before editing, then recreate it for the edit checks.
       await admin.delete(overrideUrl)
       expect(await admin.get(metaUrl)).toMatchObject(defaults)
       await admin.post('/api/table/Metadata%20Override', {
-        row_id: saved.row_id, table_name: DT, property, value: '1',
+        row_id: saved.row_id, table_name: DT, property, value: value(on),
       })
-      expect(await admin.get(metaUrl)).toMatchObject({ ...defaults, [property]: true })
-      await patchDoc(admin, overrideUrl, { ...await admin.get(overrideUrl), value: '0' })
+      expect(await admin.get(metaUrl)).toMatchObject({ ...defaults, [property]: on })
+      await patchDoc(admin, overrideUrl, { ...await admin.get(overrideUrl), value: value(off) })
       expect(await admin.get(metaUrl)).toMatchObject(defaults)
-      await patchDoc(admin, overrideUrl, { ...await admin.get(overrideUrl), value: 'true' })
-      expect(await admin.get(metaUrl)).toMatchObject({ ...defaults, [property]: true })
+      await patchDoc(admin, overrideUrl, { ...await admin.get(overrideUrl), value: String(on) })
+      expect(await admin.get(metaUrl)).toMatchObject({ ...defaults, [property]: on })
     })
   }
 

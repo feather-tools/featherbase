@@ -379,6 +379,9 @@ async function principalLabel(id: string): Promise<string> {
   return (name as string | null) || id
 }
 
+/** Whether a Table's rows take tags: until an administrator switches them off for it (#1656). */
+export const offersTags = (meta: TableMeta): boolean => meta.enable_tags && meta.kind !== 'settings'
+
 export async function getMeta(name: string): Promise<TableMeta> {
   await assertAppAvailable(name)
   const meta = await cachedMeta(name)
@@ -427,8 +430,9 @@ async function cachedMeta(name: string): Promise<TableMeta> {
   for (const column of columns) if (column.reference_base == null) delete column.reference_base
   const meta = {
     ...(dt as unknown as Omit<TableMeta, 'columns' | 'row_key'>),
+    // #800: a Table's settings may switch each on or off. Tags are on until switched off (#1656).
     enable_assignments: false,
-    enable_tags: false,
+    enable_tags: true,
     enable_files: false,
     enable_discussion: false,
     row_key: physicalRowKey(name),

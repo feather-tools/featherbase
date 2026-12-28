@@ -4,7 +4,7 @@
 import { act, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, test, vi } from 'vitest'
-import { achievementTone, DataList, Headline, type DataColumn } from '@featherbase/ui-kit'
+import { achievementTone, CATEGORY_HUES, DataList, Headline, type DataColumn } from '@featherbase/ui-kit'
 import { fmtCount, fmtDate, fmtDay, fmtExact, fmtINR, fmtNumber, fmtPct, fmtShowing } from '@featherbase/ui-kit'
 import { fmtDuration, fmtInstant } from '@featherbase/ui-kit/format'
 import { formatNumber } from '../src/lib/settings'
@@ -140,8 +140,8 @@ describe('#1348 choice chips: a status means something, a category keeps one tin
     expect(indicatorHue(word)).toBe(hue)
   })
 
-  test.each(['Urgent', 'High', 'Coastal', 'Apparel'])('%s is a category: one of the eight tints, the same every time', (word) => {
-    expect(['blue', 'teal', 'violet', 'pink', 'orange', 'lime', 'cyan', 'yellow']).toContain(indicatorHue(word))
+  test.each(['Urgent', 'High', 'Coastal', 'Apparel'])('%s is a category: one of the category tints, the same every time', (word) => {
+    expect(CATEGORY_HUES).toContain(indicatorHue(word))
     expect(indicatorHue(word)).toBe(indicatorHue(word))
   })
 })
