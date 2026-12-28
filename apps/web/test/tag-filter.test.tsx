@@ -5,7 +5,8 @@
 import { cleanup, render, screen } from '@testing-library/react'
 import type { TestClient } from 'feather-testing-postgres'
 import { afterEach, describe } from 'vitest'
-import { PlatformProvider, TableList, forgetPlatformReads, pageCalls, signPageCallsAs, type TableListShape } from '@featherbase/ui-kit'
+import { PlatformProvider, TableList, Tags, forgetPlatformReads, pageCalls, signPageCallsAs, type TableListShape } from '@featherbase/ui-kit'
+import { sql } from '../../server/src/db'
 import { byTestId, expect, onScreen, renderSession, test, type Session } from './pg-test'
 
 afterEach(() => {
@@ -55,8 +56,8 @@ describe.for(PLACES)('On %s', ([, open]) => {
     await lists(s, 'Ashaurgentvisit', 'Balaurgent', 'Chitralater', 'Deepa')
     await offers(s.clickButton('Tags'), 'urgent2', 'later1', 'visit1')
     await lists(pick(s, 'urgent'), 'Ashaurgentvisit', 'Balaurgent')
-    // Each keeps its line, so that a second click never lands on another tag.
-    await offers(s, 'urgent2', 'later0', 'visit1')
+    // Only what is left on those rows: nothing to tick that would leave none.
+    await offers(s, 'urgent2', 'visit1')
     await lists(pick(s, 'visit'), 'Ashaurgentvisit')
     await lists(s.clickButton('Remove Tag visit filter'), 'Ashaurgentvisit', 'Balaurgent')
   })
@@ -69,6 +70,46 @@ describe.for(PLACES)('On %s', ([, open]) => {
   })
 })
 
+describe.for(PLACES)('On %s, the tags offered are those of the rows shown', ([, open]) => {
+  test('of retired rows only where Status shows them', async ({ admin }) => {
+    await customers(admin, { Asha: ['urgent'], Bala: ['urgent', 'gone'] })
+    await admin.post('/api/table/Customer/Bala:retire', { reason: 'Done with' })
+    const { session: s } = await open(admin)
+    await offers(lists(s, 'Ashaurgent').clickButton('Tags'), 'urgent1')
+    await offers(s.clickButton('All').clickButton('Tags'), 'urgent2', 'gone1')
+    await offers(s.clickButton('Retired').clickButton('Tags'), 'gone1', 'urgent1')
+  })
+})
+
+describe('What the list offers', () => {
+  test("a page's own conditions hold for the tags offered too", async ({ admin }) => {
+    await customers(admin, THREE)
+    await offers(onApp(admin, { where: [['row_id', '!=', 'Asha']] }).clickButton('Tags'), 'later1', 'urgent1')
+  })
+
+  test('the tags ticked come first', async ({ admin }) => {
+    await customers(admin, { Asha: ['one', 'two'], Bala: ['one', 'two'] })
+    const s = onApp(admin)
+    await offers(s.clickButton('Tags'), 'one2', 'two2')
+    await offers(pick(s, 'two'), 'two2', 'one2')
+  })
+
+  test('a double click ticks one tag, once', async ({ admin }) => {
+    await customers(admin, { Asha: ['one', 'two'], Bala: ['one', 'two'] })
+    const s = onApp(admin)
+    await offers(s.clickButton('Tags'), 'one2', 'two2')
+    await s.step('she double-clicks "two": a double click has no word of its own', ({ user }) => user.dblClick(screen.getByRole('option', { name: /two/ })))
+    await s.within(byTestId('filter-chips'), (chips) => chips.assertText('Tag: two'))
+    await offers(s, 'two2', 'one2')
+  })
+})
+
+/** Asha carries 500 tags, and Bala one more: past what the server sends at once. */
+async function manyTags(admin: TestClient) {
+  await customers(admin, { Asha: [], Bala: ['rare 2998'] })
+  await sql`insert into tag_link (ref_table, ref_name, tag, tag_key) select 'Customer', 'Asha', 'a ' || n, 'a' || n from generate_series(1, 500) n`
+}
+
 describe('Finding a tag by typing', () => {
   test('any spelling finds it, and a word that is no tag here does nothing', async ({ admin }) => {
     await customers(admin, { Asha: ['Follow up'], Bala: ['urgent'] })
@@ -77,6 +118,20 @@ describe('Finding a tag by typing', () => {
     await s.fillIn(FIND, 'nobody').pressKey('Enter').assertText('No tag matches.').assertValue(FIND, 'nobody')
     expect(screen.queryByTestId('filter-chips')).not.toBeInTheDocument()
     await lists(s.fillIn(FIND, 'follow-UP').pressKey('Enter'), 'AshaFollow up')
+  })
+
+  test('a tag past the most used ones is found all the same', async ({ admin }) => {
+    await manyTags(admin)
+    const s = onApp(admin).clickButton('Tags').fillIn(FIND, 'rare')
+    await lists(pick(offers(s, 'rare 29981'), 'rare 2998'), 'Balarare 2998')
+  })
+
+  test('"+ Tag" finds it too, and does not offer it as a new one', async ({ admin }) => {
+    await manyTags(admin)
+    localStorage.setItem('fc_token', admin.token!)
+    signPageCallsAs({ storedSignIn: true })
+    render(<PlatformProvider calls={{ ...pageCalls }}><Tags table="Customer" row="Asha" /></PlatformProvider>)
+    await offers(onScreen().clickButton('Tag').fillIn('Find or add a tag', 'rare 2998'), 'rare 29981')
   })
 })
 
