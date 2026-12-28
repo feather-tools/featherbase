@@ -89,7 +89,7 @@ test('the add box and each remove sit in a part of the page that changes somethi
 // ---- "+ Tag": the tags already in use on the Table, to pick from (#1656, design D) ----
 
 /** A Customer the person may tag, on a page whose Table already uses `used`. `lists`: how often the list was asked for. */
-async function tagging({ tags = [], used = [['Needs a decision', 5], ['Email', 2], ['Hosting', 1]], unusable = false, until }: { tags?: string[]; used?: [string, number][]; unusable?: boolean; until?: Promise<void> } = {}) {
+async function tagging({ saving, tags = [], used = [['Needs a decision', 5], ['Email', 2], ['Hosting', 1]], unusable = false, until }: { tags?: string[]; used?: [string, number][]; unusable?: boolean; until?: Promise<void>; saving?: () => Promise<void> } = {}) {
   let mine = [...tags]
   const asked: string[] = []
   const calls = {
@@ -101,7 +101,7 @@ async function tagging({ tags = [], used = [['Needs a decision', 5], ['Email', 2
       if (unusable) throw new PlatformRefusal('Not now', 503)
       return { tags: used.map(([tag, count]) => ({ tag, count })) }
     },
-    post: async (_: string, { tag }: { tag: string }) => { mine = [...mine, tag]; return {} },
+    post: async (_: string, { tag }: { tag: string }) => { await saving?.(); mine = [...mine, tag]; return {} },
     delete: async (path: string) => { mine = mine.filter((t) => t !== decodeURIComponent(path.split('/').pop()!)); return {} },
   } as unknown as PlatformCalls
   const page = <PlatformProvider calls={calls}><Tags table="Customer" row="C-1" /></PlatformProvider>
@@ -120,6 +120,7 @@ test('the tags in use are asked for only when "+ Tag" is pressed, and pressing i
   await again()
   await press()
   expect(await screen.findByRole('option', { name: /Email/ })).toBeInTheDocument()
+  window.dispatchEvent(new Event('focus'))
   expect(lists()).toBe(1)
 })
 
@@ -176,6 +177,49 @@ test('a tag spelled another way is the one already in use, and a new word is off
   expect(offered()).toEqual(['Add “Notices” as a new tag'])
   await userEvent.keyboard('{Enter}')
   await showsTags(panel(), 'Email', 'Notices')
+})
+
+test('Enter before the list has come waits for it, so a tag in use is not added a second way', async () => {
+  let answer!: () => void
+  const { panel } = await tagging({ until: new Promise<void>((done) => { answer = done }) })
+  await userEvent.type(await openTags(panel()), 'e-mail{Enter}')
+  expect(chipsOn(panel())).toEqual([])
+  answer()
+  await showsTags(panel(), 'Email')
+})
+
+test('a tag typed and entered while the last one is being saved is added after it, once', async () => {
+  const held: (() => void)[] = []
+  const { panel } = await tagging({ saving: () => new Promise<void>((done) => { held.push(done) }) })
+  await openTags(panel())
+  await screen.findByRole('option', { name: /Email/ })
+  // The second Enter on the same word adds nothing more.
+  await userEvent.type(screen.getByTestId('tag-input'), 'urgent{Enter}{Enter}')
+  await userEvent.clear(screen.getByTestId('tag-input'))
+  await userEvent.type(screen.getByTestId('tag-input'), 'late{Enter}')
+  expect(held).toHaveLength(1)
+  held[0]!()
+  await waitFor(() => expect(held).toHaveLength(2))
+  held[1]!()
+  await showsTags(panel(), 'urgent', 'late')
+  expect(screen.getByTestId('tag-input')).toHaveValue('')
+})
+
+test('entering a tag the record already has leaves it on', async () => {
+  const { panel } = await tagging({ tags: ['Email'] })
+  await openTags(panel())
+  await screen.findByRole('option', { name: /Email/ })
+  await userEvent.type(screen.getByTestId('tag-input'), 'email{Enter}')
+  await waitFor(() => expect(screen.getByTestId('tag-input')).toHaveValue(''))
+  expect(chipsOn(panel())).toEqual(['Email'])
+})
+
+test('Escape closes the list and goes back to "+ Tag"', async () => {
+  const { panel } = await tagging()
+  await openTags(panel())
+  await userEvent.keyboard('{Escape}')
+  expect(screen.queryByTestId('tag-input')).not.toBeInTheDocument()
+  expect(screen.getByTestId('tag-add')).toHaveFocus()
 })
 
 test('Enter picks what the arrows chose, and in an empty box picks nothing', async () => {
