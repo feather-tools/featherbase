@@ -26,6 +26,12 @@ const tagged = async (admin: TestClient, rows: Record<string, string[]>) => {
     for (const tag of tags) await admin.post('/api/tags', { table: DT, row_id, tag })
   }
 }
+/** Another Table's row, with an id this one has too. */
+async function otherTable(admin: TestClient, tag: string) {
+  await admin.post('/api/table_def', { name: 'Tag Srv Other', id_pattern: 'prompt', columns: [{ column_name: 'title', column_type: 'Data' }] })
+  await admin.post('/api/table/Tag%20Srv%20Other', { row_id: 't1', title: 'x' })
+  await admin.post('/api/tags', { table: 'Tag Srv Other', row_id: 't1', tag })
+}
 async function world(admin: TestClient) {
   await setup(admin)
   await admin.post('/api/save_row', { table: 'Role', row: { row_id: 'Tag Srv Reader' } })
@@ -34,9 +40,11 @@ async function world(admin: TestClient) {
 const tagPath = `/api/tags/${encodeURIComponent(DT)}/t1`
 
 describe('What a row keeps', () => {
-  test('adds, lists, and removes tags', async ({ admin }) => {
+  test('adds, lists, and removes tags, and only on the row asked for', async ({ admin }) => {
     await setup(admin)
-    for (const tag of ['urgent', 'finance']) {
+    await tagged(admin, { t2: ['urgent'] })
+    await otherTable(admin, 'urgent')
+    for (const tag of ['urgent', ' finance ']) {
       const res = await admin.fetch('/api/tags', {
         method: 'POST',
         body: JSON.stringify({ table: DT, row_id: 't1', tag }),
@@ -52,6 +60,8 @@ describe('What a row keeps', () => {
     await expectStatus(del, 200)
     const final = await admin.get<{ tags: string[] }>(`/api/tags/${encodeURIComponent(DT)}/t1`)
     expect(final.tags).toEqual(['finance'])
+    expect(await admin.get(`/api/tags/${encodeURIComponent(DT)}/t2`)).toEqual({ tags: ['urgent'] })
+    expect(await admin.get('/api/tags/Tag%20Srv%20Other/t1')).toEqual({ tags: ['urgent'] })
   })
 
   test('a row carries a tag once, however it is spelled, and any spelling takes it off', async ({ admin }) => {
@@ -93,9 +103,12 @@ describe('Who may see and change them', () => {
 
   test('someone who cannot read the row can neither see nor change its tags', async ({ admin, createUser }) => {
     await world(admin)
+    await tagged(admin, { t1: ['urgent'] })
     const outsider = await createUser({ roles: [] })
     await expectStatus(await outsider.fetch(tagPath), 403)
+    await expectStatus(await outsider.fetch(`${tagPath}/urgent`, { method: 'DELETE' }), 403)
     await expectStatus(await outsider.fetch('/api/tags', { method: 'POST', body: JSON.stringify({ table: DT, row_id: 't1', tag: 'x' }) }), 403)
+    expect(await admin.get(tagPath)).toEqual({ tags: ['urgent'] })
   })
 })
 
@@ -107,9 +120,10 @@ describe('Whether tags are offered, and which', () => {
     expect(await mayTag(admin)).toBe(false)
   })
 
-  test('the most used first, each with how many rows carry it; a retired row counts no more', async ({ admin }) => {
+  test('the most used first, each with how many rows of this Table carry it; a retired row counts no more', async ({ admin }) => {
     await setup(admin)
     await tagged(admin, { t1: ['Email', 'Hosting'], t2: ['Email'], t3: ['Email', 'Access'] })
+    await otherTable(admin, 'Elsewhere')
     expect(await inUse(admin)).toEqual({ tags: [{ tag: 'Email', count: 3 }, { tag: 'Access', count: 1 }, { tag: 'Hosting', count: 1 }] })
     await admin.post(`/api/table/${encodeURIComponent(DT)}/t3:retire`, { reason: 'Done with' })
     expect(await inUse(admin)).toEqual({ tags: [{ tag: 'Email', count: 2 }, { tag: 'Hosting', count: 1 }] })

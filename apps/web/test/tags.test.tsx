@@ -127,6 +127,7 @@ describe('Adding one by typing', () => {
     await userEvent.type(screen.getByTestId('tag-input'), 'email{Enter}')
     await waitFor(() => expect(screen.getByTestId('tag-input')).toHaveValue(''))
     expect(chipsOn(panel())).toEqual(['Email'])
+    expect(screen.getByRole('option', { name: /Email/ })).toHaveTextContent('Email2')
   })
 
   test('Enter takes the word typed, never a longer tag that has it inside', async () => {
@@ -179,6 +180,19 @@ describe('Adding one by typing', () => {
     expect(screen.getAllByTestId('tag-error')).toHaveLength(1)
     await userEvent.keyboard('{Escape}')
     expect(screen.getByTestId('tag-error')).toHaveTextContent('Too long')
+  })
+
+  test('a refusal that comes late leaves the next word being typed alone, and is gone once that one is added', async () => {
+    let refuse!: () => void
+    const answers = [new Promise<void>((_, no) => { refuse = () => no(new PlatformRefusal('Too long', 417)) }), Promise.resolve()]
+    const { panel } = await tagging({ saving: () => answers.shift()! })
+    await userEvent.type(await openTags(panel()), 'abc{Enter}next')
+    refuse()
+    expect(await screen.findByTestId('tag-error')).toHaveTextContent('Too long')
+    expect(screen.getByTestId('tag-input')).toHaveValue('next')
+    await userEvent.keyboard('{Enter}')
+    await showsTags(panel(), 'next')
+    expect(screen.queryByTestId('tag-error')).not.toBeInTheDocument()
   })
 })
 
@@ -260,7 +274,7 @@ describe('Removing one', () => {
 
   test('Backspace takes the last tag off, once the box is empty', async () => {
     const { panel } = await tagging({ tags: ['Hosting', 'Email', 'Needs a decision'] })
-    await userEvent.type(await openTags(panel()), 'x{Backspace}')
+    await userEvent.type(await openTags(panel()), 'x{Backspace>3/}')
     expect(chipsOn(panel())).toHaveLength(3)
     await userEvent.keyboard('{Backspace}')
     await showsTags(panel(), 'Hosting', 'Email')
