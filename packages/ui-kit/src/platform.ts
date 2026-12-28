@@ -396,7 +396,7 @@ export function usePlatformRead<T>(path: string | null, { topics = [], live, kee
   if (read && keep !== undefined) read.keep = keep
   const subscribe = useMemo(() => (changed: () => void) => {
     if (!read) return () => {}
-    if (!read.listeners.size && read.at !== undefined && read.keep !== undefined && !kept(read)) read.stale = true
+    if (!read.listeners.size && read.seen > 0 && read.keep !== undefined && !kept(read)) read.stale = true
     read.listeners.add(changed)
     return () => { read.listeners.delete(changed); if (!read.listeners.size && !kept(read)) read.stale = true }
   }, [read])

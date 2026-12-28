@@ -31,13 +31,14 @@ export function useTagCounted(table: string): (tag: string, by: 1 | -1) => void 
 
 type Option = { tag: string; count?: number; fresh?: boolean }
 
-export function TagMenu({ table, mine, anchor, opener, change, onClose }: { table: string; mine: string[]; anchor: Anchor; opener: Element | null; change: (tag: string, by: 1 | -1) => Promise<boolean>; onClose: () => void }) {
+export function TagMenu({ table, mine, anchor, opener, change, onClose }: { table: string; mine: string[]; anchor: Anchor; opener: HTMLElement | null; change: (tag: string, by: 1 | -1) => Promise<boolean>; onClose: () => void }) {
   const read = usePlatformRead<InUse>(inUsePath(table), { keep: KEPT_FOR })
   const [draft, setDraft] = useState('')
   // Which option Enter takes: none until something is typed or an arrow is pressed.
   const [at, setAt] = useState(-1)
   const [busy, setBusy] = useState(false)
-  // Enter pressed before the list came: it waits for it, so a word already in use is not added a second way.
+  // Enter pressed before the list came, or while the last tag is being saved: it waits, so a word already in use is not
+  // added a second way and none is lost.
   const [waiting, setWaiting] = useState(false)
   const input = useRef<HTMLInputElement>(null)
   const id = useId()
@@ -58,13 +59,20 @@ export function TagMenu({ table, mine, anchor, opener, change, onClose }: { tabl
     const done = await change(option.tag, mine.includes(option.tag) ? -1 : 1)
     setBusy(false)
     // Kept when refused, to try again; and when more was typed meanwhile.
-    if (done) setDraft((now) => (now === draft ? '' : now))
-    if (done) setAt(-1)
+    if (!done) { setWaiting(false); return }
+    const more = input.current?.value !== draft
+    if (!more) setDraft('')
+    setAt(more ? 0 : -1)
+  }
+  /** Enter. A word typed is to be on the record: one already on it stays, and only a press or an arrow unticks it. */
+  function enter() {
+    const option = options[word ? Math.max(at, 0) : at]
+    if (word && option && mine.includes(option.tag)) { setDraft(''); setAt(-1) } else void choose(option)
   }
   useEffect(() => {
-    if (!waiting || !known) return
+    if (!waiting || !known || busy) return
     setWaiting(false)
-    void choose(options[Math.max(at, 0)])
+    if (word) enter()
   })
 
   return (
@@ -78,8 +86,8 @@ export function TagMenu({ table, mine, anchor, opener, change, onClose }: { tabl
             if (options.length) setAt(e.key === 'ArrowDown' ? (at + 1) % options.length : (at <= 0 ? options.length : at) - 1)
           } else if (e.key === 'Enter') {
             e.preventDefault()
-            if (word && !known) setWaiting(true)
-            else void choose(options[at])
+            if (word && (!known || busy)) setWaiting(true)
+            else enter()
           // A held key that has just emptied the box stops there.
           } else if (e.key === 'Backspace' && !draft && !e.repeat && mine.length && !busy) void choose({ tag: mine[mine.length - 1]! })
         }} />
@@ -96,7 +104,7 @@ export function TagMenu({ table, mine, anchor, opener, change, onClose }: { tabl
           </div>
         ))}
       </div>
-      {!options.length && <p className="m-0 px-2 py-1.5 text-sm text-ink-subtle">{known ? 'No tags yet. Type the first one.' : 'Loading…'}</p>}
+      {!options.length && <p className="m-0 px-2 py-1.5 text-sm text-ink-subtle">{known ? 'Type a tag to add it.' : 'Loading…'}</p>}
     </PickMenu>
   )
 }
