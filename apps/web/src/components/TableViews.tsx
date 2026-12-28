@@ -19,7 +19,7 @@ export function viewFiltersFrom(filters: readonly unknown[]): { filters: Filter[
   const plain = filters.filter((f): f is Filter => Array.isArray(f) && f.length === 3 && typeof f[0] === 'string')
   if (!plain.length) return { why: 'Filter the list first: the view keeps the rows the filter shows.' }
   if (plain.length !== filters.length || plain.some((f) => !VIEW_OPERATORS.has(f[1])))
-    return { why: 'A view keeps plain filters on this Table’s own columns. Remove the filter that follows a link, then try again.' }
+    return { why: 'A view keeps plain filters on this Table’s own columns. Remove a filter by tag or one that follows a link, then try again.' }
   return { filters: plain }
 }
 

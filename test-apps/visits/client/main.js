@@ -2,10 +2,11 @@
 // platform's import map, and the kit's page client signs in by the cookie. The visit is named in the address
 // (`#VIS-1`); the page reads it, lets the person pick its site and lead, and saves with their own rights.
 // #1656: the visit's tags, and its history with who changed them, the same as in the Admin: naming the visit is enough.
+// #1867: with nothing named, the list of visits: naming the Table is enough, and its tags and Tags button come with it.
 // #1676: `#site/BAY` and `#person/psn_…` show what is linked to a site or a person: naming the record is enough.
 import { createElement as h, useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
-import { ColumnField, Comments, LinkedRecords, PersonPicker, RecordPagesProvider, RecordPicker, Tags, Writes, usePlatform, usePlatformChange, usePlatformRead } from '@featherbase/ui-kit'
+import { ColumnField, Comments, LinkedRecords, PersonPicker, RecordPagesProvider, RecordPicker, TableList, Tags, Writes, usePlatform, usePlatformChange, usePlatformRead } from '@featherbase/ui-kit'
 
 const VISITS = '/api/table/visits.visit'
 // The visit's other columns, each drawn as the Admin's form draws it: naming the column is enough.
@@ -42,7 +43,8 @@ function Visit({ id }) {
       setSaid(err.status ? err.message : 'Save failed')
     }
   }
-  return h('section', { 'data-testid': 'visit-form', style: { display: 'grid', gap: '0.75rem' } },
+  return h('section', { 'data-testid': 'visit-form', style: { display: 'grid', gap: '0.75rem', maxWidth: '32rem' } },
+    h('a', { href: '#' }, 'All Visits'),
     h('h2', null, visit.data.title),
     h(Tags, { table: 'visits.visit', row: id }),
     h('label', null, 'Site', h(RecordPicker, { table: 'visits.site', name: 'site', label: 'Site', value: site, onChange: setSite })),
@@ -64,7 +66,7 @@ function Page() {
     addEventListener('hashchange', moved)
     return () => removeEventListener('hashchange', moved)
   }, [])
-  if (!id) return h('p', null, 'Name a visit in the address, as #VIS-1, or a site, as #site/BAY.')
+  if (!id) return h(RecordPagesProvider, { pageFor }, h(TableList, { table: 'visits.visit' }))
   const [kind, row] = id.split('/')
   return h(RecordPagesProvider, { pageFor: pageFor }, row && LINKED[kind]
     ? h(LinkedRecords, { table: LINKED[kind], row, key: id })

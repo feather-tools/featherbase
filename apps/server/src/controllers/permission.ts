@@ -12,7 +12,7 @@ const controller: TableController = {
       if (row.operation === 'read_identifiers' && row.ref_table !== 'Person')
         throw new AppError('ValidationError', 'Identifier-read authority applies only to Person')
       const children = Array.isArray(row.columns) ? row.columns as Record<string, unknown>[] :
-        await tx`select target_column from featherbase.permission_column where parent = ${String(row.row_id)}`
+        await tx`select target_column from featherbase.permission_column where parent = ${String(row.row_id)} and parentfield = 'columns'`
       const targets = children.map((column) => String(column.target_column ?? ''))
       if (new Set(targets).size !== targets.length)
         throw new AppError('ValidationError', 'A permission may name each Column only once')
@@ -25,6 +25,24 @@ const controller: TableController = {
         throw new AppError('ValidationError', 'This operation applies to a Row, not individual Columns')
       if (row.column_rule !== 'listed' && targets.length)
         throw new AppError('ValidationError', 'List Columns only when the permission reaches only the columns listed')
+      const named = (Array.isArray(row.person_columns) ? row.person_columns as Record<string, unknown>[] :
+        await tx`select target_column from featherbase.permission_column where parent = ${String(row.row_id)} and parentfield = 'person_columns'`)
+        .map((column) => String(column.target_column ?? ''))
+      if (named.length) {
+        const table = String(row.ref_table)
+        if (row.scope_mode !== 'creator')
+          throw new AppError('ValidationError', `Only a permission limited to own rows counts the people a ${table} row names`)
+        // A Sub-table's rows are whose their row is; a Settings Table has one row, and nobody's.
+        if (target?.kind !== 'table' || row.parent_permission)
+          throw new AppError('ValidationError', `${table} rows cannot be someone's own by naming them; set it on the Table that holds them`)
+        if (new Set(named).size !== named.length)
+          throw new AppError('ValidationError', 'A permission may name each person column only once')
+        for (const id of named) {
+          const [column] = await tx`select parent, column_name, column_type, reference_table from column_def where row_id = ${id}`
+          if (column?.parent !== table || column.column_type !== 'Reference' || column.reference_table !== 'Person')
+            throw new AppError('ValidationError', `${String(column?.column_name ?? id)} is not a column of ${table} that links to Person, so it cannot say whose row it is`)
+        }
+      }
       const seen = new Set([String(row.row_id)])
       let dependency = row.requires_permission
       while (dependency) {
@@ -44,7 +62,7 @@ const controller: TableController = {
           and c.column_type = 'Sub-table' and c.row_table = ${String(row.ref_table)}
           and (${parent.column_rule === 'every'} or (${parent.column_rule === 'basic'} and coalesce(c.tier, 'basic') = 'basic')
             or exists (select 1 from featherbase.permission_column pc
-              where pc.target_column = c.row_id and pc.parent = ${String(row.parent_permission)}))
+              where pc.target_column = c.row_id and pc.parent = ${String(row.parent_permission)} and pc.parentfield = 'columns'))
           limit 1` : []
         if (!link || parent.operation !== row.operation)
           throw new AppError('ValidationError', 'An inherited permission must name a selected parent Column and the same operation')

@@ -18,8 +18,12 @@ import { linkBase, storedTable } from './views'
 // its rows count as not linked, exactly as the `not related` filter reads them.
 
 export type NarrowStep = { column: string } | { from: string; column: string }
+/** #1867: a list's whole path, in place of steps: the tags its rows carry. */
+const TAGS = [{ tags: true }] as const
+type NarrowPath = NarrowStep[] | typeof TAGS
+const isTags = (path: NarrowPath | unknown[]): path is typeof TAGS => path.length === 1 && (path[0] as { tags?: unknown })?.tags === true
 export interface NarrowList {
-  path: NarrowStep[]
+  path: NarrowPath
   /** The filter this list's picks add to the list, applied to every other list. */
   pick?: Filter
 }
@@ -40,11 +44,12 @@ export function parseNarrowLists(raw: unknown): NarrowList[] {
     if (!l || typeof l !== 'object' || !Array.isArray((l as NarrowList).path)) throw bad('Each list needs a path')
     const { path, pick } = l as NarrowList
     if (path.length > MAX_RELATED_DEPTH) throw bad(`A list's path is at most ${MAX_RELATED_DEPTH} steps`)
+    if (isTags(path)) return { path: TAGS, ...(Array.isArray(pick) ? { pick } : {}) }
     for (const s of path) {
       const step = s as Record<string, unknown>
       if (!step || typeof step !== 'object' || typeof step.column !== 'string' || !step.column ||
         (step.from !== undefined && (typeof step.from !== 'string' || !step.from)))
-        throw bad('Each step is { column } or { from, column }')
+        throw bad('Each step is { column } or { from, column }, or the path is [{ tags: true }]')
     }
     if (pick !== undefined && !Array.isArray(pick)) throw bad('A pick is one [field, operator, value] filter')
     return { path, ...(pick ? { pick } : {}) }
@@ -72,6 +77,17 @@ async function narrowCountsImpl(
   for (const [i, list] of lists.entries()) {
     const others = lists.flatMap((l, j) => (j !== i && l.pick ? [l.pick] : []))
     const live = others.length ? await scopedWhere(table, user, [...baseFilters, ...others]) : base
+    // #1867: a row counts under each tag it carries, once, and a tag on none that this person may read is not told.
+    if (isTags(list.path)) {
+      parts.push(sql`
+        select ${i}::int as list, narrow_tag.fb_tag as value, (count(*) filter (where ${live.where}))::int as count
+        from ${sql(base.table)} join (
+          select tag_link.ref_name as fb_id, tag.tag::text as fb_tag from tag_link join tag on tag.row_id = tag_link.tag_id
+          where tag_link.ref_table = ${base.meta.name}) narrow_tag on narrow_tag.fb_id = ${rowKey}::text
+        where ${base.where}
+        group by 2`)
+      continue
+    }
     const { joins, value } = await pathJoins(i, list.path, base, user)
     // A forward path reaches at most one value per row: a plain count is exact.
     if (!list.path.some((s) => 'from' in s)) {

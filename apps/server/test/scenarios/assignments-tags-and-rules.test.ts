@@ -213,3 +213,73 @@ describe('the tags in use (#1656)', () => {
     })
   })
 })
+
+describe('finding rows by tag (#1867)', () => {
+  type Listed = { data: { row_id: string }[]; total: number }
+  const list = (as: TestClient, ...tags: string[]) => as.get<Listed>(
+    `/api/table/${encodeURIComponent(TASK)}?filters=${encodeURIComponent(JSON.stringify([['row_id', 'tagged', tags]]))}`)
+  const task = async (as: TestClient, ...tags: string[]) => {
+    const { row_id } = await as.post<{ row_id: string }>('/api/save_row', { table: TASK, row: { title: tags.join() } })
+    for (const tag of tags) await as.post('/api/tags', { table: TASK, row_id, tag })
+    return row_id
+  }
+  scenario('Two tags keep the rows that carry either', async ({ admin }, step) => {
+    const made: string[] = []
+    let listed!: Listed
+    await step('a Task tagged "Urgent", one tagged "Customer visit" and one tagged "Later"', async () => {
+      await admin.post('/api/table_def', { name: TASK, columns: [{ column_name: 'title', column_type: 'Data' }] })
+      for (const tag of ['Urgent', 'Customer visit', 'Later']) made.push(await task(admin, tag))
+    })
+    await step('the user lists the Tasks tagged "urgent" or "customer-visit"', async () => { listed = await list(admin, 'urgent', 'customer-visit') })
+    await step('the first two are listed, and the third is not', () => {
+      expect(listed.data.map((r) => r.row_id).sort()).toEqual(made.slice(0, 2).sort())
+      expect(listed.total).toBe(2)
+    })
+  })
+  scenario('A kept filter finds a renamed tag, and says its word only to who may see it', async ({ admin, createUser }, step) => {
+    type Named = Listed & { tag_words?: Record<string, string> }
+    let user!: TestClient, mine!: Named, theirs!: Named
+    const open = (as: TestClient) => as.get<Named>(`/api/table/${encodeURIComponent(TASK)}?with_tags=true&filters=${encodeURIComponent('[["row_id","tagged",["urgent"]]]')}`)
+    await step('a user who may read only the Tasks they made', async () => {
+      await admin.post('/api/table_def', { name: TASK, columns: [{ column_name: 'title', column_type: 'Data' }] })
+      await admin.post('/api/save_row', { table: 'Role', row: { row_id: READER } })
+      await grantRole(admin, { table: TASK, role: READER, can_read: true, can_create: true, own_rows_only: true })
+      user = await createUser({ roles: [READER] })
+    })
+    await step('someone else\'s Task tagged "urgent", since renamed to "closing the shop"', async () => {
+      await task(admin, 'urgent')
+      const { data: [tag] } = await admin.get<{ data: { row_id: string; updated_at: string }[] }>(`/api/table/Tag?fields=${encodeURIComponent('["row_id","updated_at"]')}&filters=${encodeURIComponent(JSON.stringify([['ref_table', '=', TASK]]))}`)
+      await admin.post('/api/save_row', { table: 'Tag', row: { ...tag, tag: 'closing the shop' } })
+    })
+    await step('both open the list of Tasks they had narrowed to "urgent"', async () => { mine = await open(user); theirs = await open(admin) })
+    await step('the other person finds the Task, and is told the tag is now "closing the shop"', () =>
+      expect(theirs).toMatchObject({ total: 1, tag_words: { urgent: 'closing the shop' } }))
+    await step('the user finds nothing and is told nothing', () => {
+      expect(mine.total).toBe(0)
+      expect(mine).not.toHaveProperty('tag_words')
+    })
+  })
+  scenario('A list tells nothing of a tag on a row the person may not read', async ({ admin, createUser }, step) => {
+    let user!: TestClient, own = '', listed!: Listed
+    await step('a user who may read only the Tasks they made', async () => {
+      await admin.post('/api/table_def', { name: TASK, columns: [{ column_name: 'title', column_type: 'Data' }] })
+      await admin.post('/api/save_row', { table: 'Role', row: { row_id: READER } })
+      await grantRole(admin, { table: TASK, role: READER, can_read: true, can_create: true, own_rows_only: true })
+      user = await createUser({ roles: [READER] })
+    })
+    await step('their own Task and someone else\'s, both tagged "Follow up", and someone else\'s also tagged "Resignation"', async () => {
+      own = await task(user, 'Follow up')
+      await task(admin, 'Follow up', 'Resignation')
+    })
+    await step('the user lists the Tasks tagged "Follow up"', async () => { listed = await list(user, 'Follow up') })
+    await step('only their own Task is listed, and the tags in Quick Filter are "Follow up", on one Task', async () => {
+      expect(listed).toMatchObject({ data: [{ row_id: own }], total: 1 })
+      const counted = await user.get(`/api/table/${encodeURIComponent(TASK)}:narrow?lists=${encodeURIComponent('[{"path":[{"tags":true}]}]')}`)
+      expect(counted).toEqual({ lists: [{ values: [{ value: 'Follow up', count: 1 }] }] })
+    })
+    await step('the Tasks tagged "Resignation" are none, the same as for a tag that no Task carries', async () => {
+      expect(await list(user, 'Resignation')).toEqual(await list(user, 'Nobody uses this'))
+      expect((await list(admin, 'Resignation')).total).toBe(1)
+    })
+  })
+})

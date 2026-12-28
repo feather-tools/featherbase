@@ -18,7 +18,8 @@ import { AppError, errorMessage, orWhenRefused } from '../errors'
 import { deleteDoc, saveDoc, getDoc } from '../document'
 import { isTheAddedRow, putBack, runParts, touchedBy, writtenRows, type StoredRow } from '../import-runs'
 import { ROW_KEY, getMeta, type TableMeta } from '../meta'
-import { assertPermission, checkUserPermissions, getScopeMap, includesColumn, isPrivileged, isSharedWith, permissionScope, permittedColumns } from '../permissions'
+import { ownsRow } from '../own-rows'
+import { assertPermission, checkUserPermissions, getScopeMap, includesColumn, isPrivileged, isSharedWith, ownRowPeople, permissionScope, permittedColumns } from '../permissions'
 import { rowInPlaces } from '../place-scope'
 import { registerCollectionAction } from '../actions'
 import { sql } from '../db'
@@ -109,9 +110,9 @@ async function assertRevertPermitted(user: string, meta: TableMeta, plan: Plan, 
     if (privileged && changes === 'all') continue
     if (await isSharedWith(user, table, touched.row_id, 'write')) continue
     if (changes === 'none') await assertPermission(user, table, 'write')
-    if (changes !== 'all' && current.created_by !== user) refuse()
+    if (changes !== 'all' && !ownsRow(user, await ownRowPeople(user, table, 'write'), current)) refuse()
     if (!await within(current)) refuse()
-    const writable = await permittedColumns(user, table, 'write', current.created_by)
+    const writable = await permittedColumns(user, table, 'write', current)
     const put = new Set(Object.keys(before.get(touched.row_id)!))
     // Columns only the platform writes go back with the rest (see managedValues below).
     if (meta.columns.some((c) => put.has(c.column_name) && !c.read_only && !includesColumn(writable, c))) refuse()
@@ -119,7 +120,7 @@ async function assertRevertPermitted(user: string, meta: TableMeta, plan: Plan, 
   const removes = await permissionScope(user, table, 'delete')
   for (const { touched, current } of plan.deletes) {
     if (removes === 'none') await assertPermission(user, table, 'delete')
-    if (removes !== 'all' && current.created_by !== user) refuse()
+    if (removes !== 'all' && !ownsRow(user, await ownRowPeople(user, table, 'delete'), current)) refuse()
     if (!told.has(touched.row_id) || !await within(current)) refuse()
   }
 }

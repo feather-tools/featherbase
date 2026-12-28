@@ -231,7 +231,7 @@ jobs and email, and installable apps. All of it is specified in
 - Reports, charts, dashboards, home pages and print formats
 
 **People and access**
-- Roles with per-Table grants, column-level tiers, "own rows only" and row-level data scopes
+- Roles with per-Table grants, column-level tiers, "own rows only" (the rows a person created, and any that name them in a column the app picks) and row-level data scopes
 - Sharing single rows, an explanation of *why* someone can or can't see something
 - **Act as** another person to see exactly what they see, logged and undoable
 - Sign-in with password, Google or Microsoft; access tokens for scripts and agents

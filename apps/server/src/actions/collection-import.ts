@@ -7,7 +7,8 @@ import { actionTransaction } from '../action-transaction'
 import { AppError, errorMessage, orWhenRefused } from '../errors'
 import { assertUserPermissions, checkLinksForUpdate, checkRowForInsert, saveSystemRow, validateRowForUpdate } from '../document'
 import { ROW_KEY, getMeta, type TableMeta } from '../meta'
-import { ALL_COLUMNS, assertDocPermission, assertPermission, hasPermission, includesColumn, isSharedWith, permissionScope, permittedColumns } from '../permissions'
+import { NOBODYS_ROW, ownerColumns, type StoredRow } from '../own-rows'
+import { ALL_COLUMNS, assertDocPermission, assertPermission, hasPermission, includesColumn, isSharedWith, leastReachedRows, ownRowPeople, permissionScope, permittedColumns } from '../permissions'
 import { registerCollectionAction, type CollectionActionContext } from '../actions'
 import { sql, withinTime } from '../db'
 import { scopedWhere } from '../query'
@@ -45,7 +46,8 @@ interface Resolution {
   // optimistic-concurrency stamp and the permission preflight the creator.
   row_id?: string
   updated_at?: Date
-  created_by?: string
+  /** What says whose row it is. */
+  owners?: StoredRow
   // #859: the matched row is retired. The update leaves it retired.
   retired?: boolean
   // fail: why, phrased for the per-row report.
@@ -106,18 +108,19 @@ async function resolveRows(
   }
   // No stored value has a NUL, and the database refuses to be asked for one.
   const wanted = [...counts.keys()].filter((k) => !k.includes('\0'))
-  const matches = new Map<string, { row_id: string; updated_at: Date; created_by: string; retired: boolean }[]>()
+  const matches = new Map<string, { row_id: string; updated_at: Date; owners: StoredRow; retired: boolean }[]>()
   if (wanted.length) {
     const tbl = await tableRelation(meta.name)
     const key = sql(meta.row_key)
+    const owners = sql(ownerColumns(meta))
     const retired = canRetire(meta) ? sql`retired_at is not null` : sql`false`
     const found =
       keyColumn === ROW_KEY
         ? await sql`
-            select ${key} as row_id, ${key} as k, updated_at, created_by, ${retired} as retired
+            select ${key} as row_id, ${key} as k, updated_at, ${owners}, ${retired} as retired
             from ${sql(tbl)} where ${key} = any(${wanted})`
         : await sql`
-            select ${key} as row_id, ${sql.unsafe(storedKey(keyColumn))} as k, updated_at, created_by, ${retired} as retired
+            select ${key} as row_id, ${sql.unsafe(storedKey(keyColumn))} as k, updated_at, ${owners}, ${retired} as retired
             from ${sql(tbl)} where ${sql.unsafe(storedKey(keyColumn))} = any(${wanted})`
     const seen = reader === null ? null
       : await rowsSeenBy(reader, meta, keyColumn, found.map((r) => ({ row_id: String(r.row_id), created_by: String(r.created_by) })))
@@ -128,7 +131,7 @@ async function resolveRows(
       matches.get(k)!.push({
         row_id: String(r.row_id),
         updated_at: r.updated_at as Date,
-        created_by: String(r.created_by),
+        owners: r,
         retired: r.retired === true,
       })
     }
@@ -159,7 +162,7 @@ async function resolveRows(
         action: 'update',
         row_id: hit[0].row_id,
         updated_at: hit[0].updated_at,
-        created_by: hit[0].created_by,
+        owners: hit[0].owners,
         retired: hit[0].retired,
       } satisfies Resolution
     return { action: 'insert' } satisfies Resolution
@@ -269,9 +272,14 @@ const keyDefinition = (meta: TableMeta, keyColumn: string) => meta.columns.find(
 async function rowsListedFor(person: string, meta: TableMeta, definition: TableMeta['columns'][number] | undefined): Promise<{ where: ReturnType<typeof sql> } | null> {
   if (!await hasPermission(person, meta.name, 'read')) return null
   const { where } = await scopedWhere(meta.name, person, [])
-  // A grant may reach the key column only on the rows a person added.
-  const everywhere = !definition || includesColumn(await permittedColumns(person, meta.name, 'read', ''), definition)
-  return { where: everywhere ? sql`${where}` : sql`${where} and created_by = ${person}` }
+  if (!definition || includesColumn(await permittedColumns(person, meta.name, 'read', NOBODYS_ROW), definition)) return { where: sql`${where}` }
+  // A grant may reach the key column only on a person's own rows: those they added, or those that name them in a
+  // column their grant counts. Each kind is asked for itself.
+  const kinds: [StoredRow, string][] = [[{ created_by: person }, 'created_by'], ...(await ownRowPeople(person, meta.name, 'read')).map((column): [StoredRow, string] => [{ [column]: person }, column])]
+  const reaching: string[] = []
+  for (const [row, column] of kinds) if (includesColumn(await permittedColumns(person, meta.name, 'read', row), definition)) reaching.push(column)
+  if (!reaching.length) return null
+  return { where: sql`${where} and (${reaching.map((column, i) => sql`${i ? sql`or ` : sql``}${sql(column)} = ${person}`)})` }
 }
 
 const sharesWith = (person: string, meta: TableMeta, among?: string[]) => sql`select distinct share_name from share_in_force
@@ -306,10 +314,10 @@ async function assertMayMatchOn(person: string, meta: TableMeta, keyColumn: stri
 /** #1667: the columns this file gives a matched row that the person can't read there. One they can't change either
  *  refuses the row whatever it holds: saying nothing only for the stored value would give it away. */
 async function columnsNotSeen(person: string, meta: TableMeta, values: Record<string, unknown>, row: Resolution): Promise<string[]> {
-  const reads = await permittedColumns(person, meta.name, 'read', row.created_by)
+  const reads = await permittedColumns(person, meta.name, 'read', row.owners)
   const unseen = meta.columns.filter((c) => Object.hasOwn(values, c.column_name) && !includesColumn(reads, c))
   if (!unseen.length || await isSharedWith(person, meta.name, row.row_id!, 'read')) return []
-  const changes = await isSharedWith(person, meta.name, row.row_id!, 'write') ? ALL_COLUMNS : await permittedColumns(person, meta.name, 'write', row.created_by)
+  const changes = await isSharedWith(person, meta.name, row.row_id!, 'write') ? ALL_COLUMNS : await permittedColumns(person, meta.name, 'write', row.owners)
   const refused = unseen.find((c) => !includesColumn(changes, c))
   if (refused) throw new AppError('PermissionError', `No write permission on column ${refused.column_name}`)
   return unseen.map((c) => c.column_name)
@@ -328,11 +336,11 @@ async function assertRunPermitted(
   const updates = resolutions.filter((r) => r.action === 'update')
   if (updates.length) {
     // One scope read, then the per-row own-rows judgement against each
-    // matched row's creator (assertDocPermission semantics, batched).
+    // matched row as stored (assertDocPermission semantics, batched).
     const scope = await permissionScope(user, table, 'write')
     if (scope === 'all') return
     for (const u of updates)
-      if (!(await isSharedWith(user, table, u.row_id!, 'write'))) await assertDocPermission(user, table, 'write', u.created_by!)
+      if (!(await isSharedWith(user, table, u.row_id!, 'write'))) await assertDocPermission(user, table, 'write', u.owners!)
   }
 }
 
@@ -477,8 +485,7 @@ export async function importRows({ table, args, user }: CollectionActionContext,
         // A Column read only on the caller's own rows, beside rows read in
         // full, is never offered: whether a guess matched a hidden value would
         // otherwise show in the answer.
-        const readEverywhere = await permittedColumns(user.row_id, table, 'read', '')
-        const ownRowsOnly = (await permissionScope(user.row_id, table, 'read')) === 'own_rows'
+        const everywhere = await Promise.all((await leastReachedRows(user.row_id, table, 'read')).map((row) => permittedColumns(user.row_id, table, 'read', row)))
         const writeColumns = await permittedColumns(user.row_id, table, 'write')
         // The row key is not a metadata Column: any grant of the action reaches it.
         const reaches = (selection: ReadonlySet<string>, definition: (typeof meta.columns)[number] | undefined) =>
@@ -489,7 +496,7 @@ export async function importRows({ table, args, user }: CollectionActionContext,
           const definition = meta.columns.find((c) => c.column_name === column)
           if (definition && (definition.read_only || ['Section Break', 'Column Break', 'Sub-table'].includes(definition.column_type))) continue
           if (!reaches(readColumns, definition)) continue
-          if (!ownRowsOnly && !reaches(readEverywhere, definition)) continue
+          if (!everywhere.every((columns) => reaches(columns, definition))) continue
           if (definition) readable.push(definition)
           // A single blank, duplicate or ambiguous key invalidates the column. The first two are the file's own, and
           // looking up a value the file repeats could load half the Table (#1861).

@@ -302,6 +302,10 @@ export interface ListResult<T = Record<string, unknown>> {
   limit_page_length: number
   /** For each column asked about with `writable`: the listed rows where the caller may change it. */
   writable?: Record<string, string[]>
+  /** The listed rows' tags, by row, when asked for with `with_tags`; a row with none is left out. */
+  tags?: Record<string, string[]>
+  /** With `with_tags`: a tag the filters name by a word it had, by the word it has now. */
+  tag_words?: Record<string, string>
 }
 
 export function listResource<T = Record<string, unknown>>(
@@ -316,10 +320,12 @@ export function listResource<T = Record<string, unknown>>(
     with_retired?: boolean
     /** Columns to answer `writable` for. */
     writable?: string[]
+    with_tags?: boolean
   } = {},
 ) {
   const qs = new URLSearchParams()
   if (params.with_retired) qs.set('with_retired', 'true')
+  if (params.with_tags) qs.set('with_tags', 'true')
   if (params.filters?.length) qs.set('filters', JSON.stringify(params.filters))
   if (params.fields?.length) qs.set('fields', JSON.stringify(params.fields))
   if (params.writable?.length) qs.set('writable', JSON.stringify(params.writable))

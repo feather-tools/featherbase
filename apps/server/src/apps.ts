@@ -3,7 +3,7 @@ import { afterCommitOf } from './action-transaction'
 import { sql, withTransaction } from './db'
 import { AppError } from './errors'
 import { viewsOf } from './views'
-import { readLegacyPermission, type ColumnLevel } from './app-permission-format'
+import { linksToPerson, notAPersonColumn, readLegacyPermission, type ColumnLevel } from './app-permission-format'
 import { createTable, tableLinkBlockers, tableRelation, quoteRelation } from './table-engine'
 import { adoptionLine, declareAppTable, existingLast, type Adoption } from './table-adoption'
 import { logActivity } from './audit'
@@ -57,6 +57,8 @@ export interface AppPermission {
   table: string
   role: string
   scope_mode?: 'all' | 'creator'
+  /** With scope_mode 'creator': columns linking to Person. A row naming someone in one is theirs too. */
+  person_columns?: string[]
   operations: Partial<Record<'read' | 'create' | 'update', string[] | ColumnLevel> &
     Record<'delete' | 'submit' | 'cancel' | 'amend', true>>
 }
@@ -281,6 +283,17 @@ async function provisionAccess(manifest: AppManifest): Promise<{ roles: string[]
   return provisionGrants(manifest, manifest.permissions ?? [])
 }
 
+/** The ids of a grant's person columns. Refused by the name the manifest gives, before anything is saved. */
+async function personColumns(p: AppPermission): Promise<string[]> {
+  if (!p.person_columns?.length) return []
+  const { columns } = await getMeta(p.table)
+  return p.person_columns.map((name) => {
+    const column = columns.find((c) => c.column_name === name)
+    if (!column || !linksToPerson(column)) throw new AppError('ValidationError', notAPersonColumn(p.table, name))
+    return column.row_id
+  })
+}
+
 /** #651: the roles `manifest` declares and the given grants of it, as an
  *  install creates them. An upgrade calls it for the grants on the Tables
  *  that upgrade adds. */
@@ -316,6 +329,7 @@ export async function provisionGrants(
     if (adopted) continue
     for (const [operation, selection] of Object.entries(p.operations)) {
       const scope = p.scope_mode ?? 'all'
+      const named = await personColumns(p)
       const [have] = await sql`
         select row_id from permission
         where ref_table = ${p.table} and role = ${p.role} and operation = ${operation}
@@ -336,6 +350,8 @@ export async function provisionGrants(
         const saved = await saveDoc('Permission', {
           ref_table: table, role: p.role, operation, scope_mode: scope, column_rule: rule, parent_permission: parent, parent_column: parentColumn,
           columns: columns.map((column) => ({ target_column: column.row_id })),
+          // Line items are whose their row is: the grant on the Table itself says so for them.
+          person_columns: parent ? [] : named.map((target_column) => ({ target_column })),
         })
         if (manifest.runtime_package)
           await sql`update permission set owner_app = ${manifest.name} where row_id = ${String(saved.row_id)}`
@@ -720,6 +736,7 @@ export const appPermissionSchema = z.preprocess(readLegacyPermission, z
     table: z.string().min(1),
     role: z.string().min(1),
     scope_mode: z.enum(['all', 'creator']).optional(),
+    person_columns: z.array(z.string().min(1)).min(1).optional(),
     operations: z.object({
       read: columnSelection.optional(),
       create: columnSelection.optional(),
@@ -728,7 +745,10 @@ export const appPermissionSchema = z.preprocess(readLegacyPermission, z
       cancel: z.literal(true).optional(), amend: z.literal(true).optional(),
     }).strict().refine((operations) => Object.keys(operations).length > 0, 'A permission needs an operation'),
   })
-  .strict())
+  .strict()
+  .refine((p) => !p.person_columns || p.scope_mode === 'creator', {
+    path: ['person_columns'], message: 'person_columns widen a grant limited to own rows: they need scope_mode "creator"',
+  }))
 
 // Fixtures are pure data — they survive JSON, so a declarative manifest may
 // carry them (PLAT-006, #78).

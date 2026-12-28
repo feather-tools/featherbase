@@ -2,7 +2,7 @@ import { tagKey } from 'shared'
 import type { TableController } from '../controllers'
 import { sql } from '../db'
 import { AppError } from '../errors'
-import { publishRowEvent } from '../realtime'
+import { publishRowTagged, publishTableEvent } from '../realtime'
 
 // #1656: what a tag may be, whichever way it is made or renamed: by tagging a row (/api/tags), or on the Tags page.
 const controller: TableController = {
@@ -33,11 +33,12 @@ const controller: TableController = {
       if (old && old.tag_key !== key)
         await tx`update featherbase.tag set former_keys = array_append(former_keys, ${String(old.tag_key)}) where row_id = ${String(row.row_id)}`
     },
-    // Pages open on its rows show the new word, so that no one goes on with the old one.
+    // Pages open on its rows, and its Table's lists, show the new word, so that no one goes on with the old one.
     after_commit: async ({ row, old }) => {
       if (!old || old.tag === row.tag) return
       const on = await sql`select ref_table, ref_name from tag_link where tag_id = ${String(row.row_id)}`
-      for (const { ref_table, ref_name } of on) publishRowEvent(String(ref_table), String(ref_name), 'tagged')
+      for (const { ref_table, ref_name } of on) publishRowTagged(String(ref_table), String(ref_name))
+      if (on.length) publishTableEvent(String(row.ref_table))
     },
     // Taking it off every row at once could not be undone.
     on_trash: async ({ row, tx }) => {
