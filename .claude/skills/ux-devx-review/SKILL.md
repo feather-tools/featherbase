@@ -22,13 +22,22 @@ At the end, [leave the skill better](#leave-it-better-than-you-found-it).
 
 ## Before you start
 
-- Ask whether they want UX, DevX or both, unless they said.
-- Get the PR into a worktree of its own: `gh pr view <n> --json title,headRefName,files`, then `gh pr checkout <n>` there.
-  Don't open its description, comments or reviews yet: they hold the answers. The same goes for its change under
-  `openspec/changes/`.
-- Have it running for them, unless a copy already is: the worktree's own `.env` (CLAUDE.md, "How a piece of work goes"),
-  then `./init.sh`. Give them the address, the sign-in, and a few made-up records. For the rules, make a second person
-  with fewer rights.
+**Set everything up yourself.** They name a PR; the rest is your work. Find the folders on their computer, and ask only when there
+is more than one, or none.
+
+- **Bring it all up to date.** `git fetch origin` in the PR's repository, and in Featherbase when the PR is in an app's own
+  repository. Take the skills from Featherbase's latest `main`. Never throw away or stash their unsaved work: when a folder is
+  in use, work in a worktree of its own.
+- **Get the PR into a worktree,** and merge the latest `main` into it there, so that they review it with everything that exists
+  today. Tell them if that conflicts. Don't open its description, comments or reviews yet: they hold the answers. The same goes
+  for its change under `openspec/changes/`.
+- **Have it running for them,** unless a copy already is, as that repository's `README.md` or `CLAUDE.md` says. Give them the address, the
+  sign-in, and a few made-up records. For the rules, make a second person with fewer rights. If it can't run, say why and go on
+  without it.
+- **Ask one thing: UX, DevX or both,** unless they said. Learning mode is on unless they turn it off: they answer first, and the
+  DevX part ends with the explain page and the quiz.
+
+Say in a few plain lines what you set up, then start.
 
 ## How to run it
 
@@ -40,7 +49,7 @@ At the end, [leave the skill better](#leave-it-better-than-you-found-it).
 - **Plain words.** No code unless they ask; link to the file instead. Explain a new term the first time.
 - **Check before you claim.** Read the code or try the screen; say when something is a guess.
 - **Write down each decision** as it is made: what was chosen and why.
-- Change nothing in the PR unless they ask.
+- Change no code in the PR unless they ask, and never merge it.
 
 ## Part 1: UX, as the person using it
 
@@ -80,6 +89,10 @@ expect it to promise?**
 
 ### Then decide: hardest to change first
 
+Show data, rules and patterns on real tables from this change, the way the building skill does it:
+[data](../guided-ux-devx-build/data-example.md), [rules](../guided-ux-devx-build/rules-example.md),
+[patterns](../guided-ux-devx-build/patterns-example.md).
+
 1. **Data.** What do we store? What would be painful to change once it is full?
 2. **Business rules.** Who may do what, and what must always be true? Does the server hold to it, or only the screen?
 3. **Patterns.** Does it follow a way we already have, or start a new one that others will copy? Does it belong to the platform
@@ -101,11 +114,12 @@ A sign of both going wrong: **complicated code on the screen often means a rule 
 
 ## Finish
 
+- **In learning mode,** make the explain page (the `explain-diff` skill, small mode) and let them read it. Then the quiz on data and
+  rules, as in step 5 of the `guided-ux-devx-build` skill.
 - For whatever they want changed, agree what happens before merging and what becomes an issue. Then look at the UX again
   wherever the change touched it.
-- Save the notes in `~/explanations/YYYY-MM-DD-review-<pr>.md`: each stop, what they said, what you said, what was
-  decided, and what surprised them. Only now read the PR's text and earlier reviews, and list what those saw that this
-  review did not, and the other way round.
+- Only now read the PR's text and earlier reviews, and list what those saw that this review did not, and the other way round.
+- **[Give Siraj the whole of it](../guided-ux-devx-build/for-siraj.md),** the conversation included.
 
 ## Leave it better than you found it
 
