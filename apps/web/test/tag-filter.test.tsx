@@ -56,8 +56,8 @@ describe.for(PLACES)('On %s', ([, open]) => {
     await lists(s, 'Ashaurgentvisit', 'Balaurgent', 'Chitralater', 'Deepa')
     await offers(s.clickButton('Tags'), 'urgent2', 'later1', 'visit1')
     await lists(pick(s, 'urgent'), 'Ashaurgentvisit', 'Balaurgent')
-    // Only what is left on those rows: nothing to tick that would leave none.
-    await offers(s, 'urgent2', 'visit1')
+    // Nothing moves under the pointer: what no row left carries stays on its line, at 0.
+    await offers(s, 'urgent2', 'later0', 'visit1')
     await lists(pick(s, 'visit'), 'Ashaurgentvisit')
     await lists(s.clickButton('Remove Tag visit filter'), 'Ashaurgentvisit', 'Balaurgent')
   })
@@ -87,20 +87,21 @@ describe('What the list offers', () => {
     await offers(onApp(admin, { where: [['row_id', '!=', 'Asha']] }).clickButton('Tags'), 'later1', 'urgent1')
   })
 
-  test('the tags ticked come first', async ({ admin }) => {
-    await customers(admin, { Asha: ['one', 'two'], Bala: ['one', 'two'] })
+  test('ticking a tag moves no line; the next opening has the ticked ones first, and none at 0', async ({ admin }) => {
+    await customers(admin, { Asha: ['one', 'two'], Bala: ['one', 'two'], Chitra: ['later'] })
     const s = onApp(admin)
-    await offers(s.clickButton('Tags'), 'one2', 'two2')
-    await offers(pick(s, 'two'), 'two2', 'one2')
+    await offers(s.clickButton('Tags'), 'one2', 'two2', 'later1')
+    await offers(pick(s, 'two'), 'one2', 'two2', 'later0')
+    await offers(s.clickButton('Tags').clickButton('Tags'), 'two2', 'one2')
   })
 
-  test('a double click ticks one tag, once', async ({ admin }) => {
+  // Ticking a tag found by typing empties the box, so the whole list is back under the pointer.
+  test('a double click on a tag found by typing ticks that one, once', async ({ admin }) => {
     await customers(admin, { Asha: ['one', 'two'], Bala: ['one', 'two'] })
     const s = onApp(admin)
-    await offers(s.clickButton('Tags'), 'one2', 'two2')
+    await offers(s.clickButton('Tags').fillIn(FIND, 'two'), 'two2')
     await s.step('she double-clicks "two": a double click has no word of its own', ({ user }) => user.dblClick(screen.getByRole('option', { name: /two/ })))
-    await s.within(byTestId('filter-chips'), (chips) => chips.assertText('Tag: two'))
-    await offers(s, 'two2', 'one2')
+    await s.assertValue(FIND, '').within(byTestId('filter-chips'), (chips) => chips.assertExactText('Tag: two✕Save As View'))
   })
 })
 
@@ -124,6 +125,12 @@ describe('Finding a tag by typing', () => {
     await manyTags(admin)
     const s = onApp(admin).clickButton('Tags').fillIn(FIND, 'rare')
     await lists(pick(offers(s, 'rare 29981'), 'rare 2998'), 'Balarare 2998')
+  })
+
+  test('Enter pressed before the server has answered takes effect when it does', async ({ admin }) => {
+    await manyTags(admin)
+    const s = onApp(admin).clickButton('Tags').until('the tags are there', () => screen.queryAllByRole('option').length > 0)
+    await lists(s.fillIn(FIND, 'Rare-2998').pressKey('Enter'), 'Balarare 2998')
   })
 
   test('"+ Tag" finds it too, and does not offer it as a new one', async ({ admin }) => {

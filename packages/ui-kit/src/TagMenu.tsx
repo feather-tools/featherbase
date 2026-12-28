@@ -71,6 +71,26 @@ function useTagsWith(word: string, table: string, path: string, read: { data?: I
   return { tags: answer?.data?.tags ?? [], searching: Boolean(wanted) && !answer?.data && !answer?.error, error: answer?.error }
 }
 
+/** The tags of a list's menu, each on a line of its own that stays where it is while the menu is open, at 0 once no row
+ *  left carries it: a tick never moves another tag under the pointer. The ticked ones lead as the menu opens, and again
+ *  when another word is typed. */
+function useStillLines(used: Option[], word: string, ticked: (tag: string) => boolean, read: { data?: InUse }): Option[] {
+  const held = useRef<{ word: string; lines: Option[] } | null>(null)
+  if (!read.data) return used
+  if (held.current?.word !== word) held.current = { word, lines: [...used.filter((o) => ticked(o.tag)), ...used.filter((o) => !ticked(o.tag))] }
+  else {
+    const now = new Map(used.map((o) => [tagKey(o.tag), o]))
+    const lines = held.current.lines.map((o) => {
+      const line = now.get(tagKey(o.tag))
+      now.delete(tagKey(o.tag))
+      // Left out of a list cut short, it may still be on some row: no number is said.
+      return line ?? { ...o, count: read.data!.more ? undefined : 0 }
+    })
+    held.current = { word, lines: [...lines, ...now.values()] }
+  }
+  return held.current.lines
+}
+
 /** Tags to tick, found by typing. `adds`: a word that is none of them is offered as a new tag. */
 function TagList({ table, path, read, adds = false, mine, anchor, opener, error, change, onClose }: TagListProps & { table: string; path: string; read: { data?: InUse; error?: Error }; adds?: boolean }) {
   const find = adds ? 'Find or add a tag' : 'Find a tag'
@@ -87,13 +107,13 @@ function TagList({ table, path, read, adds = false, mine, anchor, opener, error,
   const ticked = (tag: string) => mine.some((t) => tagKey(t) === tagKey(tag))
   const sent = read.data?.tags ?? []
   const listed = [...sent, ...beyond.tags.filter((t) => !sent.some((s) => tagKey(s.tag) === tagKey(t.tag)))]
-  const used: Option[] = [...listed, ...mine.filter((t) => !listed.some((u) => tagKey(u.tag) === tagKey(t))).map((tag) => ({ tag }))]
+  const inUse: Option[] = [...listed, ...mine.filter((t) => !listed.some((u) => tagKey(u.tag) === tagKey(t))).map((tag) => ({ tag }))]
+  const still = useStillLines(inUse, word, ticked, read)
+  const used = adds ? inUse : still
   // The word typed comes first: the tag in use that it is, however it is spelled, else a new one.
   const same = word ? used.find((o) => tagKey(o.tag) === tagKey(word)) : undefined
   const found = word ? used.filter((o) => o !== same && tagKey(o.tag).includes(tagKey(word))) : used
-  // A list's own ticks lead, so what it is narrowed by is never below the fold.
-  const rest = adds ? found : [...found.filter((o) => ticked(o.tag)), ...found.filter((o) => !ticked(o.tag))]
-  const options: Option[] = (same ? [same, ...rest] : rest).slice(0, DRAWN)
+  const options: Option[] = (same ? [same, ...found] : found).slice(0, DRAWN)
   if (adds && word && known && !same) options.push({ tag: word, fresh: true })
   const at = arrowed ?? (word ? options.findIndex((o) => o === same || o.fresh) : -1)
 
@@ -104,6 +124,13 @@ function TagList({ table, path, read, adds = false, mine, anchor, opener, error,
     void change(tag, 1).then((done) => { if (!done) setDraft((now) => now || tag) })
   }
   const toggle = ({ tag }: Option) => { if (ticked(tag)) { clear(); void change(tag, -1) } else add(tag) }
+  // Entered before the tags were known: it counts once they are.
+  const [entered, setEntered] = useState<string | null>(null)
+  useEffect(() => {
+    if (!entered || !known) return
+    setEntered(null)
+    if (same && entered === word) add(same.tag)
+  })
   /** What an arrow chose, else the word typed, which one already on the record leaves there. The server gives it the
    *  spelling in use, so nothing waits for the list. */
   function enter() {
@@ -111,13 +138,14 @@ function TagList({ table, path, read, adds = false, mine, anchor, opener, error,
     if (chosen && !word) toggle(chosen)
     // Where none may be added, a word that is no tag in use does nothing.
     else if (word && (adds || chosen || same)) add(chosen?.tag ?? (adds ? word : same!.tag))
+    else if (word && !known) setEntered(word)
   }
 
   return (
     <PickMenu anchor={anchor} label="Tags" width={280} opener={opener} onClose={onClose}>
       <SearchInput ref={input} value={draft} placeholder={find} aria-label={find} data-testid="tag-input" autoComplete="off"
         role="combobox" aria-expanded aria-controls={id} aria-activedescendant={options[at] ? `${id}-${at}` : undefined}
-        onChange={(e) => { setDraft(e.target.value); setArrowed(null) }}
+        onChange={(e) => { setDraft(e.target.value); setArrowed(null); setEntered(null) }}
         onKeyDown={(e) => {
           if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
             e.preventDefault()
@@ -133,9 +161,9 @@ function TagList({ table, path, read, adds = false, mine, anchor, opener, error,
         {options.map((o, i) => (
           <div key={o.fresh ? '+' : o.tag} id={`${id}-${i}`} role="option" aria-selected={ticked(o.tag)}
             ref={(el) => { if (i === at) el?.scrollIntoView?.({ block: 'nearest' }) }}
-            className={cx('flex cursor-pointer items-center gap-2 rounded-control px-2 py-1.5 text-sm text-ink hover:bg-hover', i === at && 'bg-action-tint')}
+            className={cx('flex cursor-pointer items-center gap-2 rounded-control px-2 py-1.5 text-sm text-ink hover:bg-hover', i === at && 'bg-action-tint', o.count === 0 && 'opacity-50')}
             // The box keeps the focus, for the next tag.
-            // The second click of a double click is not one more: a tick may have moved another tag under it.
+            // The second click of a double click is not one more: ticking a tag found by typing brings the whole list back under it.
             onMouseDown={(e) => e.preventDefault()} onClick={(e) => { if (e.detail < 2) toggle(o) }}>
             <span className="w-4 shrink-0">{o.fresh ? <Plus size={15} aria-hidden /> : ticked(o.tag) && <Check size={15} aria-hidden />}</span>
             {o.fresh ? <span className="min-w-0 wrap-anywhere">Add “{o.tag}” as a new tag</span> : <span className={tagChipClasses(o.tag)} data-chip={chipHue(o.tag)}>{o.tag}</span>}
