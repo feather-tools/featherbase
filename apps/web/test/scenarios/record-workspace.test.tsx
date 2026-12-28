@@ -208,7 +208,10 @@ describe('record-workspace', () => {
 
   scenario('Existing collaboration remains readable when disabled', async ({ admin }, step) => {
     await step('Tenkasi has an assignment, a tag, a file and a discussion', () => collaborate(admin))
-    await step('the user opens Tenkasi with collaboration disabled', () => openRow(admin))
+    await step('the user opens Tenkasi with collaboration disabled', async () => {
+      await admin.post('/api/save_row', { table: 'Metadata Override', row: { table_name: 'Plant', property: 'enable_tags', value: 'false' } })
+      await openRow(admin)
+    })
     await step('the existing collaboration is readable without collaboration mutation controls', async () => {
       await onScreen().clickButton('Activity')
       const me = await admin.get<{ full_name: string }>(`/api/table/Person/${encodeURIComponent(admin.user!)}`)
@@ -227,11 +230,8 @@ describe('record-workspace', () => {
     })
   })
 
-  scenario('Only explicitly enabled collaboration can be added', async ({ admin }, step) => {
-    await step('the Plant Table explicitly enables tags alone', async () => {
-      await plant(admin)
-      await admin.post('/api/save_row', { table: 'Metadata Override', row: { table_name: 'Plant', property: 'enable_tags', value: 'true' } })
-    })
+  scenario('Tags are offered before anything is switched on', async ({ admin }, step) => {
+    await step('a Plant Table with nothing switched on or off', () => plant(admin))
     await step('the user labels Tenkasi with a tag', () => tagPlant(admin))
     await step('the tag is saved and the other empty collaboration features stay absent', async () => {
       expect(await admin.get('/api/tags/Plant/9154')).toEqual({ tags: ['priority'] })

@@ -1,17 +1,17 @@
 // A row's tags, the UI kit's component on its own (#380, #1653). Removing asks first: the remove control is a small
 // glyph inside the chip, so a slip of the thumb must not silently delete a tag. What may be changed is the server's
 // to say, and a refusal is shown.
-import { cleanup, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, expect, test, vi } from 'vitest'
 import { PlatformProvider, PlatformRefusal, Tags, rowCapabilitiesPath, type PlatformCalls } from '@featherbase/ui-kit'
 
 afterEach(() => { cleanup(); vi.restoreAllMocks() })
 
-function renderTags({ mayTag = true, removing = async () => ({}) }: { mayTag?: boolean; removing?: () => Promise<unknown> } = {}) {
+function renderTags({ mayTag = true, tags = ['urgent', 'vip'], removing = async () => ({}) }: { mayTag?: boolean; tags?: string[]; removing?: () => Promise<unknown> } = {}) {
   const del = vi.fn(removing)
   const calls: PlatformCalls = {
-    get: async <T,>(path: string) => (path === rowCapabilitiesPath('Customer', 'C-1') ? { tag: mayTag } : { tags: ['urgent', 'vip'] }) as T,
+    get: async <T,>(path: string) => (path === rowCapabilitiesPath('Customer', 'C-1') ? { tag: mayTag } : { tags }) as T,
     post: async <T,>() => ({}) as T, patch: async <T,>() => ({}) as T, put: async <T,>() => ({}) as T,
     delete: del as PlatformCalls['delete'], upload: async <T,>() => ({}) as T, download: async () => ({ blob: new Blob([]), name: null }),
   }
@@ -45,6 +45,27 @@ test('someone the server says may not tag the row sees the tags and no way to ch
   renderTags({ mayTag: false })
   await waitFor(() => expect(screen.getAllByTestId('tag-chip')).toHaveLength(2))
   expect(screen.queryByRole('button', { name: 'Remove urgent' })).not.toBeInTheDocument()
+  expect(screen.queryByTestId('tag-input')).not.toBeInTheDocument()
+})
+
+test('a row with no tags shows nothing to someone who may not tag it (#1656)', async () => {
+  renderTags({ mayTag: false, tags: [] })
+  await act(async () => { await new Promise((done) => setTimeout(done, 20)) })
+  expect(screen.queryByTestId('tags-panel')).not.toBeInTheDocument()
+})
+
+test('tags already shown go once the person may no longer read them (#1656)', async () => {
+  let open = true
+  const calls = { get: async (path: string) => {
+    if (!open) throw new PlatformRefusal('Not permitted', 403, 'PermissionError')
+    return path === rowCapabilitiesPath('Customer', 'C-1') ? { tag: true } : { tags: ['urgent'] }
+  } } as unknown as PlatformCalls
+  render(<PlatformProvider calls={calls}><Tags table="Customer" row="C-1" /></PlatformProvider>)
+  await screen.findByTestId('tag-input')
+  open = false
+  act(() => { window.dispatchEvent(new Event('focus')) })
+  expect(await screen.findByRole('alert')).toHaveTextContent('Tags could not be read.')
+  expect(screen.queryByTestId('tag-chip')).not.toBeInTheDocument()
   expect(screen.queryByTestId('tag-input')).not.toBeInTheDocument()
 })
 

@@ -54,7 +54,6 @@ scenario("A record's tags are the same on an app's page and in the Admin", async
   await step('a Task of the app "other", whose Table offers tags', async () => {
     expect(await discoverPackages([OTHER])).toEqual([])
     await admin.post('/api/install_app', { name: 'other' })
-    await admin.post('/api/save_row', { table: 'Metadata Override', row: { table_name: 'other.task', property: 'enable_tags', value: 'true' } })
     row = (await admin.post<{ row_id: string }>('/api/save_row', { table: 'other.task', row: { row_id: 'TASK-COLD', quantity: 3 } })).row_id
   })
   await step('the Task is tagged "cold" on the app\'s page', async () => {

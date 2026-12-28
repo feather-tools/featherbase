@@ -1,7 +1,7 @@
 import { describe, expect } from 'vitest'
 import { test } from './pg-test'
 import type { TestClient } from 'feather-testing-postgres'
-import { expectStatus, grantRole } from './fixtures'
+import { expectApiError, expectStatus, grantRole } from './fixtures'
 
 // UI-017: document tags add/list/remove, gated by document read permission.
 //
@@ -63,6 +63,24 @@ describe('UI-017: tags', () => {
       body: JSON.stringify({ table: DT, row_id: 't1', tag: '  ' }),
     })
     await expectStatus(res, 417)
+  })
+})
+
+describe('What a row says may be tagged, and what a tag may be (#1656)', () => {
+  const mayTag = async (admin: TestClient) => (await admin.get<{ tag: boolean }>(`/api/table/${encodeURIComponent(DT)}/t1:capabilities`)).tag
+
+  test('a Table offers tags until an administrator switches them off', async ({ admin }) => {
+    await setup(admin)
+    expect(await mayTag(admin)).toBe(true)
+    await admin.post('/api/save_row', { table: 'Metadata Override', row: { table_name: DT, property: 'enable_tags', value: 'false' } })
+    expect(await mayTag(admin)).toBe(false)
+  })
+
+  test('a tag too long to keep is refused in words', async ({ admin }) => {
+    await setup(admin)
+    await expectApiError(admin.post('/api/tags', { table: DT, row_id: 't1', tag: 'x'.repeat(141) }),
+      { status: 417, message: 'A tag can be at most 140 characters long' })
+    await admin.post('/api/tags', { table: DT, row_id: 't1', tag: 'x'.repeat(140) })
   })
 })
 
