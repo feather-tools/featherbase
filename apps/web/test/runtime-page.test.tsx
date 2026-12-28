@@ -196,6 +196,40 @@ describe('a page\'s form', () => {
     await within(await drawn()).findByTestId('form-banner')
   })
 
+  // #1850: as the Admin's form does (scenarios/needs-column.test.tsx), by the one rule in the UI kit.
+  test('greys a field that waits for another, says what to fill first, and empties it with that one', async ({ admin }) => {
+    await makeTable(admin, { name: 'Reorder Line', module: 'Reorder', title_column: 'item', columns: [
+      { column_name: 'item', column_type: 'Data' },
+      { column_name: 'aisle', label: 'Aisle', column_type: 'Choice', choices: 'North\nSouth' },
+      { column_name: 'shelf', label: 'Shelf', column_type: 'Data', needs_column: 'aisle' },
+      { column_name: 'bin', label: 'Bin', column_type: 'Data', needs_column: 'shelf' },
+    ] })
+    const kept = (await admin.post<Row>(LINE.url, { item: 'Gel Pen', aisle: 'South', shelf: 'S2', bin: '7' })).row_id
+    await savePage(admin, `<fb-form table="Reorder Line"></fb-form><section><fb-form table="Reorder Line" row="${kept}"></fb-form></section>`)
+    await open(admin)
+    const [fresh, saved] = await waitFor(() => { const forms = [...document.querySelectorAll('fb-form')] as HTMLElement[]; expect(forms).toHaveLength(2); return forms })
+    const box = (form: HTMLElement, name: string) => form.querySelector<HTMLInputElement>(`[data-field=${name}]`)!
+    await waitFor(() => expect(box(fresh!, 'shelf')).toBeDisabled())
+    expect(within(fresh!).getByTestId('waits-shelf')).toHaveTextContent('Pick an aisle first')
+    expect(box(fresh!, 'bin')).toBeDisabled()
+    await userEvent.selectOptions(box(fresh!, 'aisle'), 'North')
+    expect(box(fresh!, 'shelf')).toBeEnabled()
+    expect(within(fresh!).queryByTestId('waits-shelf')).toBeNull()
+    await userEvent.type(box(fresh!, 'shelf'), 'N1')
+    await userEvent.type(box(fresh!, 'bin'), '4')
+    await userEvent.selectOptions(box(fresh!, 'aisle'), '')
+    expect(box(fresh!, 'shelf')).toHaveValue('')
+    expect(box(fresh!, 'bin')).toHaveValue('')
+    expect(box(fresh!, 'bin')).toBeDisabled()
+    // A row that exists: emptying the aisle empties what waits for it, and the save keeps that.
+    await waitFor(() => expect(box(saved!, 'shelf')).toHaveValue('S2'))
+    await userEvent.selectOptions(box(saved!, 'aisle'), '')
+    expect(box(saved!, 'shelf')).toHaveValue('')
+    expect(box(saved!, 'shelf')).toBeDisabled()
+    await userEvent.click(within(saved!).getByRole('button', { name: 'Save' }))
+    await waitFor(async () => expect(await admin.get<Row>(LINE.rowUrl(kept))).toMatchObject({ aisle: null, shelf: null, bin: null }))
+  })
+
   test('says why the Table\'s fields cannot be read', async ({ admin }) => {
     await savePage(admin, '<p>Plan</p>')
     await open(admin)

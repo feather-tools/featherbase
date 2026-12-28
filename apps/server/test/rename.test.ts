@@ -211,8 +211,10 @@ describe('Rename a row and every link follows', () => {
           ...(relation === 'data_scope' || relation === 'share' ? { person: 'Administrator' } : {}),
         })}`
     }
-    for (const owner of [CUST, ORDER])
-      await sql`insert into tag_link (ref_table, ref_name, tag, tag_key) values (${owner}, 'Acme', 'rn-tag', 'rntag')`
+    for (const owner of [CUST, ORDER]) {
+      await sql`insert into tag (row_id, ref_table, tag, tag_key) values (${`tag ${owner}`}, ${owner}, 'rn-tag', 'rntag')`
+      await sql`insert into tag_link (ref_table, ref_name, tag_id) values (${owner}, 'Acme', ${`tag ${owner}`})`
+    }
 
     await admin.post(`/api/table/${encodeURIComponent(CUST)}/Acme:rename`, { new_name: 'Acme Corp' })
 
@@ -231,8 +233,8 @@ describe('Rename a row and every link follows', () => {
   test('a tag already under the new id does not stop the rename', async ({ admin }) => {
     await setup(admin)
     await admin.post('/api/table/' + encodeURIComponent(CUST), { row_id: 'Acme', city: 'NYC' })
-    for (const name of ['Acme', 'Acme Corp'])
-      await sql`insert into tag_link (ref_table, ref_name, tag, tag_key) values (${CUST}, ${name}, 'rn-vip', 'rnvip')`
+    await admin.post('/api/tags', { table: CUST, row_id: 'Acme', tag: 'rn-vip' })
+    await sql`insert into tag_link (ref_table, ref_name, tag_id) select ref_table, 'Acme Corp', tag_id from tag_link where ref_table = ${CUST}`
     await admin.post(`/api/table/${encodeURIComponent(CUST)}/Acme:rename`, { new_name: 'Acme Corp' })
     expect(await sql`select ref_name from tag_link where ref_table = ${CUST} order by 1`)
       .toEqual([{ ref_name: 'Acme Corp' }])

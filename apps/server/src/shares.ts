@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto'
 import { z } from 'zod'
+import { recordBeside } from './record-history'
 import { rowDisplayTitle, type RecordShare, type RecordShares, type ShareMay, type SharingEntry } from 'shared'
 import { actionTransaction, afterDocumentCommit } from './action-transaction'
 import { actorNames, namesFor } from './actor-names'
@@ -234,15 +235,9 @@ export async function takeBackShare(user: string, id: string): Promise<void> {
   }))
 }
 
-/** The record's own history says who shared it with whom, whether or not its Table tracks changes, as retiring does. */
+/** The record's own history says who shared it with whom. */
 async function record(user: string, table: string, rowId: string, sharing: SharingEntry): Promise<void> {
-  // The database's clock as it stands, as for all history (#432): now() is when the transaction began, which may be
-  // before what came ahead of this.
-  const [{ at }] = await sql<{ at: Date }[]>`select clock_timestamp() as at`
-  await sql`insert into version ${sql({
-    row_id: randomBytes(5).toString('hex'), created_by: user, updated_by: user, created_at: at, updated_at: at, submission_status: 'draft', position: 0,
-    ref_table: table, ref_name: rowId, data: { changed: [], sharing } as unknown as string,
-  })}`
+  await recordBeside(user, table, rowId, { sharing })
   await logActivity(user, `share_${sharing.action} ${table} ${rowId}: ${sharing.person} ${sharing.may}`.slice(0, 140))
 }
 
