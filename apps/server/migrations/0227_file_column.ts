@@ -1,6 +1,9 @@
 // #1751, #1704: the file column a file on a record was put in: `payslip`, or `lines.slip` in a sub-table. Whoever may
 // not read that column neither sees nor opens the file, also after it left the column. Written by the platform only;
 // empty for a file put on the record itself.
+//
+// Changes: A file remembers the column it was put in, so that a restricted column also covers its files.
+// Can be undone: yes. It only adds what each file remembers.
 import { sql } from '../src/db'
 import { quoteRelation, storedRelation } from '../src/table-engine'
 

@@ -1,0 +1,110 @@
+# Brings a client's apps repository to the newest published Featherbase version
+# (#1887). A client's own workflow calls it; docs/DEPLOY.md, "Keeping a client
+# up to date", has the whole file a client needs. What it does and decides is
+# tools/client-update.mjs.
+#
+# Two jobs: `prepare` builds and tests the update, so it runs other people's
+# code and may only read. `deliver` may write to the client's repository, and
+# runs none of the update.
+name: client-update
+
+on:
+  workflow_call:
+    inputs:
+      safe-updates:
+        description: "'wait': every update waits for the owner. 'go-live': one that passes its tests and can be undone goes to main by itself."
+        type: string
+        required: true
+      tell:
+        description: The GitHub login of the site's owner, who gets the message when an update waits.
+        type: string
+        required: true
+
+permissions: {}
+
+concurrency:
+  # One run at a time per client: two would write the same branch.
+  group: featherbase-update-${{ github.repository }}
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    steps:
+      - name: The client's apps, as its main has them
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          path: client
+          persist-credentials: false
+      - name: Featherbase, with its whole history
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          fetch-depth: 0
+          path: featherbase
+          persist-credentials: false
+      # The tool looks for new versions on main, whichever branch this workflow was called from.
+      - run: git fetch --quiet origin main:refs/remotes/origin/main
+        working-directory: featherbase
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '26.13.0'
+      - uses: pnpm/action-setup@v4
+        with:
+          package_json_file: featherbase/package.json
+      - name: Move to the newest version, build and test
+        env:
+          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
+        run: node featherbase/tools/client-update.mjs prepare --client client --out update
+      - name: Hand the update over
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: featherbase-update
+          path: |
+            update/result.json
+            update/update.patch
+            update/message.md
+            update/build.log
+          retention-days: 14
+
+  deliver:
+    needs: prepare
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: write
+      issues: write
+      pull-requests: write
+      statuses: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+          path: client
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: featherbase
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '26.13.0'
+      - uses: actions/download-artifact@v4
+        with:
+          name: featherbase-update
+          path: update
+      - name: Go live, or tell the owner
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          SAFE_UPDATES: ${{ inputs.safe-updates }}
+          TELL: ${{ inputs.tell }}
+        run: node featherbase/tools/client-update.mjs deliver --client client --out update --safe-updates "$SAFE_UPDATES" --tell "$TELL"
