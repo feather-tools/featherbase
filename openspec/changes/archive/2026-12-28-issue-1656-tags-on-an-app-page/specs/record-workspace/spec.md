@@ -2,7 +2,7 @@
 
 ### Requirement: Enable collaboration deliberately without hiding existing content
 
-Tags SHALL be on for every Table, existing and new, until an administrator switches them off for one. Assignments, files and discussion SHALL each need explicit Table-level UI enablement, off by default for existing and new Tables. Disabled features SHALL offer no add, edit or remove controls, but their existing content SHALL remain readable under the original access protections; enablement SHALL grant no server permission.
+Tags SHALL be on for every Table, existing and new, until an administrator switches them off for one. A settings Table, which is a single record, offers none. Assignments, files and discussion SHALL each need explicit Table-level UI enablement, off by default for existing and new Tables. Disabled features SHALL offer no add, edit or remove controls, but their existing content SHALL remain readable under the original access protections; enablement SHALL grant no server permission.
 
 #### Scenario: Existing collaboration remains readable when disabled
 
