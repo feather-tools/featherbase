@@ -229,7 +229,7 @@ describe('record-workspace', () => {
     })
   })
 
-  scenario('Tags are offered before anything is switched on', async ({ admin }, step) => {
+  scenario('Only explicitly enabled collaboration can be added', async ({ admin }, step) => {
     await step('a Plant Table with nothing switched on or off', () => plant(admin))
     await step('the user labels Tenkasi with a tag', () => tagPlant(admin))
     await step('the tag is saved and the other empty collaboration features stay absent', async () => {

@@ -2369,7 +2369,7 @@ function rowCapabilitiesFor(table: string, name: string, user: string): Promise<
       cancel: Boolean(meta.is_submittable) && row.submission_status === 'submitted' && await rowGrant('cancel'),
       amend: Boolean(meta.is_submittable) && row.submission_status === 'cancelled' && await rowGrant('amend'),
       assign: await createIn('ToDo'),
-      tag: meta.enable_tags, // where the Table offers them, tags, unlike ToDo/Comment/File creation, need only row read
+      tag: meta.enable_tags && meta.kind !== 'settings', // where the Table offers them, tags, unlike ToDo/Comment/File creation, need only row read
       comment: await createIn('Comment'),
       upload: write || await createIn('File'), // as /api/upload_file decides: changing the row includes attaching to it
     }

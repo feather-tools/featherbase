@@ -89,7 +89,7 @@ test('the add box and each remove sit in a part of the page that changes somethi
 // ---- "+ Tag": the tags already in use on the Table, to pick from (#1656, design D) ----
 
 /** A Customer the person may tag, on a page whose Table already uses `used`. `lists`: how often the list was asked for. */
-async function tagging({ tags = [], used = [['Needs a decision', 5], ['Email', 2], ['Hosting', 1]], unusable = false }: { tags?: string[]; used?: [string, number][]; unusable?: boolean } = {}) {
+async function tagging({ tags = [], used = [['Needs a decision', 5], ['Email', 2], ['Hosting', 1]], unusable = false, until }: { tags?: string[]; used?: [string, number][]; unusable?: boolean; until?: Promise<void> } = {}) {
   let mine = [...tags]
   const asked: string[] = []
   const calls = {
@@ -97,6 +97,7 @@ async function tagging({ tags = [], used = [['Needs a decision', 5], ['Email', 2
       asked.push(path)
       if (path === rowCapabilitiesPath('Customer', 'C-1')) return { tag: true }
       if (path !== '/api/tags/Customer') return { tags: mine }
+      await until
       if (unusable) throw new PlatformRefusal('Not now', 503)
       return { tags: used.map(([tag, count]) => ({ tag, count })) }
     },
@@ -117,6 +118,18 @@ test('the tags in use are asked for only when "+ Tag" is pressed, and pressing i
   expect(lists()).toBe(0)
   for (let i = 0; i < 20; i++) await press()
   await again()
+  await press()
+  expect(await screen.findByRole('option', { name: /Email/ })).toBeInTheDocument()
+  expect(lists()).toBe(1)
+})
+
+test('closing the list before its answer has come does not ask for it a second time', async () => {
+  let answer!: () => void
+  const { lists } = await tagging({ until: new Promise<void>((done) => { answer = done }) })
+  await press()
+  await press()
+  answer()
+  await new Promise((done) => setTimeout(done, 20))
   await press()
   expect(await screen.findByRole('option', { name: /Email/ })).toBeInTheDocument()
   expect(lists()).toBe(1)

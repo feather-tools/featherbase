@@ -712,6 +712,8 @@ export function FormView({
           )}
           </div>
           {!isNew && <RecordChips meta={meta.data} values={baseline} />}
+          {/* #1656: its tags, a detail on a line of their own. */}
+          {!isNew && <Tags table={table} row={name} className="mt-2" />}
           {/* #1267 step 3: who the person is, their jobs and stores, and their email. */}
           {personPage && <PersonStanding person={name} email={typeof values.email === 'string' ? values.email : null} />}
           {/* #1340: the line the app describing this record gives under its title ("Business role · 25 people · from HR title"). */}
@@ -1170,18 +1172,17 @@ export function FormView({
         ) },
         { id: 'Map', label: 'Map', content: <RowMap table={table} name={name} /> },
         { id: 'Activity', label: 'Activity', content: <div className="space-y-6">
-          {/* The feed is read as text, so it keeps a reading width; People, Tags And Files use the whole width. */}
+          {/* The feed is read as text, so it keeps a reading width; People And Files use the whole width. */}
           <div className="max-w-4xl">
             {/* A ticket a comment became opens where this person works with it. */}
             <RecordPagesProvider pageFor={ownPages}><Comments table={table} name={name} /></RecordPagesProvider>
           </div>
           {/* #1273: what the Collaboration tab held, as a section of Activity. */}
-          <section aria-labelledby="people-tags-files" data-testid="activity-collaboration" className="space-y-3">
-            <h3 id="people-tags-files" className="text-[15px] font-semibold text-ink">People, Tags And Files</h3>
-            <p className="text-sm text-ink-muted">People, tags and files for this record. Disabled features show existing content read-only.</p>
-            <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-3">
+          <section aria-labelledby="people-files" data-testid="activity-collaboration" className="space-y-3">
+            <h3 id="people-files" className="text-[15px] font-semibold text-ink">People And Files</h3>
+            <p className="text-sm text-ink-muted">People and files for this record. Disabled features show existing content read-only.</p>
+            <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-2">
               <Assignments table={table} name={name} readOnly={!m.enable_assignments || !access.data?.assign} />
-              <Tags table={table} row={name} />
               <Attachments table={m.view_of ?? table} name={name} readOnly={!m.enable_files} />
             </div>
           </section>

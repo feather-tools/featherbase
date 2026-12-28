@@ -91,6 +91,7 @@ import { logAccess } from './audit'
 import { recordAppAccessRefusal } from './app-access'
 import { eventSummary, listKeyHasFilter, whoLabels, recordEvents, routineSuggestion, validateEventBatch } from './events'
 import { rowTitles, validateRowTitleRequest } from './row-titles'
+import { tagsInUse } from './tags-in-use'
 import { createSavedView, deleteSavedView, listSavedViews, listSidebarViews, setSavedViewShared } from './saved-views'
 import { currentDefaultIds, resetViewSettings, setTableViewDefault, tableViewDefault, undoTableViewDefault } from './table-view-defaults'
 import { runApiScript } from './server-scripts'
@@ -1881,9 +1882,12 @@ app.get('/api/tags/:table/:name', async (c) => {
   const rows = await sql`
     select tag from tag_link
     where ref_table = ${meta.view_of ?? meta.name} and ref_name = ${c.req.param('name')}
-    order by tag`
+    order by created_at, tag`
   return c.json({ tags: rows.map((r) => r.tag as string) })
 })
+
+// #1656: the tags in use on a Table, for whoever tags one of its rows.
+app.get('/api/tags/:table', async (c) => c.json({ tags: await tagsInUse(c.req.param('table'), who(c)) }))
 
 app.post('/api/tags', async (c) => {
   const { table, row_id: name, tag } = (await c.req.json()) as {

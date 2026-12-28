@@ -7,6 +7,8 @@
 
 - [x] 2.1 `test-apps/visits` offers tags on a visit and shows them on its page
 - [x] 2.2 How a part gets its data, at the head of `platform.ts`, and the pointer in `CLAUDE.md`
+- [x] 2.3 Tags on by default, offered only where the server would take one
+- [x] 2.4 Tags on a line of their own, with "+ Tag" to pick from the tags in use
 
 ## 3. Check
 

@@ -1,6 +1,6 @@
 // #1819: the right side of a list, for a Table whose page says nothing of its own: the record's number and what can be
-// done with the panel, its title, its fields one under the other, and its comments. The whole page has its tags, files
-// and linked records below those.
+// done with the panel, its title and tags, its fields one under the other, and its comments. The whole page has its
+// files and linked records below those.
 import type { ReactNode } from 'react'
 import { rowDisplayTitle } from 'shared'
 import { Comments } from '../Comments'
@@ -29,13 +29,13 @@ export function RecordPanel({ table, row, at }: { table: string; row: string; at
   if (read.error || meta.error) body = <p role="alert" className="m-0 text-sm text-negative">This record could not be read.</p>
   else if (record && meta.data) body = <>
     <h2 className="m-0 text-xl leading-7 font-semibold wrap-anywhere text-ink">{rowDisplayTitle(meta.data, record, row)}</h2>
+    <Tags table={table} row={row} className="-mt-2" />
     <dl className="m-0 grid grid-cols-[9rem_minmax(0,1fr)] gap-x-4 gap-y-2.5 text-sm">
       {columns.map((c) => <div key={c.column_name} className="contents"><dt className="text-ink-muted">{c.label}</dt><dd className="m-0 min-w-0 wrap-anywhere text-ink">{draw(record, c) ?? <span className="text-ink-subtle">—</span>}</dd></div>)}
     </dl>
     {/* On a narrow panel its row of filters is wider than the panel: it scrolls by itself. */}
     <div className="[&_[aria-label=Show]]:max-w-full [&_[aria-label=Show]]:overflow-x-auto"><Comments table={table} row={row} changedAt={record.updated_at as string | undefined} /></div>
     {at.full && <>
-      <Tags table={table} row={row} />
       <Files table={table} row={row} readOnly={!meta.data.enable_files} />
       <LinkedRecords table={table} row={row} />
     </>}

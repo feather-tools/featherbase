@@ -13,7 +13,7 @@ Then the existing collaboration is readable without collaboration mutation contr
 And the user can still consult its audit history
 ```
 
-#### Scenario: Tags are offered before anything is switched on
+#### Scenario: Only explicitly enabled collaboration can be added
 
 ```gherkin
 Given a Plant Table with nothing switched on or off
