@@ -106,9 +106,9 @@ describe('connected tables read as names', () => {
       row_id: 'names', engine: 'postgres', url_env: URL_ENV, default_schema: SCHEMA, access: 'read_only',
     })
     await admin.post('/api/table/Data%20Source/names:reflect', {
-      schema: SCHEMA, tables: ['app_shelf', 'app_shelftag'], names: { app_shelf: 'Shelf', app_shelftag: 'Tag' },
+      schema: SCHEMA, tables: ['app_shelf', 'app_shelftag'], names: { app_shelf: 'Shelf', app_shelftag: 'Shelf Tag' },
     })
-    const meta = await admin.get<{ columns: { column_name: string; label: string }[] }>('/api/table/Tag:meta')
+    const meta = await admin.get<{ columns: { column_name: string; label: string }[] }>('/api/table/Shelf%20Tag:meta')
     expect(meta.columns.find((c) => c.column_name === 'id')?.label).toBe('ID')
   })
 

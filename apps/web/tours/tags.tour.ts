@@ -1,9 +1,10 @@
 // Tagging, on an ordinary day (#1656). Meena plans visits and works on the Visits app's own page. She adds, sees, picks and
 // removes tags, on more than one visit, puts back one she took off by mistake, and comes back; Arun, who may only read
-// visits, sees who took a tag off. What she may not do, and what goes wrong, is tested where it is decided: the server's
-// rules in apps/server/test/tags.test.ts, the screen's in apps/web/test/tags.test.tsx.
+// visits, sees who took a tag off. Meanwhile the administrator renames one for everybody. What she may not do, and what goes
+// wrong, is tested where it is decided: the server's rules in apps/server/test/tags.test.ts, the screen's in
+// apps/web/test/tags.test.tsx.
 import type { Session } from 'feather-testing-core/playwright'
-import { ensureApp, ensurePerson, tour, type Person } from './tour'
+import { ADMIN, ensureApp, ensurePerson, tour, type Person } from './tour'
 
 const MEENA: Person = { user: 'meena@visits.example', password: 'tour-meena-pw', fullName: 'Meena Iyer' }
 const ARUN: Person = { user: 'arun@visits.example', password: 'tour-arun-pw', fullName: 'Arun Prakash' }
@@ -82,6 +83,23 @@ tour('Meena tags her visits as she goes through them', async ({ story, request }
     await s.step('And so does the Admin, for Meena, who may work there', async () => {
       s.show(s.lead)
       await s.session.visit(GATE_IN_THE_ADMIN).click('Activity').assertText('Meena Iyer removed the tag urgent')
+    })
+  })
+
+  await s.chapter('The administrator says what "urgent" means', 20_000, async () => {
+    // Left open: she does not reload it.
+    await hasTags(s.session.visit(LIFT).assertText('Repair the lift'), 'urgent')
+    await s.step('On the Tags page, it becomes "very urgent"', async () => {
+      await s.as({ ...ADMIN, fullName: 'Administrator' })
+      await s.session.visit('/featherbase/admin/table/tag').click('urgent')
+        .fillIn('Tag', 'very urgent').fillIn('When To Use It', 'Must be done today').clickButton('Save').assertText('Saved')
+    })
+    await s.step('The lift, still open on her screen, changes by itself; and she reads what it means when she tags the gate', async () => {
+      s.show(s.lead)
+      await hasTags(s.session.assertText('Repair the lift'), 'very urgent')
+      const visit = s.session.visit(GATE).assertText('Check the gate').clickButton('Tag').assertText('Must be done today')
+      await visit.within('[role="listbox"]', (offered) => offered.click('very urgent'))
+      await hasTags(visit, 'customer visit', 'very urgent')
     })
   })
 })

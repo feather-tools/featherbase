@@ -151,6 +151,35 @@ describe('Picking from those in use', () => {
     await isTicked(session, 'Email3')
   })
 
+  test('when to use a tag is said under it in the list, and never on the row', async ({ admin }) => {
+    await customers(admin, { 'C-1': ['Email'], 'C-2': ['Email'] })
+    const { data: [email] } = await admin.get<{ data: { row_id: string; updated_at: string }[] }>(`/api/table/Tag?filters=${encodeURIComponent('[["tag","=","Email"]]')}&fields=${encodeURIComponent('["row_id","updated_at"]')}`)
+    await admin.post('/api/save_row', { table: 'Tag', row: { ...email!, note: 'They wrote to us' } })
+    const { session } = open(admin)
+    await offers(session.clickButton('Tag'), 'EmailThey wrote to us2')
+    await hasTags(session, 'Email')
+  })
+
+  test('a tag renamed since the list was read is picked under its new word', async ({ admin }) => {
+    await customers(admin, { 'C-1': [], 'C-2': ['urgent'] })
+    const { session } = open(admin)
+    await offers(session.clickButton('Tag'), 'urgent1')
+    const { data: [urgent] } = await admin.get<{ data: { row_id: string; updated_at: string }[] }>(`/api/table/Tag?filters=${encodeURIComponent('[["tag","=","urgent"]]')}&fields=${encodeURIComponent('["row_id","updated_at"]')}`)
+    await admin.post('/api/save_row', { table: 'Tag', row: { ...urgent!, tag: 'very urgent' } })
+    await hasTags(session.within('[role="listbox"]', (list) => list.click('urgent')), 'very urgent')
+  })
+
+  test('the word a tag had before finds it, never as a new one, and counts it once', async ({ admin }) => {
+    await customers(admin, { 'C-1': [], 'C-2': ['Urgent'] })
+    const { data: [urgent] } = await admin.get<{ data: { row_id: string; updated_at: string }[] }>(`/api/table/Tag?filters=${encodeURIComponent('[["tag","=","Urgent"]]')}&fields=${encodeURIComponent('["row_id","updated_at"]')}`)
+    await admin.post('/api/save_row', { table: 'Tag', row: { ...urgent!, tag: 'today' } })
+    const { session } = open(admin)
+    await offers(session.clickButton('Tag').fillIn(BOX, 'urgent'), 'today1')
+    await hasTags(session.pressKey('Enter'), 'today')
+    await hasTags(add(add(session, 'urgent'), 'vip'), 'today', 'vip')
+    await offers(session, 'today2', 'vip1')
+  })
+
   test('Enter picks what the arrows chose, and in an empty box picks nothing', async ({ admin }) => {
     await customers(admin, { 'C-1': [], 'C-2': ['Email', 'Hosting'] })
     const { session } = open(admin)
@@ -185,13 +214,10 @@ describe('Removing one', () => {
     await hasTags(session, 'urgent')
   })
 
-  test('a tag on the row in another spelling than most is ticked, and unticking it takes it off', async ({ admin, createUser }) => {
-    await customers(admin, { 'C-1': [], 'C-2': ['Email'], 'C-3': ['Email'] })
-    // They can't see how the others spell it, so theirs is kept as typed.
-    const { guest } = await sharedWith(admin, createUser)
-    await guest.post('/api/tags', { table: 'Customer', row_id: 'C-1', tag: 'e-mail' })
+  test('unticking a tag in the list takes it off', async ({ admin }) => {
+    await customers(admin, { 'C-1': ['Email'], 'C-2': ['Email'] })
     const { session } = open(admin)
-    await isTicked(hasTags(session.clickButton('Tag'), 'e-mail'), 'Email3')
+    await isTicked(session.clickButton('Tag'), 'Email2')
     await hasTags(session.within('[role="listbox"]', (list) => list.click('Email')))
   })
 
@@ -214,7 +240,7 @@ describe('Putting back one just taken off', () => {
     await saysRemoved(hasTags(session.clickButton('Tag').pressKey('Backspace').pressKey('Escape'), 'Email'), 'urgent', 'vip')
     await onAdd(saysRemoved(hasTags(session.clickButton('Undo removing urgent'), 'Email', 'urgent'), 'vip'))
     // Typed again rather than undone: nothing is left to undo.
-    await saysRemoved(hasTags(add(session.clickButton('Tag'), 'VIP'), 'Email', 'urgent', 'VIP'))
+    await saysRemoved(hasTags(add(session.clickButton('Tag'), 'VIP'), 'Email', 'urgent', 'vip'))
   })
 
   test('a tag undone, and later taken off by someone else, is not offered as theirs to undo', async ({ admin }) => {
@@ -224,6 +250,17 @@ describe('Putting back one just taken off', () => {
     await admin.delete('/api/tags/Customer/C-1/urgent')
     act(() => { window.dispatchEvent(new Event('focus')) })
     await saysRemoved(hasTags(session))
+  })
+
+  test('a tag renamed since it was taken off is put back under its new word, though its old one is another tag\'s now', async ({ admin }) => {
+    await customers(admin, { 'C-1': ['urgent'], 'C-2': ['urgent', 'soon'] })
+    const { session } = open(admin)
+    await saysRemoved(session.clickButton('Remove urgent'), 'urgent')
+    for (const [from, to] of [['urgent', 'today'], ['soon', 'urgent']]) {
+      const { data: [row] } = await admin.get<{ data: { row_id: string; updated_at: string }[] }>(`/api/table/Tag?filters=${encodeURIComponent(JSON.stringify([['tag', '=', from]]))}&fields=${encodeURIComponent('["row_id","updated_at"]')}`)
+      await admin.post('/api/save_row', { table: 'Tag', row: { ...row!, tag: to } })
+    }
+    await saysRemoved(hasTags(session.clickButton('Undo removing urgent'), 'today'))
   })
 
   test('a refused Undo says why, and the tag is not shown as back', async ({ admin, createUser }) => {
