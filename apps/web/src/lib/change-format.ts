@@ -1,3 +1,4 @@
+import type { SharingEntry, TagEntry } from 'shared'
 import { useMeta } from './meta'
 import { formatValue, useSettings } from './settings'
 
@@ -11,6 +12,9 @@ export interface ChangeData {
   /** #1469: made by a tester acting as the person; an Undo of such a session. */
   acting?: { tester: string; person: string; session: string }
   undo?: { session: string; by: string; restored: boolean }
+  /** Beside the row's own values: whom it was shared with, a tag added or removed. */
+  sharing?: SharingEntry
+  tag?: TagEntry
 }
 
 // #421, #825: a changed value reads the way the rest of the Admin shows it (a

@@ -14,9 +14,11 @@ function page() {
     if (path.endsWith(':capabilities')) return { comment: true }
     return { enable_discussion: true, columns: [{ column_name: 'with', label: 'With', column_type: 'Data' }] }
   })
-  const calls = { get } as unknown as PlatformCalls
+  const listeners = new Set<(event: { channel: string; event: string }) => void>()
+  const listen = (_: string[], heard: (event: { channel: string; event: string }) => void) => { listeners.add(heard); return () => listeners.delete(heard) }
+  const calls = { get, listen } as unknown as PlatformCalls
   const at = (row: string, changedAt: string) => <PlatformProvider calls={calls}><Comments table="Order" row={row} changedAt={changedAt} /></PlatformProvider>
-  return { at, edit: () => { versions = [{ created_by: DEV, author_name: 'Dev', created_at: '2026-12-22T10:00:00Z', data: { changed: [['with', 'psn_a', 'psn_b']] } }] } }
+  return { at, elsewhere: (event: { channel: string; event: string }) => listeners.forEach((heard) => heard(event)), edit: () => { versions = [{ created_by: DEV, author_name: 'Dev', created_at: '2026-12-22T10:00:00Z', data: { changed: [['with', 'psn_a', 'psn_b']] } }] } }
 }
 
 test('a change made elsewhere on the page shows at once, naming only the people the reader may open', async () => {
@@ -28,6 +30,16 @@ test('a change made elsewhere on the page shows at once, naming only the people 
   rerender(at('A', '2'))
   expect(await screen.findByTestId('activity-diff')).toHaveTextContent('WithSomeone → Ravi Nair')
   expect(within(screen.getByTestId('activity-diff')).getAllByRole('link')).toHaveLength(1)
+})
+
+// why pretend server: the change must be heard after the history is shown, and never by this page's own doing.
+test('what someone else does to the record is in its history without a reload', async () => {
+  const { at, edit, elsewhere } = page()
+  render(at('A', '1'))
+  await screen.findByTestId('activity-created')
+  edit()
+  elsewhere({ channel: 'row:Order:A', event: 'tagged' })
+  expect(await screen.findByTestId('activity-version')).toBeInTheDocument()
 })
 
 test('a draft stays with its record when the page moves to another', async () => {

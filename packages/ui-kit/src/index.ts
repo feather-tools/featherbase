@@ -70,7 +70,7 @@ export { Comments, COMMENTS_TOPIC, activityPath, useRecordChanged, type RecordAc
 export { commentAnchor } from './ConversationEntry'
 export { forgetUnsentWords } from './unsent-words'
 export { QuestionsAndNotes, WAITING_QUESTIONS_PATH, questionsAndNotesPath } from './QuestionsAndNotes'
-export type { ChangeFormat, ChangeWords, RecordVersion } from './ConversationChanges'
+export { besideWords, type ChangeFormat, type ChangeWords, type RecordVersion } from './ConversationChanges'
 export { Grid, PendingBar, gridKey, type GridColumn, type GridRow, type GridStep } from './Grid'
 export { Board, boardChoices, boardMetaPath, type BoardChoice } from './Board'
 export { Calendar } from './Calendar'

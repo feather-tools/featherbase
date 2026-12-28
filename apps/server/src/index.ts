@@ -18,6 +18,7 @@ import { PAGE_HEADER, REQUEST_TRAIL_PATH, STARTED_BY_HEADER, STARTED_FROM_HEADER
 import { runInSession } from './session-context'
 import { NOT_WHILE_ACTING, VIEW_AS_ENDED, VIEW_AS_READ_ONLY, viewAsStillHolds, activeViewAs, endViewAs, endViewAsSession, searchViewAs, sweepExpiredViewAs, startViewAs, viewAsRoute, viewAsState } from './view-as'
 import { actingAs, runViewingAs } from './view-as-context'
+import { actionTransaction } from './action-transaction'
 import { actSession, actingMarks, mySessions, undoActSession } from './act-as'
 import { rowPeople } from './row-people'
 import { actorNames } from './actor-names'
@@ -91,6 +92,7 @@ import { logAccess } from './audit'
 import { recordAppAccessRefusal } from './app-access'
 import { eventSummary, listKeyHasFilter, whoLabels, recordEvents, routineSuggestion, validateEventBatch } from './events'
 import { rowTitles, validateRowTitleRequest } from './row-titles'
+import { recordBeside } from './record-history'
 import { spelledAsInUse, tagsInUse } from './tags-in-use'
 import { createSavedView, deleteSavedView, listSavedViews, listSidebarViews, setSavedViewShared } from './saved-views'
 import { currentDefaultIds, resetViewSettings, setTableViewDefault, tableViewDefault, undoTableViewDefault } from './table-view-defaults'
@@ -1908,9 +1910,15 @@ app.post('/api/tags', async (c) => {
   if (!offersTags(meta)) throw new AppError('ValidationError', `${table} takes no tags`)
   // One tag, however it is spelled: the spelling in use is kept, and a row carries it once.
   const key = tagKey(tag)
-  await sql`
-    insert into tag_link ${sql({ ref_table: table, ref_name: name, tag: await spelledAsInUse(table, tag.trim(), who(c)), tag_key: key, created_by: who(c) })}
-    on conflict do nothing`
+  const user = who(c)
+  const spelled = await spelledAsInUse(table, tag.trim(), user)
+  await actionTransaction(async () => {
+    const [added] = await sql`
+      insert into tag_link ${sql({ ref_table: table, ref_name: name, tag: spelled, tag_key: key, created_by: user })}
+      on conflict do nothing returning tag`
+    // The row's history says who did it, and nothing of a tag that was there already.
+    if (added) await recordBeside(user, table, name, { tag: { action: 'added', tag: String(added.tag) } })
+  })
   const [on] = await sql`select tag from tag_link where ref_table = ${table} and ref_name = ${name} and tag_key = ${key}`
   // #1672: pages watching this row show its tags afresh.
   publishRowEvent(table, name, 'tagged')
@@ -1918,12 +1926,17 @@ app.post('/api/tags', async (c) => {
 })
 
 app.delete('/api/tags/:table/:name/:tag', async (c) => {
-  assertNotView(await getMeta(c.req.param('table')), 'tagged')
-  await getDoc(c.req.param('table'), c.req.param('name'), who(c))
-  await sql`
-    delete from tag_link where ref_table = ${c.req.param('table')}
-      and ref_name = ${c.req.param('name')} and tag_key = ${tagKey(c.req.param('tag'))}`
-  publishRowEvent(c.req.param('table'), c.req.param('name'), 'tagged')
+  const { table, name, tag } = c.req.param()
+  const user = who(c)
+  assertNotView(await getMeta(table), 'tagged')
+  await getDoc(table, name, user)
+  await actionTransaction(async () => {
+    // Two people at once: one of them took it off.
+    const [removed] = await sql`
+      delete from tag_link where ref_table = ${table} and ref_name = ${name} and tag_key = ${tagKey(tag)} returning tag`
+    if (removed) await recordBeside(user, table, name, { tag: { action: 'removed', tag: String(removed.tag) } })
+  })
+  publishRowEvent(table, name, 'tagged')
   return c.json({ ok: true })
 })
 

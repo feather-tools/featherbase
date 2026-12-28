@@ -9,11 +9,12 @@ import { expectRefused, grantRole } from './fixtures'
 const DT = 'Tag Srv DT'
 
 // Each test builds its Table + document inside its own sandbox transaction.
-async function setup(admin: TestClient) {
+async function setup(admin: TestClient, settings: Record<string, unknown> = {}) {
   await admin.post('/api/table_def', {
     name: DT,
     id_pattern: 'prompt',
     columns: [{ column_name: 'title', column_type: 'Data' }],
+    ...settings,
   })
   await admin.post(`/api/table/${encodeURIComponent(DT)}`, { row_id: 't1', title: 'x' })
 }
@@ -33,6 +34,9 @@ async function otherTable(admin: TestClient, tag: string) {
   await admin.post('/api/tags', { table: 'Tag Srv Other', row_id: 't1', tag })
 }
 const tagPath = `/api/tags/${encodeURIComponent(DT)}/t1`
+/** What the row's history says of its tags, as this person reads it. */
+const told = async (as: TestClient) => (await as.get<{ versions: { data: { tag?: { action: string; tag: string } } }[] }>(`/api/activity/${encodeURIComponent(DT)}/t1`))
+  .versions.flatMap(({ data }) => (data.tag ? `${data.tag.action} ${data.tag.tag}` : []))
 const tag = (as: TestClient, tag: string, row_id = 't1') => as.post('/api/tags', { table: DT, row_id, tag })
 
 describe('What a row keeps', () => {
@@ -58,7 +62,8 @@ describe('What a row keeps', () => {
   })
 })
 
-// Whoever may open the row may see its tags, add one, and take off one that someone else put there; no one else may.
+// Whoever may open the row may see its tags, add one, take off one that someone else put there, and read in its history who
+// did what; no one else may.
 describe('Who may see and change them', () => {
   const ROLE = 'Tag Srv Person'
   const grant = (admin: TestClient, own: boolean) => grantRole(admin, { table: DT, role: ROLE, can_read: true, own_rows_only: own })
@@ -80,12 +85,37 @@ describe('Who may see and change them', () => {
       await tag(person, 'mine')
       await person.delete(`${tagPath}/urgent`)
       expect(await admin.get(tagPath)).toEqual({ tags: ['mine'] })
+      expect(await told(person)).toEqual(['added urgent', 'added mine', 'removed urgent'])
     } else {
       await expectRefused(person.get(tagPath), 403)
       await expectRefused(tag(person, 'mine'), 403)
       await expectRefused(person.delete(`${tagPath}/urgent`), 403)
       expect(await admin.get(tagPath)).toEqual({ tags: ['urgent'] })
+      await expectRefused(told(person), 403)
     }
+  })
+})
+
+describe('What its history keeps of them', () => {
+  test('only what happened, once, also where the Table keeps no track of changes: not a tag it has already, nor one taken off that is not there', async ({ admin }) => {
+    await setup(admin, { track_changes: false })
+    for (const spelling of ['Urgent', 'urgent']) await tag(admin, spelling)
+    for (const spelling of ['urgent', 'urgent', 'never']) await admin.delete(`${tagPath}/${spelling}`)
+    expect(await told(admin)).toEqual(['added Urgent', 'removed Urgent'])
+  })
+
+  test('it does not hold back the deletion of the row, and a later row of that id has neither its tags nor their history', async ({ admin }) => {
+    await setup(admin)
+    await tagged(admin, { t2: ['urgent'] })
+    await tag(admin, 'urgent')
+    await tag(admin, 'finance')
+    await admin.delete(`${tagPath}/urgent`)
+    await admin.delete(`/api/table/${encodeURIComponent(DT)}/t1`)
+    await admin.post(`/api/table/${encodeURIComponent(DT)}`, { row_id: 't1', title: 'another' })
+    expect(await admin.get(tagPath)).toEqual({ tags: [] })
+    expect(await told(admin)).toEqual([])
+    // Another row keeps its own.
+    expect(await admin.get(`/api/tags/${encodeURIComponent(DT)}/t2`)).toEqual({ tags: ['urgent'] })
   })
 })
 

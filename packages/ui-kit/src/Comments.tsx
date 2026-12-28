@@ -75,7 +75,8 @@ export function useCommentActions() {
 export function Comments({ table, row, changedAt, words: own, format }: { table: string; row: string; changedAt?: string | null; words?: ChangeWords; format?: ChangeFormat }) {
   const commentActions = useCommentActions()
   useRecordChanged(table, row, changedAt)
-  const activity = usePlatformRead<RecordActivity>(activityPath(table, row), { topics: [COMMENTS_TOPIC] })
+  // Its tags are part of its history: whoever changes one, this page's own included, is heard live.
+  const activity = usePlatformRead<RecordActivity>(activityPath(table, row), { topics: [COMMENTS_TOPIC], live: { table, row } })
   const may = usePlatformRead<{ comment?: boolean }>(rowCapabilitiesPath(table, row))
   const described = usePlatformRead<TableDescription>(`/api/table/${encodeURIComponent(table)}:meta`)
   // A Table may have its discussion switched off: what was said stays readable, and nothing more is offered.
