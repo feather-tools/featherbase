@@ -1114,7 +1114,7 @@ describe('what a read may ask of a dataset', () => {
     expect(requests.map(r => ({ ...r }))).toEqual([{ ref_table: 'datasetproof.report', ref_row: 'made-up-report', operation: 'datasetproof.inside' }])
   })
 
-  // ADR 0030: the record may be a row of another package's Table; the log only names it.
+  // ADR 0037: the record may be a row of another package's Table; the log only names it.
   test("a read names a record of another app's Table in the Request Log", async ({ admin, createUser }) => {
     const { reader, app } = await setup(admin, createUser)
     await position(admin, reader.user!, 'North / Kids', 'N1', 'kids')

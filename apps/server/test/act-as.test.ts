@@ -26,7 +26,7 @@ const giveRole = (person: string, role: string) => sql`insert into has_role (row
 
 describe('Act as: what an app declares', () => {
   test.for([
-    // ADR 0030: any role may be the Act as role (a platform role's holders already act), only not the View as role itself.
+    // ADR 0037: any role may be the Act as role (a platform role's holders already act), only not the View as role itself.
     [(m: Record<string, any>) => { m.viewAs.actRole = VIEWER }, `The app's Act as role must be another role than its View as role: ${VIEWER}`],
     [(m: Record<string, any>) => { m.actAsActions = ['transform', 'give_everything'] }, "An action open to acting must be one of the app's actions: give_everything"],
   ] as const)('a wrong declaration is refused (%#)', async ([change, error]) => {
@@ -142,7 +142,7 @@ describe('Act as: a change runs as the person, and is marked', () => {
     const source = await make(meena, 'source')
     await start(priya, meena.user)
     // The row offers the person's own changes, but none that goes by a route closed to acting.
-    expect(await priya.get(`/api/table/${WORK}/source:capabilities`)).toMatchObject({ write: true, delete: true, rename: false, assign: false, purge: false, upload: false })
+    expect(await priya.get(`/api/table/${WORK}/source:capabilities`)).toMatchObject({ write: true, delete: true, rename: false, assign: false, purge: false, upload: false, tag: false })
     const moved = await answer(send(priya, 'POST', '/api/app_actions/actionproof/transform', { idempotencyKey: 'k1', payload: { source: 'source', updatedAt: source.updated_at } }))
     expect(moved).toEqual([200, ''])
     expect((await changes()).map((c) => [c.ref_table, c.kind, c.tester, c.person])).toEqual([

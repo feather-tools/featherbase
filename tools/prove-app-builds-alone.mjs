@@ -12,7 +12,7 @@
  * In a temporary folder, outside any checkout:
  *   1. the platform's packages are packed from this checkout, which is installed:
  *      the UI kit and the SDK as types only, written by its TypeScript
- *      (tools/pack-app-packages.mjs, ADR 0030 §4);
+ *      (tools/pack-app-packages.mjs, ADR 0037 §4);
  *   2. the committed app (or its --repo) is copied to a folder of its own, and each dependency
  *      it has on a platform folder is pointed at the packed tarball instead;
  *   3. the app is installed, typechecked, built and tested with npm;
@@ -82,7 +82,7 @@ function main(argv) {
   const kit = path.posix.join(path.posix.relative(appFolder, repo) || '.', '.featherbase')
   try {
     archive(`${commit}:${repo}`, outside)
-    // The types-only packages need the platform's installed TypeScript (ADR 0030 §4): packed from this checkout.
+    // The types-only packages need the platform's installed TypeScript (ADR 0037 §4): packed from this checkout.
     run('node', [path.join(root, 'tools/pack-app-packages.mjs'), path.join(outside, '.featherbase')], work)
 
     const pkgFile = path.join(app, 'package.json')

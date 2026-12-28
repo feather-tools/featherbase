@@ -200,7 +200,7 @@ async function switchedOn(owner: string, uninstalledOk = false) {
   return installed
 }
 
-/** ADR 0030: whether `app`'s rules on another's Table run in this save or delete, read from its
+/** ADR 0037: whether `app`'s rules on another's Table run in this save or delete, read from its
  *  installation as an app's own Tables are (#912): on, and started here if another process switched
  *  it on; or switched off, or not installed, and resting. One that is on but cannot run here refuses. */
 export async function ruleAppRuns(app: string): Promise<boolean> {
@@ -213,7 +213,7 @@ export async function ruleAppRuns(app: string): Promise<boolean> {
   }
 }
 
-/** ADR 0030 (row 22's gap): a plainly named Table an app took over (#1524) refuses while that app is
+/** ADR 0037 (row 22's gap): a plainly named Table an app took over (#1524) refuses while that app is
  *  switched off, as its prefixed Tables do. No page-version check: the Table is read from every page. */
 export async function assertAdoptedTableAvailable(owner: string | null | undefined): Promise<void> {
   if (!owner || scope.getStore()?.provisioning === owner) return

@@ -39,7 +39,7 @@ export const FEATHERBASE_ADMIN_DESTINATION = {
 export const APP_TAB_ICONS = ['home', 'report', 'target', 'list', 'checklist', 'calendar', 'inbox', 'person', 'ticket'] as const
 export type AppTabIcon = (typeof APP_TAB_ICONS)[number]
 /** One tab as an app declares it: `path` is under the app's own root ('' for the root itself), or, starting
- *  with `/`, any page of this site, another package's included (ADR 0030). */
+ *  with `/`, any page of this site, another package's included (ADR 0037). */
 export interface AppTab { label: string; icon: AppTabIcon; path: string }
 /** One tab as the bar draws it. */
 export interface AppTabLink { label: string; icon: AppTabIcon; href: string }

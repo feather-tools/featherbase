@@ -77,7 +77,7 @@ async function install(admin: TestClient, createUser: CreateUserFn) {
 }
 
 describe('View as: what an app declares', () => {
-  // ADR 0030: the View as role may be any role, one the package does not create included; holding it decides.
+  // ADR 0037: the View as role may be any role, one the package does not create included; holding it decides.
   test("a View as role that is not one of the app's roles is anyone's who holds it", async ({ admin, createUser }) => {
     expect(await discoverPackages([await viewable({ role: TESTER, people: 'people' }, ['Bar Reader'])])).toEqual([])
     await admin.post('/api/install_app', { name: 'barproof' })

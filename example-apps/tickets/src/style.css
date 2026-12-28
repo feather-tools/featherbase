@@ -1,4 +1,4 @@
-/* ADR 0030 §4: the platform's stylesheet comes from the platform, once, in a layer below this one. Tickets'
+/* ADR 0037 §4: the platform's stylesheet comes from the platform, once, in a layer below this one. Tickets'
    own Tailwind knows the platform's tokens by reference (no CSS of theirs is written here) and scans only
    Tickets' own source. */
 @layer theme, base, components, utilities;
@@ -16,7 +16,7 @@ html, body { max-width: 100%; overflow-x: hidden; }
 body { margin: 0; background: var(--color-canvas); color: var(--color-ink); font: var(--text-control)/1.45 var(--font-sans); }
 /* Everything below styles Tickets' own parts, plain buttons and headings included. It stops at a part the platform
    draws (.platform-part; #1654: the comments), which brings its own look: this sheet is above the platform's
-   (ADR 0030 §4), so without the edge it would win inside. */
+   (ADR 0037 §4), so without the edge it would win inside. */
 @scope (:root) to (.platform-part) {
   button, input, select, textarea { font: inherit; }
   button, a, input, select, textarea, summary { outline-offset: 2px; }

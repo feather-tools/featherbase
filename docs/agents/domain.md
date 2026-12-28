@@ -19,9 +19,10 @@ decisions live in one root-level ADR set.
   [ADR 0006](../../adr/0006-stack-react-hono-postgres.md) records the current
   stack (the Convex-era ADRs 0001–0004 it superseded were deleted in #705);
   later ADRs cover topology, record identity, OpenSpec, and the platform /
-  app / instance layers. An accepted ADR is never edited; a newer ADR
-  supersedes it (ADR 0015), so follow an ADR's `Supersedes:` chain to what is
-  in force. ADRs before 0015 may carry dated correction notes.
+  app / instance layers. An ADR is edited in place when its decision changes,
+  with a dated note, and deleted once its content lives elsewhere (ADR 0015). A
+  few written before 28-Dec-2026 are still replaced in part by a later one,
+  whose `Supersedes:` says so.
 - **`CLAUDE.md`** at the repo root already carries the architecture invariants
   and session protocol. Domain docs supplement it; they don't replace it.
 
@@ -36,7 +37,7 @@ them lazily when terms or decisions actually get resolved.
 /
 ├── CLAUDE.md                          ← shared process + featherbase's invariants
 ├── CONTEXT.md                         ← ubiquitous language + _Avoid_ lists
-├── adr/                               ← all architecture decisions, never edited
+├── adr/                               ← all architecture decisions, edited in place
 │   ├── 0006-stack-react-hono-postgres.md
 │   └── …
 ├── docs/                              ← TESTING, DEPLOY, PREVIEW, VISION

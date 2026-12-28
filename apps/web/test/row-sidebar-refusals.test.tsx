@@ -7,6 +7,7 @@
 // row deleted underneath the open form — never a stubbed response.
 import { tableSlug } from 'shared'
 import { screen, waitFor, within } from '@testing-library/react'
+import { openTags } from './tag-line'
 import userEvent from '@testing-library/user-event'
 import { vi } from 'vitest'
 import { assignTo } from './pick-person'
@@ -56,14 +57,12 @@ test('a tag typed and entered on a row deleted meanwhile is refused, and nothing
   const rowId = await seedRow(admin, 'enable_tags')
   await openRow(admin, rowId)
   const panel = await screen.findByTestId('tags-panel')
-  await waitFor(() => expect(panel).toHaveTextContent('No tags'))
   // the add box is offered once the server says this person may tag the row
-  await user.type(await within(panel).findByTestId('tag-input'), '   {Enter}')
+  await user.type(await openTags(panel), '   {Enter}')
   expect(within(panel).queryAllByTestId('tag-chip')).toHaveLength(0)
   expect(within(panel).queryByTestId('tag-error')).not.toBeInTheDocument()
   await user.clear(within(panel).getByTestId('tag-input'))
   await admin.delete(`/api/table/${ENC}/${rowId}`)
-  // Enter adds, the same as the Add button.
   await user.type(within(panel).getByTestId('tag-input'), 'urgent{Enter}')
   expect(await within(panel).findByTestId('tag-error')).toHaveTextContent(/not found/i)
   expect(within(panel).queryAllByTestId('tag-chip')).toHaveLength(0)
@@ -165,8 +164,7 @@ test('a tag the network drops says adding the tag failed', async ({ admin }) => 
   const rowId = await seedRow(admin, 'enable_tags')
   await openRow(admin, rowId)
   const panel = await screen.findByTestId('tags-panel')
-  await waitFor(() => expect(panel).toHaveTextContent('No tags'))
-  const input = await within(panel).findByTestId('tag-input')
+  const input = await openTags(panel)
   dropNetwork('/api/tags')
   await user.type(input, 'urgent{Enter}')
   expect(await within(panel).findByTestId('tag-error')).toHaveTextContent('Add tag failed')

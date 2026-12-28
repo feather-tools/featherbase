@@ -1,4 +1,4 @@
-// @featherbase/ui-kit (ADR 0030 §4): the platform's screen building blocks, for the platform's own
+// @featherbase/ui-kit (ADR 0037 §4): the platform's screen building blocks, for the platform's own
 // screens and for every app's. There is one list, this file, and every name in it is public.
 //
 // An app's page gets the kit at run time from the platform (the import map the server writes

@@ -40,12 +40,12 @@ registerCollectionAction('import-run', {
 registerCollectionAction('import-before', {
   // Writes nothing: a POST for the size of what it is given.
   effect: 'write',
-  description: 'Whether the caller already imported a file into this Table ({ file: { name, sheets: [{ name, fingerprint }] }, columns }); with { run_id, rows }, whether any of these rows are among the ones that import added.',
+  description: 'Whether the caller already imported a file into this Table ({ file: { name, sheets: [{ name, fingerprint }] }, columns }); with { run_ids, rows }, whether any of these rows are among the ones those imports added.',
   handler: async ({ table, args, user }) => {
     const meta = await openTo(user.row_id, table)
     const columns = Array.isArray(args.columns) ? args.columns.filter((c): c is string => typeof c === 'string') : []
-    if (Array.isArray(args.rows) && typeof args.run_id === 'string')
-      return broughtRows(user.row_id, meta, args.run_id, args.rows, columns, Number(args.within_ms))
+    if (Array.isArray(args.rows) && Array.isArray(args.run_ids))
+      return broughtRows(user.row_id, meta, args.run_ids.map(String), args.rows, columns, Number(args.within_ms))
     const file = importedFile(args.file)
     if (!file) throw new AppError('ValidationError', 'Expected { file: { name, sheets: [{ name, fingerprint }] } }')
     return broughtBefore(user.row_id, meta, file, columns)

@@ -72,7 +72,7 @@ test('only the System Manager pages need manage (#465, #476 recents rule)', () =
 // #380 task 4.4: an interim app's tabs are typed only, not validated like a
 // manifest's, so the same rules are pinned here.
 describe('interim app tabs', () => {
-  // ADR 0030: a tab may open any page of this site, another package's or the Admin, never another site's.
+  // ADR 0037: a tab may open any page of this site, another package's or the Admin, never another site's.
   test('tab paths allow lower-case relative segments or a path on this site, never another site', () => {
     for (const path of ['', 'inbox', '1', 'my-work/2026_10', 'reports/daily', '/tickets/', '/featherbase/admin/table/site']) {
       expect(path).toMatch(APP_TAB_PATH)

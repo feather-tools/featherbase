@@ -69,7 +69,7 @@ describe('an app gate: discovery', () => {
     ])
   })
 
-  // ADR 0030: approvers may be any role, the platform's or one the app does not create.
+  // ADR 0037: approvers may be any role, the platform's or one the app does not create.
   test('an approver that is not one of the app\'s roles is accepted', async () => {
     expect(await discoverPackages([await gated({ approvers: ['System Manager'] })])).toEqual([])
   })
@@ -126,7 +126,7 @@ describe('an app gate: who opens the app', () => {
     expect((await waitingList(admin)).result).toEqual([expect.objectContaining({ person: reader.user, name: null })])
   })
 
-  // ADR 0030: an approver role the app does not create works like its own: holding it is what decides.
+  // ADR 0037: an approver role the app does not create works like its own: holding it is what decides.
   test('a holder of an approver role the app does not create is mailed and lists who is waiting', async ({ admin, createUser }) => {
     expect(await discoverPackages([await gated({ gate: 'approver', approvers: ['Store Lead'], page: '?view=access' }, ['Bar Reader', 'Bar Approver'])])).toEqual([])
     await admin.post('/api/install_app', { name: 'barproof' })

@@ -4,6 +4,7 @@
 import { cp, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
+import { addTag } from './tag-line'
 import userEvent from '@testing-library/user-event'
 import { afterEach, vi } from 'vitest'
 import { PlatformProvider, Tags, pageCalls, signPageCallsAs } from '@featherbase/ui-kit'
@@ -65,8 +66,7 @@ test("a kit component on a package's page reads and changes an upgraded app's ro
   render(<PlatformProvider calls={pageCalls}><Tags table="other.task" row="TASK-UP" /></PlatformProvider>)
   const panel = await screen.findByTestId('tags-panel', {}, LONG)
   await waitFor(() => expect(within(panel).getAllByTestId('tag-chip').map((c) => c.firstChild?.textContent)).toEqual(['cold']), LONG)
-  await userEvent.type(await within(panel).findByTestId('tag-input', {}, LONG), 'fragile')
-  await userEvent.click(within(panel).getByTestId('tag-add'))
+  await addTag(panel, 'fragile')
   await waitFor(() => expect(within(panel).getAllByTestId('tag-chip').map((c) => c.firstChild?.textContent)).toEqual(['cold', 'fragile']), LONG)
 
   // A file too (#1662): the record's PDF comes through the kit's page client; a plain link to it is refused.

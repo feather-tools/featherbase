@@ -37,7 +37,7 @@ async function installBarProof(admin: TestClient) {
   await admin.post('/api/install_app', { name: 'barproof' })
 }
 
-/** ADR 0030: someone who opens bar-proof but cannot use the Admin reads it through a grant to All, the one
+/** ADR 0037: someone who opens bar-proof but cannot use the Admin reads it through a grant to All, the one
  *  grant that never opens the Admin; a grant to a role of their own, Bar Reader's included, would open it. */
 async function appOnlyReader(admin: TestClient, createUser: (opts: { roles: string[] }) => Promise<TestClient>) {
   await grantRole(admin, { table: 'barproof.note', role: 'All', can_read: true })
