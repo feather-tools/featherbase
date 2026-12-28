@@ -141,17 +141,20 @@ export async function retainedDocumentCounts(tx: typeof sql, table: string, rowI
 export async function documentActivity(table: string, name: string, user: string) {
   const visibleDoc = await getDoc(table, name, user)
   // #1654: a hidden column is the Table's own bookkeeping: that the record was edited is said, not its values.
-  const bookkeeping = new Set((await getMeta(table)).columns.filter((column) => column.hidden).map((column) => column.column_name))
+  const meta = await getMeta(table)
+  // #1021: a view's row is its base's row, and so are its comments and history; getDoc above has asked the view's filter.
+  const stored = meta.view_of ?? table
+  const bookkeeping = new Set(meta.columns.filter((column) => column.hidden).map((column) => column.column_name))
   const visibleFields = new Set(Object.keys(visibleDoc).filter((field) => !bookkeeping.has(field)))
   const [comments, everyVersion] = await Promise.all([
     sql`select ${COMMENT_COLUMNS()} from comment
-        where comment.ref_table = ${table} and comment.ref_name = ${name} order by comment.created_at asc`,
+        where comment.ref_table = ${stored} and comment.ref_name = ${name} order by comment.created_at asc`,
     sql`select data, created_by, created_at from version
-        where ref_table = ${table} and ref_name = ${name} order by created_at asc`,
+        where ref_table = ${stored} and ref_name = ${name} order by created_at asc`,
   ])
   // #1661: someone who opens the row only because a person shared it with them isn't told who else has it.
   const isSharing = (version: Record<string, unknown>) => Boolean((version.data as { sharing?: unknown } | null)?.sharing)
-  const versions = everyVersion.some(isSharing) && !(await countingShares('app', () => readsRow(user, table, name)))
+  const versions = everyVersion.some(isSharing) && !(await countingShares('app', () => readsRow(user, stored, name)))
     ? everyVersion.filter((version) => !isSharing(version)) : everyVersion
   // Only authors of this already-authorized row's activity are resolved.
   // This does not grant the caller access to the Person directory or emails.

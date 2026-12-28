@@ -15,7 +15,8 @@ the row may do it, and a refusal SHALL say why.
 
 A row's history SHALL say who added and who removed which tag, and when, to everyone who can open the row and to no one
 else, whether or not its Table tracks changes. It SHALL be the same on an app's page and in the Admin. Only a change that
-happened SHALL be told, once. These entries SHALL NOT hold back the row's deletion, and SHALL go with the row.
+happened SHALL be told, once. These entries SHALL NOT hold back the row's deletion; they and the row's tags SHALL go with it.
+A row opened through a view SHALL show its base row's history.
 
 #### Scenario: Someone else sees who took a tag off
 

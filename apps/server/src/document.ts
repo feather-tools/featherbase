@@ -1838,6 +1838,8 @@ async function deleteDocImpl(
     }
     if (!revoking) {
       await tx`delete from version where ref_table = ${table} and ref_name = ${name} and (data->>'created' = 'true' or ${isBeside()})`
+      // Its tags go with their history: a later row of this id is another record.
+      await tx`delete from tag_link where ref_table = ${table} and ref_name = ${name}`
       // #1661: what is left is shares that have ended. A later row of this id must not find them.
       await tx`delete from share where share_table = ${table} and share_name = ${name}`
     }
