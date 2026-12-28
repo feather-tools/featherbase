@@ -240,9 +240,11 @@ export function publishTableEvent(table: string): void {
   publish(`list:${table}`, 'changed', { table })
 }
 
-/** #1672: a row's tags changed: its own pages hear it, and its Table's lists, which show them (#1867). */
+/** #1672: a row's tags changed: its own pages hear it, and its Table's lists, which show them (#1867), without which row
+ *  it was. */
 export function publishTagged(table: string, rowId: string): void {
-  for (const channel of [`list:${table}`, `row:${table}:${rowId}`]) publish(channel, 'tagged', { table, row_id: rowId })
+  publishTableEvent(table)
+  publish(`row:${table}:${rowId}`, 'tagged', { table, row_id: rowId })
 }
 
 export function publishUserEvent(user: string, event: string, payload?: unknown): void {

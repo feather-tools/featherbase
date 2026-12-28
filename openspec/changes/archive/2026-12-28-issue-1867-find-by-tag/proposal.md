@@ -22,5 +22,5 @@ A person can tag a record, but can't find records by a tag. A tag shows only on 
 
 - One more filter in the list language (`['row_id', 'tagged', 'urgent']`), so an address, a saved view, the totals and Quick Filter's counts work with it. No new table or migration.
 - The list read takes `with_tags`; `GET /api/tags/:table` takes the list's filters.
-- Adding or removing a tag now tells the Table's lists, not only the pages watching that row.
+- Adding or removing a tag now tells the Table's lists, without naming the row, not only the pages watching that row.
 - Not in this change: tags in the search across Tables, either-or, a colour a person picks, renaming a tag everywhere.

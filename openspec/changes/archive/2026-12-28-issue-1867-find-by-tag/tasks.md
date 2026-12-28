@@ -10,5 +10,5 @@
 
 ## 3. Check
 
-- [ ] 3.1 The done checklist on the running app
-- [ ] 3.2 A code review by an agent that did not build it
+- [x] 3.1 The done checklist on the running app
+- [x] 3.2 A code review by an agent that did not build it

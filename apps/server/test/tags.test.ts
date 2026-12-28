@@ -185,14 +185,14 @@ describe('Finding rows by tag', () => {
   })
 })
 
-// #1672, #1867: who is told is checked for each event where it is sent (realtime.test.ts).
-test('adding a tag, and taking one off, is told to the row\'s own pages and to its Table\'s lists', async ({ admin }) => {
+// #1672, #1867: who hears a list's event that names no row is checked in realtime.test.ts.
+test('adding a tag, and taking one off, is told to the row\'s own pages, and to its Table\'s lists without naming the row', async ({ admin }) => {
   await setup(admin)
-  const told: string[] = []
-  const stop = onEvent(({ channel, event }) => { if (event === 'tagged') told.push(channel) })
+  const told: unknown[] = []
+  const stop = onEvent(({ channel, payload }) => { if (channel.includes(DT)) told.push([channel, payload]) })
   try {
     await tag(admin, 'urgent')
-    expect(told).toEqual([`list:${DT}`, `row:${DT}:t1`])
+    expect(told).toEqual([[`list:${DT}`, { table: DT }], [`row:${DT}:t1`, { table: DT, row_id: 't1' }]])
     await admin.delete(`${tagPath}/urgent`)
     expect(told).toHaveLength(4)
   } finally { stop() }
