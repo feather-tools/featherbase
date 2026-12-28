@@ -48,6 +48,15 @@ test('someone the server says may not tag the row sees the tags and no way to ch
   expect(screen.queryByTestId('tag-input')).not.toBeInTheDocument()
 })
 
+test("tags the person may not read are said to be unreadable, and nothing is offered", async () => {
+  const refuse = async () => { throw new PlatformRefusal('Not permitted', 403, 'PermissionError') }
+  const calls = { get: refuse, post: refuse, patch: refuse, put: refuse, delete: refuse, upload: refuse, download: refuse } as unknown as PlatformCalls
+  render(<PlatformProvider calls={calls}><Tags table="Customer" row="C-1" /></PlatformProvider>)
+  expect(await screen.findByRole('alert')).toHaveTextContent('Tags could not be read.')
+  expect(screen.queryByTestId('tag-chip')).not.toBeInTheDocument()
+  expect(screen.queryByTestId('tag-input')).not.toBeInTheDocument()
+})
+
 test('the add box and each remove sit in a part of the page that changes something, which View as guards', async () => {
   renderTags()
   const remove = await screen.findByRole('button', { name: 'Remove urgent' })
