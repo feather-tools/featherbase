@@ -240,7 +240,7 @@ type SignedIn = { token: string; user: { row_id: string }; landing?: string; han
 
 /** The role that opens the app at DASH: test-apps/fixtures/dash-stand-in,
  *  installed and opened to this role alone (its manifest opens it to All). Its holders may use the Admin
- *  too (ADR 0030), but their own roles reach only Dash, so sign-in sends them there (#659's landing, kept). */
+ *  too (ADR 0037), but their own roles reach only Dash, so sign-in sends them there (#659's landing, kept). */
 const VIEWER = 'Dash Reader'
 async function viewerRole(admin: TestClient) {
   const [installed] = await sql`select 1 from installed_app where name = 'dash'`

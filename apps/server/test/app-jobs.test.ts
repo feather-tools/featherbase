@@ -599,7 +599,7 @@ describe('a job that reads every row of its app\'s Tables', () => {
     })
   })
 
-  // ADR 0030: any package's stored Table, or a hand-made one. A platform system Table stays out: its people are read through read_people.
+  // ADR 0037: any package's stored Table, or a hand-made one. A platform system Table stays out: its people are read through read_people.
   test('may name a Table that is not its own, and reads every row of it', async ({ admin, createUser }) => {
     await makeTable(admin, { name: 'Shop Shelf', columns: ['label'] })
     const shelf: Job = { name: 'read_shelf', cadence: 'daily', description: 'Reads every shelf.', readsAllRows: ['Shop Shelf'] }
@@ -692,7 +692,7 @@ describe('a job granted notify_people', () => {
       'A notice links to a row of a Table, by ref_table and reference_name together'] })
     expect(await sql`select for_user, subject, ref_table, ref_name, read, created_by from notification_log where created_by = ${`${APP}.notify_them`} order by for_user`)
       .toEqual([lead.user, manager.user].sort().map((person) => ({ for_user: person, subject: 'GJ01 moved 12%', created_by: `${APP}.notify_them`, read: false,
-        // ADR 0030: a link may name another app's Table; opening it is the reader's permissions' call.
+        // ADR 0037: a link may name another app's Table; opening it is the reader's permissions' call.
         ref_table: person === lead.user ? `${APP}.note` : 'other.note', ref_name: person === lead.user ? 'n1' : 'n9' })))
     expect(await sql`select recipient, subject from email_queue where subject = 'GJ01 moved 12%'`).toEqual([{ recipient: 'lead@example.test', subject: 'GJ01 moved 12%' }])
     expect((await sql`select body from email_queue where subject = 'GJ01 moved 12%'`)[0].body).toMatch(/^Your line went back to waiting\.\n\nOpen it here: .+\/review$/)

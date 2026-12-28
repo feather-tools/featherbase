@@ -127,7 +127,7 @@ test('an unawaited document owner scope cannot commit after its job returns', as
   } finally { await rm(dir, { recursive: true, force: true }) }
 })
 
-// ADR 0030: a document job may name a Table it does not own. It reads it as each owner, so their permissions decide.
+// ADR 0037: a document job may name a Table it does not own. It reads it as each owner, so their permissions decide.
 test("a document job reads a Table it does not own as each owner, under their permissions", async ({ admin, createUser }) => {
   await makeTable(admin, { name: 'Shelf', columns: ['label'] })
   await admin.post('/api/save_row', { table: 'Shelf', row: { label: 'Top shelf' } })

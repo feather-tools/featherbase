@@ -142,7 +142,7 @@ export const authorizers = {
     for (const invalid of [{}, { ...operation, scope: undefined }, { ...operation, policy: { ...policy, readRoles: [], actionRoles: [] } },
       { ...operation, policy: { kind: 'table' } }, { policy: { kind: 'table' }, authorization: { kind: 'generic' }, discoverStoreAccess: true }])
       expect(readDeclaration.safeParse({ version: 1, tables: [], operations: { read: invalid } }).success).toBe(false)
-    // ADR 0030: a dimension of another package or the instance loads, and is checked to be local when used;
+    // ADR 0037: a dimension of another package or the instance loads, and is checked to be local when used;
     // one the package declares must already be local.
     expect(() => validateOperationFacts(operation as any, [])).not.toThrow()
     expect(() => validateOperationFacts({ ...operation, policy: { ...policy, storeTable: 'own.store' } } as any,
@@ -573,7 +573,7 @@ describe('an operation contribution the platform cannot honour is refused and au
     expect(await refusedAs(request(contribution, { payload: { storeCodes: ['A'] } }))).toBe('configuration')
   })
 
-  test('a store dimension on a platform Table is a configuration refusal (ADR 0030: any local Table will do)', async ({ admin, createUser }) => {
+  test('a store dimension on a platform Table is a configuration refusal (ADR 0037: any local Table will do)', async ({ admin, createUser }) => {
     await setup(admin, createUser)
     const contribution = { declaration: { policy: storesOn('Person'), scope: { kind: 'request' }, authorization: { kind: 'generic' } } } as DeclaredAppOperation
     expect(await refusedAs(request(contribution, { payload: { storeCodes: ['A'] } }))).toBe('configuration')

@@ -405,7 +405,7 @@ the ones it has.
 
 ### One install per repository
 
-A client's repository is one npm install (ADR 0030 §3, #1625): a root
+A client's repository is one npm install (ADR 0037 §3, #1625): a root
 `package.json` whose workspaces are its apps, and one `package-lock.json`
 beside it. Start runs `npm ci` there when that lockfile changed, then builds
 each app the site lists where it is, and serves it from there. The image

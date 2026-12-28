@@ -38,6 +38,19 @@ assignable to more than one person at once.
 Anyone who can read a row SHALL be able to add or remove its tags, and
 tags SHALL be visible to anyone else who can read that row.
 
+Two spellings that differ only in capitals, spaces, hyphens or underscores SHALL be one tag, whoever adds it and from
+wherever. A tag SHALL be shown as it was typed; one already in use on rows the person may read SHALL keep that spelling. A
+row SHALL carry a tag once, and any spelling SHALL take it off.
+
+#### Scenario: Another spelling is the same tag
+
+```gherkin
+Given a Task tagged "Follow up"
+When the user tags another Task "follow-up"
+Then that Task shows the tag "Follow up"
+And the Tasks use one tag, "Follow up", on two Tasks
+```
+
 #### Scenario: Add and remove a tag
 
 - **WHEN** the user tags a row "urgent" and later removes that tag
@@ -52,6 +65,21 @@ tags SHALL be visible to anyone else who can read that row.
 
 - **WHEN** a user who cannot read a row tries to see or add its tags
 - **THEN** they are refused
+
+### Requirement: Take no new tags where they are switched off
+
+Where an administrator has switched tags off for a Table, the server SHALL refuse a new tag on its rows, whoever asks and
+from wherever. The tags its rows already have SHALL still be shown.
+
+#### Scenario: Tags are switched off for a Table
+
+```gherkin
+Given a Task tagged "Follow up"
+And an administrator has switched tags off for Tasks
+When the user tags the Task "Urgent"
+Then it is refused, saying the Table takes no tags
+And the Task still shows only "Follow up"
+```
 
 ### Requirement: Auto-assign new rows with a rule
 
@@ -204,4 +232,19 @@ Given a user who may assign Tasks but may not read people's records
 When the user looks for "priya" in the assign box, chooses Priya and assigns
 Then the Task is on Priya's own list of assignments
 And the Task shows the user it is assigned to Priya by name
+```
+
+### Requirement: Offer the tags already in use
+
+Someone tagging a row SHALL be offered the tags its whole Table already uses, the most used first, each with how many
+rows carry it, so that one idea keeps one spelling. The offer and its numbers SHALL cover only rows that person may
+read, and leave out retired ones. It SHALL be asked for only when they start to tag, never as the page opens.
+
+#### Scenario: A person is offered only the tags of rows they may read
+
+```gherkin
+Given a user who may read only the Tasks they made
+And their own Task tagged "Email" and someone else's tagged "Resignation"
+When the user asks which tags the Tasks use
+Then they are given "Email", on one Task, and nothing of "Resignation"
 ```

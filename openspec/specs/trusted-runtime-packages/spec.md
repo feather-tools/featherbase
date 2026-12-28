@@ -1084,7 +1084,7 @@ Then that app's catalog entry shows Placement as taken over and names the instal
 
 An app SHALL be able to name any role, page or stored Table of the instance, not
 only its own, wherever a person's permissions then decide what happens. Only the
-walls that stop two apps breaking each other on install or upgrade remain (ADR 0030).
+walls that stop two apps breaking each other on install or upgrade remain (ADR 0037).
 
 #### Normative details for the whole requirement
 
@@ -1163,7 +1163,7 @@ the app's Tables, naming the Table and column that link, and SHALL remove nothin
 
 ### Requirement: An app's page shows a record's tags as the Admin does
 
-An app's page SHALL be able to show a record's tags with the platform's own component, and declare nothing to do it. The tags it shows and the changes made there SHALL be the same as in the Admin, for any app's Table. Its reads and changes name the version of every app the page was loaded with, so a page from before an upgrade is asked to reload.
+An app's page SHALL be able to show a record's tags with the platform's own component, and declare nothing to do it. The tags it shows and the changes made there SHALL be the same as in the Admin, for any app's Table. A change is offered only where the Table offers tags and the server would take it from this person. Its reads and changes name the version of every app the page was loaded with, so a page from before an upgrade is asked to reload.
 
 #### Scenario: A record's tags are the same on an app's page and in the Admin
 
@@ -1174,6 +1174,13 @@ Then the Admin's form for the Task shows the tag "cold"
 When the Task is tagged "fragile" in the Admin
 Then the app's page shows "cold" and "fragile"
 ```
+
+#### Scenario: Meena tags her visits as she goes through them
+
+Proven in a real browser, on the app's own page, by the tour `apps/web/tours/tags.tour.ts`.
+
+- **WHEN** Meena tags one visit "customer visit" and "urgent", is offered both on the next and picks "urgent", adds a new tag on a third, and goes back to the first and removes "urgent"
+- **THEN** the first visit has only "customer visit", and the second is still "urgent"
 
 ### Requirement: Remove an app that is switched off
 

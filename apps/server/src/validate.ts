@@ -233,7 +233,7 @@ export async function validate(options: ValidateOptions): Promise<ValidateReport
   for (const folder of [...new Set(found.apps)].sort()) {
     const declaration = await declare(folder)
     if (declaration) apps.push({ folder, manifest: declaration.manifest, version: declaration.pkg.version })
-    for (const message of packageImportProblems(folder)) errors.push({ where: name(folder), message }) // ADR 0030 §4: only the names ui-kit and sdk export
+    for (const message of packageImportProblems(folder)) errors.push({ where: name(folder), message }) // ADR 0037 §4: only the names ui-kit and sdk export
     // #1800: shown, not refused. A sign-in or words not yet sent belong in the browser; only its author can tell.
     const writes = sourceFiles(folder).filter((file) => !TEST_FILE.test(file)).sort()
       .flatMap((file) => browserWrites(readFileSync(join(folder, file), 'utf8')).map((line) => `${file}:${line}`))

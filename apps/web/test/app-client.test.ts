@@ -1,6 +1,7 @@
 // #1536: one client for an app's page to talk to the platform, in Shop Floor, instead of one written per app.
 // The platform is played by a stand-in `fetch`; the app is a made-up one, "orders".
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { pageCalls, signPageCallsAs } from '@featherbase/ui-kit'
 import { ApiError, VIEWING_AS_ATTRIBUTE, VIEWING_ONLY, appClient, myPlaces, runningApp, startViewAs, viewAsOffer } from '@featherbase/sdk'
 
 type Answer = { status: number; body?: unknown }
@@ -98,6 +99,16 @@ describe('another app on the same instance', () => {
     const helpdesk = await runningApp('helpdesk')
     expect(await helpdesk!.act('create', { title: 'Late order' })).toEqual({ ticket: 'T-1' })
     expect(sent()[1].headers['X-Featherbase-App-Version']).toBe('helpdesk@0.4.1')
+  })
+
+  it("leaves the page's own sign-in and version to the UI kit's calls (#1656)", async () => {
+    window.localStorage.setItem('fc_token', 'tab-token')
+    appClient('orders', '1.2.0', { storedSignIn: true })
+    stub({ '/api/runtime_app_versions': { status: 200, body: ['orders@1.3.0', 'helpdesk@0.4.1'] }, '/api/tags/orders.order/O-1': { status: 200, body: { tags: [] } } })
+    await runningApp('helpdesk')
+    await pageCalls.get('/api/tags/orders.order/O-1')
+    signPageCallsAs({})
+    expect(sent().at(-1)!.headers).toMatchObject({ Authorization: 'Bearer tab-token', 'X-Featherbase-App-Version': 'orders@1.2.0, helpdesk@0.4.1' })
   })
 
   it("is null when it isn't running here, or the platform can't say", async () => {

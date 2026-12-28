@@ -14,10 +14,13 @@ import { readFileSync, readdirSync, statSync } from 'node:fs'
 import { join, relative } from 'node:path'
 import { describe, expect, test } from 'vitest'
 import { APP_ACCENTS, DEFAULT_APP_ACCENT } from 'shared'
+import { CATEGORY_HUES } from '@featherbase/ui-kit'
 
 const WEB = join(__dirname, '..')
 // The tokens (theme.css) and the stylesheet that imports them (styles.css), as one text.
 const CSS = ['theme.css', 'styles.css'].map((file) => readFileSync(join(WEB, '../../packages/ui-kit/src', file), 'utf8')).join('\n')
+/** The look kit's classes, which prototypes are drawn with. */
+const LOOK_KIT = readFileSync(join(WEB, '../../packages/ui-kit/look-kit/src/classes.css'), 'utf8')
 
 // ---------------------------------------------------------------- tokens
 
@@ -105,9 +108,9 @@ const ROLES = [
   // #1348 calmer look: the control fill, the row hover, and the chip tints.
   'fill', 'fill-hover', 'hover', 'tag-ink', 'raised',
 ]
-// #1348: the chips' hues. The first eight are the category tints, picked by a value's name; green, amber and
+// #1348, #1871: the chips' hues. The category tints are picked by a value's name; green, amber and
 // grey are the status chips (live, not yet, finished); red marks a data problem. Each has a tint and an ink.
-const CHIP_HUES = ['blue', 'teal', 'violet', 'pink', 'orange', 'lime', 'cyan', 'yellow', 'green', 'amber', 'grey', 'red']
+const CHIP_HUES = [...CATEGORY_HUES, 'green', 'amber', 'grey', 'red']
 ROLES.push(...CHIP_HUES.flatMap((hue) => [`chip-${hue}`, `chip-${hue}-ink`]))
 
 // #1348: board 1 (Visual System) of docs/design/mockups/look-and-relationships.html, measured.
@@ -192,6 +195,11 @@ describe.each(themes)('%s tokens', (_mode, t) => {
   test('the scrim behind a dialog is darker than the page, so it visibly dims it', () => {
     expect(luminance(t.scrim)).toBeLessThan(luminance(t.canvas))
     expect(ratio(t.canvas, t.scrim)).toBeGreaterThanOrEqual(1.1)
+  })
+
+  test('no two chips look the same, and the look kit draws each', () => {
+    expect(new Set(CHIP_HUES.map((hue) => t[`chip-${hue}`])).size).toBe(CHIP_HUES.length)
+    for (const hue of CHIP_HUES) expect(LOOK_KIT).toContain(`.fb-chip--${hue} {`)
   })
 
   const textPairs: [string, string][] = [

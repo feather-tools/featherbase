@@ -36,7 +36,7 @@ an agent writes it well, and the agreed prototype can be the page itself: pages 
 ## Pages are trusted
 
 Pages are written by the people who build for a client and, later, by people at the client. They are trusted as
-apps are (ADR 0030), so there is no sandbox. A page runs as the person looking, with their sign-in; it may call any address of the
+apps are (ADR 0037), so there is no sandbox. A page runs as the person looking, with their sign-in; it may call any address of the
 server and load a library.
 
 - **The server decides what the person may read and change**, as for every other screen. A page adds no right.

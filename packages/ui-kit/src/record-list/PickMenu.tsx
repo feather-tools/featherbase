@@ -46,22 +46,23 @@ function keepInWindow(box: HTMLElement, anchor: Anchor, width: number): () => vo
 
 /** The box itself, for a menu of a page's own: Escape, or a press anywhere else, closes it. `held`: something is typed
  *  in it, so a press elsewhere does not throw that away. `scrolls`: it may be taller than the window; a picker's list
- *  inside it then has to float. */
-export function PickMenu({ anchor, label, width = 320, held = false, scrolls = false, onClose, children }: { anchor: Anchor; label: string; /** In pixels. */ width?: number; held?: boolean; scrolls?: boolean; onClose: () => void; children: ReactNode }) {
+ *  inside it then has to float. `opener`: the button that opens and closes it, so a press on that is not a press
+ *  away, and Escape goes back to it. */
+export function PickMenu({ anchor, label, width = 320, held = false, scrolls = false, opener, onClose, children }: { anchor: Anchor; label: string; /** In pixels. */ width?: number; held?: boolean; scrolls?: boolean; opener?: HTMLElement | null; onClose: () => void; children: ReactNode }) {
   const box = useRef<HTMLDivElement>(null)
   useLayoutEffect(() => keepInWindow(box.current!, anchor, width), [anchor, width])
   useEffect(() => {
-    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose() }
+    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') { onClose(); opener?.focus() } }
     const away = (e: PointerEvent) => {
       const target = e.target as Element | null
       // A picker's own list may float outside the box: a press on it is not a press away.
-      if (box.current?.contains(target) || target?.closest?.('[role="listbox"],[role="option"]')) return
+      if (box.current?.contains(target) || opener?.contains(target) || target?.closest?.('[role="listbox"],[role="option"]')) return
       if (!held) onClose()
     }
     window.addEventListener('keydown', key)
     window.addEventListener('pointerdown', away, true)
     return () => { window.removeEventListener('keydown', key); window.removeEventListener('pointerdown', away, true) }
-  }, [onClose, held])
+  }, [onClose, held, opener])
   return (
     <div ref={box} role="dialog" aria-label={label} data-testid="pick-menu"
       className={raisedClasses(cx('fixed z-40', width < 240 ? 'p-1.5' : 'p-2', scrolls && 'max-h-[calc(100vh-1rem)] overflow-y-auto'))} >

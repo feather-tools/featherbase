@@ -544,7 +544,7 @@ describe('PLAT-006: OAuth sign-in (mock provider)', () => {
 })
 
 describe('#3783: Google sign-in lands an app reader on their app', () => {
-  // #659's landing, kept by ADR 0030: a reader whose own roles reach only the app lands there, and may use the
+  // #659's landing, kept by ADR 0037: a reader whose own roles reach only the app lands there, and may use the
   // Admin too; a person with no roles lands nowhere in particular and may not.
   test('a provisioned app reader redeems a session that names the app as landing, and may use the Admin; others get none', async ({ api, admin }) => {
     const { canUseAdmin } = await import('../src/landing')

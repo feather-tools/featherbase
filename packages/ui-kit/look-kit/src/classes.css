@@ -389,7 +389,7 @@ input:is([type='checkbox'], [type='radio']) { accent-color: var(--color-action);
 .fb-pill--missing { background: var(--color-missing-tint); color: var(--color-missing); }
 
 /* ---- Chip: a tinted pill. Green, amber and grey are a status (with a dot); the
-   eight category tints are one per value; red is kept for a data problem ---- */
+   24 category tints are picked by a value's name; red is kept for a data problem ---- */
 .fb-chip {
   display: inline-flex;
   align-items: center;
@@ -414,6 +414,22 @@ input:is([type='checkbox'], [type='radio']) { accent-color: var(--color-action);
 .fb-chip--lime { background: var(--color-chip-lime); color: var(--color-chip-lime-ink); }
 .fb-chip--cyan { background: var(--color-chip-cyan); color: var(--color-chip-cyan-ink); }
 .fb-chip--yellow { background: var(--color-chip-yellow); color: var(--color-chip-yellow-ink); }
+.fb-chip--sky { background: var(--color-chip-sky); color: var(--color-chip-sky-ink); }
+.fb-chip--indigo { background: var(--color-chip-indigo); color: var(--color-chip-indigo-ink); }
+.fb-chip--purple { background: var(--color-chip-purple); color: var(--color-chip-purple-ink); }
+.fb-chip--brown { background: var(--color-chip-brown); color: var(--color-chip-brown-ink); }
+.fb-chip--deepblue { background: var(--color-chip-deepblue); color: var(--color-chip-deepblue-ink); }
+.fb-chip--deepteal { background: var(--color-chip-deepteal); color: var(--color-chip-deepteal-ink); }
+.fb-chip--deepviolet { background: var(--color-chip-deepviolet); color: var(--color-chip-deepviolet-ink); }
+.fb-chip--deeppink { background: var(--color-chip-deeppink); color: var(--color-chip-deeppink-ink); }
+.fb-chip--deeporange { background: var(--color-chip-deeporange); color: var(--color-chip-deeporange-ink); }
+.fb-chip--deeplime { background: var(--color-chip-deeplime); color: var(--color-chip-deeplime-ink); }
+.fb-chip--deepcyan { background: var(--color-chip-deepcyan); color: var(--color-chip-deepcyan-ink); }
+.fb-chip--deepyellow { background: var(--color-chip-deepyellow); color: var(--color-chip-deepyellow-ink); }
+.fb-chip--deepsky { background: var(--color-chip-deepsky); color: var(--color-chip-deepsky-ink); }
+.fb-chip--deepindigo { background: var(--color-chip-deepindigo); color: var(--color-chip-deepindigo-ink); }
+.fb-chip--deeppurple { background: var(--color-chip-deeppurple); color: var(--color-chip-deeppurple-ink); }
+.fb-chip--deepbrown { background: var(--color-chip-deepbrown); color: var(--color-chip-deepbrown-ink); }
 .fb-chip--green { --fb-dot: var(--color-chip-green-dot); background: var(--color-chip-green); color: var(--color-chip-green-ink); }
 .fb-chip--amber { --fb-dot: var(--color-chip-amber-dot); background: var(--color-chip-amber); color: var(--color-chip-amber-ink); }
 .fb-chip--grey { --fb-dot: var(--color-chip-grey-dot); background: var(--color-chip-grey); color: var(--color-chip-grey-ink); }

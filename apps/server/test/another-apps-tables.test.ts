@@ -61,7 +61,7 @@ describe("an action works with another app's Table as the person acting", () => 
   })
 })
 
-// ADR 0030: an instance's own Table needs no permission declared by the app either; the person's grants decide.
+// ADR 0037: an instance's own Table needs no permission declared by the app either; the person's grants decide.
 test("an action creates a row of an instance Table the app declares no permission for, only for a person who may", async ({ admin, createUser }) => {
   await makeTable(admin, { name: 'Shop Note', columns: ['body'] })
   const create = async (person: string) => {
