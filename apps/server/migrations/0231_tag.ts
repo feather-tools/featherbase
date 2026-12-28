@@ -1,6 +1,31 @@
--- #1656: a tag is a row of its own, so that it is renamed once and can say when to use it. Each Table has its own tags;
--- tag_link says which rows carry one. Only System Managers read or change the rows (Tag), unless someone is given the
--- right; everyone else meets a tag through /api/tags, on rows they may read.
+// #1656: a tag is a row of its own, so that it is renamed once and can say when to use it. Each Table has its own tags;
+// tag_link says which rows carry one. Only System Managers read or change the rows (Tag), unless someone is given the
+// right; everyone else meets a tag through /api/tags, on rows they may read.
+import { sql } from '../src/db'
+import { physicalRowKey } from '../src/meta'
+import { quoteRelation, storedRelation } from '../src/table-engine'
+
+export async function up() {
+  await dropTagsOfGoneRows()
+  await sql.unsafe(SCHEMA)
+}
+
+/** Links of rows, and of whole Tables, that are gone: nothing shows them, and a new row with the old id would arrive
+ *  tagged. An outside source's rows can't be looked up here, so theirs stay. */
+export async function dropTagsOfGoneRows() {
+  await sql`delete from featherbase.tag_link l where not exists (select 1 from featherbase.table_def d where d.name = l.ref_table)`
+  const tables = await sql<{ name: string }[]>`
+    select name from featherbase.table_def where kind in ('table', 'sub_table') and data_source is null
+      and name in (select ref_table from featherbase.tag_link) order by name`
+  for (const { name } of tables) {
+    const relation = quoteRelation(await storedRelation(name))
+    const [{ stored }] = await sql`select to_regclass(${relation}) is not null as stored`
+    if (stored) await sql`delete from featherbase.tag_link l where l.ref_table = ${name}
+      and not exists (select 1 from ${sql.unsafe(relation)} r where r.${sql(physicalRowKey(name))}::text = l.ref_name)`
+  }
+}
+
+const SCHEMA = `
 create table featherbase.tag (
   row_id character varying(140) not null primary key,
   created_by character varying(140) default 'Administrator' not null,
@@ -16,6 +41,8 @@ create table featherbase.tag (
   ref_table character varying(140) not null,
   note text,
   tag_key text not null,
+  -- The keys of the words it had before: typed again, each still means this tag (tags-in-use.ts).
+  former_keys text[] default '{}' not null,
   constraint tag_ref_table_tag_key_key unique (ref_table, tag_key)
 );
 alter table featherbase.tag enable row level security;
@@ -35,9 +62,6 @@ from (values
   (4, 'tag_key', 'Key', 'Data', null, false, true, true, false, 'The tag without capitals, spaces, hyphens and underscores: what makes two spellings one tag.')
 ) as c(position, column_name, label, column_type, reference_table, reqd, read_only, hidden, in_list_view, description);
 
--- Tags on rows of a Table that is gone: nothing shows them any more.
-delete from featherbase.tag_link l where not exists (select 1 from featherbase.table_def d where d.name = l.ref_table);
-
 -- One row for each tag a Table's rows carry, in the spelling most of them have.
 insert into featherbase.tag (row_id, tag, ref_table, tag_key, created_by, updated_by, created_at)
 select substr(md5(random()::text || ref_table || tag_key), 1, 10), mode() within group (order by tag), ref_table, tag_key,
@@ -53,3 +77,4 @@ alter table featherbase.tag_link
   drop column tag,
   drop column tag_key;
 create index tag_link_tag_idx on featherbase.tag_link (tag_id);
+`
