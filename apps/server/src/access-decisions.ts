@@ -4,12 +4,14 @@
 // (System Manager only, like editing them by hand); an app's access goes
 // through the app's own declared action, under its own rules, so a grant here
 // never gives more than the admin could give elsewhere. Each decision is one
-// activity row. Nothing is mailed: the platform sends no mail on grant.
+// activity row. Nothing is mailed; the person reads it in the bell (#1669).
 import { z } from 'zod'
 import { sql } from './db'
 import { nameIn, nameOfPerson } from './person-name'
 import { AppError, errorMessage } from './errors'
+import { actionTransaction } from './action-transaction'
 import { logActivity } from './audit'
+import { writeNotices } from './notices'
 import { saveDoc } from './document'
 import { assertSystemManager } from './permissions'
 import { listInstalledApps } from './apps'
@@ -233,8 +235,12 @@ export async function declineAccessRequest(id: string, user: string, body: unkno
   if (!reason) reject('Say why it is declined')
   if (reason.length > 500) reject('Keep the reason under 500 characters')
   const row = await requestRow(id)
-  await sql`update access_request set declined_at = now(), declined_by = ${user}, declined_reason = ${reason},
-    updated_at = now(), updated_by = ${user} where row_id = ${id}`
+  await actionTransaction(async () => {
+    await sql`update access_request set declined_at = now(), declined_by = ${user}, declined_reason = ${reason},
+      updated_at = now(), updated_by = ${user} where row_id = ${id}`
+    // Never the reason, as on the app's own address (DECLINED_LINE); once, though the reason may be written again.
+    if (!row.declined_at) await writeNotices([{ to: String(row.person), by: user, from: null, kind: 'Access Declined', app: String(row.app_name), more: 'Ask your manager if you need it.' }])
+  })
   await logActivity(user, fitActivity(`access_declined for ${row.person} in ${row.app_name}: ${reason}`))
   return { declined: id }
 }

@@ -25,6 +25,9 @@ export const WORDS = {
   'Not Answered': 'Has not answered your question on {link} yet',
   Answered: 'Answered your question on {link}',
   Closed: 'Closed a question to you on {link}. No answer is needed.',
+  'Access Asked': 'Asked for access to {app}',
+  'Access Given': 'You can now open {link}.',
+  'Access Declined': 'Your request to open {app} was declined.',
 } as const
 export type NoticeKind = keyof typeof WORDS
 /** An app's own words, which stand as it wrote them. */
@@ -63,7 +66,8 @@ export async function writeNotices(notices: readonly (NewNotice & Said)[], { tx 
   for (const notice of notices) {
     const who = acting ? `${acting.tester}, acting as ${acting.person},` : names.get(String(from(notice))) ?? 'Someone'
     // For whoever reads the Table itself: the list never uses it for these kinds.
-    const subject = notice.kind === APP_SAYS ? notice.subject : `${who} ${lowerFirst(WORDS[notice.kind].replace('{link}', 'a record'))}`
+    const words = notice.kind === APP_SAYS ? notice.subject : WORDS[notice.kind].replace('{link}', notice.record ? 'a record' : 'an app').replace('{app}', 'an app')
+    const subject = notice.kind === APP_SAYS || from(notice) === null ? words : `${who} ${lowerFirst(words)}`
     await tx`insert into notification_log ${tx({
       row_id: randomBytes(5).toString('hex'), created_by: notice.by, updated_by: notice.by, for_user: notice.to, kind: notice.kind,
       subject: short(subject), body: notice.more || null, ref_table: notice.record?.table ?? null, ref_name: notice.record?.row_id ?? null,

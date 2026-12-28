@@ -78,12 +78,16 @@ function wordsOf(row: Row, closed: Closed): Notice['words'] {
     const bare = words.replace('{link}', 'a record')
     return [closed === 'unknown' ? bare : `${bare.replace(/\.$/, '')}. You can no longer open it.`]
   }
-  const [before, after] = words.split('{link}')
-  return [before!, after!]
+  const [before, after] = words.replace('{app}', appTitle(row)).split('{link}')
+  return after === undefined ? [before!] : [before!, after]
 }
+
+/** The app a notice is about, by its title today. */
+const appTitle = ({ app }: Row) => app === 'featherbase' ? 'Featherbase' : app ? packageTitle(String(app)) ?? String(app) : 'an app that was removed'
 
 /** Who a notice without a person is from. */
 function sender(row: Row): string {
+  if (Object.hasOwn(WORDS, String(row.kind))) return 'Featherbase'
   if (row.app) return packageTitle(String(row.app)) ?? String(row.app)
   return row.kind === APP_SAYS ? 'An app that was removed' : 'Featherbase'
 }

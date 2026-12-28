@@ -22,8 +22,8 @@
 
 ## 5. Access
 
-- [ ] 5.1 Test asked, given and declined
-- [ ] 5.2 Tell them, beside the emails
+- [x] 5.1 Test asked, given and declined
+- [x] 5.2 Tell them, beside the emails
 
 ## 6. The apps here
 
