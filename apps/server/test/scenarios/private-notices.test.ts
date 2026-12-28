@@ -1,10 +1,12 @@
 // notifications-email-and-webhooks: only you read your notices (#1669). Every way in is tried, since each route that
 // reads a Table could forget the rule on its own.
-import { describe, expect } from 'vitest'
+import { afterAll, describe, expect } from 'vitest'
 import type { TestClient } from 'feather-testing-postgres'
+import type { Notices } from 'shared'
+import { NOT_ACTING, VIEW_ONLY, actAsWorld, answer, removeActAsApps, send, start } from '../act-as-app'
 import { connectAgent, issueToken } from '../agent-driver'
 import { ask, conversationWorld } from '../conversation-world'
-import { expectRefused, grantRole, tableRef } from '../fixtures'
+import { expectRefused, expectStatus, grantRole, tableRef } from '../fixtures'
 import { test } from '../pg-test'
 import { scenarioFor } from '../scenario'
 import { sql } from '../../src/db'
@@ -12,6 +14,7 @@ import { getDoc } from '../../src/document'
 import { eventVisibleTo } from '../../src/realtime'
 
 const scenario = scenarioFor(test, 'notifications-email-and-webhooks')
+afterAll(removeActAsApps)
 const NOTICE = tableRef('Notification Log')
 type World = Awaited<ReturnType<typeof conversationWorld>>
 
@@ -72,6 +75,30 @@ describe('notifications-email-and-webhooks', () => {
       expect(JSON.stringify(rows)).not.toContain(notice)
       expect(one.isError).toBe(true)
     })
+  })
+
+  scenario('A tester views as Ravi', async ({ admin, createUser }, step) => {
+    let w!: World, testers!: TestClient[]
+    await step('Asha asked Ravi "Which supplier?" on the order "Racks"', async () => {
+      w = await conversationWorld(admin, createUser)
+      await ask(w.asha, w.racks, w.ravi, 'Which supplier?')
+      const { priya, ravi: viewer } = await actAsWorld(admin, createUser)
+      testers = [viewer, priya]
+    })
+    // One tester only looks. The other acts as him, and may change some things in his name, but not this.
+    let seen!: { list: Notices; refused: readonly [number, string] }[]
+    await step('a tester viewing as Ravi opens the notices and marks all as read', async () => {
+      seen = await Promise.all(testers.map(async (tester) => {
+        await expectStatus(await start(tester, w.ravi.user), 200)
+        const list = await tester.get<Notices>('/api/notices')
+        return { list, refused: await answer(send(tester, 'PUT', '/api/notices/read', { up_to: list.notices[0]!.id, read: true })) }
+      }))
+    })
+    await step("the tester reads Ravi's notice, and the marking is refused", async () => {
+      for (const { list } of seen) expect(list).toMatchObject({ unread: 1, may_mark: false, notices: [{ words: ['Asked you a question on ', ''] }] })
+      expect(seen.map(({ refused }) => refused)).toEqual([[403, expect.stringContaining(VIEW_ONLY)], [403, expect.stringContaining(NOT_ACTING)]])
+    })
+    await step("Ravi's notice is still unread", async () => expect(await w.ravi.get('/api/notices')).toMatchObject({ unread: 1, may_mark: true }))
   })
 })
 
