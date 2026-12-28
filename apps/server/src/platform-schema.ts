@@ -14,7 +14,7 @@ const PLATFORM_RELATIONS = new Set([
   'request_log', 'runtime_action_result',
   'saved_view', 'scheduled_job', 'series', 'server_script',
   'service_level_agreement', 'share', 'share_in_force', 'sign_in_method', 'single_value', 'sla_priority', 'starred_record', 'table_def', 'table_view_default',
-  'tag_link', 'todo', 'translation', 'user_event', 'user_settings', 'version',
+  'tag', 'tag_link', 'todo', 'translation', 'user_event', 'user_settings', 'version',
   // person-rename and person-resolution.
   'person', 'service_account', 'sign_in_identity', 'person_id_map',
   // #1336: a person's password hash, in a table of its own that no Table names.

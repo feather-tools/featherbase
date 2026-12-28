@@ -116,7 +116,8 @@ describe('What the list offers', () => {
 /** Asha carries 500 tags, and Bala one more: past what the server sends at once. */
 async function manyTags(admin: TestClient) {
   await customers(admin, { Asha: [], Bala: ['rare 2998'] })
-  await sql`insert into tag_link (ref_table, ref_name, tag, tag_key) select 'Customer', 'Asha', 'a ' || n, 'a' || n from generate_series(1, 500) n`
+  await sql`insert into tag (row_id, ref_table, tag, tag_key) select 'a' || n, 'Customer', 'a ' || n, 'a' || n from generate_series(1, 500) n`
+  await sql`insert into tag_link (ref_table, ref_name, tag_id) select 'Customer', 'Asha', 'a' || n from generate_series(1, 500) n`
 }
 
 describe('Finding a tag by typing', () => {

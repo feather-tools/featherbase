@@ -112,7 +112,7 @@ describe('the tags in use (#1656)', () => {
       expect(await admin.get(`/api/tags/${encodeURIComponent(TASK)}/${second}`)).toEqual({ tags: ['Follow up'] })
     })
     await step('the Tasks use one tag, "Follow up", on two Tasks', async () => {
-      expect(await admin.get(`/api/tags/${encodeURIComponent(TASK)}`)).toEqual({ tags: [{ tag: 'Follow up', count: 2 }] })
+      expect(await admin.get(`/api/tags/${encodeURIComponent(TASK)}`)).toEqual({ tags: [{ row_id: expect.any(String), tag: 'Follow up', count: 2 }] })
     })
   })
   scenario('Tags are switched off for a Table', async ({ admin }, step) => {
@@ -149,7 +149,67 @@ describe('the tags in use (#1656)', () => {
     })
     await step('the user asks which tags the Tasks use', async () => { offered = await user.get(`/api/tags/${encodeURIComponent(TASK)}`) })
     await step('they are given "Email", on one Task, and nothing of "Resignation"', () => {
-      expect(offered).toEqual({ tags: [{ tag: 'Email', count: 1 }] })
+      expect(offered).toEqual({ tags: [{ row_id: expect.any(String), tag: 'Email', count: 1 }] })
+    })
+  })
+  scenario('A tag is renamed once', async ({ admin }, step) => {
+    const VISIT = 'Asn Visit'
+    const tags = (table: string, row: string) => admin.get(`/api/tags/${encodeURIComponent(table)}/${row}`)
+    await step('two Tasks and a Visit tagged "urgent"', async () => {
+      for (const [table, rows] of [[TASK, ['T-1', 'T-2']], [VISIT, ['V-1']]] as const) {
+        await admin.post('/api/table_def', { name: table, id_pattern: 'prompt', columns: [{ column_name: 'title', column_type: 'Data' }] })
+        for (const row_id of rows) {
+          await admin.post('/api/save_row', { table, row: { row_id, title: 'x' } })
+          await admin.post('/api/tags', { table, row_id, tag: 'urgent' })
+        }
+      }
+    })
+    await step('an administrator renames the Tasks\' tag to "very urgent"', async () => {
+      const { data } = await admin.get<{ data: { row_id: string; updated_at: string }[] }>(
+        `/api/table/Tag?filters=${encodeURIComponent(JSON.stringify([['ref_table', '=', TASK]]))}&fields=${encodeURIComponent('["row_id","updated_at"]')}`)
+      expect(data).toHaveLength(1)
+      await admin.post('/api/save_row', { table: 'Tag', row: { ...data[0]!, tag: 'very urgent' } })
+    })
+    await step('both Tasks show "very urgent"', async () => {
+      for (const row of ['T-1', 'T-2']) expect(await tags(TASK, row)).toEqual({ tags: ['very urgent'] })
+    })
+    await step('the Visit still shows "urgent"', async () => { expect(await tags(VISIT, 'V-1')).toEqual({ tags: ['urgent'] }) })
+  })
+  scenario('The old word is the renamed tag', async ({ admin }, step) => {
+    const at = `/api/tags/${encodeURIComponent(TASK)}`
+    const task = async (row_id: string, tag: string) => {
+      await admin.post('/api/save_row', { table: TASK, row: { row_id, title: 'x' } })
+      await admin.post('/api/tags', { table: TASK, row_id, tag })
+    }
+    await step('a Task tagged "urgent", and the tag renamed to "very urgent"', async () => {
+      await admin.post('/api/table_def', { name: TASK, id_pattern: 'prompt', columns: [{ column_name: 'title', column_type: 'Data' }] })
+      await task('T-1', 'urgent')
+      const { data } = await admin.get<{ data: { row_id: string; updated_at: string }[] }>(
+        `/api/table/Tag?filters=${encodeURIComponent(JSON.stringify([['ref_table', '=', TASK]]))}&fields=${encodeURIComponent('["row_id","updated_at"]')}`)
+      await admin.post('/api/save_row', { table: 'Tag', row: { ...data[0]!, tag: 'very urgent' } })
+    })
+    await step('the user tags another Task "Urgent"', () => task('T-2', 'Urgent'))
+    await step('that Task shows the tag "very urgent"', async () => { expect(await admin.get(`${at}/T-2`)).toEqual({ tags: ['very urgent'] }) })
+    await step('the Tasks use one tag, "very urgent", on two Tasks', async () => {
+      expect(await admin.get(at)).toMatchObject({ tags: [{ tag: 'very urgent', count: 2 }] })
+    })
+  })
+  scenario('Someone else sees who took a tag off', async ({ admin, createUser }, step) => {
+    let priya!: TestClient, user!: TestClient, row_id = ''
+    await step('a Task that Priya tagged "urgent"', async () => {
+      await admin.post('/api/table_def', { name: TASK, columns: [{ column_name: 'title', column_type: 'Data' }] })
+      await admin.post('/api/save_row', { table: 'Role', row: { row_id: READER } })
+      await grantRole(admin, { table: TASK, role: READER, can_read: true })
+      row_id = (await admin.post<{ row_id: string }>('/api/save_row', { table: TASK, row: { title: 'Count the stock' } })).row_id
+      priya = await createUser({ fullName: 'Priya Asn', roles: [READER] })
+      await priya.post('/api/tags', { table: TASK, row_id, tag: 'urgent' })
+    })
+    await step('a user who may only read Tasks', async () => { user = await createUser({ roles: [READER] }) })
+    await step('Priya takes "urgent" off the Task', () => priya.delete(`/api/tags/${encodeURIComponent(TASK)}/${row_id}/urgent`))
+    await step('the Task\'s history tells the user that Priya added "urgent" and later removed it', async () => {
+      const { versions } = await user.get<{ versions: { author_name: string; data: { tag?: unknown } }[] }>(`/api/activity/${encodeURIComponent(TASK)}/${row_id}`)
+      expect(versions.map((v) => [v.author_name, v.data.tag])).toEqual([
+        ['Priya Asn', { action: 'added', tag: 'urgent' }], ['Priya Asn', { action: 'removed', tag: 'urgent' }]])
     })
   })
 })
@@ -209,7 +269,7 @@ describe('finding rows by tag (#1867)', () => {
     await step('only their own Task is listed, and the tags offered are "Follow up", on one Task', async () => {
       expect(listed).toMatchObject({ data: [{ row_id: own }], total: 1 })
       const offered = await user.get(`/api/tags/${encodeURIComponent(TASK)}?filters=${encodeURIComponent('[["row_id","tagged","Follow up"]]')}`)
-      expect(offered).toEqual({ tags: [{ tag: 'Follow up', count: 1 }] })
+      expect(offered).toEqual({ tags: [{ row_id: expect.any(String), tag: 'Follow up', count: 1 }] })
     })
     await step('the Tasks tagged "Resignation" are none, the same as for a tag that no Task carries', async () => {
       expect(await list(user, 'Resignation')).toEqual(await list(user, 'Nobody uses this'))

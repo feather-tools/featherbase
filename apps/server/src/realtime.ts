@@ -244,6 +244,11 @@ export function publishTableEvent(table: string): void {
  *  it was. */
 export function publishTagged(table: string, rowId: string): void {
   publishTableEvent(table)
+  publishRowTagged(table, rowId)
+}
+
+/** The same, to the row's own pages only: a tag on many rows was renamed, which their Table's lists hear once. */
+export function publishRowTagged(table: string, rowId: string): void {
   publish(`row:${table}:${rowId}`, 'tagged', { table, row_id: rowId })
 }
 

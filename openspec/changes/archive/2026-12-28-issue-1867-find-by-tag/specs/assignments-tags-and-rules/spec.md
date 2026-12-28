@@ -27,6 +27,18 @@ The Tags button SHALL offer the tags carried by the rows the list now holds, eac
 and the numbers SHALL cover only rows the person may read. Where a Table uses more tags than are sent at once, a word typed
 SHALL be looked for among all of them, there and while tagging a row.
 
+#### Scenario: A list tells nothing of a tag on a row the person may not read
+
+```gherkin
+Given a user who may read only the Tasks they made
+And their own Task and someone else's, both tagged "Follow up", and someone else's also tagged "Resignation"
+When the user lists the Tasks tagged "Follow up"
+Then only their own Task is listed, and the tags offered are "Follow up", on one Task
+And the Tasks tagged "Resignation" are none, the same as for a tag that no Task carries
+```
+
+### Requirement: A list has a Tags button only where there is a tag to see
+
 A list SHALL have a Tags button only where rows the person may read carry a tag, or while it is narrowed by one, and SHALL
 get it without a reload when the first tag is put on. A Table that takes no tags, or whose rows live in an outside
 database, SHALL have none.
@@ -40,14 +52,4 @@ When the user opens the list of Tasks
 Then it is told there are no tags
 When the user tags their own Task "Follow up"
 Then the list is told there are tags
-```
-
-#### Scenario: A list tells nothing of a tag on a row the person may not read
-
-```gherkin
-Given a user who may read only the Tasks they made
-And their own Task and someone else's, both tagged "Follow up", and someone else's also tagged "Resignation"
-When the user lists the Tasks tagged "Follow up"
-Then only their own Task is listed, and the tags offered are "Follow up", on one Task
-And the Tasks tagged "Resignation" are none, the same as for a tag that no Task carries
 ```

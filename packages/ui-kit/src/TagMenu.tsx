@@ -13,8 +13,10 @@ import { PickMenu } from './record-list/PickMenu'
 import type { Anchor } from './record-list/types'
 import { TagError, tagChipClasses } from './Tags'
 
-/** `more`: the Table uses others too, too many to send at once. */
-interface InUse { tags: { tag: string; count: number }[]; more?: boolean }
+/** `row_id`: the tag itself, whose word may have been changed since the list was read. `note`: when to use the tag, as
+ *  whoever looks after the tags wrote it (#1656). `former`: the keys of the words it had before. `more`: the Table uses
+ *  others too, too many to send at once. */
+interface InUse { tags: { row_id?: string; tag: string; note?: string; former?: string[]; count: number }[]; more?: boolean }
 /** Where the tags a Table uses are read, each with how many rows this person may read carry it. */
 const inUsePath = (table: string) => `/api/tags/${encodeURIComponent(table)}`
 const KEPT_FOR = 60_000
@@ -32,7 +34,7 @@ export function useTagCounted(table: string): (tag: string, by: 1 | -1) => void 
   }))
 }
 
-type Option = { tag: string; count?: number; fresh?: boolean }
+type Option = { row_id?: string; tag: string; former?: string[]; note?: string; count?: number; fresh?: boolean }
 
 interface TagListProps {
   /** The tags ticked. */
@@ -40,8 +42,8 @@ interface TagListProps {
   anchor: Anchor
   opener: HTMLElement | null
   error?: string | null
-  /** Ticks a tag (1) or unticks it (-1); false when it was refused. */
-  change: (tag: string, by: 1 | -1) => Promise<boolean>
+  /** Ticks a tag (1), with its `id` where it is known, or unticks it (-1); false when it was refused. */
+  change: (tag: string, by: 1 | -1, id?: string) => Promise<boolean>
   onClose: () => void
 }
 
@@ -79,14 +81,15 @@ function useStillLines(used: Option[], word: string, ticked: (tag: string) => bo
   if (!read.data) return used
   if (held.current?.word !== word) held.current = { word, lines: [...used.filter((o) => ticked(o.tag)), ...used.filter((o) => !ticked(o.tag))] }
   else {
-    const now = new Map(used.map((o) => [tagKey(o.tag), o]))
+    // The same tag, though it was renamed meanwhile.
+    const now = new Set(used)
     const lines = held.current.lines.map((o) => {
-      const line = now.get(tagKey(o.tag))
-      now.delete(tagKey(o.tag))
+      const line = used.find((u) => (u.row_id && o.row_id ? u.row_id === o.row_id : tagKey(u.tag) === tagKey(o.tag)))
+      if (line) now.delete(line)
       // Left out of a list cut short, it may still be on some row: no number is said.
       return line ?? { ...o, count: read.data!.more ? undefined : 0 }
     })
-    held.current = { word, lines: [...lines, ...now.values()] }
+    held.current = { word, lines: [...lines, ...now] }
   }
   return held.current.lines
 }
@@ -110,8 +113,8 @@ function TagList({ table, path, read, adds = false, mine, anchor, opener, error,
   const inUse: Option[] = [...listed, ...mine.filter((t) => !listed.some((u) => tagKey(u.tag) === tagKey(t))).map((tag) => ({ tag }))]
   const still = useStillLines(inUse, word, ticked, read)
   const used = adds ? inUse : still
-  // The word typed comes first: the tag in use that it is, however it is spelled, else a new one.
-  const same = word ? used.find((o) => tagKey(o.tag) === tagKey(word)) : undefined
+  // The word typed comes first: the tag in use that it is, however it is spelled, or was before, else a new one.
+  const same = word ? used.find((o) => tagKey(o.tag) === tagKey(word)) ?? used.find((o) => o.former?.includes(tagKey(word))) : undefined
   const found = word ? used.filter((o) => o !== same && tagKey(o.tag).includes(tagKey(word))) : used
   const options: Option[] = (same ? [same, ...found] : found).slice(0, DRAWN)
   if (adds && word && known && !same) options.push({ tag: word, fresh: true })
@@ -119,11 +122,11 @@ function TagList({ table, path, read, adds = false, mine, anchor, opener, error,
 
   const clear = () => { setDraft(''); setArrowed(null) }
   /** The box is emptied at once, so that the next tag can be typed while this one is saved; a refused one comes back. */
-  const add = (tag: string) => {
+  const add = (tag: string, id?: string) => {
     clear()
-    void change(tag, 1).then((done) => { if (!done) setDraft((now) => now || tag) })
+    void change(tag, 1, id).then((done) => { if (!done) setDraft((now) => now || tag) })
   }
-  const toggle = ({ tag }: Option) => { if (ticked(tag)) { clear(); void change(tag, -1) } else add(tag) }
+  const toggle = ({ tag, row_id }: Option) => { if (ticked(tag)) { clear(); void change(tag, -1) } else add(tag, row_id) }
   // Entered before the tags were known: it counts once they are.
   const [entered, setEntered] = useState<string | null>(null)
   useEffect(() => {
@@ -137,7 +140,7 @@ function TagList({ table, path, read, adds = false, mine, anchor, opener, error,
     const chosen = arrowed === null ? undefined : options[arrowed]
     if (chosen && !word) toggle(chosen)
     // Where none may be added, a word that is no tag in use does nothing.
-    else if (word && (adds || chosen || same)) add(chosen?.tag ?? (adds ? word : same!.tag))
+    else if (word && (adds || chosen || same)) add((chosen ?? same)?.tag ?? word, (chosen ?? same)?.row_id)
     else if (word && !known) setEntered(word)
   }
 
@@ -161,12 +164,15 @@ function TagList({ table, path, read, adds = false, mine, anchor, opener, error,
         {options.map((o, i) => (
           <div key={o.fresh ? '+' : o.tag} id={`${id}-${i}`} role="option" aria-selected={ticked(o.tag)}
             ref={(el) => { if (i === at) el?.scrollIntoView?.({ block: 'nearest' }) }}
-            className={cx('flex cursor-pointer items-center gap-2 rounded-control px-2 py-1.5 text-sm text-ink hover:bg-hover', i === at && 'bg-action-tint', o.count === 0 && 'opacity-50')}
+            className={cx('flex cursor-pointer items-start gap-2 rounded-control px-2 py-1.5 text-sm text-ink hover:bg-hover', i === at && 'bg-action-tint', o.count === 0 && 'opacity-50')}
             // The box keeps the focus, for the next tag.
             // The second click of a double click is not one more: ticking a tag found by typing brings the whole list back under it.
             onMouseDown={(e) => e.preventDefault()} onClick={(e) => { if (e.detail < 2) toggle(o) }}>
-            <span className="w-4 shrink-0">{o.fresh ? <Plus size={15} aria-hidden /> : ticked(o.tag) && <Check size={15} aria-hidden />}</span>
-            {o.fresh ? <span className="min-w-0 wrap-anywhere">Add “{o.tag}” as a new tag</span> : <span className={tagChipClasses(o.tag)} data-chip={chipHue(o.tag)}>{o.tag}</span>}
+            <span className="flex h-5 w-4 shrink-0 items-center">{o.fresh ? <Plus size={15} aria-hidden /> : ticked(o.tag) && <Check size={15} aria-hidden />}</span>
+            {o.fresh ? <span className="min-w-0 wrap-anywhere">Add “{o.tag}” as a new tag</span> : <span className="flex min-w-0 flex-col items-start gap-0.5">
+              <span className={tagChipClasses(o.tag)} data-chip={chipHue(o.tag)}>{o.tag}</span>
+              {o.note && <span className="text-xs text-ink-subtle wrap-anywhere">{o.note}</span>}
+            </span>}
             {o.count !== undefined && <span className="ml-auto shrink-0 text-ink-subtle tabular-nums">{fmtCount(o.count)}</span>}
           </div>
         ))}

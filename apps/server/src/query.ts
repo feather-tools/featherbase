@@ -11,9 +11,10 @@ import { SENSITIVE_COLUMNS } from './sensitive-columns'
 import { ROW_ATTACHED_TABLES, SENSITIVE_HISTORY_TABLES, childColumns, seesEveryColumn } from './row-readers'
 import { boundCountDocs, boundGetList, boundGroupCount, isBound } from './sources/dispatch'
 import { mandatoryWhere, needsMandatoryRowRead } from './mandatory-access'
-import { MAX_RELATED_DEPTH, RELATED_OPS, TAGGED, tagKey } from 'shared'
+import { MAX_RELATED_DEPTH, RELATED_OPS, TAGGED } from 'shared'
 import { MAX_RELATED_HOPS, parseRelatedSpec, type Filter } from './related-filter'
 import { linksTo } from './any-table-link'
+import { hasWord } from './tags-in-use'
 import { linkBase, resolveView, storedTable, viewCondition } from './views'
 
 export type { Filter } from './related-filter'
@@ -269,7 +270,7 @@ export async function scopedWhere(
       const { frag } = await relatedCond(field, value)
       condition = { frag: sql`not coalesce(${frag}, false)` }
     } else if (op === TAGGED) {
-      condition = taggedCond(field, value)
+      condition = await taggedCond(field, value)
     } else {
       assertPlainValue(field, op, value)
       condition = { frag: plainCond(field, op, value) }
@@ -279,13 +280,15 @@ export async function scopedWhere(
       : condition.frag }
   }
 
-  // #1867: rows carrying a tag, however it is spelled. It adds to the conditions above, so it finds only rows the caller
+  // #1867: rows carrying a tag, by the word it has or one it had, however it is spelled. It adds to the conditions above, so it finds only rows the caller
   // may read, and a tag only on others finds none, as one nobody uses does.
-  function taggedCond(field: string, value: unknown): { frag: ReturnType<typeof sql> } {
+  // The tag is looked up first: joined in, Postgres could take seconds over a Table whose tags it has not counted yet.
+  async function taggedCond(field: string, value: unknown): Promise<{ frag: ReturnType<typeof sql> }> {
     if (field !== ROW_KEY || typeof value !== 'string' || !value.trim())
       throw new AppError('ValidationError', `A tag filter is ['${ROW_KEY}', '${TAGGED}', one tag]`)
-    return { frag: sql`exists (select 1 from tag_link where tag_link.ref_table = ${meta.name}
-      and tag_link.tag_key = ${tagKey(value)} and tag_link.ref_name = ${sql(tbl)}.${sql(meta.row_key)}::text)` }
+    const [tag] = await sql`select row_id from tag where ref_table = ${meta.name} and ${hasWord(value)}`
+    return { frag: tag ? sql`${sql(tbl)}.${sql(meta.row_key)}::text in (select ref_name from tag_link
+      where ref_table = ${meta.name} and tag_id = ${tag.row_id as string})` : sql`false` }
   }
 
   function plainCond(logicalField: string, op: string, value: unknown): ReturnType<typeof sql> {

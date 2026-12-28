@@ -145,7 +145,7 @@ describe('removing', () => {
       const said = await save(admin, 'Comment', { ref_table: at, ref_name: '1', content: 'Low' })
       bytes[at] = await upload(admin, at, '1')
       bytes[`${at} comment`] = await upload(admin, 'Comment', said.row_id)
-      await sql`insert into tag_link (ref_table, ref_name, tag, tag_key) values (${at}, '1', 'check', 'check')`
+      await admin.post('/api/tags', { table: at, row_id: '1', tag: 'check' })
       await sql`insert into starred_record (person, ref_table, ref_name, place) values (${me}, ${at}, '1', ${at === SHELF ? 1 : 2})`
       await sql`insert into conversation_follow (ref_table, ref_name, person, mode) values (${at}, '1', ${me}, 'Following')`
       await sql`insert into share ${sql({ row_id: `share-${at}`, share_table: at, share_name: '1', person: me } as never)}`
@@ -173,7 +173,7 @@ describe('removing', () => {
       await sql`insert into dataset_miss ${sql({ row_id: `miss-${app}`, dataset: `${app}.stock` } as never)}`
     }
     await sql`insert into home_page ${sql({ row_id: 'home', module: 'Places', shortcuts: [{ label: 'Shelves', type: 'table', link_to: SHELF }, { label: 'Storeroom', type: 'url', link_to: '/storeroom/' }, { label: 'Garden', type: 'table', link_to: 'Garden' }] } as never)}`
-    const around = async () => Promise.all(['tag_link', 'starred_record', 'conversation_follow', 'comment', 'file'].map((r) => rowsOf(r, `ref_table = 'Garden'`)))
+    const around = async () => Promise.all(['tag', 'tag_link', 'starred_record', 'conversation_follow', 'comment', 'file'].map((r) => rowsOf(r, `ref_table = 'Garden'`)))
     const before = await around()
     await switchOff(admin, 'storeroom')
     const seen = await preview(admin, 'storeroom')

@@ -172,9 +172,12 @@ describe('a copy follows its app', () => {
     const first = await installed(admin, [lines(), dailySales(warehouse.schema)])
     expect(await load(LINES)).toMatchObject({ status: 'loaded' })
     await sql`insert into starred_record ${sql({ person: 'Administrator', ref_table: LINES, ref_name: 'any', place: 1 })}`
+    await sql`insert into tag (row_id, ref_table, tag, tag_key) values ('copy-tag', ${LINES}, 'late', 'late')`
+    await sql`insert into tag_link (ref_table, ref_name, tag_id) values (${LINES}, 'any', 'copy-tag')`
     await upgrade(admin, first, await writeApp([dailySales(warehouse.schema)], '1.1.0'), '1.1.0')
     expect(await sql`select 1 from table_def where name = ${LINES}`).toEqual([])
     expect(await sql`select 1 from starred_record where ref_table = ${LINES}`).toEqual([])
+    expect(await sql`select ref_table from tag where ref_table = ${LINES} union all select ref_table from tag_link where ref_table = ${LINES}`).toEqual([])
     expect(await sql`select 1 from pg_class where relname = 'copyproof__forecast_line_day'`).toEqual([])
     expect(await parts()).toBe(0)
     expect(await sql`select 1 from scheduled_job where description like '%copyproof.forecast_line_day%'`).toEqual([])
