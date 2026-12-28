@@ -15,7 +15,7 @@ import { formatValue, useSettings, type Settings } from '../lib/settings'
 import { PrincipalLink, PrincipalName, usePrincipalLabels } from '../lib/people'
 import { OneLine } from './list-one-line'
 import { ActingBy, useRowActingMark } from './ActAs'
-import { Button, DataCards, LinkActions, Select, touchLinkClasses, useRecordHref, cellClasses, headCellClasses, kindOfColumnType, tagClasses, useRowDensity, type ColumnKind, type DataColumn } from '@featherbase/ui-kit'
+import { NameAndTags, Button, DataCards, LinkActions, Select, touchLinkClasses, useRecordHref, cellClasses, headCellClasses, kindOfColumnType, tagClasses, useRowDensity, type ColumnKind, type DataColumn } from '@featherbase/ui-kit'
 import { ArrowDown, ArrowUp } from '@featherbase/ui-kit'
 import { RetiredBadge } from './RowRetirement'
 import { fmtCount, fmtDuration, pillClasses, StatusPill } from '@featherbase/ui-kit'
@@ -66,6 +66,8 @@ export function ListRow({
   factColumns = [],
   facts,
   starTable,
+  tags,
+  onTag,
 }: {
   row: Record<string, unknown>
   table: string
@@ -92,6 +94,9 @@ export function ListRow({
   /** #1340: the app's columns, after the Table's own, and this row's facts for them. */
   factColumns?: { key: string; label: string }[]
   facts?: Record<string, RecordFact>
+  /** #1867: the row's tags, beside its name, and what clicking one does. */
+  tags?: string[]
+  onTag?: (tag: string) => void
 }) {
   // A title that is a person's id reads as their name.
   const shownTitle = usePrincipalLabels([title])
@@ -145,9 +150,9 @@ export function ListRow({
         {columns.map((col, i) => (
           <td key={col.column_name} data-title-cell={i === 0 ? '' : undefined} className={cellClasses({ kind: columnKind(col), density, className: `${i === 0 ? 'sticky left-0 z-[1] bg-surface group-focus-visible:bg-hover' : 'group/cell relative'}` })}>
             {/* A tick is never clipped: its target reaches past the circle. A choice's box leaves room for its focus ring. */}
-            {i > 0 && isTickColumn(col) ? <TickCell row={row} column={col} /> : <OneLine className={i === 0 ? NAME_CLIP : isPickColumn(col) ? '-m-1 max-w-80 p-1' : 'max-w-80'}>
+            {i > 0 && isTickColumn(col) ? <TickCell row={row} column={col} /> : <NameAndTags tags={i === 0 ? tags : undefined} onPick={onTag}><OneLine className={i === 0 ? NAME_CLIP : isPickColumn(col) ? '-m-1 max-w-80 p-1' : 'max-w-80'}>
               <ListCell row={row} col={col} table={table} settings={settings} first={i === 0} />
-            </OneLine>}
+            </OneLine></NameAndTags>}
             {i > 0 && <LinkCellActions row={row} col={col} />}
           </td>
         ))}

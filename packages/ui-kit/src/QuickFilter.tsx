@@ -7,7 +7,7 @@ import { Button } from './Button'
 import { NARROW_QUERY } from './DataList'
 import type { ListTableMeta } from './list-columns'
 import { QUICK_FILTER, setPick, splitPicks } from './narrow'
-import { NarrowPanel, NarrowPickWords, useNarrowLists } from './NarrowPanel'
+import { NarrowPanel, NarrowPickWords, useNarrowCounts, useNarrowLists } from './NarrowPanel'
 import { useMediaQuery } from './useMediaQuery'
 
 export interface QuickFilterParts {
@@ -21,7 +21,7 @@ export interface QuickFilterParts {
   chips: { picked?: Map<number, { key: string; name: string; words: ReactNode; onRemove: () => void }[]>; onClearAll?: () => void }
 }
 
-export function useQuickFilter({ table, meta, filters, pageFilters, withRetired, refreshedAt, enabled = true, open, onOpenChange, onChange, canOpen }: {
+export function useQuickFilter({ table, meta, filters, pageFilters, withRetired, refreshedAt, enabled = true, tags = false, open, onOpenChange, onChange, canOpen }: {
   table: string
   meta: ListTableMeta | undefined
   /** The person's filters, picks among them. */
@@ -33,6 +33,8 @@ export function useQuickFilter({ table, meta, filters, pageFilters, withRetired,
   refreshedAt?: number
   /** False where the page leaves Quick Filter out. */
   enabled?: boolean
+  /** Whether the rows' tags are one of its lists (#1867). */
+  tags?: boolean
   open: boolean
   onOpenChange: (open: boolean) => void
   /** Narrows the list in place: a pick is not a step to go back over. */
@@ -42,8 +44,11 @@ export function useQuickFilter({ table, meta, filters, pageFilters, withRetired,
 }): QuickFilterParts {
   const phone = useMediaQuery(NARROW_QUERY)
   const [sheetOpen, setSheetOpen] = useState(false)
-  const lists = useNarrowLists(table, meta, enabled)
-  if (!lists?.length) return { button: null, panel: null, sheet: null, chips: {} }
+  const lists = useNarrowLists(table, meta, enabled, tags)
+  // A list with nothing else to pick by has a button only once there are tags, so there they are counted while it is closed.
+  const onlyTags = lists?.length === 1 && lists[0]!.kind === 'tags' ? lists : []
+  const counted = useNarrowCounts(table, onlyTags, filters, pageFilters ?? [], withRetired ?? false, refreshedAt ?? 0)
+  if (!lists?.length || (onlyTags.length && !counted.data?.lists[0]?.values.length && !splitPicks(lists, filters).picks[0])) return { button: null, panel: null, sheet: null, chips: {} }
   const { base, picks, owner } = splitPicks(lists, filters)
   // One green chip per picked value, as board A draws them; removing one keeps the list's other picks.
   const picked = new Map(owner.flatMap((i, k) => {

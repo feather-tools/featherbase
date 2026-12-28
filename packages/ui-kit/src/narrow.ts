@@ -10,13 +10,15 @@ export const QUICK_FILTER = 'Quick Filter'
 // chips keep working, and there is one filter model, not two.
 //
 // #1665: the UI kit's, so an app's list offers the same lists as the Admin's.
-import { MAX_RELATED_DEPTH } from 'shared'
+import { filterTags, MAX_RELATED_DEPTH, tagFilter } from 'shared'
 import { chainFilter, linkKey, parseChain, type Backlink, type ChainStep, type Filter, type Link } from './linked-filters'
 import { dataColumns, isLinkTable, linkRowsTable, readableLinks, tableLabel, type ListTableMeta as TableMeta } from './list-columns'
 
 /** One step of a list's path, as the server's :narrow reads it: forward along
- *  a link, or back from the rows of `from` linking here. */
-export type NarrowStep = { column: string } | { from: string; column: string }
+ *  a link, or back from the rows of `from` linking here; or, for the whole path, the row's tags (#1867). */
+export type NarrowStep = { column: string } | { from: string; column: string } | { tags: true }
+
+const stepKey = (s: NarrowStep) => ('tags' in s ? 'tags' : 'from' in s ? `${s.from}<${s.column}` : s.column)
 
 export interface NarrowList {
   key: string
@@ -24,7 +26,7 @@ export interface NarrowList {
   label: string
   /** For a list more than one link away, the table it is reached through. */
   through?: string
-  kind: 'link' | 'rows' | 'choice'
+  kind: 'link' | 'rows' | 'choice' | 'tags'
   /** Whose rows the values are (link and rows lists). */
   table?: string
   /** The Choice column (choice lists). */
@@ -33,6 +35,9 @@ export interface NarrowList {
   steps?: Pick<ChainStep, 'table' | 'link'>[]
   path: NarrowStep[]
 }
+
+/** A list whose values are rows of a Table, named by it; a choice's and a tag are their own words. */
+export const ofRecords = (list: NarrowList): boolean => list.kind === 'link' || list.kind === 'rows'
 
 /** What a list has picked: values, "not linked to any", or nothing. */
 export type Picked = string[] | 'none' | null
@@ -50,9 +55,9 @@ interface Walk { meta: TableMeta; steps: NonNullable<NarrowList['steps']>; path:
  * links reach (nearest first, each table once, up to MAX_RELATED_DEPTH links),
  * its own rows (not for a link table, whose rows read by what they link), the
  * far side of each link table pointing here and what that links to, then its
- * Choice columns. `missing` names the tables whose metadata is still needed.
+ * Choice columns. Its tags come before them all where `tags` asks for them. `missing` names the tables whose metadata is still needed.
  */
-export function narrowLists(meta: TableMeta, backlinks: Backlink[], metaOf: MetaOf): { lists: NarrowList[]; missing: string[] } {
+export function narrowLists(meta: TableMeta, backlinks: Backlink[], metaOf: MetaOf, tags = false): { lists: NarrowList[]; missing: string[] } {
   const missing = new Set<string>()
   // A connected Table's rows are counted by its source, which :narrow does not reach.
   if (meta.data_source) return { lists: [], missing: [] }
@@ -67,7 +72,7 @@ export function narrowLists(meta: TableMeta, backlinks: Backlink[], metaOf: Meta
   const links = (m: TableMeta) => readableLinks(m).filter((c) => !c.table_column)
   const lists: NarrowList[] = []
   const linkList = (w: Walk, table: string): NarrowList => ({
-    key: `link:${w.path.map((s) => ('from' in s ? `${s.from}<${s.column}` : s.column)).join('>')}`,
+    key: `link:${w.path.map(stepKey).join('>')}`,
     label: label(table), kind: 'link', table, steps: w.steps, path: w.path,
     ...(w.through ? { through: w.through } : {}),
   })
@@ -123,6 +128,7 @@ export function narrowLists(meta: TableMeta, backlinks: Backlink[], metaOf: Meta
   byBranch(lists, farFrom - farSides.length)
   for (const c of dataColumns(meta).filter((x) => x.column_type === 'Choice'))
     lists.push({ key: `choice:${c.column_name}`, label: c.label ?? c.column_name, kind: 'choice', column: c.column_name, path: [{ column: c.column_name }] })
+  if (tags && meta.enable_tags) lists.unshift({ key: 'tags', label: 'Tags', kind: 'tags', path: [{ tags: true }] })
   return { lists: lists.slice(0, MAX_NARROW_LISTS), missing: [...missing] }
 }
 
@@ -131,7 +137,7 @@ export function narrowLists(meta: TableMeta, backlinks: Backlink[], metaOf: Meta
  *  Floor, then Section; Division, Category, then Subcategory). Found breadth
  *  first, so each table is still listed by its shortest path. */
 function byBranch(lists: NarrowList[], from: number) {
-  const branchOf = (l: NarrowList) => { const s = l.path[0]; return s ? ('from' in s ? `${s.from}<${s.column}` : s.column) : '' }
+  const branchOf = (l: NarrowList) => { const s = l.path[0]; return s ? stepKey(s) : '' }
   const part = lists.slice(from)
   const order = [...new Set(part.map(branchOf))]
   part.sort((a, b) => order.indexOf(branchOf(a)) - order.indexOf(branchOf(b)) || b.path.length - a.path.length)
@@ -141,6 +147,7 @@ function byBranch(lists: NarrowList[], from: number) {
 /** The one filter a list's picks add to the list, or none when nothing is picked. */
 export function pickFilter(list: NarrowList, picked: Picked): Filter | null {
   if (!picked || (picked !== 'none' && !picked.length)) return null
+  if (list.kind === 'tags') return picked === 'none' ? null : tagFilter(picked)
   if (list.kind === 'choice') return picked === 'none' ? [list.column!, 'is blank', null] : [list.column!, 'in', picked]
   if (list.kind === 'rows') return picked === 'none' ? null : ['row_id', 'in', picked]
   const steps = list.steps!
@@ -153,6 +160,7 @@ export function pickFilter(list: NarrowList, picked: Picked): Filter | null {
 /** What a filter picks in this list, or null when the filter is not this list's. */
 export function readPick(list: NarrowList, filter: Filter): Picked {
   const [field, op, value] = filter
+  if (list.kind === 'tags') return filterTags(filter)
   if (list.kind === 'choice') {
     if (field !== list.column) return null
     if (op === 'is blank') return 'none'

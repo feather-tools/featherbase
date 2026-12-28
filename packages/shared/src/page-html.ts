@@ -17,7 +17,7 @@ export const PAGE_FRAME = '/featherbase/page-frame'
 export const PAGE_READY = 'featherbase-page-ready'
 
 /** The pieces of the platform's list, each of which a page (or a package) may take off. */
-export const LIST_PIECES = ['bulk', 'views', 'search', 'filters', 'add-filter', 'quick-filter', 'status', 'total', 'pager'] as const
+export const LIST_PIECES = ['bulk', 'views', 'search', 'filters', 'add-filter', 'quick-filter', 'tags', 'status', 'total', 'pager'] as const
 export type ListPiece = (typeof LIST_PIECES)[number]
 
 /** Each tag and its settings. `needs` must be given. */

@@ -11,9 +11,10 @@ import { SENSITIVE_COLUMNS } from './sensitive-columns'
 import { ROW_ATTACHED_TABLES, SENSITIVE_HISTORY_TABLES, childColumns, seesEveryColumn } from './row-readers'
 import { boundCountDocs, boundGetList, boundGroupCount, isBound } from './sources/dispatch'
 import { mandatoryWhere, needsMandatoryRowRead } from './mandatory-access'
-import { MAX_RELATED_DEPTH, RELATED_OPS } from 'shared'
+import { MAX_RELATED_DEPTH, RELATED_OPS, TAGGED } from 'shared'
 import { MAX_RELATED_HOPS, parseRelatedSpec, type Filter } from './related-filter'
 import { linksTo } from './any-table-link'
+import { hasWord } from './tags-in-use'
 import { linkBase, resolveView, storedTable, viewCondition } from './views'
 
 export type { Filter } from './related-filter'
@@ -40,7 +41,7 @@ export function hideRetired(meta: TableMeta, filters: Filter[], withRetired = fa
 }
 
 // #1196: 'is blank' / 'is not blank' take no value: no value or empty text.
-const OPS = ['=', '!=', '>', '<', '>=', '<=', 'like', 'not like', 'in', 'not in', 'is blank', 'is not blank', ...RELATED_OPS] as const
+const OPS = ['=', '!=', '>', '<', '>=', '<=', 'like', 'not like', 'in', 'not in', 'is blank', 'is not blank', TAGGED, ...RELATED_OPS] as const
 /** The list language's filter operators, for texts that describe it (#1083, /mcp). */
 export const LIST_OPERATORS: readonly string[] = OPS
 
@@ -268,6 +269,8 @@ export async function scopedWhere(
     else if (op === 'not related') {
       const { frag } = await relatedCond(field, value)
       condition = { frag: sql`not coalesce(${frag}, false)` }
+    } else if (op === TAGGED) {
+      condition = await taggedCond(field, value)
     } else {
       assertPlainValue(field, op, value)
       condition = { frag: plainCond(field, op, value) }
@@ -275,6 +278,18 @@ export async function scopedWhere(
     return { frag: creatorColumns.has(field)
       ? sql`(${sql(tbl)}.created_by = ${user} and ${condition.frag})`
       : condition.frag }
+  }
+
+  // #1867: rows carrying any of these tags, each by the word it has or one it had, however it is spelled. It adds to the
+  // conditions above, so it finds only rows the caller may read, and a tag only on others finds none, as one nobody uses
+  // does. The tags are looked up first: joined in, Postgres could take seconds over a Table whose tags it has not counted yet.
+  async function taggedCond(field: string, words: unknown): Promise<{ frag: ReturnType<typeof sql> }> {
+    if (field !== ROW_KEY || !Array.isArray(words) || !words.length || !words.every((word) => typeof word === 'string' && word.trim()))
+      throw new AppError('ValidationError', `A tag filter is ['${ROW_KEY}', '${TAGGED}', a list of tags]`)
+    const any = (words as string[]).map(hasWord).reduce((all, one) => sql`${all} or ${one}`)
+    const tags = await sql<{ row_id: string }[]>`select row_id from tag where ref_table = ${meta.name} and (${any})`
+    return { frag: tags.length ? sql`${sql(tbl)}.${sql(meta.row_key)}::text in (select ref_name from tag_link
+      where ref_table = ${meta.name} and tag_id in ${sql(tags.map((tag) => tag.row_id))})` : sql`false` }
   }
 
   function plainCond(logicalField: string, op: string, value: unknown): ReturnType<typeof sql> {

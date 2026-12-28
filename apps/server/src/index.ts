@@ -80,7 +80,7 @@ import { renderPdf, renderPrintHtml } from './print'
 import { availableActions, currentState, getActiveWorkflow } from './workflow'
 import { reapplyCustomFields } from './custom-fields'
 import { enqueue, loadJobs, retryJob, startWorker, stopWorker, syncScheduledJobs } from './jobs'
-import { attachRealtime, closeSessionSockets, publishDocEvent, publishRowEvent, publishUserEvent } from './realtime'
+import { attachRealtime, closeSessionSockets, publishDocEvent, publishTagged, publishUserEvent } from './realtime'
 import { ACCOUNTS_PATH, accountRoutes } from './browser-accounts'
 import { createAssignment } from './assign'
 import { assignmentRoutes } from './assignment-routes'
@@ -93,7 +93,7 @@ import { recordAppAccessRefusal } from './app-access'
 import { eventSummary, listKeyHasFilter, whoLabels, recordEvents, routineSuggestion, validateEventBatch } from './events'
 import { rowTitles, validateRowTitleRequest } from './row-titles'
 import { recordBeside } from './record-history'
-import { hasWord, tagNamed, tagsInUse } from './tags-in-use'
+import { hasWord, presentWords, tagNamed, tagsInUse, tagsOfRows } from './tags-in-use'
 import { createSavedView, deleteSavedView, listSavedViews, listSidebarViews, setSavedViewShared } from './saved-views'
 import { currentDefaultIds, resetViewSettings, setTableViewDefault, tableViewDefault, undoTableViewDefault } from './table-view-defaults'
 import { runApiScript } from './server-scripts'
@@ -1888,8 +1888,8 @@ app.get('/api/tags/:table/:name', async (c) => {
   return c.json({ tags: rows.map((r) => r.tag as string) })
 })
 
-// #1656: the tags in use on a Table, for whoever tags one of its rows.
-app.get('/api/tags/:table', async (c) => c.json({ tags: await tagsInUse(c.req.param('table'), who(c)) }))
+// #1656: the tags in use on a Table, for whoever tags one of its rows; with `find`, those with that word.
+app.get('/api/tags/:table', async (c) => c.json(await tagsInUse(c.req.param('table'), who(c), c.req.query('find'))))
 
 app.post('/api/tags', async (c) => {
   const { table, row_id: name, tag, tag_id } = (await c.req.json()) as {
@@ -1918,8 +1918,8 @@ app.post('/api/tags', async (c) => {
     if (added) await recordBeside(user, table, name, { tag: { action: 'added', tag: named.tag } })
     return named
   })
-  // #1672: pages watching this row show its tags afresh.
-  publishRowEvent(table, name, 'tagged')
+  // #1672: pages showing this row's tags show them afresh.
+  publishTagged(table, name)
   return c.json({ tag: on.tag }, 201)
 })
 
@@ -1938,7 +1938,7 @@ app.delete('/api/tags/:table/:name/:tag', async (c) => {
     await recordBeside(user, table, name, { tag: { action: 'removed', tag: String(was.tag) } })
     return removed.tag_id as string
   })
-  publishRowEvent(table, name, 'tagged')
+  publishTagged(table, name)
   // The tag itself, by which Undo puts it back, whatever it is called by then.
   return c.json({ ok: true, ...(taken ? { row_id: taken } : {}) })
 })
@@ -2207,10 +2207,21 @@ app.get('/api/table/:table', async (c) => {
     return c.json(await action.handler({ table, args: c.req.query(), user }))
   }
   const args = listArgsFromQuery(c.req.query())
-  if (!args.writable) return c.json(await getList(table, args, user.row_id))
-  // tick-in-list: the answer also says which of its rows the caller may change each named column on.
+  const withTags = c.req.query('with_tags') === 'true'
+  if (!args.writable && !withTags) return c.json(await getList(table, args, user.row_id))
   const list = await getList(table, { ...args, fields: [...new Set(['row_id', ...(args.fields ?? [])])] }, user.row_id)
-  return c.json({ ...list, writable: await writableCells(table, args.writable, list.data.map((row) => String(row.row_id)), user.row_id) })
+  const ids = list.data.map((row) => String(row.row_id))
+  const tags = withTags ? await tagsOfRows(table, ids) : undefined
+  const tag_words = tags && await presentWords(table, user.row_id, args.filters ?? [], new Set(Object.values(tags).flat()))
+  return c.json({
+    ...list,
+    // tick-in-list: the answer also says which of its rows the caller may change each named column on.
+    ...(args.writable ? { writable: await writableCells(table, args.writable, ids, user.row_id) } : {}),
+    // #1867: apart from the rows, as a Table may have a column named "tags".
+    ...(tags ? { tags } : {}),
+    // `tag_words`: a tag the filters name by an old word, by the word it has now.
+    ...(tag_words ? { tag_words } : {}),
+  })
 })
 
 // #1469: the row and list actions a tester may take while acting as someone: each goes through the

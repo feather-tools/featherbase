@@ -34,7 +34,7 @@ import { useListFacts } from '../lib/record-facts'
 import { ArchivedBanner } from './ArchiveTable'
 import { rememberListPlace } from './RecordNav'
 import { FilterBar, FilterChips, ListSearch, StandardFilters, hasFieldBoxes, heldByBoxes, type Filter } from './ListFilters'
-import { BulkBar, ListTotal, QuickFilterBeside, ResetViewItem, SaveViewItem, SavedViewsBar, SelectAllRows, ViewsMenu, failureMessage, listDiffers, useFitToWindow, useQuickFilter, useRowSelection } from '@featherbase/ui-kit'
+import { BulkBar, ListTotal, QuickFilterBeside, ResetViewItem, SaveViewItem, SavedViewsBar, SelectAllRows, ViewsMenu, failureMessage, listDiffers, useFitToWindow, useQuickFilter, useRowSelection, tagClick, usePresentTags } from '@featherbase/ui-kit'
 import { LayoutSwitch } from './LayoutSwitch'
 import { RecordCards } from './RecordCards'
 import { RecentStrip } from './RecentStrip'
@@ -345,6 +345,7 @@ export function ListView({
         fields: [...new Set([...listFields(columns), ...(retirable ? ['retired_at'] : []), ...ticked.fields])],
         writable: ticked.columns,
         with_retired: withRetired,
+        with_tags: true,
         order_by: orderBy,
         limit_start: start,
         limit_page_length: PAGE,
@@ -369,6 +370,7 @@ export function ListView({
   }, [knownTotal, start])
 
   const rows = list.isError ? [] : list.data?.data ?? []
+  const named = usePresentTags(list.data)
   // UI-012: the rows picked for the bulk bar.
   const scope = JSON.stringify([filterKey, withRetired, start, table])
   const { selected, select: setSelected, toggle: toggleRow } = useRowSelection(scope, list.data && !list.isError ? rows.map((r) => String(r.row_id)) : undefined)
@@ -385,7 +387,7 @@ export function ListView({
   const factColumns = compact ? [] : described?.facts.columns ?? []
   // #1289 option C: Quick Filter, on a list whose filters the person changes.
   const quickFilter = useQuickFilter({
-    table, meta: meta.data, filters, pageFilters, withRetired, refreshedAt: list.dataUpdatedAt, enabled: Boolean(onFiltersChange) && !noNarrow,
+    table, meta: meta.data, filters: named(filters), pageFilters, withRetired, refreshedAt: list.dataUpdatedAt, enabled: Boolean(onFiltersChange) && !noNarrow, tags: true,
     open: narrowOpen,
     // Remembered per person and Table. Before this person's settings arrive a click is ignored, so what they saved wins.
     onOpenChange: (open) => {
@@ -710,7 +712,7 @@ export function ListView({
             {/* #1623: Quick Filter opens its lists beside the table, or as a sheet on a phone. */}
             {quickFilter.button}
             {/* #1289: the active filters as big chips, in this same row. */}
-            <FilterChips meta={meta.data} filters={filters} onChange={onFiltersChange} held={heldByBoxes(meta.data, filters)}
+            <FilterChips meta={meta.data} filters={named(filters)} onChange={onFiltersChange} held={heldByBoxes(meta.data, filters)}
               {...quickFilter.chips} onSaveView={filters.length ? () => setNamingView(true) : undefined}
               flow />
           </>
@@ -934,6 +936,8 @@ export function ListView({
                 row={row}
                 table={table}
                 starTable={starTable}
+                tags={list.data?.tags?.[String(row.row_id)]}
+                onTag={tagClick(meta.data, named(filters), onFiltersChange)}
                 columns={columns}
                 settings={settings}
                 title={rowTitle(row)}
