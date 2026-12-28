@@ -1,5 +1,6 @@
 export { DEFAULT_ID_PATTERN, namingColumn, columnNamingPattern, idFromColumn, renameNamingColumn } from './naming'
 export { tableSchemaToZod, zodFieldErrors, readingPresentationSchema, type ReadingPresentation, type ColumnDef } from './schema'
+export type { Notice, Notices } from './notices'
 export { choiceLabel } from './choice-label'
 export { filterTags, tagFilter, tagKey, TAGGED } from './tag-key'
 export { CHOICE_KB, PLATFORM_CHOICES, choiceBytes, choiceIn, withChoice, type OwnChoices } from './own-choices'

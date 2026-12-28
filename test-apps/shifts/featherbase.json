@@ -1,0 +1,34 @@
+{
+  "manifestVersion": 1,
+  "platformVersion": "2026-10",
+  "name": "shifts",
+  "version": "0.0.1",
+  "title": "Shifts",
+  "server": "server.mjs",
+  "client": "client",
+  "entryTable": "shifts.swap",
+  "roles": ["Shift Worker"],
+  "tables": [{
+    "name": "shifts.swap", "label": "Swap", "module": "Shifts", "id_pattern": "SWAP-.####", "title_column": "title",
+    "columns": [
+      {"column_name": "title", "label": "Title", "column_type": "Data", "in_list_view": true},
+      {"column_name": "state", "label": "State", "column_type": "Choice", "choices": "Asked\nApproved", "default_value": "Asked", "in_list_view": true}
+    ]
+  }],
+  "permissions": [
+    {"table": "shifts.swap", "role": "Shift Worker", "can_read": true, "can_create": true, "can_write": true}
+  ],
+  "sidebar": {
+    "version": 1,
+    "sections": [{"id": "shifts", "title": "Shifts", "items": [
+      {"id": "my-day", "label": "My Day", "icon": "calendar", "address": "?day=today"},
+      {"id": "swaps", "label": "Swaps", "icon": "swap", "address": "?view=swaps"}
+    ]}]
+  },
+  "actions": {
+    "version": 2,
+    "tables": ["shifts.swap"],
+    "operations": {"approve": {"policy": {"kind": "table"}, "authorization": {"kind": "generic"}}}
+  },
+  "jobs": [{"name": "nudge", "cadence": "daily", "description": "Reminds everyone who has started nothing today.", "grants": ["read_people", "notify_people"]}]
+}

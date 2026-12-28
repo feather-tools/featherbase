@@ -1,0 +1,8 @@
+{
+  "name": "shifts",
+  "private": true,
+  "type": "module",
+  "featherbase": "featherbase.json",
+  "files": ["featherbase.json", "server.mjs", "client"],
+  "scripts": { "build": "node --check client/main.js && node --check server.mjs" }
+}
