@@ -90,21 +90,28 @@ Record their questions and which answers they got wrong. Explain those again ano
 
 ## 7. The hand-over to Siraj
 
-One page, in this order:
+It has a public part and a private part.
 
-1. What changes for people, with a picture.
-2. **What you need to decide**, each with a recommendation.
-3. The done checklist, with what they saw on each line.
-4. What they chose and why, and where they were unsure.
-5. What they asked, what was hard to understand, and the quiz answers they got wrong.
-6. How to try it in two minutes.
+**On the PR, as a comment.** Five lines Siraj can read in a minute, in the person's own words:
 
-Post it as a comment on the PR, never as a file in a commit: a comment can be deleted, but a commit in this public repository
-keeps the file for good. Show it to them first. Write about the feature, not the person, and leave out names, client data and
-anything personal. End it with: "Siraj: delete this comment once read, if it is no longer useful."
+1. **What changes for the user**, with a picture.
+2. **What I decided, and why.**
+3. **What I need from you**, with my recommendation. Never a question without one.
+4. **What I'm least sure about.**
+5. **How to try it in two minutes.**
+
+Under them, folded (`<details>`): the done checklist with what they saw on each line, and the three mockups with the pick.
+A comment, never a file in a commit: this repository is public and a commit keeps the file for good. Write about the
+feature, not the person, and leave out client data.
+
+**In Featherbase, for Siraj.** What they asked, what was hard to understand, and the quiz answers they got wrong: a comment
+on the change's task in the Projects app on BIsquared's site. If you can't reach the site, give them the text to paste.
+
+Show them both parts first, and post only when they say yes.
 
 ## Lessons
 
-When Siraj disagrees with a choice, or something was hard to understand, end the hand-over with a **Lesson** line: what
-happened, what he would do instead, and why. Don't change this skill for one case. Siraj goes through the lessons of many
-changes together, and those that repeat become a rule here or a short page for the team.
+When Siraj disagrees with a choice, or something was hard to understand, add a comment to
+[the lessons issue](https://github.com/feather-tools/featherbase/issues/1873): what happened, what to do instead and why, and
+a link to the PR. It is public, so never about a person. Don't change this skill for one case: Siraj reads many lessons
+together, and those that repeat become a rule here or a short page for the team.
