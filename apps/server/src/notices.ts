@@ -2,13 +2,15 @@
 // parts: its kind, who it is from, the record or page, the app and a second line. WORDS turns the parts into the row its
 // reader sees, when they read it, so a record is called by its name today and is left out once they can't open it.
 import { randomBytes } from 'node:crypto'
+import { z } from 'zod'
 import { actingNames } from './acting-note'
 import { afterDocumentCommit } from './action-transaction'
 import { actorNames } from './actor-names'
 import { sql } from './db'
+import { AppError } from './errors'
 import { publishUserEvent } from './realtime'
 import type { RecordRef } from './record-titles'
-import { actingAs } from './view-as-context'
+import { NOT_WHILE_ACTING, actingAs, viewingAs } from './view-as-context'
 
 /** What happened, in the words after who did it. {link} is the record or page; {app} the title of the app it is about. */
 export const WORDS = {
@@ -75,3 +77,38 @@ const lowerFirst = (words: string) => words.charAt(0).toLowerCase() + words.slic
 /** Tells these people's open pages that their notices changed: never what they say. */
 export const tellPages = (people: string[]) => { for (const person of people) publishUserEvent(person, 'notification') }
 const whenSaved = (people: string[]) => afterDocumentCommit(async () => tellPages(people))
+
+// ---- Read and unread ----
+
+const gone = () => new AppError('NotFoundError', 'That notice is no longer there')
+const askedSchema = z.union([
+  z.object({ ids: z.array(z.string().min(1).max(LONGEST)).min(1).max(5000), read: z.boolean() }).strict(),
+  z.object({ up_to: z.string().min(1).max(LONGEST), read: z.literal(true) }).strict(),
+])
+
+/** Marks some of a person's own notices, or all of them up to the newest one they were shown, so that one arriving
+ *  meanwhile stays unread. Answers with those it changed, which is what undoing it sends back. Someone else's notice is
+ *  one that was never there. */
+export async function markNotices(user: string, body: unknown): Promise<{ ids: string[] }> {
+  // The middleware refuses this already while viewing or acting as someone: they would miss the notice.
+  if (viewingAs()) throw new AppError('PermissionError', NOT_WHILE_ACTING)
+  const parsed = askedSchema.safeParse(body)
+  if (!parsed.success) throw new AppError('ValidationError', 'Expected { ids, read } or { up_to, read: true }')
+  const asked = parsed.data
+  const mine = sql`for_user = ${user}`
+  const which = 'ids' in asked ? sql`row_id = any(${asked.ids})`
+    : sql`(created_at, row_id) <= (select n.created_at, n.row_id from notification_log n where n.row_id = ${asked.up_to} and n.for_user = ${user})`
+  const [found] = await sql`select 1 from notification_log where ${mine} and ${which} limit 1`
+  if (!found) throw gone()
+  const changed = await sql`update notification_log set read = ${asked.read}, updated_at = now(), updated_by = ${user}
+    where ${mine} and ${which} and read <> ${asked.read} returning row_id`
+  if (changed.length) await whenSaved([user])
+  return { ids: changed.map((row) => String(row.row_id)) }
+}
+
+/** A question was answered or closed: what asked it of anyone is read. Passed on: only what asked `person`. */
+export async function settleQuestion(question: string, { person, tx = sql }: { person?: string; tx?: typeof sql } = {}): Promise<void> {
+  const settled = await tx`update notification_log set read = true, updated_at = now() where question = ${question} and not read
+    and kind = any(${SETTLED_WITH_IT}) ${person ? tx`and for_user = ${person}` : tx``} returning for_user`
+  if (settled.length) await whenSaved([...new Set(settled.map((row) => String(row.for_user)))])
+}

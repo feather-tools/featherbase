@@ -10,7 +10,7 @@ import { sql } from './db'
 import { getDoc } from './document'
 import { AppError, orWhenRefused } from './errors'
 import { mentionedPeople } from './mentions'
-import { writeNotices, type NoticeKind } from './notices'
+import { settleQuestion, writeNotices, type NoticeKind } from './notices'
 import { findPeople, offered, openablePeople, personLines, type FoundPerson } from './people-directory'
 import { assertPermission, hasPermission } from './permissions'
 import { publishDocEvent, publishUserEvent } from './realtime'
@@ -135,6 +135,7 @@ export async function settleNewComment({ row, user, tx }: HookContext, mentioned
     const answered = row.reply_as === 'Answer'
     const [asked] = await tx`update comment set question_state = ${answered ? 'Answered' : 'Open'} where row_id = ${String(row.reply_to)} returning asked_of, created_by`
     const to = String(answered ? asked!.created_by : asked!.asked_of)
+    if (answered) await settleQuestion(String(row.reply_to), { tx })
     if (to !== user && await readsRow(to, record.table, record.row_id)) told.set(to, { kind: answered ? 'Answered' : 'Asked Again' })
     await questionMoved([asked!.created_by, asked!.asked_of], user)
   }
@@ -193,6 +194,7 @@ export function passQuestionOn(id: string, input: { to?: unknown; words?: unknow
     await assertCanBeAsked(to, record, 'to')
     await sql`insert into question_pass ${sql({ comment: id, from_person: user, to_person: to, words: words || null })}`
     await sql`update comment set asked_of = ${to} where row_id = ${id}`
+    await settleQuestion(id, { person: user })
     await tell(new Map([[to, { kind: 'Passed On', more: words }]]), record, user, { question: id })
   })
 }
@@ -209,6 +211,7 @@ export function closeQuestion(id: string, input: { no_longer_needed?: unknown },
     if (unanswered && question.question_state !== 'Open') throw new AppError('ConflictError', 'This question has an answer now. Read it, then close the question.')
     if (!unanswered && question.question_state !== 'Answered') throw new AppError('ConflictError', 'This question has no answer yet')
     await sql`update comment set question_state = 'Closed', no_longer_needed = ${words} where row_id = ${id}`
+    await settleQuestion(id)
     const [record, asked] = [recordOf(question), String(question.asked_of)]
     if (unanswered && await readsRow(asked, record.table, record.row_id))
       await tell(new Map([[asked, { kind: 'Closed', more: words }]]), record, user, { question: id })

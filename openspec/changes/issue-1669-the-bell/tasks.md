@@ -6,8 +6,8 @@
 
 ## 2. Read and unread
 
-- [ ] 2.1 Test one, all, undo, someone else's, a tester's, and a question answered or closed
-- [ ] 2.2 The route, and settling a question
+- [x] 2.1 Test one, all, undo, someone else's, a tester's, and a question answered or closed
+- [x] 2.2 The route, and settling a question
 
 ## 3. The list
 

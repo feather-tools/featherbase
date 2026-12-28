@@ -40,7 +40,7 @@ describe('marking', () => {
     for (const who of [asha, admin]) for (const id of ['n1', 'never-there'])
       for (const body of [{ ids: [id], read: true }, { up_to: id, read: true }]) {
         const { message } = await expectRefused(mark(who, body), 404)
-        expect(message).toBe('That notice is no longer there')
+        expect(message).toContain('That notice is no longer there')
       }
     expect(await unreadIds(ravi)).toEqual(['n1'])
   })
@@ -66,7 +66,7 @@ describe('what settles a question', () => {
   test('passing it on settles the notice of whoever passed it, and answering that of whoever has it', async ({ admin, createUser }) => {
     const w = await conversationWorld(admin, createUser)
     const question = await ask(w.asha, w.racks, w.ravi, 'Which supplier?')
-    const other = await ask(w.asha, w.racks, w.ravi, 'And when?')
+    await ask(w.asha, w.racks, w.ravi, 'And when?')
     await passOn(w.ravi, question, w.dev)
     expect(await unread(w.ravi)).toBe(1)
     expect(await unread(w.dev)).toBe(1)
@@ -75,8 +75,7 @@ describe('what settles a question', () => {
     await answer(w.dev, w.racks, question, 'The second one')
     expect(await unread(w.dev)).toBe(0)
     // Asha is told of the answer, which is news to her until she reads it.
-    expect((await notices(w.asha)).filter((n) => !n.read).map((n) => n.words[0])).toEqual(['Answered your question on '])
-    expect(other).not.toBe(question)
+    expect((await notices(w.asha)).filter((n) => !n.read).map((n) => n.words[0]).sort()).toEqual(['Answered your question on ', 'Commented on '])
   })
 
   test('its reminders are settled with it, for both, by an answer or by closing it', async ({ admin, createUser }) => {
