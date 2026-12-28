@@ -79,8 +79,6 @@ test('a tag removed from the row stays removed when the row is opened again', as
   await admin.post('/api/tags', { table: DT, row_id: rowId, tag: 'urgent' })
   await openCollaboration(admin, rowId)
   const panel = await screen.findByTestId('tags-panel')
-  // Removing a tag asks first (#380); the person says yes.
-  vi.spyOn(window, 'confirm').mockReturnValue(true)
   await userEvent.click(await within(panel).findByRole('button', { name: 'Remove urgent' }))
   await waitFor(() => expect(within(panel).queryByTestId('tag-chip')).not.toBeInTheDocument())
 

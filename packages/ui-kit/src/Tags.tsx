@@ -94,8 +94,8 @@ export function Tags({ table, row, onChange, className }: { table: string; row: 
             <span key={t} className={tagChipClasses(t)} data-chip={chipHue(t)} data-testid="tag-chip">
               {t}
               {offered && <button type="button" aria-label={`Remove ${t}`} className={touchTargetClasses('shrink-0 cursor-pointer hover:text-negative')}
-                // The × is a small glyph inside the chip; a slip must not silently take a tag off.
-                onClick={() => { if (window.confirm(`Remove the tag “${t}”?`)) void change(t, -1) }}><X size={12} aria-hidden /></button>}
+                // At once: "+ Tag" puts it back. The keyboard goes on from there, as this button goes with the tag.
+                onClick={() => { pill.current?.focus(); void change(t, -1) }}><X size={12} aria-hidden /></button>}
             </span>
           ))}
           {offered && <button ref={pill} type="button" aria-haspopup="dialog" aria-expanded={!!menu} data-testid="tag-add"

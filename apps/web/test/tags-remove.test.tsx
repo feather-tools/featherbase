@@ -1,6 +1,5 @@
-// A row's tags, the UI kit's component on its own (#380, #1653). Removing asks first: the remove control is a small
-// glyph inside the chip, so a slip of the thumb must not silently delete a tag. What may be changed is the server's
-// to say, and a refusal is shown.
+// A row's tags, the UI kit's component on its own (#380, #1653). What may be changed is the server's to say, and a
+// refusal is shown.
 import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, expect, test, vi } from 'vitest'
@@ -20,23 +19,16 @@ function renderTags({ mayTag = true, tags = ['urgent', 'vip'], removing = async 
   return del
 }
 
-test('declining the question keeps the tag', async () => {
-  vi.spyOn(window, 'confirm').mockReturnValue(false)
-  const del = renderTags()
-  await userEvent.click(await screen.findByRole('button', { name: 'Remove urgent' }))
-  expect(window.confirm).toHaveBeenCalledWith('Remove the tag “urgent”?')
-  expect(del).not.toHaveBeenCalled()
-})
-
-test('confirming removes it', async () => {
-  vi.spyOn(window, 'confirm').mockReturnValue(true)
+test('× takes the tag off at once, without a question, and the keyboard goes on from "+ Tag"', async () => {
+  const asked = vi.spyOn(window, 'confirm')
   const del = renderTags()
   await userEvent.click(await screen.findByRole('button', { name: 'Remove urgent' }))
   expect(del).toHaveBeenCalledWith('/api/tags/Customer/C-1/urgent')
+  expect(asked).not.toHaveBeenCalled()
+  expect(screen.getByTestId('tag-add')).toHaveFocus()
 })
 
 test("a refused remove says why, in the platform's words", async () => {
-  vi.spyOn(window, 'confirm').mockReturnValue(true)
   renderTags({ removing: async () => { throw new PlatformRefusal('View as is read-only', 403, 'PermissionError') } })
   await userEvent.click(await screen.findByRole('button', { name: 'Remove urgent' }))
   expect(await screen.findByTestId('tag-error')).toHaveTextContent('View as is read-only')

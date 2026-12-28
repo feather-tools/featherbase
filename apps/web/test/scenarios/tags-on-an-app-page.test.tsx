@@ -3,7 +3,7 @@
 import { act, cleanup, screen, waitFor, within } from '@testing-library/react'
 import { addTag } from '../tag-line'
 import userEvent from '@testing-library/user-event'
-import { expect, vi } from 'vitest'
+import { expect } from 'vitest'
 import { tableSlug } from 'shared'
 import type { TestClient } from 'feather-testing-postgres'
 import { scenarioFor } from 'server/test/scenario'
@@ -52,7 +52,6 @@ scenario("Someone who may only read a visit tags it on the app's page", async ({
   })
   await step('the app\'s page shows "gate" and "urgent"', () => shows('gate', 'urgent'))
   await step('the person removes "gate" there', async () => {
-    vi.spyOn(window, 'confirm').mockReturnValue(true)
     await userEvent.click(within(await panel()).getByRole('button', { name: 'Remove gate' }))
     await shows('urgent')
   })
