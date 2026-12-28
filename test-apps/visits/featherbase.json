@@ -15,7 +15,7 @@
       {"column_name": "region", "label": "Region", "column_type": "Data"}
     ]
   }, {
-    "name": "visits.visit", "label": "Visit", "module": "Visits", "id_pattern": "prompt", "title_column": "title",
+    "name": "visits.visit", "label": "Visit", "module": "Visits", "id_pattern": "prompt", "title_column": "title", "enable_tags": true,
     "columns": [
       {"column_name": "title", "label": "Title", "column_type": "Data"},
       {"column_name": "site", "label": "Site", "column_type": "Reference", "reference_table": "visits.site"},
