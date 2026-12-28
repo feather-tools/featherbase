@@ -1,6 +1,6 @@
 import { useMemo, type ReactNode } from 'react'
 import { ActorName, isOpaqueId, usePrincipalName } from '../lib/people'
-import { COMMENTS_TOPIC, activityPath, besideWords, cardClasses, fmtInstant, usePlatformRead, type RecordActivity, type RecordVersion as VersionRow } from '@featherbase/ui-kit'
+import { COMMENTS_TOPIC, activityPath, besideWords, cardClasses, fmtInstant, tagsPath, usePlatformRead, type RecordActivity, type RecordVersion as VersionRow } from '@featherbase/ui-kit'
 import { useChangeFormat } from '../lib/change-format'
 import { AgentMark } from './AgentMark'
 import { ActingBy, type ActingMark } from './ActAs'
@@ -21,7 +21,7 @@ export function ActivityTimeline({ table, name, bare = false, latest }: {
   latest?: number
 }) {
   // The same read as the comments and history panel's: a comment made there is drawn here too.
-  const activity = usePlatformRead<RecordActivity>(activityPath(table, name), { topics: [COMMENTS_TOPIC] })
+  const activity = usePlatformRead<RecordActivity>(activityPath(table, name), { topics: [COMMENTS_TOPIC, tagsPath(table, name)] })
 
   const entries = useMemo<Entry[]>(() => {
     const out: Entry[] = []

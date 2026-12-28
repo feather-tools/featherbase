@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import type { SharingEntry } from 'shared'
+import type { SharingEntry, TagEntry } from 'shared'
 import { fmtDate, fmtInstant } from './format'
 import type { ConversationChange, ConversationPeople } from './Conversation'
 import { LongValue } from './LongValue'
@@ -22,6 +22,7 @@ export interface RecordVersion {
     resolution?: { field: string; decision: 'keep' | 'source'; incoming: unknown }
     retirement?: { action: 'retired' | 'reactivated'; reason?: string }
     sharing?: SharingEntry & { person_name: string }
+    tag?: TagEntry
     agent?: { token_id: string; token_label: string }
     acting?: ActingAs
     undo?: { session: string; by: string; restored: boolean }
@@ -101,7 +102,9 @@ function SharingWords({ sharing, people }: { sharing: SharingEntry & { person_na
 /** What was done beside the record's own values, after the name of who did it; null for any other change. The Admin's
  *  ActivityTimeline says it in these words too. */
 export function besideWords(data: RecordVersion['data'], people: ConversationPeople): ReactNode {
-  return data?.sharing ? <SharingWords sharing={data.sharing} people={people} /> : null
+  if (data?.sharing) return <SharingWords sharing={data.sharing} people={people} />
+  if (data?.tag) return <>{data.tag.action} the tag <span className="font-medium wrap-anywhere text-ink">{data.tag.tag}</span></>
+  return null
 }
 
 /** What was done, where the rows don't say it all, and what goes under it. */

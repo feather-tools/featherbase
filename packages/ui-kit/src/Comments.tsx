@@ -7,7 +7,7 @@ import { changesOf, plainFormat, type ChangeFormat, type ChangeWords, type Recor
 import type { FoundMention, FoundPerson } from './ConversationParts'
 import { Notice } from './Notice'
 import { usePlatform, usePlatformChange, usePlatformRead } from './platform'
-import { rowCapabilitiesPath } from './Tags'
+import { rowCapabilitiesPath, tagsPath } from './Tags'
 import { unsentWords } from './unsent-words'
 
 /** What every read of comments shows, for usePlatformChange. */
@@ -75,7 +75,8 @@ export function useCommentActions() {
 export function Comments({ table, row, changedAt, words: own, format }: { table: string; row: string; changedAt?: string | null; words?: ChangeWords; format?: ChangeFormat }) {
   const commentActions = useCommentActions()
   useRecordChanged(table, row, changedAt)
-  const activity = usePlatformRead<RecordActivity>(activityPath(table, row), { topics: [COMMENTS_TOPIC] })
+  // Its tags are part of its history, and someone else may change either while it is shown.
+  const activity = usePlatformRead<RecordActivity>(activityPath(table, row), { topics: [COMMENTS_TOPIC, tagsPath(table, row)], live: { table, row } })
   const may = usePlatformRead<{ comment?: boolean }>(rowCapabilitiesPath(table, row))
   const described = usePlatformRead<TableDescription>(`/api/table/${encodeURIComponent(table)}:meta`)
   // A Table may have its discussion switched off: what was said stays readable, and nothing more is offered.
