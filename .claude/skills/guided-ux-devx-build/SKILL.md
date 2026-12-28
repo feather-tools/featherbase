@@ -37,6 +37,9 @@ Read the issue, then ask: **is something broken, or does someone need something 
 - **Something new:** who needs it, what are they trying to get done, and how do they manage today? Show them today's
   screen.
 
+**If most of it is built already,** say what is left to finish the issue, however little. Compare every later choice with that,
+so that doing more is something they choose, and Siraj is told.
+
 Then say it back in two or three sentences, with one example, and have them correct it.
 
 ## 2. The screen: three mockups

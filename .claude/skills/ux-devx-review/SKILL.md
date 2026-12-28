@@ -75,7 +75,10 @@ What makes the tests themselves good, as far as we know now:
 - **The rest is MECE: no promise tested twice, none left out.** Each has one home, the smallest kind of test that can prove
   it. Within a file, group by one question only. For the tags part that is what the person is doing (seeing, adding,
   picking, removing); "when something goes wrong" would overlap with all four.
-- **Seen to fail.** Break the feature on purpose once: a test that still passes proves nothing.
+- **Seen to fail, for its own reason.** Before the feature exists every test fails, which proves little. Take away one rule
+  at a time and see which test notices. For tags, taking away fifteen server rules showed five that no server test noticed. One was that
+  you need to be able to read a record to remove its tag: the test was named "can neither see nor change its tags", and
+  never tried to remove one. **So a good name is not proof either.**
 
 ### Then decide: hardest to change first
 
