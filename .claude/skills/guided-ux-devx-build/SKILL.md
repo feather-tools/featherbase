@@ -146,14 +146,9 @@ quiz they have to pass is the one in the DevX round; the page's own is there if 
 5. **How to try it in two minutes.**
 
 Under them, folded (`<details>`): the done checklist with what they saw on each line, the three mockups with the pick, and
-**the data**: the tables, the way not taken, and what this one prevents. A comment, never a file in a commit: this
-repository is public and a commit keeps the file for good. Write about the feature, not the person, and leave out client data.
+**the data**: the tables, the way not taken, and what this one prevents. Show it to them first, and post when they say yes.
 
-**For Siraj and them only.** What they asked, what was hard to understand, and the quiz answers they got wrong. Save it
-beside the record in `~/explanations/` and have them send it to Siraj themselves. Not on the PR, and not on the task in
-Projects, which the whole team can read.
-
-Show them both parts first, and post only when they say yes.
+**In the PR, for Siraj:** [the conversation, the notes and the quiz](for-siraj.md), in a folder that is deleted before merging.
 
 ## Lessons, and leaving it better
 
