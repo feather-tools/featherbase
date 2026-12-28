@@ -178,10 +178,9 @@ describe('Whether tags are offered, and which', () => {
     const first = await inUse(reader)
     expect(first).toMatchObject({ more: true })
     expect(first.tags).toHaveLength(500)
-    const find = (word: string, more = '') => inUse(reader, DT, `?find=${encodeURIComponent(word)}${more}`)
-    // Any spelling, a part of it, and under a list's filters too.
+    const find = (word: string) => inUse(reader, DT, `?find=${encodeURIComponent(word)}`)
+    // Any spelling, and a part of it.
     for (const word of ['Rare-2998', '2998', 'rare']) expect(await find(word)).toEqual({ tags: [{ tag: 'rare 2998', count: 1 }] })
-    expect(await find('rare', `&filters=${encodeURIComponent('[["row_id","=","t1"]]')}`)).toEqual({ tags: [] })
     // The word itself comes first, however many have it inside.
     expect((await find('a 5')).tags[0]).toEqual({ tag: 'a 5', count: 1 })
   })
@@ -227,7 +226,7 @@ describe('Whether tags are offered, and which', () => {
   })
 })
 
-// #1867. Both tags at once, and what someone who may not read a row learns, are scenarios of the spec.
+// #1867. Two tags at once, and what someone who may not read a row learns, are scenarios of the spec.
 describe('Finding rows by tag', () => {
   type Listed = { data: { row_id: string }[]; total: number; tags?: Record<string, string[]> }
   const at = (table = DT) => `/api/table/${encodeURIComponent(table)}`
@@ -240,11 +239,11 @@ describe('Finding rows by tag', () => {
     await tagged(admin, { t1: ['urgent'], t2: ['urgent'], t3: ['later'], t4: [] })
     // The other Table's t1 carries "elsewhere"; this one's does not.
     await otherTable(admin, 'elsewhere')
-    expect(ids(await list(admin, [['row_id', 'tagged', 'urgent']]))).toEqual(['t1', 't2'])
-    expect(ids(await list(admin, [['row_id', 'tagged', 'urgent'], ['row_id', '!=', 't1']]))).toEqual(['t2'])
-    expect(ids(await list(admin, [['row_id', 'tagged', 'elsewhere']]))).toEqual([])
+    expect(ids(await list(admin, [['row_id', 'tagged', ['urgent']]]))).toEqual(['t1', 't2'])
+    expect(ids(await list(admin, [['row_id', 'tagged', ['urgent']], ['row_id', '!=', 't1']]))).toEqual(['t2'])
+    expect(ids(await list(admin, [['row_id', 'tagged', ['elsewhere']]]))).toEqual([])
     await admin.delete(`${tagPath}/urgent`)
-    expect(ids(await list(admin, [['row_id', 'tagged', 'urgent']]))).toEqual(['t2'])
+    expect(ids(await list(admin, [['row_id', 'tagged', ['urgent']]]))).toEqual(['t2'])
   })
 
   test('a list asked for them has its rows\' tags, as each record shows them; one not asked has none', async ({ admin }) => {
@@ -258,58 +257,55 @@ describe('Finding rows by tag', () => {
     expect(await list(admin, [])).not.toHaveProperty('tags')
   })
 
-  test('the tags offered are those of the rows the list holds, retired ones only where it shows them', async ({ admin }) => {
-    await setup(admin)
-    await tagged(admin, { t1: ['urgent', 'visit'], t2: ['urgent', 'gone'], t3: ['visit', 'later'] })
-    await admin.post(`${at()}/t2:retire`, { reason: 'Done with' })
-    const offered = (filters: unknown[], more = '') => inUse(admin, DT, `?${query(filters, more)}`)
-    const URGENT = [['row_id', 'tagged', 'urgent']]
-    expect(await offered(URGENT)).toEqual({ tags: [{ tag: 'urgent', count: 1 }, { tag: 'visit', count: 1 }] })
-    expect(await offered(URGENT, '&with_retired=true')).toEqual({ tags: [{ tag: 'urgent', count: 2 }, { tag: 'gone', count: 1 }, { tag: 'visit', count: 1 }] })
-  })
+  /** The Tags list of Quick Filter: each tag and its number. */
+  const counted = async (as: TestClient, filters: unknown[], pick: string[] = [], more = '', table = DT) => {
+    const lists = [{ path: [{ tags: true }], ...(pick.length ? { pick: ['row_id', 'tagged', pick] } : {}) }]
+    const answer = await as.get<{ lists: { values: { value: string; count: number }[] }[] }>(`${at(table)}:narrow?${query(filters, more)}&lists=${encodeURIComponent(JSON.stringify(lists))}`)
+    return Object.fromEntries(answer.lists[0]!.values.map((v) => [v.value, v.count]))
+  }
 
-  test('a list says there are tags whatever it is narrowed to, for its own rows and those it shows', async ({ admin }) => {
+  test('Quick Filter counts every tag of this Table\'s rows, whatever tags are picked; one the other filters rule out at 0, and retired rows only where the list shows them', async ({ admin }) => {
     await setup(admin)
     await otherTable(admin, 'elsewhere')
-    const tagsAre = async (more = '', filters: unknown[] = [], table = DT) => (await list(admin, filters, `&with_tags=true${more}`, table) as Listed & { tagged: boolean }).tagged
-    expect(await tagsAre()).toBe(false)
-    await tagged(admin, { t2: ['gone'], t3: [] })
-    expect(await tagsAre('', [['row_id', '=', 't3']])).toBe(true)
-    await admin.post('/api/table_def', { name: 'Tag Srv View', kind: 'view', view_of: DT, view_filters: [['row_id', '=', 't3']] })
-    expect(await tagsAre('', [], 'Tag Srv View')).toBe(false)
+    expect(await counted(admin, [])).toEqual({})
+    await tagged(admin, { t1: ['urgent', 'visit'], t2: ['urgent', 'gone'], t3: ['visit', 'later'] })
     await admin.post(`${at()}/t2:retire`, { reason: 'Done with' })
-    expect(await tagsAre()).toBe(false)
-    expect(await tagsAre('&with_retired=true', [['row_id', '=', 't3']])).toBe(true)
+    expect(await counted(admin, [], ['urgent'])).toEqual({ urgent: 1, visit: 2, later: 1 })
+    expect(await counted(admin, [], [], '&with_retired=true')).toEqual({ urgent: 2, visit: 2, gone: 1, later: 1 })
+    // Another list's pick rules out, and the list itself says what it holds.
+    const lists = [{ path: [{ tags: true }] }, { path: [], pick: ['row_id', 'in', ['t3']] }]
+    const { lists: [tags] } = await admin.get<{ lists: { values: unknown[] }[] }>(`${at()}:narrow?lists=${encodeURIComponent(JSON.stringify(lists))}`)
+    expect(tags!.values).toEqual([{ value: 'later', count: 1 }, { value: 'visit', count: 1 }, { value: 'urgent', count: 0 }])
   })
 
-  test('a view\'s list has its rows\' tags, finds by them, and is offered no others', async ({ admin }) => {
+  test('a view\'s list has its rows\' tags, finds by them, and counts no others', async ({ admin }) => {
     await setup(admin)
     await tagged(admin, { t1: ['urgent'], t2: ['urgent', 'later'] })
     await admin.post('/api/table_def', { name: 'Tag Srv View', kind: 'view', view_of: DT, view_filters: [['row_id', '=', 't1']] })
-    expect(await list(admin, [['row_id', 'tagged', 'urgent']], '&with_tags=true', 'Tag Srv View')).toMatchObject({ total: 1, tags: { t1: ['urgent'] } })
-    expect(await inUse(admin, 'Tag Srv View', `?${query([])}`)).toEqual({ tags: [{ tag: 'urgent', count: 1 }] })
+    expect(await list(admin, [['row_id', 'tagged', ['urgent']]], '&with_tags=true', 'Tag Srv View')).toMatchObject({ total: 1, tags: { t1: ['urgent'] } })
+    expect(await counted(admin, [], [], '', 'Tag Srv View')).toEqual({ urgent: 1 })
   })
 
-  test('a retired tag still finds the rows that carry it, and is among their tags', async ({ admin }) => {
+  test('a retired tag still finds the rows that carry it, and is counted with them', async ({ admin }) => {
     await setup(admin)
     await tagged(admin, { t1: ['urgent'], t2: [] })
     const { row_id } = await record(admin, 'urgent')
     await admin.post(`/api/table/Tag/${row_id}:retire`, { reason: 'Not used' })
-    expect(ids(await list(admin, [['row_id', 'tagged', 'urgent']]))).toEqual(['t1'])
-    expect(await inUse(admin, DT, `?${query([])}`)).toEqual({ tags: [{ tag: 'urgent', count: 1 }] })
+    expect(ids(await list(admin, [['row_id', 'tagged', ['urgent']]]))).toEqual(['t1'])
+    expect(await counted(admin, [])).toEqual({ urgent: 1 })
   })
 
   test('a renamed tag\'s word is told also where the other filters leave no row, and one spelled another way as it is spelled', async ({ admin }) => {
     await setup(admin)
     await tagged(admin, { t1: ['urgent', 'Follow up'], t2: [] })
     await change(admin, 'urgent', { tag: 'today' })
-    expect(await list(admin, [['row_id', 'tagged', 'urgent'], ['row_id', 'tagged', 'follow-up'], ['row_id', '=', 't2']], '&with_tags=true'))
+    expect(await list(admin, [['row_id', 'tagged', ['urgent', 'follow-up']], ['row_id', '=', 't2']], '&with_tags=true'))
       .toMatchObject({ total: 0, tag_words: { urgent: 'today', 'follow-up': 'Follow up' } })
   })
 
   test('a tag filter on another column, or with no tag, is refused', async ({ admin }) => {
     await setup(admin)
-    for (const filter of [['title', 'tagged', 'urgent'], ['row_id', 'tagged', ' '], ['row_id', 'tagged', ['urgent']]])
+    for (const filter of [['title', 'tagged', ['urgent']], ['row_id', 'tagged', [' ']], ['row_id', 'tagged', []], ['row_id', 'tagged', 'urgent']])
       await expectRefused(list(admin, [filter]), 417, 'A tag filter')
   })
 })

@@ -44,11 +44,11 @@ import { QuickFilterBeside, useQuickFilter } from './QuickFilter'
 import { RecordLink } from './RecordLink'
 import { RecordPicker } from './RecordPicker'
 import { RetiredBadge } from './Retirement'
+import { NameAndTags, tagClick, usePresentTags } from './RowTags'
 import { ResetViewItem, SaveViewItem, SavedViewsBar } from './SavedViews'
 import { isRowsReadOnly, type RowsWritableMeta } from './rows-read-only'
 import { Segmented } from './Segmented'
 import { cellClasses, headCellClasses, kindOfColumnType, RowDensityContext, TABLE_CLASSES } from './TableLook'
-import { AfterTagged, NameAndTags, TagFilter, tagClick, useListTags, type ListTags } from './TagFilter'
 import { ViewsMenu } from './ViewsMenu'
 
 const PAGE = 20
@@ -249,9 +249,12 @@ function OneTableList({ table, name, fresh, shape }: { table: string; name: stri
   query.set('limit_start', String(start))
   query.set('limit_page_length', String(PAGE))
   const ready = Boolean(meta.data) && ownSettled && defaultSettled && filters !== null
-  const list = usePlatformRead<{ data: Record<string, unknown>[]; total: number; tags?: Record<string, string[]> } & ListTags>(ready ? `/api/table/${at}?${query}` : null, { topics: [`list:${table}`], live: { table } })
-  const { tagged, named } = useListTags(meta.data, list.data, Boolean(list.error))
-  const barKnown = !has('tags') || tagged !== undefined
+  const list = usePlatformRead<{ data: Record<string, unknown>[]; total: number; tags?: Record<string, string[]>; tag_words?: Record<string, string> }>(ready ? `/api/table/${at}?${query}` : null, { topics: [`list:${table}`], live: { table } })
+  const named = usePresentTags(list.data)
+  // Quick Filter's numbers are read again with the rows.
+  const answers = useRef<{ last?: unknown; n: number }>({ n: 0 })
+  if (list.data && list.data !== answers.current.last) answers.current = { last: list.data, n: answers.current.n + 1 }
+  const refreshedAt = answers.current.n
   const rows = list.error ? [] : list.data?.data ?? []
   const total = list.data?.total ?? 0
   // UI-012: the rows picked for the bulk bar.
@@ -310,7 +313,7 @@ function OneTableList({ table, name, fresh, shape }: { table: string; name: stri
     choose({ status: next })
   }
   const quickFilter = useQuickFilter({
-    table, meta: meta.data, filters: filters ?? [], withRetired, enabled: filters !== null && has('quick-filter'),
+    table, meta: meta.data, filters: named(filters ?? []), withRetired, refreshedAt, enabled: filters !== null && has('quick-filter'), tags: has('tags'),
     pageFilters: ownFilters,
     open: mine.narrowOpen === true,
     onOpenChange: (open) => choose({ narrowOpen: open }),
@@ -416,12 +419,9 @@ function OneTableList({ table, name, fresh, shape }: { table: string; name: stri
                   <ChevronDown aria-hidden data-chevron size={18} />
                 </Button>
               )}
-              <AfterTagged known={barKnown}>
-              {has('tags') && <TagFilter meta={meta.data} tagged={tagged} filters={named(filters)} pageFilters={ownFilters} withRetired={withRetired} onChange={changeFilters} />}
               {has('quick-filter') && quickFilter.button}
               {/* #1289: the active filters as big chips, in this same row. */}
               <FilterChips meta={meta.data} filters={named(filters)} onChange={changeFilters} held={held} settings={settings} {...quickFilter.chips} onSaveView={filters.length && has('views') ? () => setNamingView(true) : undefined} flow />
-              </AfterTagged>
             </>
           )}
         </div>
@@ -444,7 +444,7 @@ function OneTableList({ table, name, fresh, shape }: { table: string; name: stri
       )}
       {selectable && <BulkBar table={table} scope={scope} meta={meta.data} selected={selected} onSelect={select}
         nameOf={(id) => { const row = rows.find((r) => String(r.row_id) === id); return row ? nameOf(row) : id }} />}
-      <QuickFilterBeside panel={barKnown && quickFilter.panel}>
+      <QuickFilterBeside panel={quickFilter.panel}>
       <div className="relative">
       <div className="featherbase-scroll overflow-auto" ref={setTableScroll} data-testid="list-table-scroll">
         <table className={`${TABLE_CLASSES} text-sm`}>

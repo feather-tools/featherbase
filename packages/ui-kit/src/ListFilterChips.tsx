@@ -3,7 +3,7 @@
 // filters the same way, Linked to… and its chains (#1276) included. The Admin adds, through the props, its own way of
 // naming a record a filter names.
 import { Fragment, useState, type ReactNode } from 'react'
-import { choiceLabel, filterTag, NOT_A_LOGIN, UNSEEN_ROW, type ListFilter as Filter } from 'shared'
+import { choiceLabel, filterTags, NOT_A_LOGIN, UNSEEN_ROW, type ListFilter as Filter } from 'shared'
 import { buttonClasses } from './Button'
 import { formatValue, type DisplaySettings } from './display-values'
 import { statusHue } from './Chip'
@@ -90,8 +90,8 @@ export function FilterWords({ meta, filter, asLink = false, translate: t = same,
   // #1276: a filter that follows links reads as its steps, each with its count.
   const chain = meta && parseChain(filter)
   if (chain) return <LinkedFilterWords chain={chain} />
-  const tag = filterTag(filter)
-  if (tag !== null) return <>{t('Tag')}: {tag}</>
+  const tags = filterTags(filter)
+  if (tags) return <>{t('Tags')}: {tags.join(', ')}</>
   const col = meta?.columns.find((c) => c.column_name === column)
   const label = column === 'row_id' ? 'Row ID' : t(col?.label ?? column)
   const linked =
@@ -138,7 +138,7 @@ export function FilterChips({ meta, filters, onChange, held, picked, onSaveView,
 }) {
   const t = wording.translate ?? same
   if (!filters.length) return null
-  const nameOf = ([column, op, value]: Filter) => (filterTag([column, op, value]) !== null ? `${t('Tag')} ${String(value)}` : column === 'row_id' ? 'Row ID' : t(meta.columns.find((c) => c.column_name === column)?.label ?? String(column)))
+  const nameOf = ([column, op, value]: Filter) => (filterTags([column, op, value]) ? t('Tags') : column === 'row_id' ? 'Row ID' : t(meta.columns.find((c) => c.column_name === column)?.label ?? String(column)))
   return (
     <div className={`flex flex-wrap items-center gap-2 ${flow ? 'max-w-full flex-[1_0_auto]' : ''} ${className ?? ''}`} data-testid="filter-chips">
       {filters.map((f, i) => held?.has(i) ? null : picked?.has(i) ? picked.get(i)!.map((chip) => (

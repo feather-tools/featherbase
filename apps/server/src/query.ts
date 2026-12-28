@@ -280,15 +280,16 @@ export async function scopedWhere(
       : condition.frag }
   }
 
-  // #1867: rows carrying a tag, by the word it has or one it had, however it is spelled. It adds to the conditions above, so it finds only rows the caller
-  // may read, and a tag only on others finds none, as one nobody uses does.
-  // The tag is looked up first: joined in, Postgres could take seconds over a Table whose tags it has not counted yet.
-  async function taggedCond(field: string, value: unknown): Promise<{ frag: ReturnType<typeof sql> }> {
-    if (field !== ROW_KEY || typeof value !== 'string' || !value.trim())
-      throw new AppError('ValidationError', `A tag filter is ['${ROW_KEY}', '${TAGGED}', one tag]`)
-    const [tag] = await sql`select row_id from tag where ref_table = ${meta.name} and ${hasWord(value)}`
-    return { frag: tag ? sql`${sql(tbl)}.${sql(meta.row_key)}::text in (select ref_name from tag_link
-      where ref_table = ${meta.name} and tag_id = ${tag.row_id as string})` : sql`false` }
+  // #1867: rows carrying any of these tags, each by the word it has or one it had, however it is spelled. It adds to the
+  // conditions above, so it finds only rows the caller may read, and a tag only on others finds none, as one nobody uses
+  // does. The tags are looked up first: joined in, Postgres could take seconds over a Table whose tags it has not counted yet.
+  async function taggedCond(field: string, words: unknown): Promise<{ frag: ReturnType<typeof sql> }> {
+    if (field !== ROW_KEY || !Array.isArray(words) || !words.length || !words.every((word) => typeof word === 'string' && word.trim()))
+      throw new AppError('ValidationError', `A tag filter is ['${ROW_KEY}', '${TAGGED}', a list of tags]`)
+    const any = (words as string[]).map(hasWord).reduce((all, one) => sql`${all} or ${one}`)
+    const tags = await sql<{ row_id: string }[]>`select row_id from tag where ref_table = ${meta.name} and (${any})`
+    return { frag: tags.length ? sql`${sql(tbl)}.${sql(meta.row_key)}::text in (select ref_name from tag_link
+      where ref_table = ${meta.name} and tag_id in ${sql(tags.map((tag) => tag.row_id))})` : sql`false` }
   }
 
   function plainCond(logicalField: string, op: string, value: unknown): ReturnType<typeof sql> {

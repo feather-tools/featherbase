@@ -113,7 +113,7 @@ function buildServer(api: Api, tokenId: string): McpServer {
 
   tool('query_rows',
     `Find rows of a Table. filters: a list of [column, operator, value], all of which must hold; operators: ${LIST_OPERATORS.join(', ')}. `
-    + `"like" takes % wildcards; "in" and "not in" take a list; ["row_id", "tagged", "urgent"] finds rows by a tag. order_by: "column asc" or "column desc". `
+    + `"like" takes % wildcards; "in" and "not in" take a list; ["row_id", "tagged", ["urgent"]] finds rows by their tags. order_by: "column asc" or "column desc". `
     + `At most ${MCP_PAGE_CAP} rows a page (default ${MCP_PAGE_DEFAULT}); "total" says how many match, so page on with offset. `
     + 'Without columns, every column you can read except nested rows, and updated_at, the version update_row and delete_row take. '
     + 'Retired rows are left out unless include_retired.',

@@ -93,7 +93,7 @@ import { recordAppAccessRefusal } from './app-access'
 import { eventSummary, listKeyHasFilter, whoLabels, recordEvents, routineSuggestion, validateEventBatch } from './events'
 import { rowTitles, validateRowTitleRequest } from './row-titles'
 import { recordBeside } from './record-history'
-import { hasTags, hasWord, presentWords, tagNamed, tagsInUse, tagsOfRows } from './tags-in-use'
+import { hasWord, presentWords, tagNamed, tagsInUse, tagsOfRows } from './tags-in-use'
 import { createSavedView, deleteSavedView, listSavedViews, listSidebarViews, setSavedViewShared } from './saved-views'
 import { currentDefaultIds, resetViewSettings, setTableViewDefault, tableViewDefault, undoTableViewDefault } from './table-view-defaults'
 import { runApiScript } from './server-scripts'
@@ -1888,12 +1888,8 @@ app.get('/api/tags/:table/:name', async (c) => {
   return c.json({ tags: rows.map((r) => r.tag as string) })
 })
 
-// #1656: the tags in use on a Table, for whoever tags one of its rows.
-// #1867: with a list's `filters` (and `with_retired`), those on the rows that list holds; with `find`, those with that word.
-app.get('/api/tags/:table', async (c) => {
-  const { filters, with_retired } = listArgsFromQuery(c.req.query())
-  return c.json(await tagsInUse(c.req.param('table'), who(c), filters && { filters, with_retired }, c.req.query('find')))
-})
+// #1656: the tags in use on a Table, for whoever tags one of its rows; with `find`, those with that word.
+app.get('/api/tags/:table', async (c) => c.json(await tagsInUse(c.req.param('table'), who(c), c.req.query('find'))))
 
 app.post('/api/tags', async (c) => {
   const { table, row_id: name, tag, tag_id } = (await c.req.json()) as {
@@ -2222,8 +2218,7 @@ app.get('/api/table/:table', async (c) => {
     // tick-in-list: the answer also says which of its rows the caller may change each named column on.
     ...(args.writable ? { writable: await writableCells(table, args.writable, ids, user.row_id) } : {}),
     // #1867: apart from the rows, as a Table may have a column named "tags".
-    // `tagged`: whether the list has any the person may see, for its Tags button.
-    ...(tags ? { tags, tagged: await hasTags(table, user.row_id, Object.keys(tags).length > 0, args.with_retired) } : {}),
+    ...(tags ? { tags } : {}),
     // `tag_words`: a tag the filters name by an old word, by the word it has now.
     ...(tag_words ? { tag_words } : {}),
   })

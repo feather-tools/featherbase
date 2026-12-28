@@ -54,7 +54,7 @@ function answerRows(path: string) {
     return (x < y ? -1 : x > y ? 1 : 0) * (dir === 'desc' ? -1 : 1)
   })
   const start = Number(q.get('limit_start') ?? 0)
-  return { data: rows.slice(start, start + Number(q.get('limit_page_length') ?? 20)), total: rows.length, tagged: true }
+  return { data: rows.slice(start, start + Number(q.get('limit_page_length') ?? 20)), total: rows.length }
 }
 
 let own: Record<string, unknown> | null = null
@@ -460,18 +460,6 @@ test("a Table whose rows can't be retired offers no Status", async () => {
   renderList()
   await rowsShown(['Item 25'])
   expect(screen.queryByRole('group', { name: 'Status' })).not.toBeInTheDocument()
-})
-
-test('a connected Table, whose rows live in another database, has no Tags button', async () => {
-  renderList()
-  await rowsShown(['Item 25'])
-  expect(screen.getByRole('button', { name: 'Tags' })).toBeInTheDocument()
-  cleanup()
-  forgetPlatformReads()
-  meta = { ...META, data_source: 'warehouse' } as typeof META
-  renderList()
-  await rowsShown(['Item 25'])
-  expect(screen.queryByRole('button', { name: 'Tags' })).not.toBeInTheDocument()
 })
 
 test("a link column's field box narrows the list to the row picked in it", async () => {

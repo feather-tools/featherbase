@@ -19,6 +19,8 @@ const lists = (page: Session, ...visits: string[]) => {
 }
 const GATE_IN_THE_ADMIN = '/featherbase/admin/table/visits.visit/row/VIS-1'
 
+/** Ticks a tag in Quick Filter. */
+const pickTag = (page: Session, tag: string) => page.within('section[aria-label="Tags"]', (tags) => tags.click(tag))
 const addTag = (visit: Session, tag: string) => visit.fillIn('Find or add a tag', tag).pressKey('Enter')
 /** The visit has these tags and no others. */
 const hasTags = (visit: Session, ...tags: string[]) =>
@@ -111,18 +113,14 @@ tour('Meena tags her visits as she goes through them', async ({ story, request }
   })
 
   await s.chapter('She finds her visits by their tags', 15_000, async () => {
-    await s.step('Of all her visits, two are very urgent', async () => {
-      const list = s.session.visit('/visits/').assertText('Paint the fence').clickButton('Tags')
-      await lists(list.within('[role="listbox"]', (offered) => offered.click('very urgent')), 'Check the gate', 'Repair the lift')
+    await s.step('Of all her visits, two are very urgent, and she opens the lift', async () => {
+      const list = s.session.visit('/visits/').assertText('Paint the fence').clickButton('Quick Filter')
+      await hasTags(lists(pickTag(list, 'very urgent'), 'Check the gate', 'Repair the lift').clickLink('Repair the lift'), 'very urgent')
     })
-    await s.step('One of them is a customer visit too, and she opens it', async () => {
-      const list = s.session.within('[role="listbox"]', (offered) => offered.click('customer visit'))
-      await hasTags(lists(list, 'Check the gate').pressKey('Escape').clickLink('Check the gate'), 'customer visit', 'very urgent')
-    })
-    await s.step('Back on the list, she takes "customer visit" off, and the lift is there again', async () => {
+    await s.step('Back on the list, she adds what waits for parts, and the fence is there too', async () => {
       await s.page.goBack()
       const list = s.session
-      await lists(lists(list, 'Check the gate').clickButton('Remove Tag customer visit filter'), 'Check the gate', 'Repair the lift')
+      await lists(pickTag(lists(list, 'Check the gate', 'Repair the lift'), 'waiting for parts'), 'Check the gate', 'Repair the lift', 'Paint the fence')
     })
   })
 })
