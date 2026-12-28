@@ -1,11 +1,11 @@
 import { describe, expect } from 'vitest'
 import { test } from './pg-test'
 import type { TestClient } from 'feather-testing-postgres'
-import { expectApiError, expectStatus, grantRole } from './fixtures'
+import { expectRefused, grantRole } from './fixtures'
 
-// UI-017, #1656: a row's tags. Grouped by the question asked of the server, so that each promise has one place. One
-// tag in two spellings, and that a private row's tag is never offered, are scenarios of the spec:
-// scenarios/assignments-tags-and-rules.test.ts.
+// UI-017, #1656: a row's tags. Grouped by the question asked of the server, so that each promise has one place. That
+// another row's spelling is kept, that a private row's tag is never offered, and that nothing is taken where tags are
+// switched off, are scenarios of the spec: scenarios/assignments-tags-and-rules.test.ts.
 const DT = 'Tag Srv DT'
 
 // Each test builds its Table + document inside its own sandbox transaction.
@@ -32,83 +32,60 @@ async function otherTable(admin: TestClient, tag: string) {
   await admin.post('/api/table/Tag%20Srv%20Other', { row_id: 't1', title: 'x' })
   await admin.post('/api/tags', { table: 'Tag Srv Other', row_id: 't1', tag })
 }
-async function world(admin: TestClient) {
-  await setup(admin)
-  await admin.post('/api/save_row', { table: 'Role', row: { row_id: 'Tag Srv Reader' } })
-  await grantRole(admin, { table: DT, role: 'Tag Srv Reader', can_read: true })
-}
 const tagPath = `/api/tags/${encodeURIComponent(DT)}/t1`
+const tag = (as: TestClient, tag: string, row_id = 't1') => as.post('/api/tags', { table: DT, row_id, tag })
 
 describe('What a row keeps', () => {
   test('adds, lists, and removes tags, and only on the row asked for', async ({ admin }) => {
     await setup(admin)
     await tagged(admin, { t2: ['urgent'] })
     await otherTable(admin, 'urgent')
-    for (const tag of ['urgent', ' finance ']) {
-      const res = await admin.fetch('/api/tags', {
-        method: 'POST',
-        body: JSON.stringify({ table: DT, row_id: 't1', tag }),
-      })
-      await expectStatus(res, 201)
-    }
-    const listed = await admin.get<{ tags: string[] }>(`/api/tags/${encodeURIComponent(DT)}/t1`)
-    expect(listed.tags).toEqual(['finance', 'urgent']) // sorted
-
-    const del = await admin.fetch(`/api/tags/${encodeURIComponent(DT)}/t1/urgent`, {
-      method: 'DELETE',
-    })
-    await expectStatus(del, 200)
-    const final = await admin.get<{ tags: string[] }>(`/api/tags/${encodeURIComponent(DT)}/t1`)
-    expect(final.tags).toEqual(['finance'])
+    await tag(admin, 'urgent')
+    await tag(admin, ' finance ')
+    expect(await admin.get(tagPath)).toEqual({ tags: ['finance', 'urgent'] })
+    await admin.delete(`${tagPath}/urgent`)
+    expect(await admin.get(tagPath)).toEqual({ tags: ['finance'] })
     expect(await admin.get(`/api/tags/${encodeURIComponent(DT)}/t2`)).toEqual({ tags: ['urgent'] })
     expect(await admin.get('/api/tags/Tag%20Srv%20Other/t1')).toEqual({ tags: ['urgent'] })
   })
 
   test('a row carries a tag once, however it is spelled, and any spelling takes it off', async ({ admin }) => {
     await setup(admin)
-    const at = `/api/tags/${encodeURIComponent(DT)}/t1`
-    for (const tag of ['Urgent', 'urgent', 'URGENT']) expect(await admin.post('/api/tags', { table: DT, row_id: 't1', tag })).toEqual({ tag: 'Urgent' })
-    expect(await admin.get(at)).toEqual({ tags: ['Urgent'] })
-    await admin.delete(`${at}/urgent`)
-    expect(await admin.get(at)).toEqual({ tags: [] })
-  })
-
-  test('a tag keeps the spelling already in use on the Table, however the next person types it', async ({ admin }) => {
-    await setup(admin)
-    await tagged(admin, { t1: ['Follow up'], t2: [] })
-    expect(await admin.post('/api/tags', { table: DT, row_id: 't2', tag: 'follow-UP' })).toEqual({ tag: 'Follow up' })
-    expect(await admin.get(`/api/tags/${encodeURIComponent(DT)}/t2`)).toEqual({ tags: ['Follow up'] })
-    expect(await inUse(admin)).toEqual({ tags: [{ tag: 'Follow up', count: 2 }] })
+    for (const spelling of ['Urgent', 'urgent', 'URGENT']) expect(await tag(admin, spelling)).toEqual({ tag: 'Urgent' })
+    expect(await admin.get(tagPath)).toEqual({ tags: ['Urgent'] })
+    await admin.delete(`${tagPath}/urgent`)
+    expect(await admin.get(tagPath)).toEqual({ tags: [] })
   })
 })
 
+// Whoever may open the row may see its tags, add one, and take off one that someone else put there; no one else may.
 describe('Who may see and change them', () => {
-  test('a tag one reader adds is seen, and can be removed, by another reader', async ({ admin, createUser }) => {
-    await world(admin)
-    const first = await createUser({ roles: ['Tag Srv Reader'] })
-    const second = await createUser({ roles: ['Tag Srv Reader'] })
-    await expectStatus(await first.fetch('/api/tags', { method: 'POST', body: JSON.stringify({ table: DT, row_id: 't1', tag: 'urgent' }) }), 201)
-    expect((await second.get<{ tags: string[] }>(tagPath)).tags).toEqual(['urgent'])
-    await expectStatus(await second.fetch(`${tagPath}/urgent`, { method: 'DELETE' }), 200)
-    expect((await first.get<{ tags: string[] }>(tagPath)).tags).toEqual([])
-  })
-
-  test('someone the row is only shared with tags it, though they may not read the Table', async ({ admin, createUser }) => {
+  const ROLE = 'Tag Srv Person'
+  const grant = (admin: TestClient, own: boolean) => grantRole(admin, { table: DT, role: ROLE, can_read: true, own_rows_only: own })
+  const PEOPLE: [who: string, may: 'may' | 'may not', arrange: (admin: TestClient, person: string) => Promise<unknown>][] = [
+    ['someone who may only read the Table', 'may', (admin) => grant(admin, false)],
+    ['someone the row is shared with, who may not read the Table', 'may', (admin, person) =>
+      admin.post('/api/save_row', { table: 'Share', row: { share_table: DT, share_name: 't1', person, read: true } })],
+    ['someone who may read only the rows they made', 'may not', (admin) => grant(admin, true)],
+    ['someone with no right to the Table', 'may not', async () => {}],
+  ]
+  test.for(PEOPLE)('%s: %s', async ([, may, arrange], { admin, createUser }) => {
     await setup(admin)
-    const guest = await createUser({ roles: [] })
-    await admin.post('/api/save_row', { table: 'Share', row: { share_table: DT, share_name: 't1', person: guest.user, read: true } })
-    expect(await guest.post('/api/tags', { table: DT, row_id: 't1', tag: 'urgent' })).toEqual({ tag: 'urgent' })
-    expect((await guest.get<{ tags: string[] }>(tagPath)).tags).toEqual(['urgent'])
-  })
-
-  test('someone who cannot read the row can neither see nor change its tags', async ({ admin, createUser }) => {
-    await world(admin)
-    await tagged(admin, { t1: ['urgent'] })
-    const outsider = await createUser({ roles: [] })
-    await expectStatus(await outsider.fetch(tagPath), 403)
-    await expectStatus(await outsider.fetch(`${tagPath}/urgent`, { method: 'DELETE' }), 403)
-    await expectStatus(await outsider.fetch('/api/tags', { method: 'POST', body: JSON.stringify({ table: DT, row_id: 't1', tag: 'x' }) }), 403)
-    expect(await admin.get(tagPath)).toEqual({ tags: ['urgent'] })
+    await admin.post('/api/save_row', { table: 'Role', row: { row_id: ROLE } })
+    const person = await createUser({ roles: [ROLE] })
+    await arrange(admin, person.user!)
+    await tag(admin, 'urgent')
+    if (may === 'may') {
+      expect(await person.get(tagPath)).toEqual({ tags: ['urgent'] })
+      await tag(person, 'mine')
+      await person.delete(`${tagPath}/urgent`)
+      expect(await admin.get(tagPath)).toEqual({ tags: ['mine'] })
+    } else {
+      await expectRefused(person.get(tagPath), 403)
+      await expectRefused(tag(person, 'mine'), 403)
+      await expectRefused(person.delete(`${tagPath}/urgent`), 403)
+      expect(await admin.get(tagPath)).toEqual({ tags: ['urgent'] })
+    }
   })
 })
 
@@ -142,7 +119,7 @@ describe('Whether tags are offered, and which', () => {
 
   test('someone who may not read the Table is refused', async ({ admin, createUser }) => {
     await setup(admin)
-    await expectApiError(inUse(await createUser({ roles: [] })), { status: 403 })
+    await expectRefused(inUse(await createUser({ roles: [] })), 403)
   })
 
   test('a settings Table takes no tags and has none in use', async ({ admin }) => {
@@ -152,34 +129,16 @@ describe('Whether tags are offered, and which', () => {
 })
 
 describe('What is refused', () => {
-  test('rejects tagging a document that does not exist (404)', async ({ admin }) => {
+  test('a tag on a row that does not exist', async ({ admin }) => {
     await setup(admin)
-    const res = await admin.fetch('/api/tags', {
-      method: 'POST',
-      body: JSON.stringify({ table: DT, row_id: 'ghost', tag: 'x' }),
-    })
-    await expectStatus(res, 404)
+    await expectRefused(tag(admin, 'x', 'ghost'), 404)
   })
 
-  test('requires a non-empty tag', async ({ admin }) => {
+  test('a tag that is empty, too long to keep, or that no address could name to take it off', async ({ admin }) => {
     await setup(admin)
-    const res = await admin.fetch('/api/tags', {
-      method: 'POST',
-      body: JSON.stringify({ table: DT, row_id: 't1', tag: '  ' }),
-    })
-    await expectStatus(res, 417)
-  })
-
-  test('a tag too long to keep is refused in words', async ({ admin }) => {
-    await setup(admin)
-    await expectApiError(admin.post('/api/tags', { table: DT, row_id: 't1', tag: 'x'.repeat(141) }),
-      { status: 417, message: expect.stringContaining('A tag can be at most 140 characters long') })
-    await admin.post('/api/tags', { table: DT, row_id: 't1', tag: 'x'.repeat(140) })
-  })
-
-  test('a tag that no address can name could never be taken off, so it is refused', async ({ admin }) => {
-    await setup(admin)
-    for (const tag of ['.', '..'])
-      await expectApiError(admin.post('/api/tags', { table: DT, row_id: 't1', tag }), { status: 417, message: expect.stringContaining('A tag cannot be') })
+    await expectRefused(tag(admin, '  '), 417)
+    await expectRefused(tag(admin, 'x'.repeat(141)), 417, 'A tag can be at most 140 characters long')
+    await tag(admin, 'x'.repeat(140))
+    for (const dots of ['.', '..']) await expectRefused(tag(admin, dots), 417, 'A tag cannot be')
   })
 })
