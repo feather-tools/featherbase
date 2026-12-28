@@ -26,6 +26,10 @@ A small fix may need only steps 1, 4 and 5. At the end, [leave the skill better]
 - **Offer options.** They may never have met the question before. Give two or three real ones, each with an example and what
   it costs, say that "something else" is fine too, then ask which and why. Don't mark a favourite before they pick.
 - **"Yes" or "fine" is not an answer yet.** Ask what they would tell a user about it, or show a case where it goes wrong.
+- **Give your advice after they have chosen,** or they only agree with it. Five lines: your pick and why, from what people need
+  today; what it gives up; what it costs to change later, for us and for everyone who builds on it; what would change your
+  mind; who decides. A platform feature is used by every app, so ask what each of them will want to do with it, and Siraj
+  confirms the choice.
 - When they choose something you would not, say so once, with the reason. Then it is their choice.
 - **When they are unsure, move on.** Record "I chose this, Siraj please check", with the reason for the doubt.
 - Look things up yourself. Never ask them what the code or the issue can tell you. If part of it is already built, or is a
