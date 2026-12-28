@@ -44,3 +44,6 @@ export interface SharingEntry {
   may: ShareMay
   ends_on: string | null
 }
+
+/** What a record's history says besides changes to its own values. */
+export type BesideEntry = { sharing: SharingEntry }

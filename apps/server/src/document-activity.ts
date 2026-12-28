@@ -11,6 +11,7 @@ import { openablePeople } from './people-directory'
 import { personLabels } from './person-labels'
 import { COMMENT_COLUMNS, followOf, peopleIn, shapeComments } from './conversation'
 import { countingShares } from './permissions'
+import { isBeside } from './record-history'
 import { readsRow } from './runtime-mail'
 import type { ActingMark } from './view-as-context'
 import type { SharingEntry } from 'shared'
@@ -82,7 +83,7 @@ export async function retainedActivityCounts(tx: typeof sql, table: string, rowI
   const [counts] = await tx`
     select (select count(*)::int from comment where ref_table = ${table} and ref_name = ${rowId}) as comments,
            (select count(*)::int from version where ref_table = ${table} and ref_name = ${rowId}
-              and data->>'created' is distinct from 'true' and data->'sharing' is null) as versions,
+              and data->>'created' is distinct from 'true' and not ${isBeside()}) as versions,
            (select count(*)::int from file where ref_table = ${table} and ref_name = ${rowId}) as files,
            (select count(*)::int from share_in_force where share_table = ${table} and share_name = ${rowId}) as shares`
   return { comments: Number(counts.comments), versions: Number(counts.versions),

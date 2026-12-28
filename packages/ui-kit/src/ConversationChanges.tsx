@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import type { SharingEntry } from 'shared'
 import { fmtDate, fmtInstant } from './format'
 import type { ConversationChange, ConversationPeople } from './Conversation'
@@ -97,12 +98,19 @@ function SharingWords({ sharing, people }: { sharing: SharingEntry & { person_na
   return sharing.action === 'shared' ? <>shared this with {person}, {what}</> : <>changed the share with {person}: {what}</>
 }
 
+/** What was done beside the record's own values, after the name of who did it; null for any other change. The Admin's
+ *  ActivityTimeline says it in these words too. */
+export function besideWords(data: RecordVersion['data'], people: ConversationPeople): ReactNode {
+  return data?.sharing ? <SharingWords sharing={data.sharing} people={people} /> : null
+}
+
 /** What was done, where the rows don't say it all, and what goes under it. */
 function changeWords(version: RecordVersion, format: ChangeFormat, people: ConversationPeople): Pick<ConversationChange, 'did' | 'details'> {
-  const { changed = [], created, import_run, resolution, retirement, sharing, undo, agent } = version.data ?? {}
+  const { changed = [], created, import_run, resolution, retirement, undo, agent } = version.data ?? {}
+  const beside = besideWords(version.data, people)
   const did = undo ? 'undid what was changed while acting'
     : retirement ? `${retirement.action} this`
-    : sharing ? <SharingWords sharing={sharing} people={people} />
+    : beside ? beside
     : resolution ? (resolution.decision === 'keep' ? 'kept their correction' : 'adopted the import value')
     : import_run ? 'imported this' : created ? 'created this'
     : agent || !changed.length ? 'edited' : undefined
