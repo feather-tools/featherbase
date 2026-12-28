@@ -27,6 +27,15 @@
 //   const task = usePlatformRead(`/api/table/${table}/${row}`, { live: { table, row } })
 //
 // The server tells a page only about rows its person may read, decided at each change.
+//
+// What the person may do is asked, not passed in. A part about one record reads `rowCapabilitiesPath(table, row)`
+// (Tags.tsx) and offers a change only once the answer says yes; its controls sit in <Writes> (LookOnly.tsx), so View as
+// explains instead of acting; and a refused change shows the platform's words. A part takes a `readOnly` prop only for
+// a setting of the Table (tags not offered), never of the person. Tags.tsx is the smallest whole example (#1656).
+//
+// What is the person's own and not a record's (their unread notices, say) has no `live`: read it with a topic, listen on
+// `user:<their id>`, the one such channel the server gives them, with `usePlatform().listen`, and name the topic as
+// changed when an event comes.
 import { createContext, createElement, useContext, useEffect, useMemo, useRef, useSyncExternalStore, type ReactNode } from 'react'
 import { CUT_OFF_ANSWER, PLATFORM_CHOICES } from 'shared'
 import { RealtimeClient, type RealtimeEvent } from './realtime'
