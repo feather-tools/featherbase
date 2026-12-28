@@ -1837,6 +1837,8 @@ async function deleteDocImpl(
     }
     if (!revoking) {
       await tx`delete from version where ref_table = ${table} and ref_name = ${name} and (data->>'created' = 'true' or data->'sharing' is not null)`
+      // Its tags go with their history: a later row of this id is another record.
+      await tx`delete from tag_link where ref_table = ${table} and ref_name = ${name}`
       // #1661: what is left is shares that have ended. A later row of this id must not find them.
       await tx`delete from share where share_table = ${table} and share_name = ${name}`
     }
@@ -1902,9 +1904,8 @@ async function deleteDocImpl(
         where parent = ${name} and parenttype = ${table}`
     }
     await tx`delete from ${tx(await tableRelation(table))} where ${tx(meta.row_key)} = ${name}`
-    // #1650, #1656: its stars and tags go with it, so a later row of the same id starts without them.
+    // #1650: its stars go with it, so a later row of the same id starts without one.
     await tx`delete from starred_record where ref_table = ${table} and ref_name = ${name}`
-    await tx`delete from tag_link where ref_table = ${table} and ref_name = ${name}`
   }))
   // Post-commit: caches keyed on this row (e.g. a Data Source's pool and
   // the meta of Tables bound to it) may only be dropped once the delete is
