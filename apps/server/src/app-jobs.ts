@@ -493,7 +493,8 @@ export async function notifyPerson(app: string, actor: string, person: string, n
   } as unknown as Record<string, never>)}`
   publishUserEvent(id, 'notification', { subject: note.subject.slice(0, 140) })
   if (note.email) await sendToPerson(app, id, note)
-  await logActivity(actor, `notified ${id}: ${note.subject}`.slice(0, 140))
+  // #1669: whom, never what: only they read the notice.
+  await logActivity(actor, `notified ${id}`)
   return true
 }
 
