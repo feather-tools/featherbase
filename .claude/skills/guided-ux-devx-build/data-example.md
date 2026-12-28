@@ -58,7 +58,46 @@ Two columns do the pointing: `ref_table` says **which table**, and `ref_name` sa
 **Way C is what Featherbase has.** The real table is `tag_link`. It also has `created_at`, and `tag_key`, the plain spelling
 that makes "E-mail" and "email" one tag.
 
-## 3. Now something ordinary happens
+## 3. "Call it 'very urgent' from today"
 
-*"Call it 'very urgent' from today."* Look at Way C: the word is written on each row, so every "urgent" row has to change. To
-change it once, the word would need **a table of its own**, with `tag_link` pointing to it.
+**In Way C, the word is written on every row:**
+
+| ref_table | ref_name | tag |
+|---|---|---|
+| visits.visit | VIS-1 | urgent → **very urgent** |
+| visits.visit | VIS-2 | urgent → **very urgent** |
+| *tickets.ticket* | *TICK-12* | urgent → **very urgent**? |
+
+It can be done: the server can change all the rows in one go. But should the ticket change too? Nothing in the table tells us
+whether Tickets means the same "urgent".
+
+**Way D: give tags a table of their own**
+
+The `tag` table, one row for each tag:
+
+| row_id | tag | when to use it |
+|---|---|---|
+| T1 | urgent → **very urgent** | Must be done today |
+| T2 | customer visit | The customer will be there |
+
+`tag_link` now points to it, instead of holding the word:
+
+| ref_table | ref_name | tag_id | created_by |
+|---|---|---|---|
+| visits.visit | VIS-1 | T1 | Meena |
+| visits.visit | VIS-1 | T2 | Meena |
+| visits.visit | VIS-2 | T1 | Meena |
+
+One cell changes, and every visit follows.
+
+- **Easy:** rename once. Tags can also have facts of their own, such as a note or a colour you choose. Way C has nowhere to
+  put those.
+- **Prevents:** tags tidying themselves up. A tag nobody uses stays until someone removes it.
+- **It also raises new questions:** who may rename a tag for everyone? And a tag like "closing the shop" now sits in a list,
+  so we must take care not to show it to the wrong person.
+
+**Can we move from C to D later? Yes.** Make one row for each different word, then replace the word with its number. Nothing is
+lost. So choosing C today isn't a trap: it's the simpler start.
+
+The question that parts C from D, for any feature: **is this just a word, or a thing we want to say something about?** Once you
+want to say something about it, it needs its own table.
