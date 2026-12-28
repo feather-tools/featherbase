@@ -23,7 +23,7 @@ import { rowPeople } from './row-people'
 import { actorNames } from './actor-names'
 import { ROW_KEY, fileColumns, getMeta, resolveTableName } from './meta'
 import { tableStorageIdentity } from './table-engine'
-import { deleteDoc, getDoc, revokeGrant, rowCapabilities, saveDoc, writableCells } from './document'
+import { assertOffersTags, deleteDoc, getDoc, revokeGrant, rowCapabilities, saveDoc, writableCells } from './document'
 import { columnsReadOnRecords, rowForCaller } from './row-readers'
 import { countDocs, getList, groupCount } from './query'
 import { hasMandatoryRowAccess, mandatoryReferencesWhere } from './mandatory-access'
@@ -1902,8 +1902,10 @@ app.post('/api/tags', async (c) => {
   // An address ending in /. or /.. is another one, so such a tag could never be taken off.
   if (/^\.{1,2}$/.test(tag.trim())) throw new AppError('ValidationError', 'A tag cannot be "." or ".."')
   // #1021: tagged through its base row, never through a view.
-  assertNotView(await getMeta(table), 'tagged')
+  const meta = await getMeta(table)
+  assertNotView(meta, 'tagged')
   await getDoc(table, name, who(c))
+  assertOffersTags(meta)
   // One tag, however it is spelled: the spelling in use is kept, and a row carries it once.
   const key = tagKey(tag)
   await sql`
@@ -1916,8 +1918,10 @@ app.post('/api/tags', async (c) => {
 })
 
 app.delete('/api/tags/:table/:name/:tag', async (c) => {
-  assertNotView(await getMeta(c.req.param('table')), 'tagged')
+  const meta = await getMeta(c.req.param('table'))
+  assertNotView(meta, 'tagged')
   await getDoc(c.req.param('table'), c.req.param('name'), who(c))
+  assertOffersTags(meta)
   await sql`
     delete from tag_link where ref_table = ${c.req.param('table')}
       and ref_name = ${c.req.param('name')} and tag_key = ${tagKey(c.req.param('tag'))}`

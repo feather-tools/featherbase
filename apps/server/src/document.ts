@@ -2225,6 +2225,14 @@ export function getDoc(...args: Parameters<typeof getDocImpl>) {
 // UI advice only: do not run mutation hooks, locks or validation speculatively.
 // Read first through the normal path, including parent access, tiers and Data
 // Scopes. Never turn an unreadable/missing row into a capabilities response.
+/** #1656: whether a Table offers tags: on until an administrator switches them off, never on a settings Table. The one
+ *  rule for what a row says may be tagged and for what the tag routes take on or off, so the two never disagree. */
+export const offersTags = (meta: Pick<TableMeta, 'enable_tags' | 'kind'>): boolean => meta.enable_tags && meta.kind !== 'settings'
+
+export function assertOffersTags(meta: Pick<TableMeta, 'enable_tags' | 'kind' | 'name' | 'label'>): void {
+  if (!offersTags(meta)) throw new AppError('PermissionError', `Tags are switched off for ${meta.label || meta.name}`)
+}
+
 /** #1469: what a row never offers while a tester acts as someone: these go by routes closed to acting. */
 const CLOSED_TO_ACTING = new Set(['rename', 'purge', 'assign', 'upload', 'tag'])
 export function rowCapabilities(table: string, name: string, user: string): Promise<RowCapabilities> {
@@ -2369,7 +2377,7 @@ function rowCapabilitiesFor(table: string, name: string, user: string): Promise<
       cancel: Boolean(meta.is_submittable) && row.submission_status === 'submitted' && await rowGrant('cancel'),
       amend: Boolean(meta.is_submittable) && row.submission_status === 'cancelled' && await rowGrant('amend'),
       assign: await createIn('ToDo'),
-      tag: meta.enable_tags && meta.kind !== 'settings', // where the Table offers them, tags, unlike ToDo/Comment/File creation, need only row read
+      tag: offersTags(meta), // where the Table offers them, tags, unlike ToDo/Comment/File creation, need only row read
       comment: await createIn('Comment'),
       upload: write || await createIn('File'), // as /api/upload_file decides: changing the row includes attaching to it
     }
