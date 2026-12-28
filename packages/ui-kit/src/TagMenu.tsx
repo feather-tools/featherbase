@@ -29,8 +29,25 @@ export function useTagCounted(table: string): (tag: string, by: 1 | -1) => void 
 
 type Option = { tag: string; count?: number; fresh?: boolean }
 
-export function TagMenu({ table, mine, anchor, opener, error, change, onClose }: { table: string; mine: string[]; anchor: Anchor; opener: HTMLElement | null; error: string | null; change: (tag: string, by: 1 | -1) => Promise<boolean>; onClose: () => void }) {
-  const read = usePlatformRead<InUse>(inUsePath(table), { keep: KEPT_FOR })
+interface TagListProps {
+  /** The tags ticked. */
+  mine: string[]
+  anchor: Anchor
+  opener: HTMLElement | null
+  error?: string | null
+  /** Ticks a tag (1) or unticks it (-1); false when it was refused. */
+  change: (tag: string, by: 1 | -1) => Promise<boolean>
+  onClose: () => void
+}
+
+/** What "+ Tag" opens: the tags in use on the Table, and the word typed as a new one. */
+export function TagMenu({ table, ...rest }: TagListProps & { table: string }) {
+  return <TagList {...rest} read={usePlatformRead<InUse>(inUsePath(table), { keep: KEPT_FOR })} adds />
+}
+
+/** Tags to tick, found by typing. `adds`: a word that is none of them is offered as a new tag. */
+function TagList({ read, adds = false, mine, anchor, opener, error, change, onClose }: TagListProps & { read: { data?: InUse; error?: Error }; adds?: boolean }) {
+  const find = adds ? 'Find or add a tag' : 'Find a tag'
   const [draft, setDraft] = useState('')
   // The option an arrow key chose; none: the one that is the word typed.
   const [arrowed, setArrowed] = useState<number | null>(null)
@@ -47,7 +64,7 @@ export function TagMenu({ table, mine, anchor, opener, error, change, onClose }:
   const same = word ? used.find((o) => tagKey(o.tag) === tagKey(word)) : undefined
   const found = word ? used.filter((o) => o !== same && o.tag.toLowerCase().includes(word.toLowerCase())) : used
   const options: Option[] = (same ? [same, ...found] : found).slice(0, DRAWN)
-  if (word && known && !same) options.push({ tag: word, fresh: true })
+  if (adds && word && known && !same) options.push({ tag: word, fresh: true })
   const at = arrowed ?? (word ? options.findIndex((o) => o === same || o.fresh) : -1)
 
   const clear = () => { setDraft(''); setArrowed(null) }
@@ -62,12 +79,13 @@ export function TagMenu({ table, mine, anchor, opener, error, change, onClose }:
   function enter() {
     const chosen = arrowed === null ? undefined : options[arrowed]
     if (chosen && !word) toggle(chosen)
-    else if (word) add(chosen?.tag ?? word)
+    // Where none may be added, a word that is no tag in use does nothing.
+    else if (word && (adds || chosen || same)) add(chosen?.tag ?? (adds ? word : same!.tag))
   }
 
   return (
     <PickMenu anchor={anchor} label="Tags" width={280} opener={opener} onClose={onClose}>
-      <SearchInput ref={input} value={draft} placeholder="Find or add a tag" aria-label="Find or add a tag" data-testid="tag-input" autoComplete="off"
+      <SearchInput ref={input} value={draft} placeholder={find} aria-label={find} data-testid="tag-input" autoComplete="off"
         role="combobox" aria-expanded aria-controls={id} aria-activedescendant={options[at] ? `${id}-${at}` : undefined}
         onChange={(e) => { setDraft(e.target.value); setArrowed(null) }}
         onKeyDown={(e) => {
@@ -94,7 +112,7 @@ export function TagMenu({ table, mine, anchor, opener, error, change, onClose }:
           </div>
         ))}
       </div>
-      {!options.length && <p className="m-0 px-2 py-1.5 text-sm text-ink-subtle">{known ? 'Type a tag to add it.' : 'Loading…'}</p>}
+      {!options.length && <p className="m-0 px-2 py-1.5 text-sm text-ink-subtle">{!known ? 'Loading…' : adds ? 'Type a tag to add it.' : word ? 'No tag matches.' : 'No tags here yet.'}</p>}
     </PickMenu>
   )
 }
