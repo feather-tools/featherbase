@@ -1,7 +1,7 @@
 // A row's tags, the UI kit's component on its own (#380, #1653). Removing asks first: the remove control is a small
 // glyph inside the chip, so a slip of the thumb must not silently delete a tag. What may be changed is the server's
 // to say, and a refusal is shown.
-import { act, cleanup, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, expect, test, vi } from 'vitest'
 import { chipsOn, openTags, showsTags } from './tag-line'
@@ -188,21 +188,49 @@ test('Enter before the list has come waits for it, so a tag in use is not added 
   await showsTags(panel(), 'Email')
 })
 
-test('a tag typed and entered while the last one is being saved is added after it, once', async () => {
+test('tags typed one after another are each added, however slow the answers', async () => {
+  let list!: () => void
   const held: (() => void)[] = []
-  const { panel } = await tagging({ saving: () => new Promise<void>((done) => { held.push(done) }) })
-  await openTags(panel())
-  await screen.findByRole('option', { name: /Email/ })
-  // The second Enter on the same word adds nothing more.
-  await userEvent.type(screen.getByTestId('tag-input'), 'urgent{Enter}{Enter}')
-  await userEvent.clear(screen.getByTestId('tag-input'))
-  await userEvent.type(screen.getByTestId('tag-input'), 'late{Enter}')
-  expect(held).toHaveLength(1)
-  held[0]!()
-  await waitFor(() => expect(held).toHaveLength(2))
-  held[1]!()
-  await showsTags(panel(), 'urgent', 'late')
+  const { panel } = await tagging({ until: new Promise<void>((done) => { list = done }), saving: () => new Promise<void>((done) => { held.push(done) }) })
+  // The first two before the list has come; the second Enter on nothing adds nothing.
+  await userEvent.type(await openTags(panel()), 'uno{Enter}e-mail{Enter}{Enter}')
+  list()
+  await screen.findByRole('option', { name: /Hosting/ })
+  await userEvent.type(screen.getByTestId('tag-input'), 'tres{Enter}')
   expect(screen.getByTestId('tag-input')).toHaveValue('')
+  for (const n of [1, 2, 3]) {
+    await waitFor(() => expect(held).toHaveLength(n))
+    held[n - 1]!()
+  }
+  await showsTags(panel(), 'uno', 'Email', 'tres')
+})
+
+test('a tag entered just before the list is closed is still added', async () => {
+  const { panel } = await tagging({ until: new Promise<void>(() => {}) })
+  await userEvent.type(await openTags(panel()), 'urgent{Enter}{Escape}')
+  await showsTags(panel(), 'urgent')
+})
+
+test('Enter takes the word typed: a tag in use that begins with it, never another that only contains it', async () => {
+  const { panel } = await tagging({ tags: ['Follow up'], used: [['north gate', 4], ['Hosting', 2], ['Follow up', 1]] })
+  await openTags(panel())
+  await screen.findByRole('option', { name: /Hosting/ })
+  await userEvent.type(screen.getByTestId('tag-input'), 'gate{Enter}')
+  await showsTags(panel(), 'Follow up', 'gate')
+  await userEvent.type(screen.getByTestId('tag-input'), 'Host{Enter}')
+  await showsTags(panel(), 'Follow up', 'gate', 'Hosting')
+  await userEvent.type(screen.getByTestId('tag-input'), 'Follow{Enter}')
+  await showsTags(panel(), 'Follow up', 'gate', 'Hosting', 'Follow')
+})
+
+test('a refused tag says why inside the open list, and is back in the box to correct', async () => {
+  const { panel } = await tagging({ saving: () => Promise.reject(new PlatformRefusal('Too long', 417)) })
+  await userEvent.type(await openTags(panel()), 'abc{Enter}')
+  expect(await within(screen.getByRole('dialog')).findByTestId('tag-error')).toHaveTextContent('Too long')
+  expect(screen.getByTestId('tag-input')).toHaveValue('abc')
+  expect(screen.getAllByTestId('tag-error')).toHaveLength(1)
+  await userEvent.keyboard('{Escape}')
+  expect(screen.getByTestId('tag-error')).toHaveTextContent('Too long')
 })
 
 test('entering a tag the record already has leaves it on', async () => {

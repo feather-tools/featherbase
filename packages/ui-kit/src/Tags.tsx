@@ -1,6 +1,6 @@
 // UI-017: free-form tags on a row, the same in the Admin and on any app's page (#1653). It reads and writes
 // through the page's PlatformCalls (platform.ts): the Admin's api there, the kit's page client on an app's page.
-import { useCallback, useRef, useState } from 'react'
+import { useCallback, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { touchTargetClasses } from './Button'
 import { chipClasses, chipHue } from './Chip'
 import { cx } from './cx'
@@ -20,7 +20,10 @@ export const tagsPath = (table: string, row: string) => `/api/tags/${encodeURICo
 export const rowCapabilitiesPath = (table: string, row: string) => `/api/table/${encodeURIComponent(table)}/${encodeURIComponent(row)}:capabilities`
 
 /** A tag, in its own colour everywhere. */
-export const tagChipClasses = (tag: string) => cx(chipClasses({ hue: chipHue(tag), compact: true }), 'max-w-full !whitespace-normal wrap-anywhere')
+export const tagChipClasses = (tag: string) => cx(chipClasses({ hue: chipHue(tag), compact: true }), 'max-w-full !rounded-xl !whitespace-normal wrap-anywhere')
+
+/** Why a change to the tags was refused. */
+export const TagError = ({ children }: { children: ReactNode }) => <p role="alert" className="mt-1 text-xs text-negative" data-testid="tag-error">{children}</p>
 
 /** One row's tags on a line of their own, a detail under its status: "+ Tag" opens the tags in use to pick from or add
  *  to, and × takes one off. A change is offered only when the server says this person may tag the row, which it does
@@ -44,9 +47,26 @@ export function Tags({ table, row, onChange, className }: { table: string; row: 
   const [error, setError] = useState<string | null>(null)
   const close = useCallback(() => setMenu(null), [])
 
-  /** Makes one change and draws it; false when it was refused, which the line then says. */
-  async function change(tag: string, by: 1 | -1): Promise<boolean> {
+  // The list goes along when a tag more moves "+ Tag" to another line.
+  useLayoutEffect(() => setMenu((open) => {
+    const now = open && pill.current ? anchorOf(pill.current) : open
+    return now?.top === open?.top ? open : now
+  }), [shown?.length])
+
+  /** Changes are made one after another, in the order asked, also once the list is closed. */
+  const last = useRef<Promise<unknown>>(Promise.resolve())
+  const latest = useRef(shown)
+  latest.current = shown
+  function change(tag: string, by: 1 | -1): Promise<boolean> {
     setError(null)
+    const made = last.current.then(() => save(tag, by))
+    last.current = made
+    return made
+  }
+  /** Makes one change and draws it; false when it was refused, which the line then says. */
+  async function save(tag: string, by: 1 | -1): Promise<boolean> {
+    // Asked twice, or done elsewhere meanwhile.
+    if (latest.current?.includes(tag) === (by === 1)) return true
     try {
       if (by === 1) await calls.post('/api/tags', { table, row_id: row, tag })
       else await calls.delete(`${path}/${encodeURIComponent(tag)}`)
@@ -80,11 +100,11 @@ export function Tags({ table, row, onChange, className }: { table: string; row: 
           ))}
           {offered && <button ref={pill} type="button" aria-haspopup="dialog" aria-expanded={!!menu} data-testid="tag-add"
             className={cx(chipClasses({ hue: 'grey', compact: true }), 'cursor-pointer hover:bg-fill-hover focus-visible:outline-2 focus-visible:outline-focus')}
-            onClick={(e) => setMenu(menu ? null : anchorOf(e.currentTarget))}><Plus size={12} aria-hidden />Tag</button>}
+            onClick={(e) => { setMenu(menu ? null : anchorOf(e.currentTarget)); setError(null) }}><Plus size={12} aria-hidden />Tag</button>}
         </div>
-        {menu && offered && <TagMenu table={table} mine={shown ?? []} anchor={menu} opener={pill.current} change={change} onClose={close} />}
+        {menu && offered && <TagMenu table={table} mine={shown ?? []} anchor={menu} opener={pill.current} error={error} change={change} onClose={close} />}
       </Writes>
-      {error && <p role="alert" className="mt-1 text-xs text-negative" data-testid="tag-error">{error}</p>}
+      {error && !menu && <TagError>{error}</TagError>}
     </div>
   )
 }

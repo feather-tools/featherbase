@@ -712,8 +712,6 @@ export function FormView({
           )}
           </div>
           {!isNew && <RecordChips meta={meta.data} values={baseline} />}
-          {/* #1656: its tags, a detail on a line of their own. */}
-          {!isNew && <Tags table={table} row={name} className="mt-2" />}
           {/* #1267 step 3: who the person is, their jobs and stores, and their email. */}
           {personPage && <PersonStanding person={name} email={typeof values.email === 'string' ? values.email : null} />}
           {/* #1340: the line the app describing this record gives under its title ("Business role · 25 people · from HR title"). */}
@@ -924,6 +922,8 @@ export function FormView({
           )}
         </div>
       </div>
+      {/* #1656: its tags, a detail on a line of their own: as many as there are, they move nothing beside the heading. */}
+      {!isNew && <Tags table={table} row={name} className="-mt-2 mb-4" />}
       {/* #1661: who shared this record with the viewer, when that is how they open it. */}
       {!isNew && <SharedWithYou table={table} row={name} className="mb-4" />}
       {/* #1273 (verifier): a Person's page shows its link chips under its header too, to jump from (D3). */}

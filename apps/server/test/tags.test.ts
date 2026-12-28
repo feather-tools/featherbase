@@ -113,6 +113,12 @@ describe('The tags in use on a Table (#1656)', () => {
 })
 
 describe('Tag a row freely', () => {
+  test('a tag that no address can name could never be taken off, so it is refused', async ({ admin }) => {
+    await setup(admin)
+    for (const tag of ['.', '..'])
+      await expectApiError(admin.post('/api/tags', { table: DT, row_id: 't1', tag }), { status: 417, message: expect.stringContaining('only dots') })
+  })
+
   async function world(admin: TestClient) {
     await setup(admin)
     await admin.post('/api/save_row', { table: 'Role', row: { row_id: 'Tag Srv Reader' } })
