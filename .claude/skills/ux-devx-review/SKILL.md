@@ -58,43 +58,32 @@ Starts when the UX is settled and the PR is ready.
 
 ### First understand it: the tests, outside in
 
-Four kinds, from the person inwards, by the names in `docs/TESTING.md`:
+`docs/TESTING.md` has the four kinds. From the person inwards:
 
-1. **User journey:** a person using the real page, with the real server and database behind it. It lives in
-   `apps/web/test/scenarios/` and needs no browser. An **E2E** test (Playwright, a real browser) is only for what a browser
-   alone can show, such as layout.
-2. **Web component test:** one part of the screen: typing, keyboard, slow answers, what a refusal looks like.
-3. **Server integration test:** the rules, whoever asks: who may, what is stored, what is refused.
-4. **Unit test:** one small rule with many odd inputs. Most features need none.
+1. **User journey:** a tour, in a real browser. One person's ordinary day with this feature.
+2. **Screen test:** what the screen decides: typing, the keyboard, what a refusal looks like.
+3. **API test:** what the server decides: who may, what is stored, what is refused.
+4. **Unit test:** a calculation with many odd inputs.
 
 Read the journey in full, and only the names of the others; open one when its name surprises you. **What else would you
 expect it to promise?**
 
-What makes the tests themselves good, as far as we know now:
-
-- **The journey is create, read, update and delete, told as one person's ordinary day.** No special permissions, no errors,
-  none of our own words. For tags: *Meena opens a visit and adds "customer visit" and "urgent". On the second visit both are
-  offered, and she picks one. On the third she adds a new one. She goes back to the first, where both still are, and removes
-  one.* Using several records and coming back is where the surprises are.
-- **A missing letter is a question, not a fault.** Tags have no update: a misspelt one is removed and added again. Is that
-  all right?
+- **The journey is create, read, update and delete, told as one person's ordinary day.** No errors, none of our own words. For tags:
+  *Meena opens a visit and adds "customer visit" and "urgent". On the second visit both are offered, and she picks one. On
+  the third she adds a new one. She goes back to the first, where both still are, and removes one.* Using several records and
+  coming back is where the surprises are.
+- **A missing letter is a question, not a fault.** Tags have no update: a misspelt one is removed and added again. Is that all right?
 - **One journey is often enough.** Two questions for a second: would it break someone's trust (something private seen, work
-  lost), and does it take the whole system to show it? Even with two yeses, look first for a smaller test that can prove it.
-  That a private record's tag is never offered is proved on the server.
-- **The rest is MECE: no promise tested twice, none left out.** Each has one home, the smallest kind of test that can prove
-  it. Within a file, group by one question only. For the tags part that is what the person is doing (seeing, adding,
-  picking, removing); "when something goes wrong" would overlap with all four.
-- **Seen to fail, for its own reason.** Before the feature exists every test fails, which proves little. Take away one rule
-  at a time and see which test notices. For tags, taking away fifteen server rules showed five that no server test noticed. One was that
-  you need to be able to read a record to remove its tag: the test was named "can neither see nor change its tags", and
-  never tried to remove one. **So a good name is not proof either.**
+  lost, *"the payment failed: was I charged?"*), and does it take the whole system to show it?
+- **Each promise has one home:** ask *who decides this?* None tested twice, none left out.
+- **A good name is not proof.** Pick one rule, take it away, and see whether a test notices.
 
 ### Then decide: hardest to change first
 
 1. **Data.** What do we store? What would be painful to change once it is full?
 2. **Business rules.** Who may do what, and what must always be true? Does the server hold to it, or only the screen?
-3. **Patterns.** How is the code designed and organised? Does it follow a way we already have, or start a new one that
-   others will copy?
+3. **Patterns.** Does it follow a way we already have, or start a new one that others will copy? Does it belong to the platform
+   or to the app, and could it be lifted out later?
 4. **Complexity.** Which part is hardest to explain? What could we drop, or move, so that it goes away?
 5. **Failure.** What if it is slow, done twice, or done by two people at once?
 
@@ -120,14 +109,8 @@ A sign of both going wrong: **complicated code on the screen often means a rule 
 
 ## Leave it better than you found it
 
-It holds what helped so far, mostly while building tags. **Everyone who uses it, agent or person, building or reviewing, has
-a say:**
-
-- **As you go,** note what helped, what felt like paperwork, and what you had to guess.
-- **At the end, offer one improvement.** Best is something to cut or shorten, then something wrong or unclear to fix, then an
-  example from this feature that beats the one here. If nothing got in the way, say that.
-- **Wrong or unclear:** show the person the new wording, and put it in this PR once they agree.
-- **A matter of taste, or seen only once:** a comment on [the lessons
-  issue](https://github.com/feather-tools/featherbase/issues/1873). Siraj reads those together, and what repeats comes back
-  here.
-- **Keep it short.** When a line goes in, look for one to take out.
+**Everyone who uses this, agent or person, has a say in it.** At the end, offer one improvement: best is something to cut, then
+something wrong or unclear, then an example that beats the one here. If it was wrong or unclear, show the person the new wording
+and put it in this PR once they agree. If it is taste, or seen only once, put it on [the lessons
+issue](https://github.com/feather-tools/featherbase/issues/1873); what repeats comes back here. When a line goes in, look for
+one to take out.
