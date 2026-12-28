@@ -117,7 +117,7 @@ export function Tags({ table, row, onChange, className }: { table: string; row: 
           </div>
           {offered && <div role="status" className="flex flex-wrap items-center gap-x-3 text-sm text-ink-muted empty:hidden" data-testid="tags-removed">
             {toUndo.map(({ tag }) => <span key={tagKey(tag)} className="wrap-anywhere">Removed “{tag}”<button type="button" aria-label={`Undo removing ${tag}`}
-              className={smallButtonClasses('!min-h-6 px-2', 'quiet')} onClick={() => { pill.current?.focus(); void change(tag, 1) }}>Undo</button></span>)}
+              className={smallButtonClasses('-my-0.5 !min-h-6 px-2', 'quiet')} onClick={() => { pill.current?.focus(); void change(tag, 1) }}>Undo</button></span>)}
           </div>}
         </div>
         {menu && offered && <TagMenu table={table} mine={shown ?? []} anchor={menu} opener={pill.current} error={error} change={change} onClose={close} />}

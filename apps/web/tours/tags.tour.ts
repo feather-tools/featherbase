@@ -77,7 +77,8 @@ tour('Meena tags her visits as she goes through them', async ({ story, request }
       s.show(await s.as(ARUN))
       await s.session.visit(GATE).assertText('Check the gate').assertText('Meena Iyer removed the tag urgent')
     })
-    await s.step('And in the Admin', async () => {
+    await s.step('And so does the Admin, for Meena, who may work there', async () => {
+      s.show(s.lead)
       await s.session.visit(GATE_IN_THE_ADMIN).click('Activity').assertText('Meena Iyer removed the tag urgent')
     })
   })
