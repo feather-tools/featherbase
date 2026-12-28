@@ -26,7 +26,6 @@ import {
   useFormArrangement,
 } from './FormArrangement'
 import { Assignments } from './Assignments'
-import { Tags } from './Tags'
 import { Comments } from './Comments'
 import { PersonSignInMethods, managedBySignIn } from './PersonSignInMethods'
 import { SaveState } from './SaveState'
@@ -54,7 +53,7 @@ import { ChangeRecord } from './ChangeRecord'
 import { refreshWaitingAfterSave } from '../pages/WaitingForAccess'
 import { INSTANCE_HEALTH_QUERY_KEY } from '../pages/InstanceHealth'
 import { ArchivedBanner } from './ArchiveTable'
-import { ContentTabs, RecordPagesProvider, ShareButton, SharedWithYou, commentAnchor, useRecordChanged, buttonClasses, menuItemClasses, MENU_GROUP_CLASSES, cardClasses, inputClasses, pillClasses, touchLinkClasses, raisedClasses } from '@featherbase/ui-kit'
+import { ContentTabs, RecordPagesProvider, ShareButton, SharedWithYou, Tags, commentAnchor, useRecordChanged, buttonClasses, menuItemClasses, MENU_GROUP_CLASSES, cardClasses, inputClasses, pillClasses, touchLinkClasses, raisedClasses } from '@featherbase/ui-kit'
 import { ChangedElsewhere, LeaveWarning, useChangedElsewhere } from '@featherbase/ui-kit'
 import { RecordChips } from './RecordChips'
 import type { Row } from './form-row'
@@ -1182,7 +1181,7 @@ export function FormView({
             <p className="text-sm text-ink-muted">People, tags and files for this record. Disabled features show existing content read-only.</p>
             <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-3">
               <Assignments table={table} name={name} readOnly={!m.enable_assignments || !access.data?.assign} />
-              <Tags table={table} name={name} readOnly={!m.enable_tags || !access.data?.tag} />
+              <Tags table={table} row={name} />
               <Attachments table={m.view_of ?? table} name={name} readOnly={!m.enable_files} />
             </div>
           </section>

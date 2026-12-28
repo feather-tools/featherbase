@@ -29,13 +29,14 @@
 // The server tells a page only about rows its person may read, decided at each change.
 //
 // What the person may do is asked, not passed in. A part about one record reads `rowCapabilitiesPath(table, row)`
-// (Tags.tsx) and offers a change only once the answer says yes; its controls sit in <Writes> (LookOnly.tsx), so View as
-// explains instead of acting; and a refused change shows the platform's words. A part takes a `readOnly` prop only for
-// a setting of the Table (tags not offered), never of the person. Tags.tsx is the smallest whole example (#1656).
+// (Tags.tsx) and offers a change only once the answer says yes; while viewing as someone every answer is no. Its controls
+// sit in <Writes> (LookOnly.tsx), so that a page drawing <LookOnly /> stops them too, and a refused change shows the
+// platform's words. Tags.tsx is the smallest whole example (#1656).
 //
-// What is the person's own and not a record's (their unread notices, say) has no `live`: read it with a topic, listen on
-// `user:<their id>`, the one such channel the server gives them, with `usePlatform().listen`, and name the topic as
-// changed when an event comes.
+// What is the person's own and not a record's (their unread notices, say) has no `live`: read it with a topic, and with
+// `usePlatform().listen` ask for `user:<their id>`, the one such channel the server gives them. A listener hears every
+// event the page's socket gets, so act only on that channel's event for this data (`notification`), and on `system`'s
+// `reconnected`, since what came meanwhile was missed; then name the topic as changed.
 import { createContext, createElement, useContext, useEffect, useMemo, useRef, useSyncExternalStore, type ReactNode } from 'react'
 import { CUT_OFF_ANSWER, PLATFORM_CHOICES } from 'shared'
 import { RealtimeClient, type RealtimeEvent } from './realtime'
@@ -55,8 +56,9 @@ export interface PlatformCalls {
   /** A file the platform serves (a record's PDF, an attachment), with the same sign-in and versions as every call, so
    *  it holds what the person may read. A plain link carries neither, and is refused once an app has had a migration. */
   download(path: string): Promise<PlatformFile>
-  /** #1672: hears the platform's events on `channels` (`row:<Table>:<row>`, `list:<Table>`), and `system` ones such as
-   *  `reconnected`, until the returned function is called. A client without it keeps no read current. */
+  /** #1672: asks for the platform's events on `channels` (`row:<Table>:<row>`, `list:<Table>`) until the returned
+   *  function is called. `heard` gets every event the page's socket does, other channels' and `system` ones such as
+   *  `reconnected` included, so it checks the channel. A client without it keeps no read current. */
   listen?(channels: string[], heard: (event: RealtimeEvent) => void): () => void
 }
 

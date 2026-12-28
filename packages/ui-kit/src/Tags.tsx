@@ -7,6 +7,7 @@ import { inputClasses } from './Field'
 import { pillClasses } from './StatusPill'
 import { Writes } from './LookOnly'
 import { usePlatform, usePlatformChange, usePlatformRead } from './platform'
+import { standingError } from './platform-reads'
 
 /** Where one row's tags are read. */
 export const tagsPath = (table: string, row: string) => `/api/tags/${encodeURIComponent(table)}/${encodeURIComponent(row)}`
@@ -16,16 +17,19 @@ export const tagsPath = (table: string, row: string) => `/api/tags/${encodeURICo
 export const rowCapabilitiesPath = (table: string, row: string) => `/api/table/${encodeURIComponent(table)}/${encodeURIComponent(row)}:capabilities`
 
 /** One row's tags: add one with Enter or Add, remove one with its ×, offered only when the server says this person may
- *  tag the row. `readOnly`: the Table does not offer tags (a setting of the Table, not of the person); a row with none
- *  then shows nothing. `onChange` runs after each change, for a page that keeps the tags elsewhere too. */
-export function Tags({ table, row, readOnly = false, onChange }: { table: string; row: string; readOnly?: boolean; onChange?: () => void }) {
+ *  tag the row, which it does only where the Table offers tags. A row with none then shows nothing. `onChange` runs
+ *  after each change, for a page that keeps the tags elsewhere too. */
+export function Tags({ table, row, onChange }: { table: string; row: string; onChange?: () => void }) {
   const calls = usePlatform()
   // The row's own tags path is the topic: every place showing them, the platform's bar included, draws a change.
   const path = tagsPath(table, row)
   const tags = usePlatformRead<{ tags: string[] }>(path, { live: { table, row } })
-  const may = usePlatformRead<{ tag?: boolean }>(readOnly ? null : rowCapabilitiesPath(table, row))
+  const may = usePlatformRead<{ tag?: boolean }>(rowCapabilitiesPath(table, row))
+  // Refused now, though read before: what was shown goes (standingError keeps it through a dropped connection).
+  const unreadable = standingError(tags.data, tags.error)
+  const shown = unreadable ? undefined : tags.data?.tags
   // Nothing is offered until the server has said yes.
-  const offered = !readOnly && may.data?.tag === true
+  const offered = !unreadable && may.data?.tag === true
   const changed = usePlatformChange()
   const [draft, setDraft] = useState('')
   const [error, setError] = useState<string | null>(null)
@@ -58,24 +62,25 @@ export function Tags({ table, row, readOnly = false, onChange }: { table: string
     }
   }
 
-  if (readOnly && tags.data?.tags.length === 0) return null
+  // Nothing to show or offer, or not known yet: no empty box comes and goes.
+  if (!shown?.length && !offered && !unreadable) return null
 
   return (
     <div className={cardClasses('p-4')} data-testid="tags-panel">
       <div className="mb-2 text-xs font-semibold text-ink-subtle">
         Tags
       </div>
-      {tags.error && <p role="alert" className="text-sm text-negative">Tags could not be read.</p>}
-      {/* The add box and each × change something: while View as only looks, they explain instead (LookOnly). */}
+      {unreadable && <p role="alert" className="text-sm text-negative">Tags could not be read.</p>}
+      {/* The add box and each × change something: marked, so that a page that only looks can stop them (LookOnly). */}
       <Writes>
       <div className="mb-2 flex flex-wrap gap-2" data-testid="tag-list">
-        {tags.data?.tags.length === 0 && (
+        {shown?.length === 0 && (
           <span className="text-xs text-ink-subtle">No tags</span>
         )}
-        {tags.data?.tags.map((t) => (
+        {shown?.map((t) => (
           <span
             key={t}
-            className={pillClasses('bg-action-tint text-action')}
+            className={pillClasses('max-w-full bg-action-tint whitespace-normal wrap-anywhere text-action')}
             data-testid="tag-chip"
           >
             {t}

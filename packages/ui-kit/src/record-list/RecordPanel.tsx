@@ -19,7 +19,7 @@ import type { PlainRow, RecordAt } from './types'
 import { useValues } from './values'
 
 export function RecordPanel({ table, row, at }: { table: string; row: string; at: RecordAt }) {
-  const meta = usePlatformRead<ListTableMeta & { enable_tags?: boolean; enable_files?: boolean }>(metaPath(table))
+  const meta = usePlatformRead<ListTableMeta & { enable_files?: boolean }>(metaPath(table))
   const read = usePlatformRead<PlainRow>(recordPath(table, row), { topics: [tablePath(table)], live: { table, row } })
   const record = read.data
   // Every column this person may read, the title apart: that is the heading.
@@ -35,7 +35,7 @@ export function RecordPanel({ table, row, at }: { table: string; row: string; at
     {/* On a narrow panel its row of filters is wider than the panel: it scrolls by itself. */}
     <div className="[&_[aria-label=Show]]:max-w-full [&_[aria-label=Show]]:overflow-x-auto"><Comments table={table} row={row} changedAt={record.updated_at as string | undefined} /></div>
     {at.full && <>
-      <Tags table={table} row={row} readOnly={!meta.data.enable_tags} />
+      <Tags table={table} row={row} />
       <Files table={table} row={row} readOnly={!meta.data.enable_files} />
       <LinkedRecords table={table} row={row} />
     </>}

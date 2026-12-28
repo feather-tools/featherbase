@@ -78,7 +78,7 @@ describe('CUST-005: export/import customizations', () => {
       }))))
       expect(await admin.get(tableRef(DT).metaUrl)).toMatchObject(Object.fromEntries(flags.map((flag) => [flag, true])))
       for (const id of overrides) await admin.delete(tableRef('Metadata Override').rowUrl(id))
-      expect(await admin.get(tableRef(DT).metaUrl)).toMatchObject(Object.fromEntries(flags.map((flag) => [flag, false])))
+      expect(await admin.get(tableRef(DT).metaUrl)).toMatchObject(Object.fromEntries(flags.map((flag) => [flag, flag === 'enable_tags'])))
       expect(await Promise.all(paths.map((path) => admin.get(path)))).toEqual(before)
       expect(await (await admin.fetch(uploaded.file_url)).text()).toBe('Keep these bytes')
       expect(await admin.post('/api/import_customizations', bundle)).toEqual({ custom_fields: 0, property_setters: 4 })
@@ -95,13 +95,11 @@ describe('CUST-005: export/import customizations', () => {
   for (const enabled of [false, true]) {
     test(`#800 collaboration flags ${enabled} leave parent-row authorization unchanged`, async ({ admin, createUser }) => {
       await admin.post('/api/table_def', { name: DT, columns: [{ column_name: 'title', column_type: 'Data' }] })
-      if (enabled) {
-        await admin.post('/api/import_customizations', {
-          property_setters: ['enable_assignments', 'enable_tags', 'enable_files', 'enable_discussion'].map((property) => ({
-            table_name: DT, property, value: '1',
-          })),
-        })
-      }
+      await admin.post('/api/import_customizations', {
+        property_setters: ['enable_assignments', 'enable_tags', 'enable_files', 'enable_discussion'].map((property) => ({
+          table_name: DT, property, value: enabled ? '1' : '0',
+        })),
+      })
       expect(await admin.get(tableRef(DT).metaUrl)).toMatchObject({
         enable_assignments: enabled, enable_tags: enabled, enable_files: enabled, enable_discussion: enabled,
       })

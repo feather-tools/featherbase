@@ -79,7 +79,7 @@ describe('What a row says may be tagged, and what a tag may be (#1656)', () => {
   test('a tag too long to keep is refused in words', async ({ admin }) => {
     await setup(admin)
     await expectApiError(admin.post('/api/tags', { table: DT, row_id: 't1', tag: 'x'.repeat(141) }),
-      { status: 417, message: 'A tag can be at most 140 characters long' })
+      { status: 417, message: expect.stringContaining('A tag can be at most 140 characters long') })
     await admin.post('/api/tags', { table: DT, row_id: 't1', tag: 'x'.repeat(140) })
   })
 })

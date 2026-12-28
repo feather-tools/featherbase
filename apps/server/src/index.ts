@@ -1876,9 +1876,11 @@ app.post('/api/assign', async (c) => {
 // the document.
 app.get('/api/tags/:table/:name', async (c) => {
   await getDoc(c.req.param('table'), c.req.param('name'), who(c))
+  // #1656: a view's row is its base's row, and so are its tags.
+  const meta = await getMeta(c.req.param('table'))
   const rows = await sql`
     select tag from tag_link
-    where ref_table = ${c.req.param('table')} and ref_name = ${c.req.param('name')}
+    where ref_table = ${meta.view_of ?? meta.name} and ref_name = ${c.req.param('name')}
     order by tag`
   return c.json({ tags: rows.map((r) => r.tag as string) })
 })
@@ -1891,6 +1893,8 @@ app.post('/api/tags', async (c) => {
   }
   if (!table || !name || !tag?.trim())
     throw new AppError('ValidationError', 'Expected { table, row_id, tag }')
+  // The column's length (tag_link.tag).
+  if (tag.trim().length > 140) throw new AppError('ValidationError', 'A tag can be at most 140 characters long')
   // #1021: tagged through its base row, never through a view.
   assertNotView(await getMeta(table), 'tagged')
   await getDoc(table, name, who(c))
@@ -1903,6 +1907,7 @@ app.post('/api/tags', async (c) => {
 })
 
 app.delete('/api/tags/:table/:name/:tag', async (c) => {
+  assertNotView(await getMeta(c.req.param('table')), 'tagged')
   await getDoc(c.req.param('table'), c.req.param('name'), who(c))
   await sql`
     delete from tag_link where ref_table = ${c.req.param('table')}
