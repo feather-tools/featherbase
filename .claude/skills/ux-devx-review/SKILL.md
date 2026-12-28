@@ -8,7 +8,8 @@ description: Walk a person through owning a change before it merges, first as it
 > Tests, outside in, are the best way to understand a feature. Data first is the best way to decide whether to accept it,
 > because data is the hardest thing to change later. Use both, in that order.
 
-The person decides; you guide. Nobody reads code line by line here. A few ideas, asked every time, find what matters.
+The person decides; you guide. Nobody reads code line by line here. A few ideas find what matters. They are proposals that
+helped so far, not a form to fill in: skip what doesn't fit, and [leave it better](#leave-it-better-than-you-found-it).
 
 ## Before you start
 
@@ -39,9 +40,8 @@ Starts with a mockup, and goes on in the running feature until the PR is ready. 
 1. **Is it simple?** Could someone new pick it up without being told? Give them a small task to do, not a tour.
 2. **Is it consistent?** Does it work like the rest of our product, and like other software they already know?
 
-**Peek at two things while it is still a mockup** (skip this once it is built): what will
-we store, and who may do what? The answers can change the screen, so leaving them to Part 2 can mean doing part of the UX
-again.
+**Peek at two things while it is still a mockup** (skip this once it is built): what will we store, and who may
+do what? The answers can change the screen, so leaving them to Part 2 can mean doing part of the UX again.
 
 ## Part 2: DevX, as the person maintaining it
 
@@ -49,9 +49,22 @@ Starts when the UX is settled and the PR is ready.
 
 ### First understand it: the tests, outside in
 
-Begin with the tests a user would recognise, then those where parts work together, then the small ones for fiddly logic.
-Turn the names of about five into promises in plain words, and say there are more. **What else would you expect it to
+Think of rings: a person using the real page, then the screen part alone, then the server, then small rules. Read the outer
+ring in full, and only the names in the others; open one when its name surprises you. **What else would you expect it to
 promise?**
+
+What makes the tests themselves good, as far as we know now:
+
+- **The outer ring opens with the everyday journey:** create, read, update and delete, told as one person's ordinary day. No
+  special permissions, no errors, none of our own words. For tags: *Meena opens a visit and adds "customer visit" and
+  "urgent". On the second visit both are offered, and she picks one. On the third she adds a new one. She goes back to the
+  first, where both still are, and removes one.* Using several records and coming back is where the surprises are.
+- **A missing letter is a question, not a fault.** Tags have no update: a misspelt one is removed and added again. Is that
+  all right?
+- **Keep the outer ring very small.** Often the journey is enough. Two questions for anything else: would it break someone's
+  trust (something private seen, work lost), and does it take the whole system to show it? Even with two yeses, look first
+  for an inner ring that can prove it. That a private record's tag is never offered is proved on the server.
+- **After the journey, one rule or exception per test,** in the innermost ring that can prove it.
 
 ### Then decide: hardest to change first
 
@@ -81,4 +94,18 @@ A sign of both going wrong: **complicated code on the screen often means a rule 
 - Save the notes in `~/explanations/YYYY-MM-DD-review-<pr>.md`: each stop, what they said, what you said, what was
   decided, and what surprised them. Only now read the PR's text and earlier reviews, and list what those saw that this
   review did not, and the other way round.
-- Ask what in this review itself was unclear or not worth the time.
+
+## Leave it better than you found it
+
+This skill is a work in progress. It holds what helped so far, mostly while building tags, and nobody should follow a part
+that doesn't fit. Skip it, say so in a line, and carry on. **Everyone who uses this, agent or person, building or
+reviewing, has a say:**
+
+- **As you go,** note what helped, what felt like paperwork, and what you had to guess.
+- **At the end, offer one improvement.** Best is something to cut or shorten, then something wrong or unclear to fix, then an
+  example from this feature that beats the one here. If nothing got in the way, say that.
+- **Wrong or unclear:** show the person the new wording, and put it in this PR once they agree.
+- **A matter of taste, or seen only once:** a comment on [the lessons
+  issue](https://github.com/feather-tools/featherbase/issues/1873). Siraj reads those together, and what repeats comes back
+  here.
+- **Keep it short.** When a line goes in, look for one to take out.

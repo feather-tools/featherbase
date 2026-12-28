@@ -10,6 +10,9 @@ You do the building. What belongs in the platform, and how the code is designed,
 
 They are learning. The aim is a change they can explain to the maintainer without your help, not a fast yes.
 
+None of this is final: use what fits the feature, drop what doesn't, and [leave it better](#leave-it-better-than-you-found-it).
+A small fix may need only steps 1, 4 and 5.
+
 ## How to talk
 
 - One question per message, in plain words. No code. Explain a new term the first time.
@@ -18,7 +21,9 @@ They are learning. The aim is a change they can explain to the maintainer withou
 - **"Yes" or "fine" is not an answer yet.** Ask what they would tell a user about it, or show a case where it goes wrong.
 - When they choose something you would not, say so once, with the reason. Then it is their choice.
 - **When they are unsure, move on.** Record "I chose this, Siraj please check", with the reason for the doubt.
-- Look things up yourself. Never ask them what the code or the issue can tell you.
+- Look things up yourself. Never ask them what the code or the issue can tell you. If part of it is already built, or is a
+  written rule in `openspec/specs/`, say so before asking about it.
+- **Whatever confuses them ends up fixed or on Siraj's list.** "I would never find that" is a finding.
 
 **Keep a record as you go**, in `~/explanations/YYYY-MM-DD-<issue>-record.md`: each choice and its reason, each doubt, each
 question they asked, and whatever took more than one try to explain. The hand-over is made from it.
@@ -70,18 +75,28 @@ The brief is one page they could read out in two minutes: what this is about, th
 line each, and the checklist. Add **For Siraj**: their doubts, and what you met about design or what belongs in the
 platform, each with your recommendation.
 
-Ask them to tell you in their own words what will be built. Fix what doesn't match, then build.
+Ask them to tell you in their own words what will be built. Fix what doesn't match. If it has grown past the issue, agree
+now what goes in and what waits. Then build.
 
 ## 5. The build
 
+**The done checklist becomes the tests, written first.** The first line is the everyday journey, and so is the first test: see
+"The tests" in the `ux-devx-review` skill. They don't write test code.
+
 Follow the repository's own process (CLAUDE.md) on a branch, in autopilot. Come back only when something changes what they
-agreed. Try it on the running app yourself, then **have them do every line of the done checklist** and say what they saw. Fix
-and repeat until each line holds.
+agreed. Try it on the running app yourself, then **have them do every line of the checklist** and say what they saw. Fix and
+repeat until each line holds. End with a draft PR that carries the brief, the three mockups with the pick, the checklist and
+pictures of the real screen.
 
-Only then make a second checklist, for the developer who maintains it, from Part 2 of the `ux-devx-review` skill. You check
-these lines yourself, and show them what each one means on this change.
+Then the DevX round, once the UX holds. One question leads it: *six months from now someone else has to change this; what
+would they need to be true?*
 
-End with a draft PR that carries the brief, the three mockups with the pick, both checklists and pictures of the real screen.
+1. **Tests.** Read them the promises, outside in. What else should it promise?
+2. **Data and business rules: a short quiz they have to pass.** Small situations from this feature, with three answers to
+   pick from, not definitions: "Meena may only read a visit. She adds the tag 'urgent'. What happens?" They pick, then say
+   why in a sentence. After a wrong answer, explain, and ask a new question on the same idea. They pass when every idea is
+   right, however many tries. When their reason shows that the rule itself is wrong, that is a finding for Siraj.
+3. **Patterns, complexity, failure.** You check these and tell them each in a line or two. A new pattern goes to Siraj.
 
 ## 6. The explain page
 
@@ -112,8 +127,22 @@ Show them both parts first, and post only when they say yes.
 
 ## Lessons
 
-When Siraj disagrees with a choice, or something was hard to understand, add a comment to
-[the lessons issue](https://github.com/feather-tools/featherbase/issues/1873): what happened, what to do instead and why, and
-a link to the PR. Add the quiz questions people get wrong too: the question, the wrong answer, and the explanation that
-worked. It is public, so never a name, and no PR link beside a quiz mistake: the link says who it was. Don't change this skill for one case: Siraj reads many lessons
-together, and those that repeat become a rule here or a short page for the team.
+When Siraj disagrees with a choice, or something was hard to understand, add a comment to [the lessons
+issue](https://github.com/feather-tools/featherbase/issues/1873): what happened, what to do instead and why, and a link to
+the PR. Add quiz questions people get wrong: the question, the wrong answer, and the explanation that worked. It is public,
+so never a name, and no PR link beside a quiz mistake: the link says who it was.
+
+## Leave it better than you found it
+
+This skill is a work in progress. It holds what helped so far, mostly while building tags, and nobody should follow a part
+that doesn't fit. Skip it, say so in a line, and carry on. **Everyone who uses this, agent or person, building or
+reviewing, has a say:**
+
+- **As you go,** note what helped, what felt like paperwork, and what you had to guess.
+- **At the end, offer one improvement.** Best is something to cut or shorten, then something wrong or unclear to fix, then an
+  example from this feature that beats the one here. If nothing got in the way, say that.
+- **Wrong or unclear:** show the person the new wording, and put it in this PR once they agree.
+- **A matter of taste, or seen only once:** a comment on [the lessons
+  issue](https://github.com/feather-tools/featherbase/issues/1873). Siraj reads those together, and what repeats comes back
+  here.
+- **Keep it short.** When a line goes in, look for one to take out.
