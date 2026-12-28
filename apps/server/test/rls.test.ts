@@ -62,7 +62,7 @@ let USER = ''
 // role is unique to this run, with a password nobody else knows.
 const PROBE_ROLE = `rls_probe_${randomBytes(6).toString('hex')}`
 const PROBE_PASSWORD = randomBytes(24).toString('hex')
-const READABLE = ['featherbase.rls_vault', 'featherbase.rls_vault_item', 'featherbase.rls_hidden', 'featherbase.person']
+const READABLE = ['featherbase.rls_vault', 'featherbase.rls_vault_item', 'featherbase.rls_hidden', 'featherbase.person', 'featherbase.notification_log']
 
 // The probe connection must reach the SAME database as the rest of the run,
 // so its URL is config.databaseUrl with only the credentials swapped.
@@ -176,6 +176,16 @@ describe('PERM-004: generated RLS for direct clients', () => {
     await as(USER)
     expect(await direct`select * from featherbase.rls_hidden`).toHaveLength(0)
     expect(await direct`select * from featherbase.person`).toHaveLength(0)
+  })
+
+  it('a notice is read by the person it is for, the Administrator included, never by another (#1669)', async () => {
+    await sql`insert into notification_log (row_id, for_user, subject, read) values ('rls-theirs', ${USER}, 'Theirs', false), ('rls-admin', 'Administrator', 'Mine', false)`
+    try {
+      await as('Administrator')
+      expect(await direct`select row_id from featherbase.notification_log`).toEqual([{ row_id: 'rls-admin' }])
+      await as(null)
+      expect(await direct`select row_id from featherbase.notification_log`).toEqual([])
+    } finally { await sql`delete from notification_log where row_id in ('rls-theirs', 'rls-admin')` }
   })
 
   it('a creator-only grant cannot become unrestricted through a direct connection', async () => {

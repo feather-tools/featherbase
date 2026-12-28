@@ -696,7 +696,9 @@ describe('a job granted notify_people', () => {
         ref_table: person === lead.user ? `${APP}.note` : 'other.note', ref_name: person === lead.user ? 'n1' : 'n9' })))
     expect(await sql`select recipient, subject from email_queue where subject = 'GJ01 moved 12%'`).toEqual([{ recipient: 'lead@example.test', subject: 'GJ01 moved 12%' }])
     expect((await sql`select body from email_queue where subject = 'GJ01 moved 12%'`)[0].body).toMatch(/^Your line went back to waiting\.\n\nOpen it here: .+\/review$/)
-    expect((await sql`select count(*)::int as n from activity_log where operation like 'notified %'`)[0].n).toBe(2)
+    // #1669: whom it told, never what: a notice is read only by the person it is for.
+    expect((await sql`select operation from activity_log where operation like 'notified %'`).map((a) => a.operation).sort())
+      .toEqual([lead.user, manager.user].sort().map((person) => `notified ${person}`))
   })
 
   test('a job without the grant cannot notify anyone', async ({ admin }) => {
