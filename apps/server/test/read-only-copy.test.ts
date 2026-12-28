@@ -77,7 +77,7 @@ describe('the declaration', () => {
     expect(parse([lines({ guard: [{ kind: 'source_total', column: 'value', value: 5 }] })])).toEqual(['A source_total guard takes no value'])
   })
 
-  // ADR 0030: a load role may be any role, one the app does not create included; holding it decides who may load.
+  // ADR 0037: a load role may be any role, one the app does not create included; holding it decides who may load.
   test('a copy may let a role the app does not create load it, and only its holders may', async ({ admin, createUser }) => {
     await installed(admin, [lines({ loadRoles: ['Somebody Else'] })])
     await admin.post('/api/save_row', { table: 'Role', row: { row_id: 'Somebody Else' } })

@@ -1,7 +1,7 @@
 import { ADMIN_DUTY, ADMIN_PAGES } from 'shared'
 import { SECURITY_TABLES } from './security-tables'
 
-// #1772: the Admin's own jobs. The Admin is an app like the others (ADR 0033), with jobs and no levels. A job is
+// #1772: the Admin's own jobs. The Admin is an app like the others (ADR 0037), with jobs and no levels. A job is
 // one named piece of work: the pages it opens, what its holders may do with which Tables, and the requests those
 // pages make. In code a job is a `duty`: jobs.ts is the background jobs.
 //

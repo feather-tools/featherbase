@@ -52,7 +52,7 @@ export type WhyAsk = { why: 'before'; file_name: string | null; at: string; rows
 /** The person's earlier import of the file; null where they may not be told of it. */
 interface Brought { told: { file_name: string | null; at: string; rows: number } | null }
 /** What the server knows of their imports of the file (import-before.ts). */
-interface BroughtBefore { same: Brought | null; alike: string | null; recorded: boolean; unique: string[]; left_ms: number }
+interface BroughtBefore { same: Brought | null; alike: string[] | null; recorded: boolean; unique: string[]; left_ms: number }
 /** Rows compared at once with those an earlier import added. */
 const COMPARED = 2000
 
@@ -73,7 +73,7 @@ export async function askBeforeAdding(calls: Posts, opts: KeyQuestion & { file: 
     if (begun && !before?.recorded) return { why: 'unfinished' }
     let left = before?.alike ? before.left_ms : 0
     for (let at = 0; at < opts.rows.length && left > 0; at += COMPARED) {
-      const part = await ask<{ brought: Brought | null; left_ms: number }>({ run_id: before!.alike, rows: opts.rows.slice(at, at + COMPARED).map((r) => r.values), within_ms: left })
+      const part = await ask<{ brought: Brought | null; left_ms: number }>({ run_ids: before!.alike, rows: opts.rows.slice(at, at + COMPARED).map((r) => r.values), within_ms: left })
       if (part?.brought) return brought(part.brought)
       left = part?.left_ms ?? 0
     }

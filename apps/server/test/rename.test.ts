@@ -212,7 +212,7 @@ describe('Rename a row and every link follows', () => {
         })}`
     }
     for (const owner of [CUST, ORDER])
-      await sql`insert into tag_link (ref_table, ref_name, tag) values (${owner}, 'Acme', 'rn-tag')`
+      await sql`insert into tag_link (ref_table, ref_name, tag, tag_key) values (${owner}, 'Acme', 'rn-tag', 'rntag')`
 
     await admin.post(`/api/table/${encodeURIComponent(CUST)}/Acme:rename`, { new_name: 'Acme Corp' })
 
@@ -232,7 +232,7 @@ describe('Rename a row and every link follows', () => {
     await setup(admin)
     await admin.post('/api/table/' + encodeURIComponent(CUST), { row_id: 'Acme', city: 'NYC' })
     for (const name of ['Acme', 'Acme Corp'])
-      await sql`insert into tag_link (ref_table, ref_name, tag) values (${CUST}, ${name}, 'rn-vip')`
+      await sql`insert into tag_link (ref_table, ref_name, tag, tag_key) values (${CUST}, ${name}, 'rn-vip', 'rnvip')`
     await admin.post(`/api/table/${encodeURIComponent(CUST)}/Acme:rename`, { new_name: 'Acme Corp' })
     expect(await sql`select ref_name from tag_link where ref_table = ${CUST} order by 1`)
       .toEqual([{ ref_name: 'Acme Corp' }])

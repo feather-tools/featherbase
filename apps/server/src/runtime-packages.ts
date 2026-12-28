@@ -168,7 +168,7 @@ const manifestSchema = z.object({
   // with {row} for the row's id ("/tickets/?ticket={row}"). The Featherbase
   // record page of such a row offers "Open in <App>".
   recordPages: z.record(z.string().min(1), z.string().regex(/^\/[^\s]*\{row\}[^\s]*$/, 'a record page is an address of the app with {row} in it')).optional(),
-  // ADR 0030 §1: rules on another app's (or the instance's) Table, declared so the Table's settings
+  // ADR 0037 §1: rules on another app's (or the instance's) Table, declared so the Table's settings
   // page can list them: for each such Table, what its validator checks and what its destructive guard
   // refuses, in a line each. The server module exports the functions under the same Table names.
   rules: z.record(z.string().min(1), z.object({
@@ -486,7 +486,7 @@ function matchesInstalled(pkg: RuntimePackage, row: Record<string, unknown>) {
 }
 
 // An app's directory: its npm name, its version (from featherbase.json, ADR
-// 0030 §3) and its parsed manifest, which is stored without the version.
+// 0037 §3) and its parsed manifest, which is stored without the version.
 export async function readPackageDeclaration(directory: string) {
   const root = await realpath(directory)
   const npm = JSON.parse(await readFile(resolve(root, 'package.json'), 'utf8'))
@@ -577,13 +577,13 @@ export function checkDeclaration(manifest: z.infer<typeof manifestSchema>) {
     if (barKeys.has(control.sets)) throw new Error(`Two bar controls set ${control.sets}; each sets its own key`)
     barKeys.add(control.sets)
   }
-  // ADR 0030: an app may show a row of any Table on any page of this site; whether the person
+  // ADR 0037: an app may show a row of any Table on any page of this site; whether the person
   // may open the row is their permissions' answer. A page on another site is never one.
   for (const [table, address] of Object.entries(manifest.recordPages ?? {})) {
     if (!isSidebarAddress(address))
       throw new Error(`The app's record page for ${table} is ${address}, which is not a page of this site`)
   }
-  // ADR 0030 §1: rules are for Tables that are not the app's own; its own Tables' validators need no line.
+  // ADR 0037 §1: rules are for Tables that are not the app's own; its own Tables' validators need no line.
   for (const table of Object.keys(manifest.rules ?? {})) {
     if (table === '*') throw new Error("The app's rules name *, every Table: a rule names the one Table it checks")
     if (names.has(table) || table.startsWith(`${manifest.name}.`))
@@ -626,7 +626,7 @@ export function checkDeclaration(manifest: z.infer<typeof manifestSchema>) {
   }
   if (manifest.access?.gate && !Object.hasOwn(readOperations, manifest.access.gate))
     throw new Error(`The app's gate is its read ${manifest.access.gate}, which is not one of the app's reads`)
-  // ADR 0030: approvers, sidebar rows and the View as and Act as roles may be any role, the platform's or
+  // ADR 0037: approvers, sidebar rows and the View as and Act as roles may be any role, the platform's or
   // another app's: holding the role is what decides. The opener is different: it is given to people,
   // and an app never hands out a platform role.
   const opener = manifest.access?.grant?.opener
@@ -652,7 +652,7 @@ export function checkDeclaration(manifest: z.infer<typeof manifestSchema>) {
   for (const role of manifest.orgChartRoles ?? [])
     if (!(manifest.roles ?? []).includes(role) || PLATFORM_ROLES.includes(role))
       throw new Error(`orgChartRoles names ${role}, which is not one of the app's own roles`)
-  // #1523, ADR 0030: any Table an operation names, the platform's or another app's, is reached as the
+  // #1523, ADR 0037: any Table an operation names, the platform's or another app's, is reached as the
   // person acting, under their own permissions. The app declares no permission for it.
   for (const declaration of [manifest.actions, manifest.reads])
     if (declaration && !manifest.server) throw new Error('Declared operations require a server module')
@@ -671,7 +671,7 @@ async function loadArtifact(directory: string): Promise<RuntimePackage> {
     await contained(clientRoot, 'index.html')
   }
   const doc_events: AppManifest['doc_events'] = {}
-  // ADR 0030 §1: the Tables whose hooks here are rules on another's Table, run after the Table's own.
+  // ADR 0037 §1: the Tables whose hooks here are rules on another's Table, run after the Table's own.
   const ruleTables = new Set<string>()
   let handlers = new Map<string, RuntimeActionHandler>()
   let readHandlers = new Map<string, RuntimeReadHandler>()
@@ -696,7 +696,7 @@ async function loadArtifact(directory: string): Promise<RuntimePackage> {
     authorizers = namedFunctions(module.authorizers, allOperations.flatMap(o => o.authorization.kind === 'product' ? [o.authorization.name] : []))
     providers = namedFunctions(module.scopeProviders, provider ? [provider.name] : [])
     jobHandlers = namedFunctions(module.jobs, (manifest.jobs ?? []).map(job => job.name))
-    // ADR 0030 §1: a validator or guard on a Table that is not the app's own is a rule, declared in `rules`.
+    // ADR 0037 §1: a validator or guard on a Table that is not the app's own is a rule, declared in `rules`.
     const rules = manifest.rules ?? {}
     const declaredRule = (kind: 'validate' | 'guard', table: string) => {
       if (names.has(table)) return false

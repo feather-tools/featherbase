@@ -5,7 +5,7 @@
  * Scans tracked text files under apps/<app>/.../src, the UI kit and SDK, the app folders, openspec/,
  * docs/ and the root *.md files for each word in RETIRED_WORDS (whole word, any case) and
  * prints the file, the line and the word to use instead. A word that is retired only in one
- * sense, as "package" is for an app (ADR 0033), lists the phrases that carry that sense; a
+ * sense, as "package" is for an app (ADR 0037), lists the phrases that carry that sense; a
  * phrase is found even when it runs over a line's end.
  *
  * A line passes when it matches one of that word's allowLines patterns, or

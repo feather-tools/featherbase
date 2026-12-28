@@ -12,6 +12,7 @@
 // platform can't do yet: a card in the video, an annotation in the report,
 // never a failure.
 import { test as base, expect, type APIRequestContext, type Page, type TestInfo } from '@playwright/test'
+import { createSession, type Session } from 'feather-testing-core/playwright'
 
 export { expect }
 
@@ -95,6 +96,9 @@ export interface Story {
   readonly lead: Page
   /** The page the story is currently shown on. */
   readonly page: Page
+  /** That page in the words a person would use: `s.session.clickButton('Save').assertText('Saved')`. Write a tour in
+   *  these; `page` is for what they have no word for. */
+  readonly session: Session
 }
 
 async function signIn(page: Page, person: Pick<Person, 'user' | 'password'>): Promise<void> {
@@ -105,15 +109,34 @@ async function signIn(page: Page, person: Pick<Person, 'user' | 'password'>): Pr
   await expect(page).not.toHaveURL(/\/login/)
 }
 
+async function asAdministrator(request: APIRequestContext): Promise<{ Authorization: string }> {
+  const login = await request.post('/api/login', { data: { usr: ADMIN.user, pwd: ADMIN.password } })
+  expect(login.ok(), `Administrator signs in: ${await login.text()}`).toBe(true)
+  const { token } = (await login.json()) as { token: string }
+  return { Authorization: `Bearer ${token}` }
+}
+
+/**
+ * What is there before the person's day begins: an installed app and the
+ * records someone else has put in it. Everything the story is about goes
+ * through the screen.
+ */
+export async function ensureApp(request: APIRequestContext, name: string, records: Record<string, Record<string, unknown>[]> = {}): Promise<void> {
+  const headers = await asAdministrator(request)
+  const installed = await request.post('/api/install_app', { headers, data: { name } })
+  expect(installed.ok(), `install ${name}: ${await installed.text()}`).toBe(true)
+  for (const [table, rows] of Object.entries(records)) for (const row of rows) {
+    const made = await request.post('/api/save_row', { headers, data: { table, row } })
+    expect(made.ok(), `add to ${table}: ${await made.text()}`).toBe(true)
+  }
+}
+
 /**
  * The people a tour starts with are the install's, not the story's: made by
  * the Administrator through the API, as a fresh instance's welcome step would.
  */
 export async function ensurePerson(request: APIRequestContext, p: Person & { roles: string[] }): Promise<void> {
-  const login = await request.post('/api/login', { data: { usr: ADMIN.user, pwd: ADMIN.password } })
-  expect(login.ok(), `Administrator signs in: ${await login.text()}`).toBe(true)
-  const { token } = (await login.json()) as { token: string }
-  const headers = { Authorization: `Bearer ${token}` }
+  const headers = await asAdministrator(request)
   const made = await request.post('/api/save_row', {
     headers,
     data: { table: 'Person', row: { email: p.user, full_name: p.fullName, enabled: true, roles: p.roles.map((role) => ({ role })) } },
@@ -145,6 +168,9 @@ export const tour = base.extend<{ story: (lead: Person) => Promise<Story> }>({
       const story: Story = {
         get page() {
           return current
+        },
+        get session() {
+          return createSession(current)
         },
         get lead() {
           return page

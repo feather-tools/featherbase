@@ -6,7 +6,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { useEffect, useState } from 'react'
 import { afterEach, expect, vi } from 'vitest'
 import { tableSlug } from 'shared'
-import { ColumnField, PersonPicker, PlatformProvider, PlatformRefusal, RecordPicker, forgetOpens, pageCalls, signPageCallsAs, usePlatform, usePlatformRead } from '@featherbase/ui-kit'
+import { ColumnField, PersonPicker, PlatformProvider, PlatformRefusal, RecordPicker, Tags, forgetOpens, pageCalls, signPageCallsAs, usePlatform, usePlatformRead } from '@featherbase/ui-kit'
 import { discoverAppLibrary } from 'server/src/app-library'
 import { loadInstalledApps } from 'server/src/apps'
 import { discoverPackages } from 'server/src/runtime-packages'
@@ -69,6 +69,7 @@ export function VisitForm({ id }: { id: string }) {
       ))}
       <button type="button" onClick={save} data-testid="visit-save">Save</button>
       {said && <p data-testid="visit-said">{said}</p>}
+      <Tags table="visits.visit" row={id} />
     </section>
   )
 }

@@ -14,6 +14,8 @@
     "check:unarchived-changes": "node --test tools/check-unarchived-changes.test.mjs && node tools/check-unarchived-changes.mjs",
     "check:scenarios": "node --test tools/scenarios/check.test.cjs && node tools/scenarios/check.cjs",
     "scenarios:report": "pnpm --filter server exec vitest run $(node tools/scenarios/bindings.cjs server) --reporter=default --reporter=json --outputFile.json=../../scenarios-report/server.json; pnpm --filter web exec vitest run $(node tools/scenarios/bindings.cjs web) --reporter=default --reporter=json --outputFile.json=../../scenarios-report/web.json; node tools/scenarios/check.cjs --results scenarios-report/server.json scenarios-report/web.json",
+    "test:notices": "node tools/test-notices.mjs",
+    "check:test-notices": "node --test tools/test-notices.test.mjs",
     "check:e2e-dsl": "node --test tools/check-e2e-dsl.test.mjs && node tools/check-e2e-dsl.mjs",
     "coverage:ci": "node --test tools/ci-coverage.test.mjs && node tools/ci-coverage.mjs",
     "check:coverage-ignores": "node --test tools/check-coverage-ignores.test.mjs && node tools/check-coverage-ignores.mjs",

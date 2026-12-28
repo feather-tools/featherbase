@@ -1,9 +1,9 @@
-// ADR 0030 (owner, 21-Dec-2026) took down #659: an installed package's Tables
+// ADR 0037 (owner, 21-Dec-2026) took down #659: an installed package's Tables
 // count towards "can use Admin" like any other Table. A person's roles decide
 // what they may read or change, whichever package's Table it is, so a grant
-// on a package's Table opens the Admin. #659's landing stays until modules
-// replace it (owner, 22-Dec-2026): someone whose own roles reach only that
-// package still goes straight to it on sign-in.
+// on a package's Table opens the Admin. #659's landing stays
+// (owner, 22-Dec-2026): someone whose own roles reach only that package still
+// goes straight to it on sign-in.
 // What stays: a switched-off package's Tables refuse, so a grant on one opens
 // nothing, and grants to All earn no Admin by themselves.
 import { resolve } from 'node:path'

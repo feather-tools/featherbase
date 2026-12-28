@@ -310,7 +310,7 @@ export async function assertPermission(
  *
  * `admin` is THE rule for "can use Admin": whoami's capability, the sign-in
  * landing and "Open Admin" all read it. It needs a Table grant of the
- * principal's own or a shared row, on any Table. ADR 0030 took down #659's
+ * principal's own or a shared row, on any Table. ADR 0037 took down #659's
  * exception for the Tables of apps with pages of their own: an app's
  * Tables are Tables like any other, and the person's roles decide.
  */
@@ -342,7 +342,7 @@ export async function tableAccessFor(
   return {
     readable: names((r) => r.can_read),
     // Through a role of the principal's own, never only through All: an app open to everyone is no one's
-    // in particular. The sign-in landing (#659, kept by ADR 0030) reads these two.
+    // in particular. The sign-in landing (#659, kept by ADR 0037) reads these two.
     readableByOwnRole: names((r) => r.can_read && r.role !== 'All'),
     ownReach: active.filter((r) => r.role !== 'All').map((r) => ({
       table: String(r.ref_table), grantApp: r.owner_app == null ? null : String(r.owner_app), tableApp: r.table_app == null ? null : String(r.table_app) })),

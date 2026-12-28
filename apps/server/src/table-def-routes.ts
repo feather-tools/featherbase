@@ -61,7 +61,7 @@ tableDefRoutes.put('/api/table_def/:name/id_pattern', async (c) => {
   return c.json(await setIdPattern(c.req.param('name'), body.id_pattern))
 })
 
-// ADR 0030 §1: the rules other apps add to this Table, for its settings page ("Rules from other
+// ADR 0037 §1: the rules other apps add to this Table, for its settings page ("Rules from other
 // apps"), in the order they run. Anyone who may read the Table may see what refuses its saves.
 tableDefRoutes.get('/api/table_def/:name/rules', async (c) => {
   const table = await resolveTableName(c.req.param('name'))
@@ -129,7 +129,7 @@ tableDefRoutes.post('/api/table_def/:name/rename', async (c) => {
   const body = (await c.req.json()) as { to?: unknown }
   if (typeof body.to !== 'string') throw new AppError('ValidationError', 'Expected { to }')
   const from = await resolveTableName(c.req.param('name'))
-  // ADR 0030: other apps' rules name the Table by its old name, so they stop; shown, not refused.
+  // ADR 0037: other apps' rules name the Table by its old name, so they stop; shown, not refused.
   const stopped = await packageRulesOn(from)
   return c.json({ ...(await renameTable(from, body.to, who(c))), stopped_rules: stopped })
 })

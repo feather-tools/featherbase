@@ -37,7 +37,7 @@ test('a line carrying a vocabulary-allow comment passes', () => {
   assert.deepEqual(scan(`// ${D} here vocabulary-allow`), [])
 })
 
-// ADR 0033 (#1628): what people open is an app. Only phrases that can mean nothing else are refused.
+// ADR 0037 (#1628): what people open is an app. Only phrases that can mean nothing else are refused.
 test('"package" for an app is flagged, with "app" to use instead', () => {
   for (const line of [
     "a package's page", 'A package’s list', "the package's own screens", "two packages' rules", 'on a package page',
@@ -56,7 +56,7 @@ test('a phrase broken over two lines is flagged once, on the line it starts', ()
 test('an npm or built package, a file or a name in code passes', () => {
   for (const line of [
     '"packages": ["dash"]', 'packages/ui-kit/src/index.ts', 'the npm package', "a package's visibility on GHCR",
-    'runtime-packages.ts', "each package's package.json", 'adr/0030-packages-and-modules.md', 'const packages = new Map()',
+    'runtime-packages.ts', "each package's package.json", 'the branch packages-and-modules', 'const packages = new Map()',
     "On GitHub's package page <!-- vocabulary-allow: GitHub's own page -->",
   ]) {
     assert.deepEqual(scan(line), [], line)

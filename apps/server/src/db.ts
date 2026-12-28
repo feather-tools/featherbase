@@ -154,6 +154,32 @@ export async function withTransaction<T>(fn: () => Promise<T>): Promise<T> {
   return endingTransaction(() => (current !== root ? releasedSavepoint(current as unknown as TxSql, run) : root.begin(tx => ownedTransaction(tx, run))) as Promise<T>)
 }
 
+/** `look` in no more than `ms` of the database's time in all; undefined when that ran out. `inTime`, called before a
+ *  statement, gives it what is left. */
+export async function withinTime<T>(ms: number, look: (inTime: () => Promise<void>) => Promise<T>): Promise<T | undefined> {
+  const ends = performance.now() + ms
+  const ranOut = new Error('Out of time')
+  try {
+    return await withTransaction(async () => {
+      const [was] = await sql`select current_setting('statement_timeout') as timeout`
+      const limit = async (value: string) => { await sql`select set_config('statement_timeout', ${value}, true)` }
+      const inTime = async () => {
+        const left = Math.ceil(ends - performance.now())
+        if (left <= 0) throw ranOut
+        await limit(String(left))
+      }
+      await inTime()
+      const answer = await look(inTime)
+      await limit(String(was!.timeout))
+      return answer
+    })
+  } catch (error) {
+    // 57014: the database stopped a statement at its limit.
+    if (error === ranOut || (error as { code?: string }).code === '57014') return undefined
+    throw error
+  }
+}
+
 /** Bind document helpers to the transaction already owned by a lifecycle hook. */
 export function usingTransaction<T>(tx: Sql, fn: () => Promise<T>): Promise<T> {
   return transactions.run(tx, fn)

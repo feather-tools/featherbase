@@ -340,7 +340,7 @@ describe('Record facts: their reads are never run raw', () => {
 // Verifier round 1 (blocker 2): an app with pages of its own hands the Tables it names in `records` to Featherbase's
 // own pages, so someone granted one of them reaches Featherbase for it, as before they reached the app's page.
 describe("Record facts: an app's records are Featherbase's pages", () => {
-  // ADR 0030 withdrew #659: any app Table a person may read counts towards Featherbase, named in records or not.
+  // ADR 0037 withdrew #659: any app Table a person may read counts towards Featherbase, named in records or not.
   test('someone who may read any of the app\'s Tables may use Featherbase; someone with no grant may not', async ({ admin, createUser }) => {
     await install(admin, { [SECRET]: {} })
     const [reader, describer] = await people(createUser)

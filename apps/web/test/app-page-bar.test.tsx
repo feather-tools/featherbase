@@ -136,7 +136,7 @@ test("choosing Featherbase in the app-name dropdown leaves the app for the Admin
   await waitFor(() => expect(left).toEqual([FEATHERBASE_ADMIN_DESTINATION.href]))
 })
 
-// ADR 0030 took down #659: a grant on an app's Table opens the Admin like any other.
+// ADR 0037 took down #659: a grant on an app's Table opens the Admin like any other.
 // A Bar Reader reads the app's Tables, so the bar offers them the Admin.
 test("the app-name dropdown offers Featherbase to a reader of the app's Tables", async ({ admin, createUser }) => {
   const bar = openAppPage(await readerOf(admin, createUser))

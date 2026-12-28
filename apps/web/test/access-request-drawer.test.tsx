@@ -265,7 +265,7 @@ test("the drawer's pickers: suggested roles first, the rest found by search, gif
   expect(picked).toHaveTextContent('Pick a role or a report above to approve.')
   expect(within(suggested).getByRole('checkbox', { name: /Shelf Lead/ })).not.toBeChecked()
 
-  // A refused gift. ADR 0030: Gift Reader's grant on the app's Table now opens Featherbase too, so the
+  // A refused gift. ADR 0037: Gift Reader's grant on the app's Table now opens Featherbase too, so the
   // request is done, and the page says what was given and what was refused.
   await userEvent.click(within(gifts).getByRole('checkbox', { name: /Refused one/ }))
   await userEvent.click(within(drawer).getByTestId('request-approve'))
