@@ -12,7 +12,9 @@ import { PickMenu } from './record-list/PickMenu'
 import type { Anchor } from './record-list/types'
 import { TagError, tagChipClasses } from './Tags'
 
-interface InUse { tags: { tag: string; count: number }[] }
+/** `row_id`: the tag itself, whose word may have been changed since the list was read. `note`: when to use the tag, as whoever looks after the tags wrote it (#1656).
+ *  `former`: the keys of the words it had before. */
+interface InUse { tags: { row_id?: string; tag: string; note?: string; former?: string[]; count: number }[] }
 /** Where the tags a Table uses are read, each with how many rows this person may read carry it. */
 const inUsePath = (table: string) => `/api/tags/${encodeURIComponent(table)}`
 const KEPT_FOR = 60_000
@@ -27,9 +29,9 @@ export function useTagCounted(table: string): (tag: string, by: 1 | -1) => void 
   }))
 }
 
-type Option = { tag: string; count?: number; fresh?: boolean }
+type Option = { row_id?: string; tag: string; former?: string[]; note?: string; count?: number; fresh?: boolean }
 
-export function TagMenu({ table, mine, anchor, opener, error, change, onClose }: { table: string; mine: string[]; anchor: Anchor; opener: HTMLElement | null; error: string | null; change: (tag: string, by: 1 | -1) => Promise<boolean>; onClose: () => void }) {
+export function TagMenu({ table, mine, anchor, opener, error, change, onClose }: { table: string; mine: string[]; anchor: Anchor; opener: HTMLElement | null; error: string | null; change: (tag: string, by: 1 | -1, id?: string) => Promise<boolean>; onClose: () => void }) {
   const read = usePlatformRead<InUse>(inUsePath(table), { keep: KEPT_FOR })
   const [draft, setDraft] = useState('')
   // The option an arrow key chose; none: the one that is the word typed.
@@ -43,8 +45,8 @@ export function TagMenu({ table, mine, anchor, opener, error, change, onClose }:
   const ticked = (tag: string) => mine.some((t) => tagKey(t) === tagKey(tag))
   const listed = read.data?.tags ?? []
   const used: Option[] = [...listed, ...mine.filter((t) => !listed.some((u) => tagKey(u.tag) === tagKey(t))).map((tag) => ({ tag }))]
-  // The word typed comes first: the tag in use that it is, however it is spelled, else a new one.
-  const same = word ? used.find((o) => tagKey(o.tag) === tagKey(word)) : undefined
+  // The word typed comes first: the tag in use that it is, however it is spelled, or was before, else a new one.
+  const same = word ? used.find((o) => tagKey(o.tag) === tagKey(word)) ?? used.find((o) => o.former?.includes(tagKey(word))) : undefined
   const found = word ? used.filter((o) => o !== same && o.tag.toLowerCase().includes(word.toLowerCase())) : used
   const options: Option[] = (same ? [same, ...found] : found).slice(0, DRAWN)
   if (word && known && !same) options.push({ tag: word, fresh: true })
@@ -52,17 +54,17 @@ export function TagMenu({ table, mine, anchor, opener, error, change, onClose }:
 
   const clear = () => { setDraft(''); setArrowed(null) }
   /** The box is emptied at once, so that the next tag can be typed while this one is saved; a refused one comes back. */
-  const add = (tag: string) => {
+  const add = (tag: string, id?: string) => {
     clear()
-    void change(tag, 1).then((done) => { if (!done) setDraft((now) => now || tag) })
+    void change(tag, 1, id).then((done) => { if (!done) setDraft((now) => now || tag) })
   }
-  const toggle = ({ tag }: Option) => { if (ticked(tag)) { clear(); void change(tag, -1) } else add(tag) }
+  const toggle = ({ tag, row_id }: Option) => { if (ticked(tag)) { clear(); void change(tag, -1) } else add(tag, row_id) }
   /** What an arrow chose, else the word typed, which one already on the record leaves there. The server gives it the
    *  spelling in use, so nothing waits for the list. */
   function enter() {
     const chosen = arrowed === null ? undefined : options[arrowed]
     if (chosen && !word) toggle(chosen)
-    else if (word) add(chosen?.tag ?? word)
+    else if (word) add((chosen ?? same)?.tag ?? word, (chosen ?? same)?.row_id)
   }
 
   return (
@@ -85,11 +87,14 @@ export function TagMenu({ table, mine, anchor, opener, error, change, onClose }:
         {options.map((o, i) => (
           <div key={o.fresh ? '+' : o.tag} id={`${id}-${i}`} role="option" aria-selected={ticked(o.tag)}
             ref={(el) => { if (i === at) el?.scrollIntoView?.({ block: 'nearest' }) }}
-            className={cx('flex cursor-pointer items-center gap-2 rounded-control px-2 py-1.5 text-sm text-ink hover:bg-hover', i === at && 'bg-action-tint')}
+            className={cx('flex cursor-pointer items-start gap-2 rounded-control px-2 py-1.5 text-sm text-ink hover:bg-hover', i === at && 'bg-action-tint')}
             // The box keeps the focus, for the next tag.
             onMouseDown={(e) => e.preventDefault()} onClick={() => toggle(o)}>
-            <span className="w-4 shrink-0">{o.fresh ? <Plus size={15} aria-hidden /> : ticked(o.tag) && <Check size={15} aria-hidden />}</span>
-            {o.fresh ? <span className="min-w-0 wrap-anywhere">Add “{o.tag}” as a new tag</span> : <span className={tagChipClasses(o.tag)} data-chip={chipHue(o.tag)}>{o.tag}</span>}
+            <span className="flex h-5 w-4 shrink-0 items-center">{o.fresh ? <Plus size={15} aria-hidden /> : ticked(o.tag) && <Check size={15} aria-hidden />}</span>
+            {o.fresh ? <span className="min-w-0 wrap-anywhere">Add “{o.tag}” as a new tag</span> : <span className="flex min-w-0 flex-col items-start gap-0.5">
+              <span className={tagChipClasses(o.tag)} data-chip={chipHue(o.tag)}>{o.tag}</span>
+              {o.note && <span className="text-xs text-ink-subtle wrap-anywhere">{o.note}</span>}
+            </span>}
             {o.count !== undefined && <span className="ml-auto shrink-0 text-ink-subtle tabular-nums">{fmtCount(o.count)}</span>}
           </div>
         ))}
