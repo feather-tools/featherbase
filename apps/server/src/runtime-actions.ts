@@ -24,6 +24,7 @@ import { countDocs, getList } from './query'
 import { publishTableEvent, type TellChanged } from './realtime'
 import { logActivity } from './audit'
 import { assertNoSecret, readyAppSetup, withSecretsKept, type AppSetup, type ReadySetup } from './app-settings'
+import { snapshotNote, tellPerson } from './app-notify'
 import { callerMail, mailAnswers, readsRow } from './runtime-mail'
 import { appDatasets, recordPlaceDrops, type DatasetDeclaration, type DropProvenance, type DropVersions, type PlaceDrop } from './app-datasets'
 import { baseTablesReader, proposalsReader, proposalsWriter, type BaseTablesDeclaration } from './change-proposals'
@@ -63,7 +64,7 @@ export function linkedTables(settings: Readonly<Record<string, string>>): string
 
 /** #912, #1771: people, for an app acting for the caller: named and checked by the people directory, whatever the
  *  caller may read of Person. */
-function callerPeople(user: string, app: string): RuntimeActionContext['people'] {
+function callerPeople(user: string, app: string): RuntimeReadContext['people'] {
   return Object.freeze({
     names: (ids: string[]) => principalNames(ids, user),
     actorNames: async (ids: string[]) => Object.freeze(await appActorNames(app, ids)),
@@ -263,7 +264,8 @@ export function callerDocuments(app: string, allowed: string[], user: string, li
       await changed(table)
     }),
   })
-  return { documents, async close() {
+  // `during`: another of the action's own writes, held to the same rule: awaited, one at a time.
+  return { documents, during: operation, async close() {
     open = false
     if (pending) {
       await pending.catch(() => {})
@@ -310,7 +312,10 @@ export function executeRuntimeAction(app: string, name: string, input: unknown, 
       // Serialized inside the guard (Codex round 2 on #670): a getter on the
       // result is the app's code running, and may log or throw a secret.
       const json = await withSecretsKept(kept, async () => {
-        try { return canonicalJson(await handler(Object.freeze({ user, userName: await ownDisplayName(user), roles: await callerRoles(user), people: callerPeople(user, app), payload: normalized, authorization, settings, secrets, mail: callerMail(app, contribution.tables), documents: context.documents, baseTables: base.helper, changeProposals: proposals.helper, reject }))) }
+        try { return canonicalJson(await handler(Object.freeze({ user, userName: await ownDisplayName(user), roles: await callerRoles(user), people: Object.freeze({ ...callerPeople(user, app), notify: (person: string, message: unknown) => {
+          const note = snapshotNote(message)
+          return context.during(() => tellPerson({ app, by: user, kept }, person, note))
+        } }), payload: normalized, authorization, settings, secrets, mail: callerMail(app, contribution.tables), documents: context.documents, baseTables: base.helper, changeProposals: proposals.helper, reject }))) }
         finally { await context.close(); await base.close(); await proposals.close() }
       })
       assertNoSecret(kept, JSON.parse(json))

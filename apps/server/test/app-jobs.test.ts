@@ -689,7 +689,7 @@ describe('a job granted notify_people', () => {
     await runDue()
     const [run] = await sql`select outcome, result from job_execution where method = ${`${APP}.notify_them`} order by started_at desc limit 1`
     expect(run.outcome).toBe('success')
-    expect(JSON.parse(String(run.result))).toEqual({ told: [true, true, false, false, false], refusals: [
+    expect(JSON.parse(String(run.result))).toEqual({ told: [{ emailed: false }, { emailed: false }, false, false, false], refusals: [
       'notify needs a person', 'A notice needs a subject and a body', "A notice's email is true or false", "A path is an address on this site, starting with /, or one on the app's page, starting with ? or #",
       'A notice links to a row of a Table, by ref_table and reference_name together'] })
     expect(await sql`select for_user, subject, ref_table, ref_name, read, created_by from notification_log where created_by = ${`${APP}.notify_them`} order by for_user`)

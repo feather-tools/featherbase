@@ -58,7 +58,7 @@ describe('what the app is told', () => {
     await approve(w.asha, { swap: w.swap, notice: { path: '?view=swaps' } })
     expect((await emails())[0]!.body).toMatch(/^See you on Friday\.\n\nOpen it here: .+\/shifts\/\?view=swaps$/)
     expect((await notices(w.ravi))[0]!.link).toEqual({ page: { label: 'Swaps', href: '/shifts/?view=swaps' } })
-    for (const notice of [{ path: 'https://elsewhere.test' }, { path: 'swaps' }, { reference_name: undefined }])
+    for (const notice of [{ path: 'https://elsewhere.test' }, { path: 'swaps' }, { reference_name: null }])
       await expectRefused(approve(w.asha, { swap: w.swap, notice }), 417)
     expect(await notices(w.ravi)).toHaveLength(1)
   })

@@ -17,8 +17,8 @@
 
 ## 4. An app's action tells a person
 
-- [ ] 4.1 Test that it is sent only if saved, once if repeated, and says whether an email can arrive
-- [ ] 4.2 One call for an action and a job
+- [x] 4.1 Test that it is sent only if saved, once if repeated, and says whether an email can arrive
+- [x] 4.2 One call for an action and a job
 
 ## 5. Access
 

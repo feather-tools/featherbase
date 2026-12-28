@@ -7,7 +7,8 @@
   "server": "server.mjs",
   "client": "client",
   "entryTable": "shifts.swap",
-  "roles": ["Shift Worker"],
+  "roles": ["Shift Worker", "Shift Lead"],
+  "access": {"approvers": ["Shift Lead"], "page": "?view=swaps"},
   "tables": [{
     "name": "shifts.swap", "label": "Swap", "module": "Shifts", "id_pattern": "SWAP-.####", "title_column": "title",
     "columns": [
@@ -16,7 +17,8 @@
     ]
   }],
   "permissions": [
-    {"table": "shifts.swap", "role": "Shift Worker", "can_read": true, "can_create": true, "can_write": true}
+    {"table": "shifts.swap", "role": "Shift Worker", "can_read": true, "can_create": true, "can_write": true},
+    {"table": "shifts.swap", "role": "Shift Lead", "can_read": true}
   ],
   "sidebar": {
     "version": 1,
