@@ -75,12 +75,16 @@ prevents. That is what stays with them. Follow [the tags example](data-example.m
 3. **Then something ordinary happens:** it is renamed, spelled two ways, removed, or done by two people at once. Look at what
    has to change in the tables.
 
-Then walk one example through the chosen screen, and offer options for those that apply:
+**Then the rules, the same way:** who may do what, and what must always be true. Follow [the tags example](rules-example.md):
 
-1. **Who may see it, and who may change it?** Take someone who may only read the record.
-2. **What goes in the activity log?** Who will want to know later who did this?
-3. **Which other records does it point to?** Each one shown is a link.
-4. **What if someone changes their mind,** or does it by mistake?
+1. **Where a rule lives.** Show the real roles and permissions for this feature's table.
+2. **What does the new action count as?** The sensible ways, each with what it makes easy and what it prevents.
+3. **Then something ordinary goes wrong:** someone asks who did it, someone sees a word from a record they may not open,
+   someone skips the screen. The server holds the rule; the screen only shows it.
+4. **Write each rule as one plain sentence.** It becomes the name of the test that proves it.
+
+Two more, when they apply: **which other records does it point to** (each one shown is a link), and **what if someone changes
+their mind,** or does it by mistake?
 
 How it behaves when it is slow, empty, refused, used by many at once or on a large table is yours to work out. Tell them
 only what a user would notice, and ask only if it changes the screen.
@@ -121,8 +125,8 @@ would they need to be true?*
 
 ## 6. The explain page
 
-Use the `explain-diff` skill, small mode. Let them read it alone, ask what was unclear, then have them take the quiz.
-Record their questions and which answers they got wrong. Explain those again another way.
+Use the `explain-diff` skill, small mode. Let them read it alone, then ask one thing from it that has not come up yet. The
+quiz they have to pass is the one in the DevX round; the page's own is there if they want it. Record what they asked.
 
 ## 7. The hand-over to Siraj
 
