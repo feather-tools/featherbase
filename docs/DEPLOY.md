@@ -403,12 +403,40 @@ release. The start command, `NODE_ENV` and port come
 from the platform image; the release step and `cli boot-check` run in the
 client image exactly as described above.
 
-**Moving an instance to a newer platform.** Bump the SHA in the `FROM` line in
-a pull request on the client's repository, and let its host rebuild on merge.
-The pull request is the record of which platform each instance runs. Before
-bumping, check that the new image's `dev.featherbase.platform-versions` label
-still lists the app's `platformVersion`
-(`docker inspect --format '{{ index .Config.Labels "dev.featherbase.platform-versions" }}' <image>`).
+### Keeping a client up to date
+
+One shared job (`.github/workflows/client-update.yml`, `tools/client-update.mjs`) moves a client's repository to the
+newest published platform: it changes the pin, repacks `.featherbase/`, and builds the client's image, which runs its
+apps' tests. The promises are in the `client-updates` spec. To switch it on for a client:
+
+1. Its repository is laid out like every client's: `featherbase-repo.json`, `sites/`, `.featherbase/`, one
+   `package-lock.json`, and a `Dockerfile` with the line `ARG FEATHERBASE_SHA=<commit>`, whose build runs the apps' tests.
+2. In its GitHub Settings, Actions, General, switch on "Allow GitHub Actions to create and approve pull requests". There
+   is no secret to create. (If it is greyed out, switch it on in the organization's settings first.)
+3. Add this file as `.github/workflows/featherbase-update.yml` on its `main`:
+
+   ```yaml
+   name: Featherbase update
+   on:
+     schedule:
+       - cron: '30 20 * * *' # every night at 2:00 in India; '30 20 * * 6' is Sundays only
+     workflow_dispatch: # and by hand, from the Actions page
+   permissions:
+     contents: write
+     issues: write
+     pull-requests: write
+     statuses: read
+   jobs:
+     update:
+       uses: feather-tools/featherbase/.github/workflows/client-update.yml@main
+       with:
+         safe-updates: wait # or go-live: one that passes its tests and can be undone goes live by itself
+         tell: some-github-login
+   ```
+
+An update that waits is a pull request assigned to that person; merging it is the yes. One that fails its tests is an
+issue instead. A run that itself breaks shows as failed on the Actions page, and GitHub emails whoever last changed the
+schedule.
 
 ### Railway
 
@@ -505,6 +533,20 @@ variables:**
    has none.
 5. `pnpm --filter server release` on the copy, then check the data the
    migration rewrites.
+
+### Say whether it can be undone
+
+Each new migration says two things among the comments at its top, in words the owner of a site can read
+(`tools/migration-notes.mjs`; the server's tests refuse one that doesn't):
+
+```sql
+-- Changes: Private notes become readable by everyone who can open the record.
+-- Can be undone: no. Which notes were private is not kept.
+```
+
+"yes" means the version before still works on the changed database, and nothing is lost. Judge it by what the version
+before reads and writes, not by whether the SQL only adds. **A "yes" can go live on a client's site at night with nobody
+asked**; a "no" costs its owner one press of a button. When in doubt, write "no".
 
 ### The baseline
 
