@@ -259,16 +259,18 @@ describe('M1: csv-folder source', () => {
     expect(readFileSync(path.join(dir, 'store_master.csv'), 'utf8')).toBe(STORES)
   })
 
-  test("a deleted row's star goes with it, so the row that takes its place has none (#1650)", async ({ admin }) => {
+  test("a deleted row's star and tags go with it, so the row that takes its place has none (#1650, #1656)", async ({ admin }) => {
     const [stores] = await makeCsvSource(admin)
     const enc = encodeURIComponent(stores)
     await admin.put('/api/stars', { table: stores, row_id: '2' })
     expect(await admin.get('/api/stars')).toMatchObject({ stars: [{ table: stores, row_id: '2' }] })
+    await admin.post('/api/tags', { table: stores, row_id: '2', tag: 'closing' })
     const doc = await admin.get<{ updated_at: string }>(`/api/table/${enc}/2`)
     await expectStatus(await admin.fetch(`/api/table/${enc}/2?updated_at=${encodeURIComponent(doc.updated_at)}`, { method: 'DELETE' }), 200)
     // Row 3 is row 2 now.
     expect(await admin.get(`/api/table/${enc}/2`)).toMatchObject({ store_code: 'CHN' })
     expect(await admin.get('/api/stars')).toEqual({ stars: [] })
+    expect(await admin.get(`/api/tags/${enc}/2`)).toEqual({ tags: [] })
   })
 
   test('a slow source holds back only its own stars (#1682)', async ({ admin }) => {

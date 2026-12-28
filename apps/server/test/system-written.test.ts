@@ -561,6 +561,7 @@ describe('#432: configurable automation never reaches a system-written table', (
     'Data Scope.allow_table': 'narrows reads',
     'Share.share_table': 'grants read on one row; never writable',
     'Home Page Link.link_to': 'navigation',
+    'Tag.ref_table': 'says whose rows the tag is for; lives beside them',
     'Comment.ref_table': 'lives beside the row',
     'File.ref_table': 'lives beside the row',
     'ToDo.ref_table': 'lives beside the row',

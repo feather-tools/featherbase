@@ -14,7 +14,7 @@ import { assertNotView, storedTable } from './views'
 import { AppError, errorResponse } from './errors'
 import { addressRoutes, servesAppRoot } from './unavailable-address'
 import { conversationRoutes } from './conversation-routes'
-import { PAGE_HEADER, REQUEST_TRAIL_PATH, STARTED_BY_HEADER, STARTED_FROM_HEADER, STARTED_LABEL_HEADER, tagKey, unavailableHref } from 'shared'
+import { PAGE_HEADER, REQUEST_TRAIL_PATH, STARTED_BY_HEADER, STARTED_FROM_HEADER, STARTED_LABEL_HEADER, unavailableHref } from 'shared'
 import { runInSession } from './session-context'
 import { NOT_WHILE_ACTING, VIEW_AS_ENDED, VIEW_AS_READ_ONLY, viewAsStillHolds, activeViewAs, endViewAs, endViewAsSession, searchViewAs, sweepExpiredViewAs, startViewAs, viewAsRoute, viewAsState } from './view-as'
 import { actingAs, runViewingAs } from './view-as-context'
@@ -93,7 +93,7 @@ import { recordAppAccessRefusal } from './app-access'
 import { eventSummary, listKeyHasFilter, whoLabels, recordEvents, routineSuggestion, validateEventBatch } from './events'
 import { rowTitles, validateRowTitleRequest } from './row-titles'
 import { recordBeside } from './record-history'
-import { spelledAsInUse, tagsInUse } from './tags-in-use'
+import { hasWord, tagNamed, tagsInUse } from './tags-in-use'
 import { createSavedView, deleteSavedView, listSavedViews, listSidebarViews, setSavedViewShared } from './saved-views'
 import { currentDefaultIds, resetViewSettings, setTableViewDefault, tableViewDefault, undoTableViewDefault } from './table-view-defaults'
 import { runApiScript } from './server-scripts'
@@ -1897,9 +1897,9 @@ app.get('/api/tags/:table/:name', async (c) => {
   // #1656: a view's row is its base's row, and so are its tags.
   const meta = await getMeta(c.req.param('table'))
   const rows = await sql`
-    select tag from tag_link
-    where ref_table = ${meta.view_of ?? meta.name} and ref_name = ${c.req.param('name')}
-    order by created_at, tag`
+    select t.tag from tag_link l join tag t on t.row_id = l.tag_id
+    where l.ref_table = ${meta.view_of ?? meta.name} and l.ref_name = ${c.req.param('name')}
+    order by l.created_at, t.tag`
   return c.json({ tags: rows.map((r) => r.tag as string) })
 })
 
@@ -1907,37 +1907,35 @@ app.get('/api/tags/:table/:name', async (c) => {
 app.get('/api/tags/:table', async (c) => c.json({ tags: await tagsInUse(c.req.param('table'), who(c)) }))
 
 app.post('/api/tags', async (c) => {
-  const { table, row_id: name, tag } = (await c.req.json()) as {
+  const { table, row_id: name, tag, tag_id } = (await c.req.json()) as {
     table?: string
     row_id?: string
     tag?: string
+    tag_id?: string
   }
   if (!table || !name || !tag?.trim())
     throw new AppError('ValidationError', 'Expected { table, row_id, tag }')
-  // The column's length (tag_link.tag).
+  // The column's length, said in words for the list of tags.
   if (tag.trim().length > 140) throw new AppError('ValidationError', 'A tag can be at most 140 characters long')
-  // An address ending in /. or /.. is another one, so such a tag could never be taken off.
-  if (/^\.{1,2}$/.test(tag.trim())) throw new AppError('ValidationError', 'A tag cannot be "." or ".."')
   // #1021: tagged through its base row, never through a view.
   const meta = await getMeta(table)
   assertNotView(meta, 'tagged')
   await getDoc(table, name, who(c))
   if (!offersTags(meta)) throw new AppError('ValidationError', `${table} takes no tags`)
-  // One tag, however it is spelled: the spelling in use is kept, and a row carries it once.
-  const key = tagKey(tag)
+  // One tag, however it is spelled, and a row carries it once.
   const user = who(c)
-  const spelled = await spelledAsInUse(table, tag.trim(), user)
-  await actionTransaction(async () => {
+  const on = await actionTransaction(async () => {
+    const named = await tagNamed(table, tag.trim(), user, tag_id)
     const [added] = await sql`
-      insert into tag_link ${sql({ ref_table: table, ref_name: name, tag: spelled, tag_key: key, created_by: user })}
-      on conflict do nothing returning tag`
+      insert into tag_link ${sql({ ref_table: table, ref_name: name, tag_id: named.row_id, created_by: user })}
+      on conflict do nothing returning tag_id`
     // The row's history says who did it, and nothing of a tag that was there already.
-    if (added) await recordBeside(user, table, name, { tag: { action: 'added', tag: String(added.tag) } })
+    if (added) await recordBeside(user, table, name, { tag: { action: 'added', tag: named.tag } })
+    return named
   })
-  const [on] = await sql`select tag from tag_link where ref_table = ${table} and ref_name = ${name} and tag_key = ${key}`
   // #1672: pages watching this row show its tags afresh.
   publishRowEvent(table, name, 'tagged')
-  return c.json({ tag: on?.tag ?? tag.trim() }, 201)
+  return c.json({ tag: on.tag }, 201)
 })
 
 app.delete('/api/tags/:table/:name/:tag', async (c) => {
@@ -1945,14 +1943,19 @@ app.delete('/api/tags/:table/:name/:tag', async (c) => {
   const user = who(c)
   assertNotView(await getMeta(table), 'tagged')
   await getDoc(table, name, user)
-  await actionTransaction(async () => {
+  const taken = await actionTransaction(async () => {
     // Two people at once: one of them took it off.
     const [removed] = await sql`
-      delete from tag_link where ref_table = ${table} and ref_name = ${name} and tag_key = ${tagKey(tag)} returning tag`
-    if (removed) await recordBeside(user, table, name, { tag: { action: 'removed', tag: String(removed.tag) } })
+      delete from tag_link where ref_table = ${table} and ref_name = ${name}
+        and tag_id in (select row_id from tag where ref_table = ${table} and ${hasWord(tag)}) returning tag_id`
+    if (!removed) return null
+    const [was] = await sql`select tag from tag where row_id = ${removed.tag_id as string}`
+    await recordBeside(user, table, name, { tag: { action: 'removed', tag: String(was.tag) } })
+    return removed.tag_id as string
   })
   publishRowEvent(table, name, 'tagged')
-  return c.json({ ok: true })
+  // The tag itself, by which Undo puts it back, whatever it is called by then.
+  return c.json({ ok: true, ...(taken ? { row_id: taken } : {}) })
 })
 
 // EML-001: send a test email from the configured account (through SMTP when

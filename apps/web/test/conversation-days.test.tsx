@@ -1,7 +1,7 @@
 // #1793: a record's history by day, as any page draws it: plain props, no server.
 process.env.TZ = 'Asia/Kolkata'
 
-import { render, screen, within } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { fmtDayHeading, fmtTimeOfDay, signPageCallsAs } from '@featherbase/ui-kit'
@@ -159,7 +159,8 @@ test('a link to a comment opens the day it is folded in, or shows it where its k
   window.dispatchEvent(new HashChangeEvent('hashchange'))
   expect(await screen.findByRole('article', { name: 'Comment by Ravi Nair' })).toBeVisible()
   expect(screen.queryByText(/Showing only/)).toBeNull()
-  expect(scroll).toHaveBeenCalledOnce()
+  // The page scrolls just after the comment is drawn.
+  await waitFor(() => expect(scroll).toHaveBeenCalledOnce())
   Reflect.deleteProperty(Element.prototype, 'scrollIntoView')
 })
 
