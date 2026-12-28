@@ -5,12 +5,13 @@
 # typechecks and the app-version check (`checks`), the server and web component
 # suites spread over time-balanced lanes (`server-lanes`, `component-lanes`,
 # tools/ci-lanes.mjs: three lanes per runner, each on its own database), the
-# committed-write proofs, the client apps' tests (`app-tests`) and the browser
-# smoke test. No coverage.
+# committed-write proofs, the client apps' tests (`app-tests`), the browser
+# smoke test and the tours: what must always work, as a person does it (they were
+# nightly only from #1599 until #1656). No coverage.
 #
 # Nightly (`schedule`, or a manual run with `nightly`): everything, as the
 # suites ran before #1599: the validations and guards, coverage and its floors
-# (the thresholds in each vitest config), tours, served, the quick start. A red
+# (the thresholds in each vitest config), served, the quick start. A red
 # nightly opens or updates one issue.
 #
 # A PR push without the label runs nothing: `changes` says ci=false, every job
@@ -856,12 +857,13 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
-  # #1070: tours, the demo-length stories (docs/TESTING.md, "Tours"). They run
-  # on every push and PR, whatever it changes: a server-only change can break
-  # a screen, and a tour is the check that says the product still works.
+  # #1070: tours (docs/TESTING.md, "Tours"). They run before every merge,
+  # whatever it changes: a server-only change can break a screen, and a tour is
+  # the check that says the product still works. Not nightly only: a check that
+  # speaks after the merge is one nobody acts on (#1656).
   tours:
     needs: changes
-    if: ${{ !cancelled() && needs.changes.outputs.nightly == 'true' }}
+    if: ${{ !cancelled() && needs.changes.outputs.ci == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     services:
@@ -913,7 +915,7 @@ jobs:
           CHANGES: ${{ needs.changes.result }}
           SMOKE: ${{ needs.smoke.result }}/${{ needs.changes.outputs.ci }}
           SERVED: ${{ needs.served.result }}/${{ needs.changes.outputs.nightly }}
-          TOURS: ${{ needs.tours.result }}/${{ needs.changes.outputs.nightly }}
+          TOURS: ${{ needs.tours.result }}/${{ needs.changes.outputs.ci }}
         run: |
           [ "$CHANGES" = success ] || { echo "changes: $CHANGES"; exit 1; }
           status=0
