@@ -93,7 +93,7 @@ import { recordAppAccessRefusal } from './app-access'
 import { eventSummary, listKeyHasFilter, whoLabels, recordEvents, routineSuggestion, validateEventBatch } from './events'
 import { rowTitles, validateRowTitleRequest } from './row-titles'
 import { recordBeside } from './record-history'
-import { hasTags, hasWord, tagNamed, tagsInUse, tagsOfRows } from './tags-in-use'
+import { hasTags, hasWord, presentWords, tagNamed, tagsInUse, tagsOfRows } from './tags-in-use'
 import { createSavedView, deleteSavedView, listSavedViews, listSidebarViews, setSavedViewShared } from './saved-views'
 import { currentDefaultIds, resetViewSettings, setTableViewDefault, tableViewDefault, undoTableViewDefault } from './table-view-defaults'
 import { runApiScript } from './server-scripts'
@@ -2216,6 +2216,7 @@ app.get('/api/table/:table', async (c) => {
   const list = await getList(table, { ...args, fields: [...new Set(['row_id', ...(args.fields ?? [])])] }, user.row_id)
   const ids = list.data.map((row) => String(row.row_id))
   const tags = withTags ? await tagsOfRows(table, ids) : undefined
+  const tag_words = tags && await presentWords(table, user.row_id, args.filters ?? [], new Set(Object.values(tags).flat()))
   return c.json({
     ...list,
     // tick-in-list: the answer also says which of its rows the caller may change each named column on.
@@ -2223,6 +2224,8 @@ app.get('/api/table/:table', async (c) => {
     // #1867: apart from the rows, as a Table may have a column named "tags".
     // `tagged`: whether the list has any the person may see, for its Tags button.
     ...(tags ? { tags, tagged: await hasTags(table, user.row_id, Object.keys(tags).length > 0, args.with_retired) } : {}),
+    // `tag_words`: a tag the filters name by an old word, by the word it has now.
+    ...(tag_words ? { tag_words } : {}),
   })
 })
 

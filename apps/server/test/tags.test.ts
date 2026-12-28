@@ -290,6 +290,23 @@ describe('Finding rows by tag', () => {
     expect(await inUse(admin, 'Tag Srv View', `?${query([])}`)).toEqual({ tags: [{ tag: 'urgent', count: 1 }] })
   })
 
+  test('a retired tag still finds the rows that carry it, and is among their tags', async ({ admin }) => {
+    await setup(admin)
+    await tagged(admin, { t1: ['urgent'], t2: [] })
+    const { row_id } = await record(admin, 'urgent')
+    await admin.post(`/api/table/Tag/${row_id}:retire`, { reason: 'Not used' })
+    expect(ids(await list(admin, [['row_id', 'tagged', 'urgent']]))).toEqual(['t1'])
+    expect(await inUse(admin, DT, `?${query([])}`)).toEqual({ tags: [{ tag: 'urgent', count: 1 }] })
+  })
+
+  test('a renamed tag\'s word is told also where the other filters leave no row, and one spelled another way as it is spelled', async ({ admin }) => {
+    await setup(admin)
+    await tagged(admin, { t1: ['urgent', 'Follow up'], t2: [] })
+    await change(admin, 'urgent', { tag: 'today' })
+    expect(await list(admin, [['row_id', 'tagged', 'urgent'], ['row_id', 'tagged', 'follow-up'], ['row_id', '=', 't2']], '&with_tags=true'))
+      .toMatchObject({ total: 0, tag_words: { urgent: 'today', 'follow-up': 'Follow up' } })
+  })
+
   test('a tag filter on another column, or with no tag, is refused', async ({ admin }) => {
     await setup(admin)
     for (const filter of [['title', 'tagged', 'urgent'], ['row_id', 'tagged', ' '], ['row_id', 'tagged', ['urgent']]])
@@ -298,6 +315,14 @@ describe('Finding rows by tag', () => {
 })
 
 // #1672, #1867: who hears a list's event that names no row is checked in realtime.test.ts.
+test('a rename is told once to the Table\'s lists, and to each of its rows\' pages', async ({ admin }) => {
+  await setup(admin)
+  await tagged(admin, { t1: ['urgent'], t2: ['urgent'] })
+  const told: string[] = []
+  const stop = onEvent(({ channel }) => { if (channel.includes(DT)) told.push(channel) })
+  try { await change(admin, 'urgent', { tag: 'today' }) } finally { stop() }
+  expect(told.sort()).toEqual([`list:${DT}`, `row:${DT}:t1`, `row:${DT}:t2`])
+})
 test('adding a tag, and taking one off, is told to the row\'s own pages, and to its Table\'s lists without naming the row', async ({ admin }) => {
   await setup(admin)
   const told: unknown[] = []

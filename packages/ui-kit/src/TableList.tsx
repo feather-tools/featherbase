@@ -48,7 +48,7 @@ import { ResetViewItem, SaveViewItem, SavedViewsBar } from './SavedViews'
 import { isRowsReadOnly, type RowsWritableMeta } from './rows-read-only'
 import { Segmented } from './Segmented'
 import { cellClasses, headCellClasses, kindOfColumnType, RowDensityContext, TABLE_CLASSES } from './TableLook'
-import { AfterTagged, NameAndTags, TagFilter, tagClick, useTagged } from './TagFilter'
+import { AfterTagged, NameAndTags, TagFilter, tagClick, useListTags, type ListTags } from './TagFilter'
 import { ViewsMenu } from './ViewsMenu'
 
 const PAGE = 20
@@ -249,8 +249,8 @@ function OneTableList({ table, name, fresh, shape }: { table: string; name: stri
   query.set('limit_start', String(start))
   query.set('limit_page_length', String(PAGE))
   const ready = Boolean(meta.data) && ownSettled && defaultSettled && filters !== null
-  const list = usePlatformRead<{ data: Record<string, unknown>[]; total: number; tags?: Record<string, string[]>; tagged?: boolean }>(ready ? `/api/table/${at}?${query}` : null, { topics: [`list:${table}`], live: { table } })
-  const tagged = useTagged(meta.data, list.data, Boolean(list.error))
+  const list = usePlatformRead<{ data: Record<string, unknown>[]; total: number; tags?: Record<string, string[]> } & ListTags>(ready ? `/api/table/${at}?${query}` : null, { topics: [`list:${table}`], live: { table } })
+  const { tagged, named } = useListTags(meta.data, list.data, Boolean(list.error))
   const barKnown = !has('tags') || tagged !== undefined
   const rows = list.error ? [] : list.data?.data ?? []
   const total = list.data?.total ?? 0
@@ -368,7 +368,7 @@ function OneTableList({ table, name, fresh, shape }: { table: string; name: stri
     return <RecordLink table={into} rowId={linked} name={linkedName ?? UNSEEN_ROW} canOpen={linkedName !== null && 'ask'} />
   }
 
-  const onTag = tagClick(meta.data, filters, changeFilters)
+  const onTag = tagClick(meta.data, filters && named(filters), changeFilters)
   const noRows: ReactNode = list.error ? list.error.message
     : !list.data ? 'Loading…'
     : filters?.length ? (
@@ -417,10 +417,10 @@ function OneTableList({ table, name, fresh, shape }: { table: string; name: stri
                 </Button>
               )}
               <AfterTagged known={barKnown}>
-              {has('tags') && <TagFilter meta={meta.data} tagged={tagged} filters={filters} pageFilters={ownFilters} withRetired={withRetired} onChange={changeFilters} />}
+              {has('tags') && <TagFilter meta={meta.data} tagged={tagged} filters={named(filters)} pageFilters={ownFilters} withRetired={withRetired} onChange={changeFilters} />}
               {has('quick-filter') && quickFilter.button}
               {/* #1289: the active filters as big chips, in this same row. */}
-              <FilterChips meta={meta.data} filters={filters} onChange={changeFilters} held={held} settings={settings} {...quickFilter.chips} onSaveView={filters.length && has('views') ? () => setNamingView(true) : undefined} flow />
+              <FilterChips meta={meta.data} filters={named(filters)} onChange={changeFilters} held={held} settings={settings} {...quickFilter.chips} onSaveView={filters.length && has('views') ? () => setNamingView(true) : undefined} flow />
               </AfterTagged>
             </>
           )}

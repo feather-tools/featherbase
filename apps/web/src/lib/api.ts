@@ -306,6 +306,8 @@ export interface ListResult<T = Record<string, unknown>> {
   tags?: Record<string, string[]>
   /** With `with_tags`: whether the list has any this person may see, whatever it is narrowed to. */
   tagged?: boolean
+  /** With `with_tags`: a tag the filters name by a word it had, by the word it has now. */
+  tag_words?: Record<string, string>
 }
 
 export function listResource<T = Record<string, unknown>>(

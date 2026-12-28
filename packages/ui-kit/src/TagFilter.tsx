@@ -25,13 +25,20 @@ export function tagClick(meta: ListTableMeta | undefined, filters: Filter[] | nu
   return (tag) => { const next = withTag(filters, tag); if (next !== filters) onChange(next) }
 }
 
-/** Whether the list has tags this person may see, as its own answer says (`tagged`), kept while the next answer comes;
- *  undefined until the first (AfterTagged). */
-export function useTagged(meta: ListTableMeta | undefined, answer: { tagged?: boolean } | undefined, failed: boolean): boolean | undefined {
-  const last = useRef<boolean | undefined>(undefined)
-  if (answer) last.current = answer.tagged === true
-  if (meta && (meta.data_source || meta.enable_tags === false)) return false
-  return last.current ?? (failed ? false : undefined)
+/** What a list's own answer says of its tags. */
+export interface ListTags { tagged?: boolean; tag_words?: Record<string, string> }
+
+/** What the list's answer says of its tags, kept while the next answer comes. `tagged`: whether there are any this person
+ *  may see; undefined until the first answer (AfterTagged). `named`: the filters with each tag by the word it has now, for
+ *  the chips and the menu; the address and a saved view keep the word they have. */
+export function useListTags(meta: ListTableMeta | undefined, answer: ListTags | undefined, failed: boolean): { tagged: boolean | undefined; named: (filters: Filter[]) => Filter[] } {
+  const last = useRef<ListTags | undefined>(undefined)
+  if (answer) last.current = answer
+  const words = last.current?.tag_words
+  return {
+    tagged: meta && (meta.data_source || meta.enable_tags === false) ? false : last.current ? last.current.tagged === true : failed ? false : undefined,
+    named: (filters) => (words ? filters.map((f) => { const word = filterTag(f); return word !== null && Object.hasOwn(words, word) ? tagFilter(words[word]!) : f }) : filters),
+  }
 }
 
 /** The Tags button and what stands after it in the bar: laid out but not seen until it is known whether there is a button,
@@ -43,7 +50,7 @@ export const AfterTagged = ({ known, children }: { known: boolean; children: Rea
 /** The list's Tags button: the tags on the rows it now holds, each with how many carry it, to tick. */
 export function TagFilter({ meta, tagged, filters, pageFilters = [], withRetired = false, onChange }: {
   meta: ListTableMeta
-  /** Whether there are any (useTagged): with none there is no button, but while the list is narrowed by one. */
+  /** Whether there are any (useListTags): with none there is no button, but while the list is narrowed by one. */
   tagged: boolean | undefined
   /** The person's filters, the tags picked among them. */
   filters: Filter[]

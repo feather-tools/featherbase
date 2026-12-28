@@ -1,5 +1,5 @@
 // #1656: a Table's tags. Each is a row of Tag; tag_link says which rows carry it.
-import { tagKey } from 'shared'
+import { filterTag, tagKey } from 'shared'
 import { isBound } from './sources/dispatch'
 import { sql } from './db'
 import { saveDoc } from './document'
@@ -92,4 +92,23 @@ export async function hasTags(name: string, user: string, seen: boolean, with_re
   if (!on) return false
   const rows = await withinTime<readonly unknown[]>(sql`select 1 from tag_link where ${on.theirs} limit 1`, TELL_MS)
   return Boolean(rows?.length)
+}
+
+/** For each tag these filters name by an old word, or spelled another way: the word it has now. Told only of a tag on a row
+ *  this person may read; `seen` are the tags of the rows just read. */
+export async function presentWords(name: string, user: string, filters: Filter[], seen: ReadonlySet<string>): Promise<Record<string, string> | undefined> {
+  const meta = await getMeta(name)
+  const words: Record<string, string> = {}
+  for (const word of new Set(filters.flatMap((f) => filterTag(f) ?? []))) {
+    const [tag] = await sql<{ row_id: string; tag: string }[]>`
+      select row_id, tag from tag where ref_table = ${meta.view_of ?? meta.name} and ${hasWord(word)}`
+    if (!tag || tag.tag === word) continue
+    if (!seen.has(tag.tag)) {
+      const on = await onTheirRows(name, user, { with_retired: true })
+      const rows = on && await withinTime<readonly unknown[]>(sql`select 1 from tag_link where ${on.theirs} and tag_link.tag_id = ${tag.row_id} limit 1`, TELL_MS)
+      if (!rows?.length) continue
+    }
+    words[word] = tag.tag
+  }
+  return Object.keys(words).length ? words : undefined
 }

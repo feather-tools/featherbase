@@ -234,6 +234,29 @@ describe('finding rows by tag (#1867)', () => {
     await step('the user lists the Tasks tagged "urgent" and "customer-visit"', async () => { listed = await list(admin, 'urgent', 'customer-visit') })
     await step('only the Task carrying both is listed', () => expect(listed).toMatchObject({ data: [{ row_id: both }], total: 1 }))
   })
+  scenario('A kept filter finds a renamed tag, and says its word only to who may see it', async ({ admin, createUser }, step) => {
+    type Named = Listed & { tag_words?: Record<string, string> }
+    let user!: TestClient, mine!: Named, theirs!: Named
+    const open = (as: TestClient) => as.get<Named>(`/api/table/${encodeURIComponent(TASK)}?with_tags=true&filters=${encodeURIComponent('[["row_id","tagged","urgent"]]')}`)
+    await step('a user who may read only the Tasks they made', async () => {
+      await admin.post('/api/table_def', { name: TASK, columns: [{ column_name: 'title', column_type: 'Data' }] })
+      await admin.post('/api/save_row', { table: 'Role', row: { row_id: READER } })
+      await grantRole(admin, { table: TASK, role: READER, can_read: true, can_create: true, own_rows_only: true })
+      user = await createUser({ roles: [READER] })
+    })
+    await step('someone else\'s Task tagged "urgent", since renamed to "closing the shop"', async () => {
+      await task(admin, 'urgent')
+      const { data: [tag] } = await admin.get<{ data: { row_id: string; updated_at: string }[] }>(`/api/table/Tag?fields=${encodeURIComponent('["row_id","updated_at"]')}&filters=${encodeURIComponent(JSON.stringify([['ref_table', '=', TASK]]))}`)
+      await admin.post('/api/save_row', { table: 'Tag', row: { ...tag, tag: 'closing the shop' } })
+    })
+    await step('both open the list of Tasks they had narrowed to "urgent"', async () => { mine = await open(user); theirs = await open(admin) })
+    await step('the other person finds the Task, and is told the tag is now "closing the shop"', () =>
+      expect(theirs).toMatchObject({ total: 1, tag_words: { urgent: 'closing the shop' } }))
+    await step('the user finds nothing and is told nothing', () => {
+      expect(mine.total).toBe(0)
+      expect(mine).not.toHaveProperty('tag_words')
+    })
+  })
   scenario('A list has a Tags button only where the person may see a tag', async ({ admin, createUser }, step) => {
     let user!: TestClient, own = ''
     const open = () => user.get<{ tagged: boolean }>(`/api/table/${encodeURIComponent(TASK)}?with_tags=true`)

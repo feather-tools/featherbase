@@ -271,6 +271,22 @@ Proven in a real browser, on the app's own page, by the tour `apps/web/tours/tag
 - **WHEN** Meena picks "urgent" and then "customer visit" from the list's Tags button
 - **THEN** the visits that are both are left, each showing its tags, and taking one tag off brings the others back
 
+### Requirement: A list narrowed by a tag follows the tag when it is renamed
+
+A saved view, a kept address and a remembered filter by a tag SHALL go on finding its rows after the tag is renamed, and
+SHALL then say the word it has now, to whoever may see it on a row; to anyone else, the word they had. Open lists SHALL
+show the new word without a reload. A retired tag SHALL still find the rows that carry it.
+
+#### Scenario: A kept filter finds a renamed tag, and says its word only to who may see it
+
+```gherkin
+Given a user who may read only the Tasks they made
+And someone else's Task tagged "urgent", since renamed to "closing the shop"
+When both open the list of Tasks they had narrowed to "urgent"
+Then the other person finds the Task, and is told the tag is now "closing the shop"
+And the user finds nothing and is told nothing
+```
+
 ### Requirement: A list offers only the tags of the rows it holds
 
 The Tags button SHALL offer the tags carried by the rows the list now holds, each with how many of them carry it. The rows

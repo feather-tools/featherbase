@@ -173,6 +173,32 @@ describe.for(PLACES)('On %s, whether there is a Tags button', ([, open]) => {
   })
 })
 
+describe.for(PLACES)('On %s, after a tag is renamed', ([, open]) => {
+  const rename = async (admin: TestClient) => {
+    const { data: [tag] } = await admin.get<{ data: { row_id: string; updated_at: string }[] }>(`/api/table/Tag?fields=${encodeURIComponent('["row_id","updated_at"]')}&filters=${encodeURIComponent('[["ref_table","=","Customer"],["tag","=","urgent"]]')}`)
+    await admin.post('/api/save_row', { table: 'Tag', row: { ...tag, tag: 'very urgent' } })
+  }
+  const saysNow = (s: Session) => s.within(byTestId('filter-chips'), (chips) => chips.assertText('Tag: very urgent').refuteText('Tag: urgent'))
+
+  test('a list kept from before finds its rows and says the new word, on its chip and ticked in the menu, and it can be taken off', async ({ admin }) => {
+    await customers(admin, { Asha: ['urgent'], Bala: [] })
+    await rename(admin)
+    await admin.put('/api/user_settings/Customer', { filters: [['row_id', 'tagged', 'urgent']] })
+    const { session: s } = await open(admin)
+    await saysNow(lists(s, 'Ashavery urgent'))
+    await s.clickButton('Tags').within('[role="option"][aria-selected="true"]', (line) => line.assertExactText('very urgent1'))
+    await lists(pick(s, 'very urgent'), 'Ashavery urgent', 'Bala')
+  })
+
+  test('an open list shows the new word without a reload', async ({ admin }) => {
+    await customers(admin, { Asha: ['urgent'], Bala: [] })
+    const { session: s } = await open(admin)
+    await listens(lists(s.clickButton('Show rows tagged urgent'), 'Ashaurgent'))
+    await rename(admin)
+    await saysNow(lists(s, 'Ashavery urgent'))
+  })
+})
+
 // why pretend server: the list must answer after the bar above it is drawn.
 test('nothing in the bar moves when the list says there are tags: the button and what follows it hold their places, unseen', async ({ admin }) => {
   await customers(admin, { Asha: ['urgent'] })

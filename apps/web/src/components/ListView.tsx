@@ -34,7 +34,7 @@ import { useListFacts } from '../lib/record-facts'
 import { ArchivedBanner } from './ArchiveTable'
 import { rememberListPlace } from './RecordNav'
 import { FilterBar, FilterChips, ListSearch, StandardFilters, hasFieldBoxes, heldByBoxes, type Filter } from './ListFilters'
-import { BulkBar, ListTotal, QuickFilterBeside, ResetViewItem, SaveViewItem, SavedViewsBar, SelectAllRows, ViewsMenu, failureMessage, listDiffers, useFitToWindow, useQuickFilter, useRowSelection, AfterTagged, TagFilter, tagClick, useTagged } from '@featherbase/ui-kit'
+import { BulkBar, ListTotal, QuickFilterBeside, ResetViewItem, SaveViewItem, SavedViewsBar, SelectAllRows, ViewsMenu, failureMessage, listDiffers, useFitToWindow, useQuickFilter, useRowSelection, AfterTagged, TagFilter, tagClick, useListTags } from '@featherbase/ui-kit'
 import { LayoutSwitch } from './LayoutSwitch'
 import { RecordCards } from './RecordCards'
 import { RecentStrip } from './RecentStrip'
@@ -370,7 +370,7 @@ export function ListView({
   }, [knownTotal, start])
 
   const rows = list.isError ? [] : list.data?.data ?? []
-  const tagged = useTagged(meta.data, list.data, list.isError)
+  const { tagged, named } = useListTags(meta.data, list.data, list.isError)
   // UI-012: the rows picked for the bulk bar.
   const scope = JSON.stringify([filterKey, withRetired, start, table])
   const { selected, select: setSelected, toggle: toggleRow } = useRowSelection(scope, list.data && !list.isError ? rows.map((r) => String(r.row_id)) : undefined)
@@ -711,10 +711,10 @@ export function ListView({
             </Button>
             {/* #1623: Quick Filter opens its lists beside the table, or as a sheet on a phone. */}
             <AfterTagged known={tagged !== undefined}>
-            <TagFilter meta={meta.data} tagged={tagged} filters={filters} pageFilters={pageFilters} withRetired={withRetired} onChange={onFiltersChange} />
+            <TagFilter meta={meta.data} tagged={tagged} filters={named(filters)} pageFilters={pageFilters} withRetired={withRetired} onChange={onFiltersChange} />
             {quickFilter.button}
             {/* #1289: the active filters as big chips, in this same row. */}
-            <FilterChips meta={meta.data} filters={filters} onChange={onFiltersChange} held={heldByBoxes(meta.data, filters)}
+            <FilterChips meta={meta.data} filters={named(filters)} onChange={onFiltersChange} held={heldByBoxes(meta.data, filters)}
               {...quickFilter.chips} onSaveView={filters.length ? () => setNamingView(true) : undefined}
               flow />
             </AfterTagged>
@@ -940,7 +940,7 @@ export function ListView({
                 table={table}
                 starTable={starTable}
                 tags={list.data?.tags?.[String(row.row_id)]}
-                onTag={tagClick(meta.data, filters, onFiltersChange)}
+                onTag={tagClick(meta.data, named(filters), onFiltersChange)}
                 columns={columns}
                 settings={settings}
                 title={rowTitle(row)}
