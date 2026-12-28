@@ -144,7 +144,7 @@ const HANDLERS: Record<string, string> = {
   }`,
   notify_them: `async notify_them(ctx) {
     const told = []
-    told.push(await ctx.people.notify('lead@example.test', { subject: 'GJ01 moved 12%', body: 'Your line went back to waiting.', email: true, path: '/review', ref_table: '${APP}.note', reference_name: 'n1' }))
+    told.push(await ctx.people.notify('lead@example.test', { subject: 'GJ01 moved 12%', body: 'Your line went back to waiting.', email: true, path: '?day=today', ref_table: '${APP}.note', reference_name: 'n1' }))
     told.push(await ctx.people.notify(globalThis.__fbjobsManager, { subject: 'GJ01 moved 12%', body: 'In the bell only.', ref_table: 'other.note', reference_name: 'n9' }))
     told.push(await ctx.people.notify('gone@example.test', { subject: 'Not sent', body: 'Turned off.' }))
     told.push(await ctx.people.notify('nobody@example.test', { subject: 'Not sent', body: 'Unknown.' }))
@@ -690,14 +690,14 @@ describe('a job granted notify_people', () => {
     const [run] = await sql`select outcome, result from job_execution where method = ${`${APP}.notify_them`} order by started_at desc limit 1`
     expect(run.outcome).toBe('success')
     expect(JSON.parse(String(run.result))).toEqual({ told: [true, true, false, false, false], refusals: [
-      'notify needs a person', 'A notice needs a subject and a body', "A notice's email is true or false", "A notice's path starts with /",
+      'notify needs a person', 'A notice needs a subject and a body', "A notice's email is true or false", "A path is an address on this site, starting with /, or one on the app's page, starting with ? or #",
       'A notice links to a row of a Table, by ref_table and reference_name together'] })
     expect(await sql`select for_user, subject, ref_table, ref_name, read, created_by from notification_log where created_by = ${`${APP}.notify_them`} order by for_user`)
       .toEqual([lead.user, manager.user].sort().map((person) => ({ for_user: person, subject: 'GJ01 moved 12%', created_by: `${APP}.notify_them`, read: false,
         // ADR 0037: a link may name another app's Table; opening it is the reader's permissions' call.
         ref_table: person === lead.user ? `${APP}.note` : 'other.note', ref_name: person === lead.user ? 'n1' : 'n9' })))
     expect(await sql`select recipient, subject from email_queue where subject = 'GJ01 moved 12%'`).toEqual([{ recipient: 'lead@example.test', subject: 'GJ01 moved 12%' }])
-    expect((await sql`select body from email_queue where subject = 'GJ01 moved 12%'`)[0].body).toMatch(/^Your line went back to waiting\.\n\nOpen it here: .+\/review$/)
+    expect((await sql`select body from email_queue where subject = 'GJ01 moved 12%'`)[0].body).toMatch(/^Your line went back to waiting\.\n\nOpen it here: .+\/fbjobsa\/\?day=today$/)
     // #1669: whom it told, never what: a notice is read only by the person it is for.
     expect((await sql`select operation from activity_log where operation like 'notified %'`).map((a) => a.operation).sort())
       .toEqual([lead.user, manager.user].sort().map((person) => `notified ${person}`))

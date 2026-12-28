@@ -204,6 +204,9 @@ async function carryOut(name: string, user: string): Promise<{ preview: RemovalP
 
   for (const [relation, column] of NAMING_APP) await takeRecords(relation, sql`${sql(column)} = ${name}`)
 
+  // What it told people stays theirs, and no longer names it (#1669).
+  await sql`update notification_log set app = null, page = null, created_by = 'Administrator', updated_by = 'Administrator' where app = ${name}`
+
   // Its cached reads. The loads of a read-only copy go with the copy, which finds their storage by these records.
   await take('dataset_snapshot', sql`starts_with(dataset, ${`${name}.`}) and dataset <> all(${await appCopies(name)})`)
   await take('dataset_miss', sql`starts_with(dataset, ${`${name}.`})`)

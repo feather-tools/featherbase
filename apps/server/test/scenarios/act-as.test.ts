@@ -225,7 +225,7 @@ describe('act-as', () => {
     })
     await step('Arun\'s notice says Priya, acting as Meena, mentioned him', async () => {
       expect(await sql`select for_user, subject, created_by from notification_log`).toEqual([
-        { for_user: arun.user, subject: 'Priya Tester, acting as Meena Leader, mentioned you in a comment', created_by: meena.user }])
+        { for_user: arun.user, subject: 'Priya Tester, acting as Meena Leader, mentioned you in a comment on a record', created_by: meena.user }])
     })
   })
 

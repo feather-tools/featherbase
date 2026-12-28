@@ -7,7 +7,7 @@
 // each one a narrow platform operation, and an undeclared one is refused and
 // recorded in the Access Log.
 import { z } from 'zod'
-import { APP_JOB_GRANTS, type ActionRow, type AppJobGrant, type AppJobPerson, type NewLoad, type RuntimeJobContext, type RuntimeJobHandler, type PersonScope } from 'shared'
+import { APP_JOB_GRANTS, isSidebarAddress, type ActionRow, type AppJobGrant, type AppJobPerson, type NewLoad, type RuntimeJobContext, type RuntimeJobHandler, type PersonScope } from 'shared'
 import { sql, withTransaction } from './db'
 import { AppError } from './errors'
 import { activeApps } from './app-lifecycle'
@@ -26,9 +26,9 @@ import { admittedToTable } from './mandatory-access'
 import { getMeta } from './meta'
 import { tableRelation } from './table-engine'
 import { getSystemSettings } from './settings'
-import { randomBytes } from 'node:crypto'
-import { publishTableEvent, publishUserEvent } from './realtime'
-import { send as sendToPerson } from './runtime-mail'
+import { publishTableEvent } from './realtime'
+import { APP_SAYS, tellPages, writeNotices } from './notices'
+import { WRONG_PATH, send as sendToPerson } from './runtime-mail'
 import { NEW_LOAD_PAYLOAD, copyTarget, declaredCopy, loadMoves } from './read-only-copy'
 
 const distinct = (values: string[]) => new Set(values).size === values.length
@@ -202,6 +202,7 @@ function runAppJob(app: string, job: JobDeclaration, handler: RuntimeJobHandler,
     }
     let documentScopeOpen = true
     const changedTables = new Set<string>()
+    const told = new Set<string>()
     let pendingOwners: Promise<void> | undefined
     let documentFailure: unknown
     // #1428: every row of a Table the job declares, read-only; anything else refused and recorded.
@@ -290,7 +291,7 @@ function runAppJob(app: string, job: JobDeclaration, handler: RuntimeJobHandler,
           return need('notify_people', () => {
             const checked = validNote(note)
             assertNoSecret(ready.kept, checked)
-            return notifyPerson(app, actor, person, checked)
+            return notifyPerson(app, actor, person, checked, job.documents ? (people) => { for (const one of people) told.add(one) } : undefined)
           })
         },
       }),
@@ -330,6 +331,7 @@ function runAppJob(app: string, job: JobDeclaration, handler: RuntimeJobHandler,
       // callback cannot commit a write after the job has already succeeded.
       if (job.documents) {
         await withTransaction(run)
+        tellPages([...told])
         // #1689: told once the whole job has committed, once for each Table however many owners it ran for. What its
         // saves themselves cause, such as a mail to send, is written inside the transaction, so it can't be lost.
         for (const table of changedTables) publishTableEvent(table)
@@ -471,7 +473,7 @@ function validNote(note: Readonly<Record<string, unknown>>): Readonly<Note> {
   if (typeof subject !== 'string' || !subject.trim() || typeof body !== 'string')
     throw new AppError('ValidationError', 'A notice needs a subject and a body')
   if (email !== undefined && typeof email !== 'boolean') throw new AppError('ValidationError', 'A notice\'s email is true or false')
-  if (path !== undefined && (typeof path !== 'string' || !path.startsWith('/'))) throw new AppError('ValidationError', 'A notice\'s path starts with /')
+  if (path !== undefined && (typeof path !== 'string' || !isSidebarAddress(path))) throw new AppError('ValidationError', WRONG_PATH)
   if ((ref_table === undefined) !== (reference_name === undefined) || (ref_table !== undefined &&
       (typeof ref_table !== 'string' || !ref_table || typeof reference_name !== 'string' || !reference_name)))
     throw new AppError('ValidationError', 'A notice links to a row of a Table, by ref_table and reference_name together')
@@ -481,20 +483,17 @@ function validNote(note: Readonly<Record<string, unknown>>): Readonly<Note> {
 
 /** #1418 `notify_people`: one bell entry, and an email when asked; recorded
  *  in the Activity Log under the job. Never for someone turned off or built in. */
-export async function notifyPerson(app: string, actor: string, person: string, note: Readonly<Note>): Promise<boolean> {
+export async function notifyPerson(app: string, actor: string, person: string, note: Readonly<Note>, live?: (people: string[]) => void): Promise<boolean> {
   if (typeof person !== 'string' || !person.trim()) throw new AppError('ValidationError', 'notify needs a person')
   const [row] = await sql`select row_id, enabled, built_in from person
     where row_id = ${person} or (${person.includes('@')} and lower(email) = lower(${person.trim()})) order by row_id = ${person} desc limit 1`
   if (!row || !row.enabled || row.built_in) return false
-  const id = String(row.row_id)
-  await sql`insert into notification_log ${sql({
-    row_id: randomBytes(5).toString('hex'), created_by: actor, updated_by: actor, for_user: id,
-    subject: note.subject.slice(0, 140), ref_table: note.ref_table ?? null, ref_name: note.reference_name ?? null, read: false,
-  } as unknown as Record<string, never>)}`
-  publishUserEvent(id, 'notification', { subject: note.subject.slice(0, 140) })
-  if (note.email) await sendToPerson(app, id, note)
+  const to = String(row.row_id)
+  await writeNotices([{ to, by: actor, from: null, kind: APP_SAYS, subject: note.subject, more: note.body, app, page: note.path,
+    ...(note.ref_table ? { record: { table: note.ref_table, row_id: note.reference_name! } } : {}) }], { live })
+  if (note.email) await sendToPerson(app, to, note)
   // #1669: whom, never what: only they read the notice.
-  await logActivity(actor, `notified ${id}`)
+  await logActivity(actor, `notified ${to}`)
   return true
 }
 

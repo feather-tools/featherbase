@@ -24,7 +24,7 @@ describe('comments-and-history', () => {
     await step(`Asha keeps the note "${words}" on "Racks"`, () => say(w.asha, w.racks, words, { kind: 'Note' }))
     await step('Ravi sees the note on "Racks", and is told that Asha mentioned him', async () => {
       expect(await one(w.ravi, w.racks, words)).toMatchObject({ kind: 'Note' })
-      expect(await toldOf(w.ravi)).toEqual(['Asha Rao mentioned you in a comment'])
+      expect(await toldOf(w.ravi)).toEqual(['Asha Rao mentioned you in a comment on a record'])
     })
     await step('someone who can\'t open "Racks" does not see it', () => expectRefused(seen(w.meena, w.racks), 403))
   })

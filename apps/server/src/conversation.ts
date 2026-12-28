@@ -2,17 +2,15 @@
 // thread under a comment; a question is with one person and is open, answered or closed. Every comment, whoever makes
 // it (the Admin, an app's page or its action), is saved by saveDoc, and the Comment controller runs these rules
 // inside that save. Passing a question on and closing it add no comment, so they are the two calls here.
-import { randomBytes } from 'node:crypto'
-import { actingNames } from './acting-note'
 import { actionTransaction, afterDocumentCommit } from './action-transaction'
 import { actorNames, namesFor } from './actor-names'
 import { withAppIdentity } from './app-lifecycle'
 import type { HookContext } from './controllers'
 import { sql } from './db'
-import { nameOfPerson } from './person-name'
 import { getDoc } from './document'
 import { AppError, orWhenRefused } from './errors'
 import { mentionedPeople } from './mentions'
+import { writeNotices, type NoticeKind } from './notices'
 import { findPeople, offered, openablePeople, personLines, type FoundPerson } from './people-directory'
 import { assertPermission, hasPermission } from './permissions'
 import { publishDocEvent, publishUserEvent } from './realtime'
@@ -128,37 +126,30 @@ export async function settleNewComment({ row, user, tx }: HookContext, mentioned
   const record = recordOf(row)
   if (!actingAs())
     await tx`insert into conversation_follow ${tx({ ref_table: record.table, ref_name: record.row_id, person: user, mode: 'Following' })} on conflict do nothing`
-  const who = await writerName(user, tx)
   // One notice a person, the most telling first. A question reaches its people whatever they follow or mute.
-  const told = new Map<string, string>()
-  if (row.kind === 'Question') told.set(String(row.asked_of), `${who} has a question for you`)
+  const told: Told = new Map()
+  // The question a notice is about, which settles it.
+  const question = row.kind === 'Question' ? String(row.row_id) : row.reply_as ? String(row.reply_to) : undefined
+  if (row.kind === 'Question') told.set(String(row.asked_of), { kind: 'Asked' })
   if (row.reply_as) {
     const answered = row.reply_as === 'Answer'
-    const [question] = await tx`update comment set question_state = ${answered ? 'Answered' : 'Open'} where row_id = ${String(row.reply_to)} returning asked_of, created_by`
-    const to = String(answered ? question!.created_by : question!.asked_of)
-    if (to !== user && await readsRow(to, record.table, record.row_id)) told.set(to, answered ? `${who} answered your question` : `${who} asked you again`)
-    await questionMoved([question!.created_by, question!.asked_of], user)
+    const [asked] = await tx`update comment set question_state = ${answered ? 'Answered' : 'Open'} where row_id = ${String(row.reply_to)} returning asked_of, created_by`
+    const to = String(answered ? asked!.created_by : asked!.asked_of)
+    if (to !== user && await readsRow(to, record.table, record.row_id)) told.set(to, { kind: answered ? 'Answered' : 'Asked Again' })
+    await questionMoved([asked!.created_by, asked!.asked_of], user)
   }
   const modes = new Map((await tx`select person, mode from conversation_follow where ref_table = ${record.table} and ref_name = ${record.row_id}`)
     .map((f) => [String(f.person), f.mode as FollowMode]))
   for (const person of mentioned)
-    if (!told.has(person) && modes.get(person) !== 'Muted') told.set(person, `${who} mentioned you in a comment`)
+    if (!told.has(person) && modes.get(person) !== 'Muted') told.set(person, { kind: 'Mentioned' })
   const followers = [...modes].filter(([person, mode]) => mode === 'Following' && person !== user && !told.has(person)).map(([person]) => person)
   // Each follower is asked whether they still open the record, so not while the record and its thread are held.
   if (followers.length) await afterDocumentCommit(async () => {
-    const still = new Map<string, string>()
-    for (const person of followers) if (await readsRow(person, record.table, record.row_id)) still.set(person, `${who} commented on a record you follow`)
-    await tell(still, record, user, sql)
+    const still: Told = new Map()
+    for (const person of followers) if (await readsRow(person, record.table, record.row_id)) still.set(person, { kind: 'Commented' })
+    await tell(still, record, user)
   })
-  await tell(told, record, user, tx)
-}
-
-/** #1469: a notice about something done while acting names the tester, acting as the person. */
-async function writerName(user: string, tx: Db): Promise<string> {
-  const acting = await actingNames(tx)
-  if (acting) return `${acting.tester}, acting as ${acting.person},`
-  const [account] = await tx`select label from service_account where row_id = ${user}`
-  return String((await nameOfPerson(user, tx as typeof sql)) ?? account?.label ?? user)
+  await tell(told, record, user, { question, tx })
 }
 
 /** Whoever has a question in a list sees it move, once it has; the event itself says nothing. */
@@ -166,14 +157,10 @@ const questionMoved = (people: unknown[], by: string) => afterDocumentCommit(asy
   for (const person of new Set(people.map(String))) if (person !== by) publishUserEvent(person, 'conversation')
 })
 
-async function tell(told: Map<string, string>, record: Record_, by: string, tx: Db) {
-  const notices = [...told].map(([person, words]) => ({ person, subject: words.length > 140 ? `${words.slice(0, 139)}…` : words }))
-  for (const { person, subject } of notices)
-    await tx`insert into notification_log (row_id, created_by, updated_by, for_user, subject, ref_table, ref_name, read)
-      values (${randomBytes(5).toString('hex')}, ${by}, ${by}, ${person}, ${subject}, ${record.table}, ${record.row_id}, false)`
-  // RT-003: once the notice exists, so the unread count the event asks for includes it.
-  if (notices.length) await afterDocumentCommit(async () => { for (const { person, subject } of notices) publishUserEvent(person, 'notification', { subject }) })
-}
+/** What each person is told: one notice each. */
+type Told = Map<string, { kind: NoticeKind; from?: string; more?: string | null }>
+const tell = (told: Told, record: Record_, by: string, { question, tx }: { question?: string; tx?: Db } = {}) =>
+  writeNotices([...told].map(([to, what]) => ({ to, by, record, question, ...what })), { tx })
 
 // ---- Passing on, closing, following ----
 
@@ -206,7 +193,7 @@ export function passQuestionOn(id: string, input: { to?: unknown; words?: unknow
     await assertCanBeAsked(to, record, 'to')
     await sql`insert into question_pass ${sql({ comment: id, from_person: user, to_person: to, words: words || null })}`
     await sql`update comment set asked_of = ${to} where row_id = ${id}`
-    await tell(new Map([[to, `${await writerName(user, sql)} passed a question on to you`]]), record, user, sql)
+    await tell(new Map([[to, { kind: 'Passed On', more: words }]]), record, user, { question: id })
   })
 }
 
@@ -224,7 +211,7 @@ export function closeQuestion(id: string, input: { no_longer_needed?: unknown },
     await sql`update comment set question_state = 'Closed', no_longer_needed = ${words} where row_id = ${id}`
     const [record, asked] = [recordOf(question), String(question.asked_of)]
     if (unanswered && await readsRow(asked, record.table, record.row_id))
-      await tell(new Map([[asked, `${await writerName(user, sql)} closed a question to you. No answer is needed${words ? `: ${words}` : '.'}`]]), record, user, sql)
+      await tell(new Map([[asked, { kind: 'Closed', more: words }]]), record, user, { question: id })
   })
 }
 
@@ -369,15 +356,14 @@ export async function remindUnansweredQuestions(): Promise<number> {
   return actionTransaction(async () => {
     const late = await sql`update comment set reminded_at = now()
       where row_id in (select row_id from comment where kind = 'Question' and ${overdue()} and reminded_at is null and retired_at is null for update skip locked)
-      returning ref_table, ref_name, created_by, asked_of`
+      returning row_id, ref_table, ref_name, created_by, asked_of`
     for (const question of late) {
       const record = recordOf(question)
       const [asker, asked] = [String(question.created_by), String(question.asked_of)]
-      const names = await namesFor(asker, [asker], [asked])
-      const told = new Map<string, string>()
-      if (await readsRow(asker, record.table, record.row_id)) told.set(asker, `${names.get(asked) ?? 'Nobody'} has not answered your question yet`)
-      if (await readsRow(asked, record.table, record.row_id)) told.set(asked, `${names.get(asker) ?? 'Someone'} still waits for your answer to a question`)
-      await tell(told, record, 'Administrator', sql)
+      const told: Told = new Map()
+      if (await readsRow(asker, record.table, record.row_id)) told.set(asker, { kind: 'Not Answered', from: asked })
+      if (await readsRow(asked, record.table, record.row_id)) told.set(asked, { kind: 'Still Waits', from: asker })
+      await tell(told, record, 'Administrator', { question: String(question.row_id) })
     }
     return late.length
   })

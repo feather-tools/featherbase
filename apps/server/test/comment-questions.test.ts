@@ -65,7 +65,7 @@ describe('a question', () => {
     await expectRefused(passOn(w.ravi, question, w.dev), 409, 'already answered')
     await expectRefused(again(w.ravi), 403)
     await again(w.asha)
-    expect(await toldOf(w.ravi)).toEqual(['Asha Rao asked you again', 'Asha Rao has a question for you'])
+    expect(await toldOf(w.ravi)).toEqual(['Asha Rao asked you a question again on a record', 'Asha Rao asked you a question on a record'])
     await answer(w.ravi, w.racks, question, 'The second')
     await close(w.asha, question)
     await expectRefused(close(w.asha, question), 409, 'already closed')
@@ -181,7 +181,7 @@ describe('being told', () => {
     await say(w.ravi, w.racks, 'Hello')
     await ask(w.asha, w.racks, w.ravi, 'Which, @ravi-1654?')
     await say(w.asha, w.racks, 'See this @ravi-1654')
-    expect(await toldOf(w.ravi)).toEqual(['Asha Rao has a question for you', 'Asha Rao mentioned you in a comment'])
+    expect(await toldOf(w.ravi)).toEqual(['Asha Rao asked you a question on a record', 'Asha Rao mentioned you in a comment on a record'])
     expect(await toldOf(w.asha)).toEqual([])
   })
 

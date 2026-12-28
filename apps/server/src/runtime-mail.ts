@@ -3,7 +3,7 @@
 // action's transaction commits: a rolled-back action sends nothing, a replay
 // never runs the handler again, and a failure to queue leaves the action done.
 import type { RuntimeActionContext } from 'shared'
-import { appHref } from 'shared'
+import { appHref, isSidebarAddress, sidebarAddressUnder } from 'shared'
 import { afterDocumentCommit } from './action-transaction'
 import { config } from './config'
 import { sql } from './db'
@@ -11,6 +11,9 @@ import { getDoc } from './document'
 import { emailLeavesSite, queueEmail } from './email'
 import { AppError } from './errors'
 import { appLinkOrigin } from './instance-addresses'
+
+/** An email's link and a notice's follow the rule of the sidebar's rows. */
+export const WRONG_PATH = 'A path is an address on this site, starting with /, or one on the app\'s page, starting with ? or #'
 
 type Message = Parameters<RuntimeActionContext['mail']['toPerson']>[1]
 
@@ -44,7 +47,7 @@ export async function send(app: string, person: string, message: Message): Promi
   await queueEmail({
     to: address.to,
     subject: message.subject.replace(/\s+/g, ' ').trim(),
-    body: origin ? `${message.body}\n\nOpen it here: ${origin}${appHref(app)}${message.path}` : message.body,
+    body: origin ? `${message.body}\n\nOpen it here: ${origin}${sidebarAddressUnder(appHref(app), message.path!)}` : message.body,
     ref_table: message.ref_table,
     reference_name: message.reference_name,
   })
@@ -69,6 +72,7 @@ export function callerMail(app: string, allowed: string[]): RuntimeActionContext
       return readsRow(person, table, rowId)
     },
     async toPerson(person: string, message: Message) {
+      if (message.path !== undefined && !isSidebarAddress(message.path)) throw new AppError('ValidationError', WRONG_PATH)
       await afterDocumentCommit(() => send(app, person, message))
     },
   })

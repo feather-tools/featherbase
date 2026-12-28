@@ -1,19 +1,19 @@
 import { randomBytes } from 'node:crypto'
 import { z } from 'zod'
 import { recordBeside } from './record-history'
-import { rowDisplayTitle, type RecordShare, type RecordShares, type ShareMay, type SharingEntry } from 'shared'
-import { actionTransaction, afterDocumentCommit } from './action-transaction'
-import { actorNames, namesFor } from './actor-names'
+import type { RecordShare, RecordShares, ShareMay, SharingEntry } from 'shared'
+import { actionTransaction } from './action-transaction'
+import { namesFor } from './actor-names'
 import { appOperation } from './app-lifecycle'
 import { logActivity } from './audit'
 import { sql } from './db'
 import { getDoc, rowCapabilities } from './document'
 import { AppError } from './errors'
 import { getMeta, type TableMeta } from './meta'
+import { writeNotices } from './notices'
 import { enabledPeople } from './people-directory'
 import { countingShares, isSharedWith } from './permissions'
 import { personLabels } from './person-labels'
-import { publishUserEvent } from './realtime'
 import { ROW_ATTACHED_TABLES, seesEveryColumn } from './row-readers'
 import { readsRow } from './runtime-mail'
 import { isSecurityTable } from './security-tables'
@@ -189,7 +189,7 @@ export function giveShare(user: string, body: unknown): Promise<{ id: string }> 
     if (!(await readsRow(asked.person, table, asked.row_id)))
       throw new AppError('ValidationError', 'They still could not open this record: its Table keeps its records to certain people.', { person: 'Can’t be given it' })
     await record(user, table, asked.row_id, { action: 'shared', person: asked.person, may: asked.may, ends_on: asked.ends_on })
-    await notify(user, meta, asked.row_id, asked.person)
+    await writeNotices([{ to: asked.person, by: user, kind: 'Shared', record: { table, row_id: asked.row_id } }])
     return { id: String(saved!.row_id) }
   }))
 }
@@ -242,16 +242,4 @@ export async function takeBackShare(user: string, id: string): Promise<void> {
 async function record(user: string, table: string, rowId: string, sharing: SharingEntry): Promise<void> {
   await recordBeside(user, table, rowId, { sharing })
   await logActivity(user, `share_${sharing.action} ${table} ${rowId}: ${sharing.person} ${sharing.may}`.slice(0, 140))
-}
-
-async function notify(user: string, meta: TableMeta, rowId: string, person: string): Promise<void> {
-  // The recipient reads every column, so the record's title is theirs to see. A Table without one is named by its label.
-  const row = await rawRow(meta, rowId)
-  const what = meta.title_column && row ? `“${rowDisplayTitle(meta, row, rowId)}”` : `a record (${meta.label || meta.name})`
-  const subject = `${(await actorNames([user])).get(user) ?? 'Someone'} shared ${what} with you`
-  await sql`insert into notification_log ${sql({
-    row_id: randomBytes(5).toString('hex'), created_by: user, updated_by: user, for_user: person, subject,
-    ref_table: meta.name, ref_name: rowId, read: false,
-  })}`
-  await afterDocumentCommit(async () => publishUserEvent(person, 'notification', { subject }))
 }

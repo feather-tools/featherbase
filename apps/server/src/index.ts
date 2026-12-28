@@ -130,6 +130,7 @@ import { mimeEssence, serveFile } from './file-serving'
 import { peopleRoutes } from './people-routes'
 import { tableDefRoutes } from './table-def-routes'
 import { pageRoutes } from './page-routes'
+import { noticeRoutes } from './notice-routes'
 import { starRoutes } from './star-routes'
 import { appChoiceRoutes } from './app-choice-routes'
 import { shareRoutes } from './share-routes'
@@ -1485,6 +1486,7 @@ app.route('/', agentAuthRoutes)
 app.route('/', tableDefRoutes)
 app.route('/', pageRoutes)
 app.route('/', starRoutes)
+app.route('/', noticeRoutes)
 app.route('/', appChoiceRoutes)
 app.route('/', shareRoutes)
 app.route('/', chartRoutes)
@@ -2132,15 +2134,6 @@ app.get('/api/navigable_tables', async (c) => {
     if ((await permissionScope(user, r.name, 'read')) !== 'none') readable.push(r)
   // #1764: a Table of an app that is off or can't run here opens for nobody, so it is offered to nobody.
   return c.json({ tables: (await ofAvailableApps(readable)).map((r) => r.name) })
-})
-
-// RT-003: the caller's unread notification count.
-app.get('/api/unread_count', async (c) => {
-  // An aggregate with no group by always returns exactly one row.
-  const [row] = await sql`
-    select count(*)::int as c from notification_log
-    where for_user = ${who(c)} and read = false`
-  return c.json({ count: row.c as number })
 })
 
 // API surface design (#61): one Table-scoped surface replaces the three

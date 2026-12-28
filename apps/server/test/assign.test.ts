@@ -55,7 +55,7 @@ describe('EML-006: assignment', () => {
     const notifs = await sql`
       select subject from notification_log where for_user = ${ASSIGNEE}`
     expect(notifs.length).toBeGreaterThanOrEqual(1)
-    expect(notifs[0].subject).toContain('assigned you')
+    expect(notifs[0].subject).toContain('assigned a record to you')
   })
 
   test('rejects assigning to a non-existent user', async ({ admin }) => {
@@ -186,7 +186,7 @@ describe('Assign a row to someone', () => {
     const priya = await createUser({ roles: [] })
     await meena.post('/api/assign', { table: 'Asg Req Doc', row_id: doc.row_id, assign_to: priya.user })
     const [note] = await sql`select subject from notification_log where for_user = ${priya.user}`
-    expect(note!.subject).toBe(`Meena Asg assigned you Asg Req Doc ${doc.row_id}`)
+    expect(note!.subject).toBe('Meena Asg assigned a record to you')
   })
 
   // SPEC: Assign a row to someone. The assign box on a row's form invites an

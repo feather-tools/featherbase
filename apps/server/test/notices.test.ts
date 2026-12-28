@@ -88,7 +88,7 @@ describe('what an app names', () => {
 })
 
 test('the live event goes out once the notice is there to count', async ({ admin, createUser }) => {
-  const { ravi, asha, swap } = await shiftsWorld(admin, createUser)
+  const { ravi, swap } = await shiftsWorld(admin, createUser)
   const counted: Promise<number>[] = []
   const stop = onEvent((e) => { if (e.channel === `user:${ravi.user}` && e.event === 'notification') counted.push(sql`select count(*)::int as n from notification_log where for_user = ${ravi.user!}`.then(([r]) => Number(r!.n))) })
   await admin.post('/api/assign', { table: 'shifts.swap', row_id: swap, assign_to: ravi.user })
@@ -96,5 +96,4 @@ test('the live event goes out once the notice is there to count', async ({ admin
   stop()
   expect(await Promise.all(counted)).toEqual([1, 2])
   expect(read((await notices(ravi)).find((n) => 'record' in (n.link ?? {}))!)).toContain('Assigned [Friday, 10 am to 12 noon] to you')
-  expect(asha.user).not.toBe(ravi.user)
 })

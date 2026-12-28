@@ -162,7 +162,7 @@ const EXPLICIT: Record<string, Record<string, ColumnSpec>> = {
   letter_head: { '*': text },
   metadata_override: { '*': code },
   migration: { '*': code },
-  notification_log: { for_user: id, subject: text, ref_table: code, ref_name: on('ref_table') },
+  notification_log: { for_user: id, subject: text, ref_table: code, ref_name: on('ref_table'), kind: code, body: text, app: code, page: code, from_id: id, acted_by: id, question: code },
   password_invite: { id: code, person: id, token_hash: code, invited_by: id, email: code },
   password_reset: { token: code, user: id },
   // #1468: who made each server call. The names are as they were then; the message is what the caller was told.

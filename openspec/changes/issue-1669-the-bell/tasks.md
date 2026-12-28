@@ -1,8 +1,8 @@
 ## 1. One function writes every notice
 
-- [ ] 1.1 Test what a notice keeps and what the list says of it: the name today, a record closed since, a page, an app switched off or removed
-- [ ] 1.2 The migration: the second line, kind, app, page, who it is from, the question; an empty "read" becomes "no"
-- [ ] 1.3 Assigning, sharing, comments and app jobs call it; the live event follows the save
+- [x] 1.1 Test what a notice keeps and what the list says of it: the name today, a record closed since, a page, an app switched off or removed
+- [x] 1.2 The migration: the second line, kind, app, page, who it is from, the question; an empty "read" becomes "no"
+- [x] 1.3 Assigning, sharing, comments and app jobs call it; the live event follows the save
 
 ## 2. Read and unread
 
