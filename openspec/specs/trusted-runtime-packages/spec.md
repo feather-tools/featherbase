@@ -1175,24 +1175,17 @@ When the Task is tagged "fragile" in the Admin
 Then the app's page shows "cold" and "fragile"
 ```
 
-#### Scenario: Someone who may only read a visit tags it on the app's page
+#### Scenario: Meena tags her visits as she goes through them
 
 ```gherkin
-Given a visit of the app "visits", tagged "gate"
-And a person who may read the visit but not change it
-When the person tags the visit "urgent" on the app's page
-Then the app's page shows "gate" and "urgent"
-When the person removes "gate" there
-Then the Admin's form for the visit shows only "urgent"
-```
-
-#### Scenario: A Table that does not offer tags shows those it has and takes no more
-
-```gherkin
-Given a visit of the app "visits", tagged "gate" before its Table stopped offering tags
-When the visit is opened on the app's page
-Then the page shows "gate" and no way to add or remove a tag
-And the Admin's form for the visit shows the same
+Given Meena has three visits, none of them tagged
+When she opens the first and adds "customer visit" and "urgent"
+And she opens the second and presses "+ Tag"
+Then both are offered
+When she picks "urgent"
+And she opens the third and adds a new one, "waiting for parts"
+And she goes back to the first, which still has its two tags, and removes "urgent"
+Then the first has only "customer visit", and the second is still "urgent"
 ```
 
 ### Requirement: Remove an app that is switched off

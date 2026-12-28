@@ -1,73 +1,59 @@
-// #1656: a visit's tags on the page of test-apps/visits (./visits-page), for a person who may read the visit and not
-// change it. The Admin half is the real Admin form. Both against the in-process server.
-import { act, cleanup, screen, waitFor, within } from '@testing-library/react'
-import { addTag } from '../tag-line'
+// #1656: the everyday journey of tagging, on the page of test-apps/visits (./visits-page), against the in-process server.
+// Each rule and exception has its own test: the screen's in ../tags.test.tsx, the server's in its tags.test.ts.
+import { screen, waitFor, within } from '@testing-library/react'
+import { addTag, openTags } from '../tag-line'
 import userEvent from '@testing-library/user-event'
 import { expect } from 'vitest'
-import { tableSlug } from 'shared'
 import type { TestClient } from 'feather-testing-postgres'
 import { scenarioFor } from 'server/test/scenario'
-import { renderApp, test } from '../pg-test'
+import { test } from '../pg-test'
 import { LONG, onThePage, theApp } from './visits-page'
 
 const scenario = scenarioFor(test, 'trusted-runtime-packages')
 
 const panel = () => screen.findByTestId('tags-panel', {}, LONG)
+const inUse = () => screen.getByRole('listbox', { name: 'Tags in use' })
 const shows = async (...tags: string[]) => {
   const at = await panel()
   await waitFor(() => expect(within(at).queryAllByTestId('tag-chip').map((chip) => chip.firstChild?.textContent)).toEqual(tags), LONG)
 }
 
-/** Tags are on for every Table until an administrator switches them off for one. */
-const stopOfferingTags = (admin: TestClient) =>
-  admin.post('/api/save_row', { table: 'Metadata Override', row: { table_name: 'visits.visit', property: 'enable_tags', value: 'false' } })
-const inTheAdmin = async (admin: TestClient) => {
-  cleanup()
-  await renderApp(`/featherbase/admin/table/${tableSlug('visits.visit')}/row/VIS-1`, admin as Parameters<typeof renderApp>[1])
-  await screen.findByTestId('form-view', {}, LONG)
-}
-const nothingOffered = async () => {
-  const at = await panel()
-  await shows('gate')
-  // The "+ Tag" pill would come with the server's answer, which is a moment behind the tags.
-  await act(async () => { await new Promise((done) => setTimeout(done, 500)) })
-  expect(within(at).queryByTestId('tag-add')).toBeNull()
-  expect(within(at).queryByRole('button', { name: 'Remove gate' })).toBeNull()
-}
-
-scenario("Someone who may only read a visit tags it on the app's page", async ({ admin, createUser }, step) => {
-  let reader: TestClient
-  await step('a visit of the app "visits", tagged "gate"', async () => {
+scenario('Meena tags her visits as she goes through them', async ({ admin, createUser }, step) => {
+  let meena: TestClient
+  const opens = async (visit: string) => { await onThePage(meena, visit); return panel() }
+  await step('Meena has three visits, none of them tagged', async () => {
     await theApp(admin)
-    await admin.post('/api/tags', { table: 'visits.visit', row_id: 'VIS-1', tag: 'gate' })
+    for (const [row_id, title] of [['VIS-2', 'Repair the lift'], ['VIS-3', 'Paint the fence']])
+      await admin.post('/api/save_row', { table: 'visits.visit', row: { row_id, title } })
+    meena = await createUser({ email: 'meena@example.test', roles: ['Visit Planner'] })
   })
-  await step('a person who may read the visit but not change it', async () => {
-    reader = await createUser({ email: 'reader@example.test', roles: [] })
-    expect(await reader.get('/api/table/visits.visit/VIS-1:capabilities')).toMatchObject({ write: false, tag: true })
+  await step('she opens the first and adds "customer visit" and "urgent"', async () => {
+    const first = await opens('VIS-1')
+    await addTag(first, 'customer visit')
+    await addTag(first, 'urgent')
+    await shows('customer visit', 'urgent')
   })
-  await step('the person tags the visit "urgent" on the app\'s page', async () => {
-    await onThePage(reader)
-    await shows('gate')
-    await addTag(await panel(), 'urgent')
-  })
-  await step('the app\'s page shows "gate" and "urgent"', () => shows('gate', 'urgent'))
-  await step('the person removes "gate" there', async () => {
-    await userEvent.click(within(await panel()).getByRole('button', { name: 'Remove gate' }))
+  await step('she opens the second and presses "+ Tag"', async () => { await openTags(await opens('VIS-2')) })
+  await step('both are offered', () =>
+    waitFor(() => expect(within(inUse()).getAllByRole('option').map((option) => option.querySelector('[data-chip]')?.textContent)).toEqual(['customer visit', 'urgent']), LONG))
+  await step('she picks "urgent"', async () => {
+    await userEvent.click(within(inUse()).getByRole('option', { name: /urgent/ }))
     await shows('urgent')
   })
-  await step('the Admin\'s form for the visit shows only "urgent"', async () => {
-    await inTheAdmin(admin)
+  await step('she opens the third and adds a new one, "waiting for parts"', async () => {
+    await addTag(await opens('VIS-3'), 'waiting for parts')
+    await shows('waiting for parts')
+  })
+  await step('she goes back to the first, which still has its two tags, and removes "urgent"', async () => {
+    const first = await opens('VIS-1')
+    await shows('customer visit', 'urgent')
+    await userEvent.click(await within(first).findByRole('button', { name: 'Remove urgent' }))
+  })
+  await step('the first has only "customer visit", and the second is still "urgent"', async () => {
+    await shows('customer visit')
+    await opens('VIS-1')
+    await shows('customer visit')
+    await opens('VIS-2')
     await shows('urgent')
   })
-}, 90_000)
-
-scenario('A Table that does not offer tags shows those it has and takes no more', async ({ admin }, step) => {
-  await step('a visit of the app "visits", tagged "gate" before its Table stopped offering tags', async () => {
-    await theApp(admin)
-    await admin.post('/api/tags', { table: 'visits.visit', row_id: 'VIS-1', tag: 'gate' })
-    await stopOfferingTags(admin)
-  })
-  await step('the visit is opened on the app\'s page', () => onThePage(admin))
-  await step('the page shows "gate" and no way to add or remove a tag', nothingOffered)
-  await step('the Admin\'s form for the visit shows the same', async () => { await inTheAdmin(admin); await nothingOffered() })
 }, 90_000)
