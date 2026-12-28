@@ -4,7 +4,7 @@ import { api } from '../lib/api'
 import { fetchAppCatalog } from '../lib/app-catalog'
 import { SettingsList } from './SettingsList'
 
-// #1623 (11a): Table Settings' Rules From Other Apps, the rules other apps add to this Table (ADR 0030 §1,
+// #1623 (11a): Table Settings' Rules From Other Apps, the rules other apps add to this Table (ADR 0037 §1,
 // #1632), as GET /api/table_def/:name/rules answers them: one per app, in the order they run after the Table's
 // own. An app declares one rule entry per Table, so a line is its app; a switched-off app's rule is
 // paused. Anyone who may read the Table sees it; a Table no app adds a rule to has no list.

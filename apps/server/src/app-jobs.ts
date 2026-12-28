@@ -84,7 +84,7 @@ export function validateAppJobs(app: string, manifest: {
   if (!jobs.length) return
   if (!manifest.server) throw new Error('Declared jobs require a server module')
   const datasets = new Set((manifest.datasets ?? []).map((d) => d.name))
-  // ADR 0030: a job may read every row of any stored Table, another app's included. One the app
+  // ADR 0037: a job may read every row of any stored Table, another app's included. One the app
   // declares is checked here; any other when the job reads it (storedTable below).
   const declared = new Map((manifest.tables ?? []).map((t) => [t.name, t]))
   const stored = (t: { system?: boolean; data_source?: string | null; kind?: string }) => !t.system && !t.data_source && (!t.kind || t.kind === 'table')
@@ -100,7 +100,7 @@ export function validateAppJobs(app: string, manifest: {
     if (job.documents) {
       const documents = job.documents
       if (!documents.tables.includes(documents.owner_table)) throw new Error('A document job must declare its owner Table')
-      // ADR 0030: any app's stored Tables; one the app does not declare is checked when the job runs.
+      // ADR 0037: any app's stored Tables; one the app does not declare is checked when the job runs.
       for (const name of documents.tables) {
         const table = declared.get(name)
         if (table && !stored(table)) throw new Error('A document job may name only stored Tables')
@@ -208,7 +208,7 @@ function runAppJob(app: string, job: JobDeclaration, handler: RuntimeJobHandler,
     const allRowsOf = new Set(job.readsAllRows ?? [])
     const readableTable = async (table: unknown): Promise<string> => {
       if (typeof table !== 'string' || !allRowsOf.has(table)) await refuseAccess('the Table it asked to read', 'reads_all_rows')
-      // ADR 0030: any app's Table; a platform system Table, whose people are read only through read_people, never.
+      // ADR 0037: any app's Table; a platform system Table, whose people are read only through read_people, never.
       const meta = await getMeta(table as string)
       if (meta.system || meta.data_source || meta.kind !== 'table')
         await refuseAccess('the Table it asked to read', 'reads_all_rows', `The job ${actor} may read every row only of stored Tables, not ${meta.name}`)
@@ -464,7 +464,7 @@ function snapshotNote(message: unknown): Readonly<Record<string, unknown>> {
   return Object.freeze(Object.fromEntries(NOTE_FIELDS.map((field) => [field, (message as Record<string, unknown>)[field]])))
 }
 
-/** The snapshot as the platform's own strings, or a refusal. ADR 0030: a link names a row of any Table;
+/** The snapshot as the platform's own strings, or a refusal. ADR 0037: a link names a row of any Table;
  *  whether the person may open it is their permissions' answer. */
 function validNote(note: Readonly<Record<string, unknown>>): Readonly<Note> {
   const { subject, body, email, path, ref_table, reference_name } = note

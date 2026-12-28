@@ -1084,7 +1084,7 @@ Then that app's catalog entry shows Placement as taken over and names the instal
 
 An app SHALL be able to name any role, page or stored Table of the instance, not
 only its own, wherever a person's permissions then decide what happens. Only the
-walls that stop two apps breaking each other on install or upgrade remain (ADR 0030).
+walls that stop two apps breaking each other on install or upgrade remain (ADR 0037).
 
 #### Normative details for the whole requirement
 

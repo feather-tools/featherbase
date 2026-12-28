@@ -1,6 +1,6 @@
 /* The UI kit's design tokens, and nothing else: no sources, no rules. styles.css imports them; an app's own
    Tailwind references them (`@import '@featherbase/ui-kit/theme.css' theme(reference)`), so its utilities name the
-   platform's tokens while the platform's stylesheet, served once at run time, holds their values (ADR 0030 §4). */
+   platform's tokens while the platform's stylesheet, served once at run time, holds their values (ADR 0037 §4). */
 
 /* Shop Floor design tokens (#380, OpenSpec change adopt-shop-floor-design-system).
    Every colour has one job. Chrome is neutral with one action blue, so the

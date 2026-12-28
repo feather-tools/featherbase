@@ -65,7 +65,7 @@ describe("#1237: an app's own page for one of its rows", () => {
     }
   })
 
-  // ADR 0030: a package may open a row of any Table, on any page of this site. Opening the row is the reader's permissions' call.
+  // ADR 0037: a package may open a row of any Table, on any page of this site. Opening the row is the reader's permissions' call.
   test("a page for a Table that is not the app's own is accepted", async () => {
     expect(await findChanged((manifest) => ({ ...manifest, recordPages: { Person: '/tickets/?person={row}' } }))).toBe('[]')
   })
