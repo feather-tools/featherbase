@@ -10,8 +10,15 @@ You do the building. What belongs in the platform, and how the code is designed,
 
 They are learning. The aim is a change they can explain to the maintainer without your help, not a fast yes.
 
-None of this is final: use what fits the feature, drop what doesn't, and [leave it better](#leave-it-better-than-you-found-it).
-A small fix may need only steps 1, 4 and 5.
+**This is what we have as of now, not a standard.** The same goes for the documents, decisions and code you read along the way:
+they say what was decided and why, for the needs of that time. Ask whether the reason still holds. When a real need of this
+feature conflicts with any of it, or you see a better way:
+
+- **Take the most sensible option and carry on.** A real need is someone's, today; not one we might have later.
+- **Say so:** offer it to the person, or write it on the PR: what it said, what you did, and why.
+- **Ask first** only where it can't be undone, or where it changes who may see or do what.
+
+A small fix may need only steps 1, 4 and 5. At the end, [leave the skill better](#leave-it-better-than-you-found-it).
 
 ## How to talk
 
@@ -137,9 +144,8 @@ so never a name, and no PR link beside a quiz mistake: the link says who it was.
 
 ## Leave it better than you found it
 
-This skill is a work in progress. It holds what helped so far, mostly while building tags, and nobody should follow a part
-that doesn't fit. Skip it, say so in a line, and carry on. **Everyone who uses this, agent or person, building or
-reviewing, has a say:**
+It holds what helped so far, mostly while building tags. **Everyone who uses it, agent or person, building or reviewing, has
+a say:**
 
 - **As you go,** note what helped, what felt like paperwork, and what you had to guess.
 - **At the end, offer one improvement.** Best is something to cut or shorten, then something wrong or unclear to fix, then an

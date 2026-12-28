@@ -8,8 +8,17 @@ description: Walk a person through owning a change before it merges, first as it
 > Tests, outside in, are the best way to understand a feature. Data first is the best way to decide whether to accept it,
 > because data is the hardest thing to change later. Use both, in that order.
 
-The person decides; you guide. Nobody reads code line by line here. A few ideas find what matters. They are proposals that
-helped so far, not a form to fill in: skip what doesn't fit, and [leave it better](#leave-it-better-than-you-found-it).
+The person decides; you guide. Nobody reads code line by line here. A few ideas find what matters.
+
+**This is what we have as of now, not a standard.** The same goes for the documents, decisions and code you read along the way:
+they say what was decided and why, for the needs of that time. Ask whether the reason still holds. When a real need of this
+feature conflicts with any of it, or you see a better way:
+
+- **Take the most sensible option and carry on.** A real need is someone's, today; not one we might have later.
+- **Say so:** offer it to the person, or write it on the PR: what it said, what you did, and why.
+- **Ask first** only where it can't be undone, or where it changes who may see or do what.
+
+At the end, [leave the skill better](#leave-it-better-than-you-found-it).
 
 ## Before you start
 
@@ -111,9 +120,8 @@ A sign of both going wrong: **complicated code on the screen often means a rule 
 
 ## Leave it better than you found it
 
-This skill is a work in progress. It holds what helped so far, mostly while building tags, and nobody should follow a part
-that doesn't fit. Skip it, say so in a line, and carry on. **Everyone who uses this, agent or person, building or
-reviewing, has a say:**
+It holds what helped so far, mostly while building tags. **Everyone who uses it, agent or person, building or reviewing, has
+a say:**
 
 - **As you go,** note what helped, what felt like paperwork, and what you had to guess.
 - **At the end, offer one improvement.** Best is something to cut or shorten, then something wrong or unclear to fix, then an
