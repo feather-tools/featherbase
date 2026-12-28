@@ -16,6 +16,21 @@ Then both Tasks show "very urgent"
 And the Visit still shows "urgent"
 ```
 
+### Requirement: Know a renamed tag by the words it had
+
+A word a tag had before SHALL still mean that tag, typed by a person or sent by an app, to put it on a row or to take it
+off, until the word is given to a tag on purpose: then it means that one. Someone offered the tag SHALL find it by those
+words too; no one else SHALL be shown them. A deleted row SHALL leave no tags for a new row with its id.
+
+#### Scenario: The old word is the renamed tag
+
+```gherkin
+Given a Task tagged "urgent", and the tag renamed to "very urgent"
+When the user tags another Task "Urgent"
+Then that Task shows the tag "very urgent"
+And the Tasks use one tag, "very urgent", on two Tasks
+```
+
 ## MODIFIED Requirements
 
 ### Requirement: Tag a row freely

@@ -4,6 +4,7 @@ import { committedTest } from './pg-test-shared'
 import type { TestClient } from 'feather-testing-postgres'
 import { expectRefused, grantRole } from './fixtures'
 import { sql } from '../src/db'
+import { dropTagsOfGoneRows } from '../migrations/0231_tag'
 
 // UI-017, #1656: a row's tags. Grouped by the question asked of the server, so that each promise has one place. That
 // another row's spelling is kept, that a private row's tag is never offered, and that nothing is taken where tags are
@@ -22,7 +23,7 @@ async function setup(admin: TestClient) {
 
 const mayTag = async (admin: TestClient) => (await admin.get<{ tag: boolean }>(`/api/table/${encodeURIComponent(DT)}/t1:capabilities`)).tag
 const inUse = async (user: TestClient, table = DT) => {
-  const { tags } = await user.get<{ tags: { row_id: string; tag: string; note?: string; count: number }[] }>(`/api/tags/${encodeURIComponent(table)}`)
+  const { tags } = await user.get<{ tags: { row_id: string; tag: string; note?: string; former?: string[]; count: number }[] }>(`/api/tags/${encodeURIComponent(table)}`)
   return { tags: tags.map(({ row_id: _, ...shown }) => shown) }
 }
 const tagged = async (admin: TestClient, rows: Record<string, string[]>) => {
@@ -149,6 +150,14 @@ describe('Whether tags are offered, and which', () => {
     await expectRefused(inUse(await createUser({ roles: [] })), 403)
   })
 
+  test('a tag itself takes no tags', async ({ admin }) => {
+    await setup(admin)
+    await tag(admin, 'urgent')
+    const { row_id } = await record(admin, 'urgent')
+    expect(await admin.get(`/api/table/Tag/${row_id}:capabilities`)).toMatchObject({ tag: false })
+    await expectRefused(admin.post('/api/tags', { table: 'Tag', row_id, tag: 'x' }), 417, 'takes no tags')
+  })
+
   test('a settings Table takes no tags and has none in use', async ({ admin }) => {
     expect(await inUse(admin, 'System Settings')).toEqual({ tags: [] })
     expect(await admin.get('/api/table/System%20Settings/System%20Settings:capabilities')).toMatchObject({ tag: false })
@@ -195,6 +204,58 @@ describe('Changing a tag itself', () => {
     }
   })
 
+  test('its old word, typed or taken off, is still that tag, and is told with it to whoever is offered it', async ({ admin }) => {
+    await setup(admin)
+    await tagged(admin, { t1: ['Urgent'], t2: [] })
+    await change(admin, 'Urgent', { tag: 'very urgent' })
+    await change(admin, 'very urgent', { tag: 'today' })
+    for (const word of ['urgent', 'Very-urgent']) {
+      expect(await tag(admin, word, 't2')).toEqual({ tag: 'today' })
+      await admin.delete(`/api/tags/${encodeURIComponent(DT)}/t2/${word}`)
+      expect(await admin.get(`/api/tags/${encodeURIComponent(DT)}/t2`)).toEqual({ tags: [] })
+    }
+    expect(await inUse(admin)).toEqual({ tags: [{ tag: 'today', former: ['urgent', 'veryurgent'], count: 1 }] })
+  })
+
+  test('renamed back, it goes by both words still', async ({ admin }) => {
+    await setup(admin)
+    await tag(admin, 'urgent')
+    await change(admin, 'urgent', { tag: 'very urgent' })
+    await change(admin, 'very urgent', { tag: 'urgent' })
+    expect(await tag(admin, 'very urgent')).toEqual({ tag: 'urgent' })
+    expect(await inUse(admin)).toEqual({ tags: [{ tag: 'urgent', former: ['veryurgent'], count: 1 }] })
+  })
+
+  test('an old word given to another tag, by a rename or a new one, is that one\'s from then on', async ({ admin }) => {
+    await setup(admin)
+    await tagged(admin, { t1: ['urgent', 'soon'], t2: [] })
+    await otherTable(admin, 'urgent')
+    const { row_id, updated_at } = await record(admin, 'urgent', 'Tag Srv Other')
+    await admin.post('/api/save_row', { table: 'Tag', row: { row_id, updated_at, tag: 'chase' } })
+    await change(admin, 'urgent', { tag: 'very urgent' })
+    await change(admin, 'soon', { tag: 'urgent' })
+    const soon = await record(admin, 'urgent')
+    await tag(admin, 'urgent', 't2')
+    expect(await sql`select tag_id from tag_link where ref_table = ${DT} and ref_name = 't2'`).toEqual([{ tag_id: soon.row_id }])
+    // "soon" is free on the Tags page too.
+    await admin.post('/api/save_row', { table: 'Tag', row: { tag: 'soon', ref_table: DT } })
+    expect(await tag(admin, 'soon', 't2')).toEqual({ tag: 'soon' })
+    expect((await inUse(admin)).tags.map((t) => [t.tag, t.former])).toEqual([['urgent', undefined], ['soon', undefined], ['very urgent', undefined]])
+    // Nothing changed for the other Table.
+    expect(await inUse(admin, 'Tag Srv Other')).toEqual({ tags: [{ tag: 'chase', former: ['urgent'], count: 1 }] })
+  })
+
+  test('its old words are never offered to someone who may read none of its rows', async ({ admin, createUser }) => {
+    await setup(admin)
+    await admin.post('/api/save_row', { table: 'Role', row: { row_id: 'Tag Own Reader' } })
+    await grantRole(admin, { table: DT, role: 'Tag Own Reader', can_read: true, can_create: true, own_rows_only: true })
+    await tag(admin, 'resignation')
+    await change(admin, 'resignation', { tag: 'leaving' })
+    const user = await createUser({ roles: ['Tag Own Reader'] })
+    await user.post(`/api/table/${encodeURIComponent(DT)}`, { row_id: 't2', title: 'x' })
+    expect(await inUse(user)).toEqual({ tags: [] })
+  })
+
   test('a word its Table has already, one that no tag may be, and another Table are refused', async ({ admin }) => {
     await setup(admin)
     await tagged(admin, { t1: ['urgent', 'very urgent'] })
@@ -237,6 +298,22 @@ describe('Changing a tag itself', () => {
     await admin.post(`/api/table/${encodeURIComponent(DT)}`, { row_id: 't1', title: 'x' })
     expect(await admin.get(tagPath)).toEqual({ tags: [] })
     await admin.delete(`/api/table/Tag/${(await record(admin, 'urgent')).row_id}`)
+  })
+
+  // The migration's own step, for links left by rows deleted before (0231).
+  test('links left by rows that are gone go, and those of a row that is there, or an outside source\'s, stay', async ({ admin }) => {
+    await setup(admin)
+    await admin.post('/api/install_app', { manifest: { name: 'tagshelf', tables: [{ name: 'tagshelf.item', id_pattern: 'prompt', columns: [{ column_name: 'title', column_type: 'Data' }] }] } })
+    await admin.post('/api/save_row', { table: 'tagshelf.item', row: { row_id: 'here', title: 'x' } })
+    await otherTable(admin, 'chase')
+    await sql`update table_def set data_source = 'outside' where name = 'Tag Srv Other'`
+    await tag(admin, 'urgent')
+    const { row_id } = await record(admin, 'urgent')
+    for (const [table, row] of [[DT, 'gone'], ['tagshelf.item', 'here'], ['tagshelf.item', 'gone'], ['Table', DT], ['Table', 'gone'], ['Tag Srv Other', 'any']])
+      await sql`insert into tag_link ${sql({ ref_table: table!, ref_name: row!, tag_id: row_id })}`
+    await dropTagsOfGoneRows()
+    expect((await sql`select ref_table, ref_name from tag_link where tag_id = ${row_id}`).map((l) => `${l.ref_table} ${l.ref_name}`).sort())
+      .toEqual([`Table ${DT}`, `${DT} t1`, 'Tag Srv Other any', 'tagshelf.item here'])
   })
 
   // Committed: in the sandbox one request waits for the other. The first is held open until the second waits on it.

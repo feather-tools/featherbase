@@ -25,6 +25,14 @@ const controller: TableController = {
         where t.ref_table = ${String(row.ref_table ?? '')} and t.tag_key = ${row.tag_key as string} and t.row_id <> ${String(row.row_id ?? '')}`
       if (taken) throw refused(`${taken.used_on} already has the tag "${taken.tag}"`)
     },
+    // Its old word still means it (hasWord, tags-in-use.ts), until that word is given to a tag, this one included.
+    after_save: async ({ row, old, tx }) => {
+      const key = String(row.tag_key)
+      await tx`update featherbase.tag set former_keys = array_remove(former_keys, ${key})
+        where ref_table = ${String(row.ref_table)} and ${key} = any(former_keys)`
+      if (old && old.tag_key !== key)
+        await tx`update featherbase.tag set former_keys = array_append(former_keys, ${String(old.tag_key)}) where row_id = ${String(row.row_id)}`
+    },
     // Pages open on its rows show the new word, so that no one goes on with the old one.
     after_commit: async ({ row, old }) => {
       if (!old || old.tag === row.tag) return

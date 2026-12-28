@@ -175,4 +175,23 @@ describe('the tags in use (#1656)', () => {
     })
     await step('the Visit still shows "urgent"', async () => { expect(await tags(VISIT, 'V-1')).toEqual({ tags: ['urgent'] }) })
   })
+  scenario('The old word is the renamed tag', async ({ admin }, step) => {
+    const at = `/api/tags/${encodeURIComponent(TASK)}`
+    const task = async (row_id: string, tag: string) => {
+      await admin.post('/api/save_row', { table: TASK, row: { row_id, title: 'x' } })
+      await admin.post('/api/tags', { table: TASK, row_id, tag })
+    }
+    await step('a Task tagged "urgent", and the tag renamed to "very urgent"', async () => {
+      await admin.post('/api/table_def', { name: TASK, id_pattern: 'prompt', columns: [{ column_name: 'title', column_type: 'Data' }] })
+      await task('T-1', 'urgent')
+      const { data } = await admin.get<{ data: { row_id: string; updated_at: string }[] }>(
+        `/api/table/Tag?filters=${encodeURIComponent(JSON.stringify([['ref_table', '=', TASK]]))}&fields=${encodeURIComponent('["row_id","updated_at"]')}`)
+      await admin.post('/api/save_row', { table: 'Tag', row: { ...data[0]!, tag: 'very urgent' } })
+    })
+    await step('the user tags another Task "Urgent"', () => task('T-2', 'Urgent'))
+    await step('that Task shows the tag "very urgent"', async () => { expect(await admin.get(`${at}/T-2`)).toEqual({ tags: ['very urgent'] }) })
+    await step('the Tasks use one tag, "very urgent", on two Tasks', async () => {
+      expect(await admin.get(at)).toMatchObject({ tags: [{ tag: 'very urgent', count: 2 }] })
+    })
+  })
 })

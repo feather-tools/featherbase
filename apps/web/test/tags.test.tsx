@@ -165,6 +165,17 @@ describe('Picking from those in use', () => {
     await hasTags(session.within('[role="listbox"]', (list) => list.click('urgent')), 'very urgent')
   })
 
+  test('the word a tag had before finds it, never as a new one, and counts it once', async ({ admin }) => {
+    await customers(admin, { 'C-1': [], 'C-2': ['Urgent'] })
+    const { data: [urgent] } = await admin.get<{ data: { row_id: string; updated_at: string }[] }>(`/api/table/Tag?filters=${encodeURIComponent('[["tag","=","Urgent"]]')}&fields=${encodeURIComponent('["row_id","updated_at"]')}`)
+    await admin.post('/api/save_row', { table: 'Tag', row: { ...urgent!, tag: 'today' } })
+    const { session } = open(admin)
+    await offers(session.clickButton('Tag').fillIn(BOX, 'urgent'), 'today1')
+    await hasTags(session.pressKey('Enter'), 'today')
+    await hasTags(add(add(session, 'urgent'), 'vip'), 'today', 'vip')
+    await offers(session, 'today2', 'vip1')
+  })
+
   test('Enter picks what the arrows chose, and in an empty box picks nothing', async ({ admin }) => {
     await customers(admin, { 'C-1': [], 'C-2': ['Email', 'Hosting'] })
     const { session } = open(admin)
