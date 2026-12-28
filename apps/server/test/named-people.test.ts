@@ -296,10 +296,22 @@ describe('two grants that reach different columns', () => {
     const { job, bram } = await jobs(admin, createUser)
     const context = { run_id: 'his', file_name: 'jobs.csv', sheet_name: 'Sheet1', fingerprint: 'one', part: 1, parts: 1 }
     await bram.post(`${job.url}:import`, { rows: [{ title: 'Sand', doer: bram.user }], context })
-    const before = (rows: Row[]) => bram.post<{ brought: Row | null }>(`${job.url}:import-before`, { run_id: 'his', columns: ['title', 'budget'], rows, within_ms: 2000 })
+    const before = (rows: Row[]) => bram.post<{ brought: Row | null }>(`${job.url}:import-before`, { run_ids: ['his'], columns: ['title', 'budget'], rows, within_ms: 2000 })
     // The budget is his to read on a job he created, not on one that only names him: it is no part of the comparison.
     expect((await before([{ title: 'Sand', budget: 5 }])).brought).toMatchObject({ told: { rows: 1 } })
     expect((await before([{ title: 'Scrape', budget: 5 }])).brought).toBeNull()
+  })
+
+  // #1667: a file's rows are matched to stored ones only by a value its person may read on that row.
+  test('an import matches a row by a column only where its person reads that column', async ({ admin, createUser }) => {
+    const { job, asha, bram, id } = await jobs(admin, createUser)
+    const match = (as: TestClient) => as.post<Row>(`${job.url}:import`, { key_column: 'budget', rows: [{ budget: 900, title: 'Painted' }] })
+    // Bram is named on the job and doesn't read its budget: his file finds no row by it, and adds none he may not write.
+    await expectRefused(match(bram), 403, 'budget')
+    expect((await admin.get<Row>(job.rowUrl(id))).title).toBe('Paint')
+    // Asha created it and reads the budget there: hers is matched.
+    expect(await match(asha)).toMatchObject({ updated: 1, inserted: 0 })
+    expect((await admin.get<Row>(job.rowUrl(id))).title).toBe('Painted')
   })
 
   test('nor may they list its history, which carries that column, or filter by its lines', async ({ admin, createUser }) => {
@@ -380,6 +392,20 @@ describe('the setting', () => {
     expect(await sees()).toEqual([200, 1])
     await sql`update column_def set column_type = 'Data', reference_table = null where parent = 'Ren Errand' and column_name = 'given_to'`
     expect(await sees()).toEqual([403, 0])
+  })
+
+  // #1656: the tags in use are counted from the rows a person may read.
+  test('the tags in use are those of the rows that name them, not of anyone else\'s', async ({ admin, createUser }) => {
+    const errands = await makeTable(admin, { name: 'Tag Errand', columns: ['title', { column_name: 'doer', column_type: 'Reference', reference_table: 'Person' }] })
+    await grantRole(admin, { role: 'Tag Errand Role', table: 'Tag Errand', own_rows_only: true, person_columns: ['doer'], can_read: true })
+    const [bram, chitra] = [await createUser({ roles: ['Tag Errand Role'] }), await createUser({ roles: ['Tag Errand Role'] })]
+    for (const [title, doer, tag] of [['his', bram.user, 'paint'], ['hers', chitra.user, 'secret'], ['nobody\'s', null, 'hidden']] as const) {
+      const { row_id } = await admin.post<Row>(errands.url, { title, doer })
+      await admin.post('/api/tags', { table: 'Tag Errand', row_id: String(row_id), tag })
+    }
+    const inUse = async (as: TestClient) => (await as.get<{ tags: { tag: string }[] }>('/api/tags/Tag%20Errand')).tags.map((t) => t.tag)
+    expect(await inUse(bram)).toEqual(['paint'])
+    expect(await inUse(chitra)).toEqual(['secret'])
   })
 
   test('the simple permission matrix leaves such a grant alone', async ({ admin }) => {
