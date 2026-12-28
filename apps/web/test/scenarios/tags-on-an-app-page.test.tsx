@@ -1,6 +1,7 @@
 // #1656: a visit's tags on the page of test-apps/visits (./visits-page), for a person who may read the visit and not
 // change it. The Admin half is the real Admin form. Both against the in-process server.
 import { act, cleanup, screen, waitFor, within } from '@testing-library/react'
+import { addTag } from '../tag-line'
 import userEvent from '@testing-library/user-event'
 import { expect, vi } from 'vitest'
 import { tableSlug } from 'shared'
@@ -24,14 +25,13 @@ const inTheAdmin = async (admin: TestClient) => {
   cleanup()
   await renderApp(`/featherbase/admin/table/${tableSlug('visits.visit')}/row/VIS-1`, admin as Parameters<typeof renderApp>[1])
   await screen.findByTestId('form-view', {}, LONG)
-  await userEvent.click(await screen.findByRole('tab', { name: 'Activity' }, LONG))
 }
 const nothingOffered = async () => {
   const at = await panel()
   await shows('gate')
-  // The add box would come with the server's answer, which is a moment behind the tags.
+  // The "+ Tag" pill would come with the server's answer, which is a moment behind the tags.
   await act(async () => { await new Promise((done) => setTimeout(done, 500)) })
-  expect(within(at).queryByTestId('tag-input')).toBeNull()
+  expect(within(at).queryByTestId('tag-add')).toBeNull()
   expect(within(at).queryByRole('button', { name: 'Remove gate' })).toBeNull()
 }
 
@@ -48,7 +48,7 @@ scenario("Someone who may only read a visit tags it on the app's page", async ({
   await step('the person tags the visit "urgent" on the app\'s page', async () => {
     await onThePage(reader)
     await shows('gate')
-    await userEvent.type(await within(await panel()).findByTestId('tag-input', {}, LONG), 'urgent{Enter}')
+    await addTag(await panel(), 'urgent')
   })
   await step('the app\'s page shows "gate" and "urgent"', () => shows('gate', 'urgent'))
   await step('the person removes "gate" there', async () => {

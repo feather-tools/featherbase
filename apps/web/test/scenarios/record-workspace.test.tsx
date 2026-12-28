@@ -4,6 +4,7 @@
 // against the real in-process server. The Plant row for Tenkasi (9154) is the
 // running example.
 import { cleanup, configure, screen, waitFor, within } from '@testing-library/react'
+import { addTag } from '../tag-line'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, vi } from 'vitest'
 import { rowHref, tableHref } from 'shared'
@@ -85,9 +86,7 @@ const area = (name: string) => userEvent.click(screen.getByRole('tab', { name })
 
 async function tagPlant(as: Client) {
   await openRow(as)
-  await area('Activity')
-  await userEvent.type(await screen.findByTestId('tag-input'), 'priority')
-  await onScreen().clickButton('Add')
+  await addTag(await screen.findByTestId('tags-panel'), 'priority')
   await onScreen().within(byTestId('tag-chip'), (el) => el.assertText('priority'))
   expect(screen.getByRole('button', { name: 'Remove priority' })).toBeVisible()
 }

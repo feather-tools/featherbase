@@ -4,7 +4,8 @@
 import { act, cleanup, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, expect, test, vi } from 'vitest'
-import { PlatformProvider, PlatformRefusal, Tags, rowCapabilitiesPath, type PlatformCalls } from '@featherbase/ui-kit'
+import { chipsOn, openTags, showsTags } from './tag-line'
+import { PlatformProvider, PlatformRefusal, Tags, chipHue, rowCapabilitiesPath, type PlatformCalls } from '@featherbase/ui-kit'
 
 afterEach(() => { cleanup(); vi.restoreAllMocks() })
 
@@ -45,7 +46,7 @@ test('someone the server says may not tag the row sees the tags and no way to ch
   renderTags({ mayTag: false })
   await waitFor(() => expect(screen.getAllByTestId('tag-chip')).toHaveLength(2))
   expect(screen.queryByRole('button', { name: 'Remove urgent' })).not.toBeInTheDocument()
-  expect(screen.queryByTestId('tag-input')).not.toBeInTheDocument()
+  expect(screen.queryByTestId('tag-add')).not.toBeInTheDocument()
 })
 
 test('a row with no tags shows nothing to someone who may not tag it (#1656)', async () => {
@@ -61,12 +62,12 @@ test('tags already shown go once the person may no longer read them (#1656)', as
     return path === rowCapabilitiesPath('Customer', 'C-1') ? { tag: true } : { tags: ['urgent'] }
   } } as unknown as PlatformCalls
   render(<PlatformProvider calls={calls}><Tags table="Customer" row="C-1" /></PlatformProvider>)
-  await screen.findByTestId('tag-input')
+  await screen.findByTestId('tag-add')
   open = false
   act(() => { window.dispatchEvent(new Event('focus')) })
   expect(await screen.findByRole('alert')).toHaveTextContent('Tags could not be read.')
   expect(screen.queryByTestId('tag-chip')).not.toBeInTheDocument()
-  expect(screen.queryByTestId('tag-input')).not.toBeInTheDocument()
+  expect(screen.queryByTestId('tag-add')).not.toBeInTheDocument()
 })
 
 test("tags the person may not read are said to be unreadable, and nothing is offered", async () => {
@@ -75,18 +76,116 @@ test("tags the person may not read are said to be unreadable, and nothing is off
   render(<PlatformProvider calls={calls}><Tags table="Customer" row="C-1" /></PlatformProvider>)
   expect(await screen.findByRole('alert')).toHaveTextContent('Tags could not be read.')
   expect(screen.queryByTestId('tag-chip')).not.toBeInTheDocument()
-  expect(screen.queryByTestId('tag-input')).not.toBeInTheDocument()
+  expect(screen.queryByTestId('tag-add')).not.toBeInTheDocument()
 })
 
 test('the add box and each remove sit in a part of the page that changes something, which View as guards', async () => {
   renderTags()
   const remove = await screen.findByRole('button', { name: 'Remove urgent' })
   expect(remove.closest('[data-writes]')).not.toBeNull()
-  expect(screen.getByTestId('tag-input').closest('[data-writes]')).not.toBeNull()
+  expect(screen.getByTestId('tag-add').closest('[data-writes]')).not.toBeNull()
 })
 
-test('chips sit far enough apart that one chip’s hit area cannot reach the next', async () => {
-  renderTags()
-  await screen.findByRole('button', { name: 'Remove urgent' })
-  expect(screen.getByTestId('tag-list').className).toMatch(/\bgap-2\b/)
+// ---- "+ Tag": the tags already in use on the Table, to pick from (#1656, design D) ----
+
+/** A Customer the person may tag, on a page whose Table already uses `used`. `lists`: how often the list was asked for. */
+async function tagging({ tags = [], used = [['Needs a decision', 5], ['Email', 2], ['Hosting', 1]], unusable = false }: { tags?: string[]; used?: [string, number][]; unusable?: boolean } = {}) {
+  let mine = [...tags]
+  const asked: string[] = []
+  const calls = {
+    get: async (path: string) => {
+      asked.push(path)
+      if (path === rowCapabilitiesPath('Customer', 'C-1')) return { tag: true }
+      if (path !== '/api/tags/Customer') return { tags: mine }
+      if (unusable) throw new PlatformRefusal('Not now', 503)
+      return { tags: used.map(([tag, count]) => ({ tag, count })) }
+    },
+    post: async (_: string, { tag }: { tag: string }) => { mine = [...mine, tag]; return {} },
+    delete: async (path: string) => { mine = mine.filter((t) => t !== decodeURIComponent(path.split('/').pop()!)); return {} },
+  } as unknown as PlatformCalls
+  const page = <PlatformProvider calls={calls}><Tags table="Customer" row="C-1" /></PlatformProvider>
+  const { unmount } = render(page)
+  await screen.findByTestId('tag-add')
+  const panel = () => screen.getByTestId('tags-panel')
+  return { panel, lists: () => asked.filter((path) => path === '/api/tags/Customer').length, again: async () => { unmount(); render(page); await screen.findByTestId('tag-add') } }
+}
+const offered = () => screen.queryAllByRole('option').map((o) => o.textContent)
+const press = () => userEvent.click(screen.getByTestId('tag-add'))
+
+test('the tags in use are asked for only when "+ Tag" is pressed, and pressing it 20 times asks once', async () => {
+  const { lists, again } = await tagging()
+  expect(lists()).toBe(0)
+  for (let i = 0; i < 20; i++) await press()
+  await again()
+  await press()
+  expect(await screen.findByRole('option', { name: /Email/ })).toBeInTheDocument()
+  expect(lists()).toBe(1)
+})
+
+test('after a minute the tags in use are asked for again', async () => {
+  const { panel, lists } = await tagging()
+  await openTags(panel())
+  await screen.findByRole('option', { name: /Email/ })
+  await userEvent.keyboard('{Escape}')
+  const now = Date.now()
+  vi.spyOn(Date, 'now').mockReturnValue(now + 61_000)
+  await press()
+  await waitFor(() => expect(lists()).toBe(2))
+})
+
+test('the most used come first with their numbers, and what is picked is counted without asking again', async () => {
+  const { panel, lists } = await tagging()
+  await openTags(panel())
+  await waitFor(() => expect(offered()).toEqual(['Needs a decision5', 'Email2', 'Hosting1']))
+  await userEvent.click(screen.getByRole('option', { name: /Email/ }))
+  await showsTags(panel(), 'Email')
+  await waitFor(() => expect(screen.getByRole('option', { name: /Email/ })).toHaveTextContent('Email3'))
+  expect(screen.getByRole('option', { name: /Email/ })).toHaveAttribute('aria-selected', 'true')
+  expect(lists()).toBe(1)
+})
+
+test('a tag spelled another way is the one already in use, and a new word is offered as new', async () => {
+  const { panel } = await tagging()
+  await userEvent.type(await openTags(panel()), 'e-mail')
+  await waitFor(() => expect(offered()).toEqual(['Email2']))
+  await userEvent.keyboard('{Enter}')
+  await showsTags(panel(), 'Email')
+  // the list stays open for the next one
+  await userEvent.type(screen.getByTestId('tag-input'), 'Notices')
+  expect(offered()).toEqual(['Add “Notices” as a new tag'])
+  await userEvent.keyboard('{Enter}')
+  await showsTags(panel(), 'Email', 'Notices')
+})
+
+test('Enter picks what the arrows chose, and in an empty box picks nothing', async () => {
+  const { panel } = await tagging()
+  await userEvent.type(await openTags(panel()), '{Enter}')
+  expect(chipsOn(panel())).toEqual([])
+  await waitFor(() => expect(offered()).toHaveLength(3))
+  await userEvent.keyboard('{ArrowDown}{ArrowDown}{Enter}')
+  await showsTags(panel(), 'Email')
+})
+
+test('Backspace in the empty box takes the last tag off, and unticking one takes that one off', async () => {
+  const { panel } = await tagging({ tags: ['Hosting', 'Email', 'Needs a decision'] })
+  await userEvent.type(await openTags(panel()), 'x{Backspace}')
+  expect(chipsOn(panel())).toHaveLength(3)
+  await userEvent.keyboard('{Backspace}')
+  await showsTags(panel(), 'Hosting', 'Email')
+  await userEvent.click(await screen.findByRole('option', { name: /Hosting/ }))
+  await showsTags(panel(), 'Email')
+})
+
+test('when the tags in use cannot be read, a tag can still be typed', async () => {
+  const { panel } = await tagging({ unusable: true })
+  await userEvent.type(await openTags(panel()), 'urgent{Enter}')
+  await showsTags(panel(), 'urgent')
+})
+
+test('a tag has its own colour, the same wherever it is drawn', async () => {
+  const { panel } = await tagging({ tags: ['Email'] })
+  await openTags(panel())
+  const drawn = [...(await waitFor(() => { const all = panel().querySelectorAll('[data-chip]'); expect(all.length).toBeGreaterThan(3); return all }))].filter((c) => c.textContent!.startsWith('Email'))
+  expect(drawn).toHaveLength(2)
+  for (const chip of drawn) expect(chip).toHaveAttribute('data-chip', chipHue('Email'))
 })

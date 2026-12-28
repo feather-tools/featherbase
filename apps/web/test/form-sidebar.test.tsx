@@ -6,6 +6,7 @@
 import zlib from 'node:zlib'
 import { tableSlug } from 'shared'
 import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { addTag } from './tag-line'
 import userEvent from '@testing-library/user-event'
 import { afterEach, vi } from 'vitest'
 import { sql } from 'server/src/db'
@@ -66,8 +67,7 @@ test('a tag added on the row is still there when the row is opened again', async
   const rowId = await seedRow(admin, ['enable_tags'])
   await openCollaboration(admin, rowId)
   const panel = await screen.findByTestId('tags-panel')
-  await userEvent.type(await within(panel).findByTestId('tag-input'), 'urgent')
-  await userEvent.click(within(panel).getByTestId('tag-add'))
+  await addTag(panel, 'urgent')
   await waitFor(() => expect(within(panel).getByTestId('tag-chip')).toHaveTextContent('urgent'))
 
   await openCollaboration(admin, rowId)
@@ -85,7 +85,7 @@ test('a tag removed from the row stays removed when the row is opened again', as
   await waitFor(() => expect(within(panel).queryByTestId('tag-chip')).not.toBeInTheDocument())
 
   await openCollaboration(admin, rowId)
-  await waitFor(() => expect(screen.getByTestId('tags-panel')).toHaveTextContent('No tags'))
+  await within(await screen.findByTestId('tags-panel')).findByTestId('tag-add')
   expect(screen.queryByTestId('tag-chip')).not.toBeInTheDocument()
 })
 

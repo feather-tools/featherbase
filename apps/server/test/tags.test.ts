@@ -84,6 +84,34 @@ describe('What a row says may be tagged, and what a tag may be (#1656)', () => {
   })
 })
 
+describe('The tags in use on a Table (#1656)', () => {
+  const inUse = (user: TestClient, table = DT) => user.get<{ tags: { tag: string; count: number }[] }>(`/api/tags/${encodeURIComponent(table)}`)
+  const tagged = async (admin: TestClient, rows: Record<string, string[]>) => {
+    for (const [row_id, tags] of Object.entries(rows)) {
+      if (row_id !== 't1') await admin.post(`/api/table/${encodeURIComponent(DT)}`, { row_id, title: 'x' })
+      for (const tag of tags) await admin.post('/api/tags', { table: DT, row_id, tag })
+    }
+  }
+
+  test('the most used first, each with how many rows carry it; a retired row counts no more', async ({ admin }) => {
+    await setup(admin)
+    await tagged(admin, { t1: ['Email', 'Hosting'], t2: ['Email'], t3: ['Email', 'Access'] })
+    expect(await inUse(admin)).toEqual({ tags: [{ tag: 'Email', count: 3 }, { tag: 'Access', count: 1 }, { tag: 'Hosting', count: 1 }] })
+    await admin.post(`/api/table/${encodeURIComponent(DT)}/t3:retire`, { reason: 'Done with' })
+    expect(await inUse(admin)).toEqual({ tags: [{ tag: 'Email', count: 2 }, { tag: 'Hosting', count: 1 }] })
+  })
+
+  test('someone who may not read the Table is refused', async ({ admin, createUser }) => {
+    await setup(admin)
+    await expectApiError(inUse(await createUser({ roles: [] })), { status: 403 })
+  })
+
+  test('a settings Table takes no tags and has none in use', async ({ admin }) => {
+    expect(await inUse(admin, 'System Settings')).toEqual({ tags: [] })
+    expect(await admin.get('/api/table/System%20Settings/System%20Settings:capabilities')).toMatchObject({ tag: false })
+  })
+})
+
 describe('Tag a row freely', () => {
   async function world(admin: TestClient) {
     await setup(admin)

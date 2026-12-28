@@ -94,3 +94,27 @@ describe('who a row is assigned to (#1658)', () => {
     expect((await user.get<{ assignees: { name: string }[] }>(path(task.row))).assignees.map((a) => a.name)).toEqual(['Priya Asn', 'Alex Asn'])
   })
 })
+
+describe('the tags in use (#1656)', () => {
+  scenario('A person is offered only the tags of rows they may read', async ({ admin, createUser }, step) => {
+    let user!: TestClient, offered: unknown
+    const task = async (as: TestClient, tag: string) => {
+      const { row_id } = await as.post<{ row_id: string }>('/api/save_row', { table: TASK, row: { title: tag } })
+      await as.post('/api/tags', { table: TASK, row_id, tag })
+    }
+    await step('a user who may read only the Tasks they made', async () => {
+      await admin.post('/api/table_def', { name: TASK, columns: [{ column_name: 'title', column_type: 'Data' }] })
+      await admin.post('/api/save_row', { table: 'Role', row: { row_id: READER } })
+      await grantRole(admin, { table: TASK, role: READER, can_read: true, can_create: true, own_rows_only: true })
+      user = await createUser({ roles: [READER] })
+    })
+    await step('their own Task tagged "Email" and someone else\'s tagged "Resignation"', async () => {
+      await task(user, 'Email')
+      await task(admin, 'Resignation')
+    })
+    await step('the user asks which tags the Tasks use', async () => { offered = await user.get(`/api/tags/${encodeURIComponent(TASK)}`) })
+    await step('they are given "Email", on one Task, and nothing of "Resignation"', () => {
+      expect(offered).toEqual({ tags: [{ tag: 'Email', count: 1 }] })
+    })
+  })
+})
