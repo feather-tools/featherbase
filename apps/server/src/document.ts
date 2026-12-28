@@ -35,6 +35,7 @@ import { assertRowsWritable } from './system-written'
 import { assertNotView, linkTargetNames, rowsInView } from './views'
 import { scopedWhere } from './query'
 import { agentMark } from './agent-context'
+import { isBeside } from './record-history'
 import { noteTarget } from './request-context'
 import { assertManagedUnchanged, assertNoManagedReference, assertRowNotManaged, holdManagedSet, managedFieldsOf } from './managed-settings'
 import { assertSecurityWriter, directWriteRestriction, isSecurityTable, securityRefusal } from './security-tables'
@@ -1836,7 +1837,7 @@ async function deleteDocImpl(
       await assertNothingRetained(await retainedActivityCounts(stx, table, name), instead, label)
     }
     if (!revoking) {
-      await tx`delete from version where ref_table = ${table} and ref_name = ${name} and (data->>'created' = 'true' or data->'sharing' is not null)`
+      await tx`delete from version where ref_table = ${table} and ref_name = ${name} and (data->>'created' = 'true' or ${isBeside()})`
       // Its tags go with their history: a later row of this id is another record.
       await tx`delete from tag_link where ref_table = ${table} and ref_name = ${name}`
       // #1661: what is left is shares that have ended. A later row of this id must not find them.

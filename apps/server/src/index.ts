@@ -18,6 +18,7 @@ import { PAGE_HEADER, REQUEST_TRAIL_PATH, STARTED_BY_HEADER, STARTED_FROM_HEADER
 import { runInSession } from './session-context'
 import { NOT_WHILE_ACTING, VIEW_AS_ENDED, VIEW_AS_READ_ONLY, viewAsStillHolds, activeViewAs, endViewAs, endViewAsSession, searchViewAs, sweepExpiredViewAs, startViewAs, viewAsRoute, viewAsState } from './view-as'
 import { actingAs, runViewingAs } from './view-as-context'
+import { actionTransaction } from './action-transaction'
 import { actSession, actingMarks, mySessions, undoActSession } from './act-as'
 import { rowPeople } from './row-people'
 import { actorNames } from './actor-names'
@@ -91,6 +92,7 @@ import { logAccess } from './audit'
 import { recordAppAccessRefusal } from './app-access'
 import { eventSummary, listKeyHasFilter, whoLabels, recordEvents, routineSuggestion, validateEventBatch } from './events'
 import { rowTitles, validateRowTitleRequest } from './row-titles'
+import { recordBeside } from './record-history'
 import { hasWord, tagNamed, tagsInUse } from './tags-in-use'
 import { createSavedView, deleteSavedView, listSavedViews, listSidebarViews, setSavedViewShared } from './saved-views'
 import { currentDefaultIds, resetViewSettings, setTableViewDefault, tableViewDefault, undoTableViewDefault } from './table-view-defaults'
@@ -1906,23 +1908,39 @@ app.post('/api/tags', async (c) => {
   await getDoc(table, name, who(c))
   if (!offersTags(meta)) throw new AppError('ValidationError', `${table} takes no tags`)
   // One tag, however it is spelled, and a row carries it once.
-  const on = await tagNamed(table, tag.trim(), who(c), tag_id)
-  await sql`
-    insert into tag_link ${sql({ ref_table: table, ref_name: name, tag_id: on.row_id, created_by: who(c) })}
-    on conflict do nothing`
+  const user = who(c)
+  const on = await actionTransaction(async () => {
+    const named = await tagNamed(table, tag.trim(), user, tag_id)
+    const [added] = await sql`
+      insert into tag_link ${sql({ ref_table: table, ref_name: name, tag_id: named.row_id, created_by: user })}
+      on conflict do nothing returning tag_id`
+    // The row's history says who did it, and nothing of a tag that was there already.
+    if (added) await recordBeside(user, table, name, { tag: { action: 'added', tag: named.tag } })
+    return named
+  })
   // #1672: pages watching this row show its tags afresh.
   publishRowEvent(table, name, 'tagged')
   return c.json({ tag: on.tag }, 201)
 })
 
 app.delete('/api/tags/:table/:name/:tag', async (c) => {
-  assertNotView(await getMeta(c.req.param('table')), 'tagged')
-  await getDoc(c.req.param('table'), c.req.param('name'), who(c))
-  await sql`
-    delete from tag_link where ref_table = ${c.req.param('table')} and ref_name = ${c.req.param('name')}
-      and tag_id in (select row_id from tag where ref_table = ${c.req.param('table')} and ${hasWord(c.req.param('tag'))})`
-  publishRowEvent(c.req.param('table'), c.req.param('name'), 'tagged')
-  return c.json({ ok: true })
+  const { table, name, tag } = c.req.param()
+  const user = who(c)
+  assertNotView(await getMeta(table), 'tagged')
+  await getDoc(table, name, user)
+  const taken = await actionTransaction(async () => {
+    // Two people at once: one of them took it off.
+    const [removed] = await sql`
+      delete from tag_link where ref_table = ${table} and ref_name = ${name}
+        and tag_id in (select row_id from tag where ref_table = ${table} and ${hasWord(tag)}) returning tag_id`
+    if (!removed) return null
+    const [was] = await sql`select tag from tag where row_id = ${removed.tag_id as string}`
+    await recordBeside(user, table, name, { tag: { action: 'removed', tag: String(was.tag) } })
+    return removed.tag_id as string
+  })
+  publishRowEvent(table, name, 'tagged')
+  // The tag itself, by which Undo puts it back, whatever it is called by then.
+  return c.json({ ok: true, ...(taken ? { row_id: taken } : {}) })
 })
 
 // EML-001: send a test email from the configured account (through SMTP when

@@ -11,9 +11,10 @@ import { openablePeople } from './people-directory'
 import { personLabels } from './person-labels'
 import { COMMENT_COLUMNS, followOf, peopleIn, shapeComments } from './conversation'
 import { countingShares } from './permissions'
+import { isBeside } from './record-history'
 import { readsRow } from './runtime-mail'
 import type { ActingMark } from './view-as-context'
-import type { SharingEntry } from 'shared'
+import type { SharingEntry, TagEntry } from 'shared'
 
 // Platform records that name one row by its id in plain text, beside a column
 // naming its Table: its timeline, attachments, shares, assignments, tags,
@@ -82,7 +83,7 @@ export async function retainedActivityCounts(tx: typeof sql, table: string, rowI
   const [counts] = await tx`
     select (select count(*)::int from comment where ref_table = ${table} and ref_name = ${rowId}) as comments,
            (select count(*)::int from version where ref_table = ${table} and ref_name = ${rowId}
-              and data->>'created' is distinct from 'true' and data->'sharing' is null) as versions,
+              and data->>'created' is distinct from 'true' and not ${isBeside()}) as versions,
            (select count(*)::int from file where ref_table = ${table} and ref_name = ${rowId}) as files,
            (select count(*)::int from share_in_force where share_table = ${table} and share_name = ${rowId}) as shares`
   return { comments: Number(counts.comments), versions: Number(counts.versions),
@@ -140,17 +141,20 @@ export async function retainedDocumentCounts(tx: typeof sql, table: string, rowI
 export async function documentActivity(table: string, name: string, user: string) {
   const visibleDoc = await getDoc(table, name, user)
   // #1654: a hidden column is the Table's own bookkeeping: that the record was edited is said, not its values.
-  const bookkeeping = new Set((await getMeta(table)).columns.filter((column) => column.hidden).map((column) => column.column_name))
+  const meta = await getMeta(table)
+  // #1021: a view's row is its base's row, and so are its comments and history; getDoc above has asked the view's filter.
+  const stored = meta.view_of ?? table
+  const bookkeeping = new Set(meta.columns.filter((column) => column.hidden).map((column) => column.column_name))
   const visibleFields = new Set(Object.keys(visibleDoc).filter((field) => !bookkeeping.has(field)))
   const [comments, everyVersion] = await Promise.all([
     sql`select ${COMMENT_COLUMNS()} from comment
-        where comment.ref_table = ${table} and comment.ref_name = ${name} order by comment.created_at asc`,
+        where comment.ref_table = ${stored} and comment.ref_name = ${name} order by comment.created_at asc`,
     sql`select data, created_by, created_at from version
-        where ref_table = ${table} and ref_name = ${name} order by created_at asc`,
+        where ref_table = ${stored} and ref_name = ${name} order by created_at asc`,
   ])
   // #1661: someone who opens the row only because a person shared it with them isn't told who else has it.
   const isSharing = (version: Record<string, unknown>) => Boolean((version.data as { sharing?: unknown } | null)?.sharing)
-  const versions = everyVersion.some(isSharing) && !(await countingShares('app', () => readsRow(user, table, name)))
+  const versions = everyVersion.some(isSharing) && !(await countingShares('app', () => readsRow(user, stored, name)))
     ? everyVersion.filter((version) => !isSharing(version)) : everyVersion
   // Only authors of this already-authorized row's activity are resolved.
   // This does not grant the caller access to the Person directory or emails.
@@ -170,7 +174,7 @@ export async function documentActivity(table: string, name: string, user: string
   // #1661: whom the row was shared with, by name.
   const sharedNames = await namesFor(user, [], versions.flatMap((version) => (version.data as { sharing?: SharingEntry } | null)?.sharing?.person ?? []))
   const visibleVersions = versions.map((version) => {
-    const data = version.data as { changed?: [string, unknown, unknown][]; created?: boolean; import_run?: string; resolution?: { field: string; decision: string; incoming: unknown }; retirement?: { action: string; reason?: string }; sharing?: SharingEntry; agent?: { token_id: string; token_label: string }; acting?: ActingMark; undo?: { session: string; by: string; restored: boolean } } | null
+    const data = version.data as { changed?: [string, unknown, unknown][]; created?: boolean; import_run?: string; resolution?: { field: string; decision: string; incoming: unknown }; retirement?: { action: string; reason?: string }; sharing?: SharingEntry; tag?: TagEntry; agent?: { token_id: string; token_label: string }; acting?: ActingMark; undo?: { session: string; by: string; restored: boolean } } | null
     return {
       ...withAuthor(version),
       data: {
@@ -184,6 +188,8 @@ export async function documentActivity(table: string, name: string, user: string
         // #859: who retired or reactivated the row, and why.
         ...(data?.retirement ? { retirement: data.retirement } : {}),
         ...(data?.sharing ? { sharing: { ...data.sharing, person_name: sharedNames.get(data.sharing.person) ?? 'Unknown person' } } : {}),
+        // Whoever opens the row sees its tags, and so who added and removed them.
+        ...(data?.tag ? { tag: data.tag } : {}),
         ...(data?.resolution && visibleFields.has(data.resolution.field) ? { resolution: data.resolution } : {}),
         changed: (data?.changed ?? []).filter(([field]) => visibleFields.has(field)),
       },
