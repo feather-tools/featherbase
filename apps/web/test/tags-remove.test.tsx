@@ -3,6 +3,7 @@
 import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, expect, test, vi } from 'vitest'
+import { tagKey } from 'shared'
 import { chipsOn, openTags, showsTags } from './tag-line'
 import { PlatformProvider, PlatformRefusal, Tags, chipHue, rowCapabilitiesPath, type PlatformCalls } from '@featherbase/ui-kit'
 
@@ -93,8 +94,14 @@ async function tagging({ saving, tags = [], used = [['Needs a decision', 5], ['E
       if (unusable) throw new PlatformRefusal('Not now', 503)
       return { tags: used.map(([tag, count]) => ({ tag, count })) }
     },
-    post: async (_: string, { tag }: { tag: string }) => { await saving?.(); mine = [...mine, tag]; return {} },
-    delete: async (path: string) => { mine = mine.filter((t) => t !== decodeURIComponent(path.split('/').pop()!)); return {} },
+    // The server keeps the spelling in use, and one of each tag.
+    post: async (_: string, { tag: typed }: { tag: string }) => {
+      await saving?.()
+      const tag = [...mine, ...used.map(([t]) => t)].find((t) => tagKey(t) === tagKey(typed)) ?? typed
+      if (!mine.includes(tag)) mine = [...mine, tag]
+      return { tag }
+    },
+    delete: async (path: string) => { mine = mine.filter((t) => tagKey(t) !== tagKey(decodeURIComponent(path.split('/').pop()!))); return {} },
   } as unknown as PlatformCalls
   const page = <PlatformProvider calls={calls}><Tags table="Customer" row="C-1" /></PlatformProvider>
   const { unmount } = render(page)
@@ -171,13 +178,19 @@ test('a tag spelled another way is the one already in use, and a new word is off
   await showsTags(panel(), 'Email', 'Notices')
 })
 
-test('Enter before the list has come waits for it, so a tag in use is not added a second way', async () => {
-  let answer!: () => void
-  const { panel } = await tagging({ until: new Promise<void>((done) => { answer = done }) })
+test('Enter need not wait for the list: the tag comes in the spelling in use', async () => {
+  const { panel } = await tagging({ until: new Promise<void>(() => {}) })
   await userEvent.type(await openTags(panel()), 'e-mail{Enter}')
-  expect(chipsOn(panel())).toEqual([])
-  answer()
   await showsTags(panel(), 'Email')
+})
+
+test('a tag on the record in another spelling than most is ticked, and unticking it takes it off', async () => {
+  const { panel } = await tagging({ tags: ['e-mail'] })
+  await openTags(panel())
+  const email = await screen.findByRole('option', { name: /mail/i })
+  expect(email).toHaveAttribute('aria-selected', 'true')
+  await userEvent.click(email)
+  await showsTags(panel())
 })
 
 test('tags typed one after another are each added, however slow the answers', async () => {
@@ -203,16 +216,17 @@ test('a tag entered just before the list is closed is still added', async () => 
   await showsTags(panel(), 'urgent')
 })
 
-test('Enter takes the word typed: a tag in use that begins with it, never another that only contains it', async () => {
+test('Enter takes the word typed, never a longer tag that has it inside', async () => {
   const { panel } = await tagging({ tags: ['Follow up'], used: [['north gate', 4], ['Hosting', 2], ['Follow up', 1]] })
   await openTags(panel())
   await screen.findByRole('option', { name: /Hosting/ })
   await userEvent.type(screen.getByTestId('tag-input'), 'gate{Enter}')
   await showsTags(panel(), 'Follow up', 'gate')
   await userEvent.type(screen.getByTestId('tag-input'), 'Host{Enter}')
-  await showsTags(panel(), 'Follow up', 'gate', 'Hosting')
-  await userEvent.type(screen.getByTestId('tag-input'), 'Follow{Enter}')
-  await showsTags(panel(), 'Follow up', 'gate', 'Hosting', 'Follow')
+  await showsTags(panel(), 'Follow up', 'gate', 'Host')
+  // The longer one is an arrow away.
+  await userEvent.type(screen.getByTestId('tag-input'), 'hosti{ArrowDown}{Enter}')
+  await showsTags(panel(), 'Follow up', 'gate', 'Host', 'Hosting')
 })
 
 test('a refused tag says why inside the open list, and is back in the box to correct', async () => {

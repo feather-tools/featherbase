@@ -1,6 +1,7 @@
 // UI-017: free-form tags on a row, the same in the Admin and on any app's page (#1653). It reads and writes
 // through the page's PlatformCalls (platform.ts): the Admin's api there, the kit's page client on an app's page.
 import { useCallback, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { tagKey } from 'shared'
 import { touchTargetClasses } from './Button'
 import { chipClasses, chipHue } from './Chip'
 import { cx } from './cx'
@@ -66,16 +67,18 @@ export function Tags({ table, row, onChange, className }: { table: string; row: 
   /** Makes one change and draws it; false when it was refused, which the line then says. */
   async function save(tag: string, by: 1 | -1): Promise<boolean> {
     // Asked twice, or done elsewhere meanwhile.
-    if (latest.current?.includes(tag) === (by === 1)) return true
+    if (latest.current?.some((t) => tagKey(t) === tagKey(tag)) === (by === 1)) return true
+    let spelled = tag
     try {
-      if (by === 1) await calls.post('/api/tags', { table, row_id: row, tag })
+      // The server answers with the spelling in use.
+      if (by === 1) spelled = (await calls.post<{ tag: string }>('/api/tags', { table, row_id: row, tag })).tag
       else await calls.delete(`${path}/${encodeURIComponent(tag)}`)
     } catch (err) {
       // A refusal says why in the platform's words; anything else was not answered.
       setError((err as { status?: number }).status ? (err as Error).message : by === 1 ? 'Add tag failed' : 'Remove tag failed')
       return false
     }
-    counted(tag, by)
+    counted(spelled, by)
     await changed(path)
     onChange?.()
     return true

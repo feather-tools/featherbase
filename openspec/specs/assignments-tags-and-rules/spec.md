@@ -38,6 +38,19 @@ assignable to more than one person at once.
 Anyone who can read a row SHALL be able to add or remove its tags, and
 tags SHALL be visible to anyone else who can read that row.
 
+Two spellings that differ only in capitals, spaces, hyphens or underscores SHALL be one tag, whoever adds it and from
+wherever. A tag SHALL be shown as it was typed; one already in use on rows the person may read SHALL keep that spelling. A
+row SHALL carry a tag once, and any spelling SHALL take it off.
+
+#### Scenario: Another spelling is the same tag
+
+```gherkin
+Given a Task tagged "Follow up"
+When the user tags another Task "follow-up"
+Then that Task shows the tag "Follow up"
+And the Tasks use one tag, "Follow up", on two Tasks
+```
+
 #### Scenario: Add and remove a tag
 
 - **WHEN** the user tags a row "urgent" and later removes that tag

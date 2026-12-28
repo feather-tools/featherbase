@@ -14,7 +14,7 @@ import { assertNotView, storedTable } from './views'
 import { AppError, errorResponse } from './errors'
 import { addressRoutes, servesAppRoot } from './unavailable-address'
 import { conversationRoutes } from './conversation-routes'
-import { PAGE_HEADER, REQUEST_TRAIL_PATH, STARTED_BY_HEADER, STARTED_FROM_HEADER, STARTED_LABEL_HEADER, unavailableHref } from 'shared'
+import { PAGE_HEADER, REQUEST_TRAIL_PATH, STARTED_BY_HEADER, STARTED_FROM_HEADER, STARTED_LABEL_HEADER, tagKey, unavailableHref } from 'shared'
 import { runInSession } from './session-context'
 import { NOT_WHILE_ACTING, VIEW_AS_ENDED, VIEW_AS_READ_ONLY, viewAsStillHolds, activeViewAs, endViewAs, endViewAsSession, searchViewAs, sweepExpiredViewAs, startViewAs, viewAsRoute, viewAsState } from './view-as'
 import { actingAs, runViewingAs } from './view-as-context'
@@ -91,7 +91,7 @@ import { logAccess } from './audit'
 import { recordAppAccessRefusal } from './app-access'
 import { eventSummary, listKeyHasFilter, whoLabels, recordEvents, routineSuggestion, validateEventBatch } from './events'
 import { rowTitles, validateRowTitleRequest } from './row-titles'
-import { tagsInUse } from './tags-in-use'
+import { spelledAsInUse, tagsInUse } from './tags-in-use'
 import { createSavedView, deleteSavedView, listSavedViews, listSidebarViews, setSavedViewShared } from './saved-views'
 import { currentDefaultIds, resetViewSettings, setTableViewDefault, tableViewDefault, undoTableViewDefault } from './table-view-defaults'
 import { runApiScript } from './server-scripts'
@@ -1904,12 +1904,15 @@ app.post('/api/tags', async (c) => {
   // #1021: tagged through its base row, never through a view.
   assertNotView(await getMeta(table), 'tagged')
   await getDoc(table, name, who(c))
+  // One tag, however it is spelled: the spelling in use is kept, and a row carries it once.
+  const key = tagKey(tag)
   await sql`
-    insert into tag_link ${sql({ ref_table: table, ref_name: name, tag: tag.trim(), created_by: who(c) })}
+    insert into tag_link ${sql({ ref_table: table, ref_name: name, tag: await spelledAsInUse(table, tag.trim(), who(c)), tag_key: key, created_by: who(c) })}
     on conflict do nothing`
+  const [on] = await sql`select tag from tag_link where ref_table = ${table} and ref_name = ${name} and tag_key = ${key}`
   // #1672: pages watching this row show its tags afresh.
   publishRowEvent(table, name, 'tagged')
-  return c.json({ ok: true }, 201)
+  return c.json({ tag: on?.tag ?? tag.trim() }, 201)
 })
 
 app.delete('/api/tags/:table/:name/:tag', async (c) => {
@@ -1917,7 +1920,7 @@ app.delete('/api/tags/:table/:name/:tag', async (c) => {
   await getDoc(c.req.param('table'), c.req.param('name'), who(c))
   await sql`
     delete from tag_link where ref_table = ${c.req.param('table')}
-      and ref_name = ${c.req.param('name')} and tag = ${c.req.param('tag')}`
+      and ref_name = ${c.req.param('name')} and tag_key = ${tagKey(c.req.param('tag'))}`
   publishRowEvent(c.req.param('table'), c.req.param('name'), 'tagged')
   return c.json({ ok: true })
 })

@@ -96,6 +96,25 @@ describe('who a row is assigned to (#1658)', () => {
 })
 
 describe('the tags in use (#1656)', () => {
+  scenario('Another spelling is the same tag', async ({ admin }, step) => {
+    let second = ''
+    const task = async (tag: string) => {
+      const { row_id } = await admin.post<{ row_id: string }>('/api/save_row', { table: TASK, row: { title: tag } })
+      await admin.post('/api/tags', { table: TASK, row_id, tag })
+      return row_id
+    }
+    await step('a Task tagged "Follow up"', async () => {
+      await admin.post('/api/table_def', { name: TASK, columns: [{ column_name: 'title', column_type: 'Data' }] })
+      await task('Follow up')
+    })
+    await step('the user tags another Task "follow-up"', async () => { second = await task('follow-up') })
+    await step('that Task shows the tag "Follow up"', async () => {
+      expect(await admin.get(`/api/tags/${encodeURIComponent(TASK)}/${second}`)).toEqual({ tags: ['Follow up'] })
+    })
+    await step('the Tasks use one tag, "Follow up", on two Tasks', async () => {
+      expect(await admin.get(`/api/tags/${encodeURIComponent(TASK)}`)).toEqual({ tags: [{ tag: 'Follow up', count: 2 }] })
+    })
+  })
   scenario('A person is offered only the tags of rows they may read', async ({ admin, createUser }, step) => {
     let user!: TestClient, offered: unknown
     const task = async (as: TestClient, tag: string) => {
