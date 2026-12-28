@@ -13,4 +13,4 @@
 ## 3. Check
 
 - [x] 3.1 The bell's needs, tried against the interface
-- [ ] 3.2 An independent check of the real page and the Admin, and a code review of the shared piece
+- [x] 3.2 An independent check of the real page and the Admin, and a code review of the shared piece

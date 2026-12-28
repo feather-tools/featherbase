@@ -1900,7 +1900,7 @@ app.post('/api/tags', async (c) => {
   // The column's length (tag_link.tag).
   if (tag.trim().length > 140) throw new AppError('ValidationError', 'A tag can be at most 140 characters long')
   // An address ending in /. or /.. is another one, so such a tag could never be taken off.
-  if (/^\.{1,2}$/.test(tag.trim())) throw new AppError('ValidationError', 'A tag needs more than only dots')
+  if (/^\.{1,2}$/.test(tag.trim())) throw new AppError('ValidationError', 'A tag cannot be "." or ".."')
   // #1021: tagged through its base row, never through a view.
   assertNotView(await getMeta(table), 'tagged')
   await getDoc(table, name, who(c))
