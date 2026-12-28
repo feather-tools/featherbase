@@ -2,12 +2,10 @@
 
 ### Requirement: Rename a tag once, and say when to use it
 
-A tag SHALL be a record of its own, for the rows of one Table, with the word and a note that says when to use it. Changing
-its word SHALL change it on every row that has it, and on no other Table's. Only an administrator, or someone given the
-right to change tags, SHALL be able to change one or open the list of them. A word that Table has as a tag already SHALL be
-refused, and so SHALL deleting a tag that is on a row. A retired tag SHALL stay on its rows and
-be offered no more. A page open on a row SHALL show the new word by itself, and a tag picked from a list read before the
-rename SHALL be the renamed one.
+A tag SHALL be a record for the rows of one Table, with a note that says when to use it. Changing its word SHALL change it
+on every row that has it, pages open on them included, and on no other Table's. Only an administrator, or someone given
+the right, SHALL change one or open the list of tags. A word the Table already has SHALL be refused, and so SHALL deleting
+a tag in use. A retired tag SHALL stay on its rows and be offered no more.
 
 #### Scenario: A tag is renamed once
 
@@ -57,7 +55,8 @@ And the Tasks use one tag, "Follow up", on two Tasks
 
 Someone tagging a row SHALL be offered the tags its whole Table already uses, the most used first, each with how many
 rows carry it, so that one idea keeps one spelling. The offer and its numbers SHALL cover only rows that person may
-read, and leave out retired ones. A tag that says when to use it SHALL say so there. It SHALL be asked for only when they start to tag, never as the page opens.
+read, and leave out retired ones. A tag with a note SHALL show it there. The offer SHALL be asked for only when they start
+to tag, never as the page opens.
 
 #### Scenario: A person is offered only the tags of rows they may read
 
