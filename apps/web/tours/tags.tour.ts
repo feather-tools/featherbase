@@ -57,6 +57,8 @@ tour('Meena tags her visits as she goes through them', async ({ story, request }
       const visit = s.session.visit(GATE).assertText('Check the gate')
       await hasTags(visit.clickButton('Remove customer visit').assertText('Removed “customer visit”'), 'urgent')
       await hasTags(visit.clickButton('Undo removing customer visit').refuteText('Removed “customer visit”'), 'customer visit', 'urgent')
+      // The history on her own page follows what she does.
+      await visit.assertText('removed the tag customer visit')
     })
   })
 

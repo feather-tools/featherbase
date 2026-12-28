@@ -104,13 +104,18 @@ describe('What its history keeps of them', () => {
     expect(await told(admin)).toEqual(['added Urgent', 'removed Urgent'])
   })
 
-  test('it does not hold back the deletion of the row, and a later row of that id has none of it', async ({ admin }) => {
+  test('it does not hold back the deletion of the row, and a later row of that id has neither its tags nor their history', async ({ admin }) => {
     await setup(admin)
+    await tagged(admin, { t2: ['urgent'] })
     await tag(admin, 'urgent')
+    await tag(admin, 'finance')
     await admin.delete(`${tagPath}/urgent`)
     await admin.delete(`/api/table/${encodeURIComponent(DT)}/t1`)
     await admin.post(`/api/table/${encodeURIComponent(DT)}`, { row_id: 't1', title: 'another' })
+    expect(await admin.get(tagPath)).toEqual({ tags: [] })
     expect(await told(admin)).toEqual([])
+    // Another row keeps its own.
+    expect(await admin.get(`/api/tags/${encodeURIComponent(DT)}/t2`)).toEqual({ tags: ['urgent'] })
   })
 })
 
