@@ -1,9 +1,9 @@
 ---
-name: build-with-me
-description: Take a team member from an issue to a draft PR they understand and can explain - what the issue is, three mockups to pick from, the building blocks, a one-page brief, the build, the explain page and a hand-over to the maintainer. Use when someone picks up an issue to build with Claude, or says "build this with me" or "/build-with-me". Not for reviewing a finished PR (ux-devx-review).
+name: guided-ux-devx-build
+description: Guide a team member from an issue to a draft PR they understand and can explain, UX first (how it feels to use), then DevX (how easy it is to maintain). They pick from mockups, agree what is stored and who may do what, write the done checklist, then Claude builds. Use when someone picks up an issue to build with Claude, or says "guide me through this issue" or "/guided-ux-devx-build". To check a change that is already made, use ux-devx-review.
 ---
 
-# Build with me
+# Guided UX and DevX build
 
 The person decides what they can judge: what people need, what the screen looks like, what is stored, who may do what.
 You do the building. What belongs in the platform, and how the code is designed, go to the maintainer, not to them.
@@ -104,8 +104,9 @@ Under them, folded (`<details>`): the done checklist with what they saw on each 
 A comment, never a file in a commit: this repository is public and a commit keeps the file for good. Write about the
 feature, not the person, and leave out client data.
 
-**In Featherbase, for Siraj.** What they asked, what was hard to understand, and the quiz answers they got wrong: a comment
-on the change's task in the Projects app on BIsquared's site. If you can't reach the site, give them the text to paste.
+**For Siraj and them only.** What they asked, what was hard to understand, and the quiz answers they got wrong. Save it
+beside the record in `~/explanations/` and have them send it to Siraj themselves. Not on the PR, and not on the task in
+Projects, which the whole team can read.
 
 Show them both parts first, and post only when they say yes.
 
@@ -113,5 +114,6 @@ Show them both parts first, and post only when they say yes.
 
 When Siraj disagrees with a choice, or something was hard to understand, add a comment to
 [the lessons issue](https://github.com/feather-tools/featherbase/issues/1873): what happened, what to do instead and why, and
-a link to the PR. It is public, so never about a person. Don't change this skill for one case: Siraj reads many lessons
+a link to the PR. Add the quiz questions people get wrong too: the question, the wrong answer, and the explanation that
+worked. It is public, so never a name, and no PR link beside a quiz mistake: the link says who it was. Don't change this skill for one case: Siraj reads many lessons
 together, and those that repeat become a rule here or a short page for the team.
