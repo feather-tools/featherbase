@@ -11,3 +11,7 @@ Until now, a word only on records a person may not read kept their own spelling.
 ### Administrators change tags, and the right is an ordinary one
 
 The list of tags holds words from records its reader may not open. So it isn't opened to whoever may tag, or may change the Table's rows. A right on `Tag` covers the tags of every Table.
+
+### A tag picked from the list is sent by its id
+
+The list is kept for a minute (#1656), so it may show a word the tag no longer has. Sending the word would make the old tag again, beside the renamed one. What is typed is still sent as a word.

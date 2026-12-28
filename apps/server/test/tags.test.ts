@@ -1,5 +1,6 @@
-import { describe, expect } from 'vitest'
+import { describe, expect, vi } from 'vitest'
 import { test } from './pg-test'
+import { committedTest } from './pg-test-shared'
 import type { TestClient } from 'feather-testing-postgres'
 import { expectRefused, grantRole } from './fixtures'
 import { sql } from '../src/db'
@@ -20,7 +21,10 @@ async function setup(admin: TestClient) {
 }
 
 const mayTag = async (admin: TestClient) => (await admin.get<{ tag: boolean }>(`/api/table/${encodeURIComponent(DT)}/t1:capabilities`)).tag
-const inUse = (user: TestClient, table = DT) => user.get<{ tags: { tag: string; count: number }[] }>(`/api/tags/${encodeURIComponent(table)}`)
+const inUse = async (user: TestClient, table = DT) => {
+  const { tags } = await user.get<{ tags: { row_id: string; tag: string; note?: string; count: number }[] }>(`/api/tags/${encodeURIComponent(table)}`)
+  return { tags: tags.map(({ row_id: _, ...shown }) => shown) }
+}
 const tagged = async (admin: TestClient, rows: Record<string, string[]>) => {
   for (const [row_id, tags] of Object.entries(rows)) {
     if (row_id !== 't1') await admin.post(`/api/table/${encodeURIComponent(DT)}`, { row_id, title: 'x' })
@@ -210,6 +214,51 @@ describe('Changing a tag itself', () => {
     for (const row of ['t1', 't2']) await admin.delete(`/api/tags/${encodeURIComponent(DT)}/${row}/urgent`)
     await admin.delete(`/api/table/Tag/${row_id}`)
     expect(await record(admin, 'urgent')).toBeUndefined()
+  })
+
+  test('one picked from a list read before the rename is still that tag', async ({ admin }) => {
+    await setup(admin)
+    await tagged(admin, { t1: ['urgent'], t2: [] })
+    const { row_id } = await record(admin, 'urgent')
+    await change(admin, 'urgent', { tag: 'very urgent' })
+    expect(await admin.post('/api/tags', { table: DT, row_id: 't2', tag: 'urgent', tag_id: row_id })).toEqual({ tag: 'very urgent' })
+    // Another Table's tag is not taken by its id.
+    await otherTable(admin, 'chase')
+    const { row_id: other } = await record(admin, 'chase', 'Tag Srv Other')
+    await admin.post('/api/tags', { table: DT, row_id: 't2', tag: 'mine', tag_id: other })
+    expect(await admin.get(`/api/tags/${encodeURIComponent(DT)}/t2`)).toEqual({ tags: ['mine', 'very urgent'] })
+  })
+
+  test('a deleted row holds its tags no more, and neither does a later row of its id', async ({ admin }) => {
+    await setup(admin)
+    await tag(admin, 'urgent')
+    const row = () => admin.delete(`/api/table/${encodeURIComponent(DT)}/t1`)
+    await row()
+    await admin.post(`/api/table/${encodeURIComponent(DT)}`, { row_id: 't1', title: 'x' })
+    expect(await admin.get(tagPath)).toEqual({ tags: [] })
+    await admin.delete(`/api/table/Tag/${(await record(admin, 'urgent')).row_id}`)
+  })
+
+  // Committed: in the sandbox one request waits for the other. The first is held open until the second waits on it.
+  committedTest('a new word two people add at the same moment is one tag', async ({ admin }) => {
+    await setup(admin)
+    let second!: Promise<unknown>
+    await sql.begin(async (first) => {
+      await first`insert into featherbase.tag (row_id, ref_table, tag, tag_key) values ('first', ${DT}, 'Night shift', 'nightshift')`
+      second = tag(admin, 'night-shift')
+      second.catch(() => {})
+      await vi.waitFor(async () => expect((await sql`select 1 from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock' and query ilike '%insert into%tag%'`).length).toBe(1), 5000)
+    })
+    expect(await second).toEqual({ tag: 'Night shift' })
+  })
+
+  test('an uninstalled app takes the tags of its Tables along', async ({ admin }) => {
+    const manifest = { name: 'tagshelf', tables: [{ name: 'Tag Shelf', id_pattern: 'prompt', columns: [{ column_name: 'title', column_type: 'Data' }] }] }
+    await admin.post('/api/install_app', { manifest })
+    await admin.post('/api/save_row', { table: 'Tag Shelf', row: { row_id: 's1', title: 'x' } })
+    await admin.post('/api/tags', { table: 'Tag Shelf', row_id: 's1', tag: 'low' })
+    await admin.post('/api/uninstall_app', { name: 'tagshelf' })
+    expect(await sql`select 1 from tag where ref_table = 'Tag Shelf'`).toEqual([])
   })
 
   test('a deleted Table takes its tags along, and another keeps its own', async ({ admin }) => {

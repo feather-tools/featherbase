@@ -5,7 +5,9 @@
 A tag SHALL be a record of its own, for the rows of one Table, with the word and a note that says when to use it. Changing
 its word SHALL change it on every row that has it, and on no other Table's. Only an administrator, or someone given the
 right to change tags, SHALL be able to change one or open the list of them. A word that Table has as a tag already SHALL be
-refused, and so SHALL deleting a tag that is on a row. A retired tag SHALL stay on its rows and be offered no more.
+refused, and so SHALL deleting a tag that is on a row. A retired tag SHALL stay on its rows and
+be offered no more. A page open on a row SHALL show the new word by itself, and a tag picked from a list read before the
+rename SHALL be the renamed one.
 
 #### Scenario: A tag is renamed once
 

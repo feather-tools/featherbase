@@ -60,14 +60,16 @@ tour('Meena tags her visits as she goes through them', async ({ story, request }
   })
 
   await s.chapter('The administrator says what "urgent" means', 20_000, async () => {
+    // Left open: she does not reload it.
+    await hasTags(s.session.visit(LIFT).assertText('Repair the lift'), 'urgent')
     await s.step('On the Tags page, it becomes "very urgent"', async () => {
       await s.as({ ...ADMIN, fullName: 'Administrator' })
       await s.session.visit('/featherbase/admin/table/tag').click('urgent')
         .fillIn('Tag', 'very urgent').fillIn('When To Use It', 'Must be done today').clickButton('Save').assertText('Saved')
     })
-    await s.step('Meena finds the new word on the lift, and what it means when she tags the gate', async () => {
+    await s.step('The lift, still open on her screen, changes by itself; and she reads what it means when she tags the gate', async () => {
       s.show(s.lead)
-      await hasTags(s.session.visit(LIFT).reload().assertText('Repair the lift'), 'very urgent')
+      await hasTags(s.session.assertText('Repair the lift'), 'very urgent')
       const visit = s.session.visit(GATE).assertText('Check the gate').clickButton('Tag').assertText('Must be done today')
       await visit.within('[role="listbox"]', (offered) => offered.click('very urgent'))
       await hasTags(visit, 'customer visit', 'very urgent')

@@ -58,20 +58,20 @@ export function Tags({ table, row, onChange, className }: { table: string; row: 
   const last = useRef<Promise<unknown>>(Promise.resolve())
   const latest = useRef(shown)
   latest.current = shown
-  function change(tag: string, by: 1 | -1): Promise<boolean> {
+  function change(tag: string, by: 1 | -1, id?: string): Promise<boolean> {
     setError(null)
-    const made = last.current.then(() => save(tag, by))
+    const made = last.current.then(() => save(tag, by, id))
     last.current = made
     return made
   }
   /** Makes one change and draws it; false when it was refused, which the line then says. */
-  async function save(tag: string, by: 1 | -1): Promise<boolean> {
+  async function save(tag: string, by: 1 | -1, id?: string): Promise<boolean> {
     // Asked twice, or done elsewhere meanwhile.
     if (latest.current?.some((t) => tagKey(t) === tagKey(tag)) === (by === 1)) return true
     let spelled = tag
     try {
       // The server answers with the spelling in use.
-      if (by === 1) spelled = (await calls.post<{ tag: string }>('/api/tags', { table, row_id: row, tag })).tag
+      if (by === 1) spelled = (await calls.post<{ tag: string }>('/api/tags', { table, row_id: row, tag, ...(id ? { tag_id: id } : {}) })).tag
       else await calls.delete(`${path}/${encodeURIComponent(tag)}`)
     } catch (err) {
       // A refusal says why in the platform's words; anything else was not answered.

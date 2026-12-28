@@ -1890,10 +1890,11 @@ app.get('/api/tags/:table/:name', async (c) => {
 app.get('/api/tags/:table', async (c) => c.json({ tags: await tagsInUse(c.req.param('table'), who(c)) }))
 
 app.post('/api/tags', async (c) => {
-  const { table, row_id: name, tag } = (await c.req.json()) as {
+  const { table, row_id: name, tag, tag_id } = (await c.req.json()) as {
     table?: string
     row_id?: string
     tag?: string
+    tag_id?: string
   }
   if (!table || !name || !tag?.trim())
     throw new AppError('ValidationError', 'Expected { table, row_id, tag }')
@@ -1905,7 +1906,7 @@ app.post('/api/tags', async (c) => {
   await getDoc(table, name, who(c))
   if (!offersTags(meta)) throw new AppError('ValidationError', `${table} takes no tags`)
   // One tag, however it is spelled, and a row carries it once.
-  const on = await tagNamed(table, tag.trim(), who(c))
+  const on = await tagNamed(table, tag.trim(), who(c), tag_id)
   await sql`
     insert into tag_link ${sql({ ref_table: table, ref_name: name, tag_id: on.row_id, created_by: who(c) })}
     on conflict do nothing`

@@ -12,8 +12,8 @@ import { PickMenu } from './record-list/PickMenu'
 import type { Anchor } from './record-list/types'
 import { TagError, tagChipClasses } from './Tags'
 
-/** `note`: when to use the tag, as whoever looks after the tags wrote it (#1656). */
-interface InUse { tags: { tag: string; note?: string; count: number }[] }
+/** `row_id`: the tag itself, whose word may have been changed since the list was read. `note`: when to use the tag, as whoever looks after the tags wrote it (#1656). */
+interface InUse { tags: { row_id?: string; tag: string; note?: string; count: number }[] }
 /** Where the tags a Table uses are read, each with how many rows this person may read carry it. */
 const inUsePath = (table: string) => `/api/tags/${encodeURIComponent(table)}`
 const KEPT_FOR = 60_000
@@ -28,9 +28,9 @@ export function useTagCounted(table: string): (tag: string, by: 1 | -1) => void 
   }))
 }
 
-type Option = { tag: string; note?: string; count?: number; fresh?: boolean }
+type Option = { row_id?: string; tag: string; note?: string; count?: number; fresh?: boolean }
 
-export function TagMenu({ table, mine, anchor, opener, error, change, onClose }: { table: string; mine: string[]; anchor: Anchor; opener: HTMLElement | null; error: string | null; change: (tag: string, by: 1 | -1) => Promise<boolean>; onClose: () => void }) {
+export function TagMenu({ table, mine, anchor, opener, error, change, onClose }: { table: string; mine: string[]; anchor: Anchor; opener: HTMLElement | null; error: string | null; change: (tag: string, by: 1 | -1, id?: string) => Promise<boolean>; onClose: () => void }) {
   const read = usePlatformRead<InUse>(inUsePath(table), { keep: KEPT_FOR })
   const [draft, setDraft] = useState('')
   // The option an arrow key chose; none: the one that is the word typed.
@@ -53,17 +53,17 @@ export function TagMenu({ table, mine, anchor, opener, error, change, onClose }:
 
   const clear = () => { setDraft(''); setArrowed(null) }
   /** The box is emptied at once, so that the next tag can be typed while this one is saved; a refused one comes back. */
-  const add = (tag: string) => {
+  const add = (tag: string, id?: string) => {
     clear()
-    void change(tag, 1).then((done) => { if (!done) setDraft((now) => now || tag) })
+    void change(tag, 1, id).then((done) => { if (!done) setDraft((now) => now || tag) })
   }
-  const toggle = ({ tag }: Option) => { if (ticked(tag)) { clear(); void change(tag, -1) } else add(tag) }
+  const toggle = ({ tag, row_id }: Option) => { if (ticked(tag)) { clear(); void change(tag, -1) } else add(tag, row_id) }
   /** What an arrow chose, else the word typed, which one already on the record leaves there. The server gives it the
    *  spelling in use, so nothing waits for the list. */
   function enter() {
     const chosen = arrowed === null ? undefined : options[arrowed]
     if (chosen && !word) toggle(chosen)
-    else if (word) add(chosen?.tag ?? word)
+    else if (word) add(chosen?.tag ?? word, (chosen ?? same)?.row_id)
   }
 
   return (

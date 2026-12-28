@@ -112,7 +112,7 @@ describe('the tags in use (#1656)', () => {
       expect(await admin.get(`/api/tags/${encodeURIComponent(TASK)}/${second}`)).toEqual({ tags: ['Follow up'] })
     })
     await step('the Tasks use one tag, "Follow up", on two Tasks', async () => {
-      expect(await admin.get(`/api/tags/${encodeURIComponent(TASK)}`)).toEqual({ tags: [{ tag: 'Follow up', count: 2 }] })
+      expect(await admin.get(`/api/tags/${encodeURIComponent(TASK)}`)).toEqual({ tags: [{ row_id: expect.any(String), tag: 'Follow up', count: 2 }] })
     })
   })
   scenario('Tags are switched off for a Table', async ({ admin }, step) => {
@@ -149,7 +149,7 @@ describe('the tags in use (#1656)', () => {
     })
     await step('the user asks which tags the Tasks use', async () => { offered = await user.get(`/api/tags/${encodeURIComponent(TASK)}`) })
     await step('they are given "Email", on one Task, and nothing of "Resignation"', () => {
-      expect(offered).toEqual({ tags: [{ tag: 'Email', count: 1 }] })
+      expect(offered).toEqual({ tags: [{ row_id: expect.any(String), tag: 'Email', count: 1 }] })
     })
   })
   scenario('A tag is renamed once', async ({ admin }, step) => {

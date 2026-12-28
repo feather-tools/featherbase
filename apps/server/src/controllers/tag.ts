@@ -1,6 +1,8 @@
 import { tagKey } from 'shared'
 import type { TableController } from '../controllers'
+import { sql } from '../db'
 import { AppError } from '../errors'
+import { publishRowEvent } from '../realtime'
 
 // #1656: what a tag may be, whichever way it is made or renamed: by tagging a row (/api/tags), or on the Tags page.
 const controller: TableController = {
@@ -22,6 +24,12 @@ const controller: TableController = {
         select t.tag, coalesce(d.label, d.name) as used_on from tag t join table_def d on d.name = t.ref_table
         where t.ref_table = ${String(row.ref_table ?? '')} and t.tag_key = ${row.tag_key as string} and t.row_id <> ${String(row.row_id ?? '')}`
       if (taken) throw refused(`${taken.used_on} already has the tag "${taken.tag}"`)
+    },
+    // Pages open on its rows show the new word, so that no one goes on with the old one.
+    after_commit: async ({ row, old }) => {
+      if (!old || old.tag === row.tag) return
+      const on = await sql`select ref_table, ref_name from tag_link where tag_id = ${String(row.row_id)}`
+      for (const { ref_table, ref_name } of on) publishRowEvent(String(ref_table), String(ref_name), 'tagged')
     },
     // Taking it off every row at once could not be undone.
     on_trash: async ({ row, tx }) => {

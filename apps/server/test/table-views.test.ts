@@ -249,7 +249,7 @@ describe('#1021: rows are written as base rows only', () => {
     await admin.post('/api/tags', { table: SITE, row_id: 'S-1', tag: 'busy' })
     expect(await admin.get(`/api/tags/${encodeURIComponent(STORE)}/S-1`)).toEqual({ tags: ['busy'] })
     expect(await admin.get(`${store.rowUrl('S-1')}:capabilities`)).toMatchObject({ tag: false })
-    expect(await admin.get(`/api/tags/${encodeURIComponent(STORE)}`)).toEqual({ tags: [{ tag: 'busy', count: 1 }] })
+    expect(await admin.get(`/api/tags/${encodeURIComponent(STORE)}`)).toEqual({ tags: [{ row_id: expect.any(String), tag: 'busy', count: 1 }] })
     expect(await admin.get(`${site.rowUrl('S-1')}:capabilities`)).toMatchObject({ tag: true })
     // Through the base, the same row is written as always.
     await patchDoc(admin, site.rowUrl('S-1'), { updated_at: s1.updated_at, region: 'East' })
