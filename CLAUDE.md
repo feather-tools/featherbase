@@ -104,7 +104,7 @@ rewrites a live instance's data is rehearsed on a restored snapshot first
 |---|---|
 | Setup, commands, source map | `README.md` (one site: `pnpm dev made_up_client/tickets-only`; boot and smoke-test: `./init.sh`) |
 | Behaviour: what the system promises | `openspec/specs/`, the sole authority |
-| Decisions and why | `adr/`. An accepted ADR is never edited; a changed decision is a new ADR that supersedes it ([ADR 0015](adr/0015-adrs-are-never-edited.md)) |
+| Decisions and why | `adr/`. In this repository ADRs are edited in place, whatever the shared process says: when a decision changes, edit the ADR that holds it, with a short dated note of what changed and why. Each subject has one current ADR; one whose content now lives elsewhere is deleted ([ADR 0015](adr/0015-adrs-are-edited-in-place.md)) |
 | Words and the words they retire | `CONTEXT.md` |
 | How tests are built and run | `docs/TESTING.md` |
 | Deploying and environment variables | `docs/DEPLOY.md`, `docs/PREVIEW.md` |
