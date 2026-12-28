@@ -1,32 +1,86 @@
 # Testing
 
-Featherbase tests hit a **real Postgres** — no mocks, no fixture files, no
-cleanup code — through the SQL Sandbox harness
-[feather-testing-postgres](https://github.com/feather-tools/feather-testing-postgres),
-a published npm dependency (fix it in its own repo, never vendor it here).
+**This is what we have as of now, not a fixed standard.** Each rule below comes with its reason, so that you can see when
+the reason doesn't hold. When a real need conflicts with a rule, or you see a better way, do the most sensible thing and
+offer it to whoever you work for, or at least write it on the PR: what this said, what you did, and why. Then change this
+page.
 
-## Where does a new test go?
+## Who decides this?
 
-1. **Server integration** — `apps/server/test/**/*.test.ts`. Sandboxed HTTP
-   against the in-process Hono app: lifecycle, permissions, naming,
-   validation, API shapes. Almost everything belongs here; reach for it first.
-2. **Web component** — `apps/web/test/*.test.tsx`. jsdom +
-   `@testing-library/react`, its API calls hitting the *real* in-process server
-   on the same sandboxed database, never a mock layer. For React-side
-   behaviour: rendering from metadata, form logic, query invalidation, what
-   was or wasn't sent to the server.
-3. **E2E** — `apps/web/e2e/*.spec.ts`, Playwright. **Not** sandboxed: it
-   commits real data through a real browser. Only for what a browser alone can
-   witness: a rendered stylesheet, real layout, image decoding, genuine focus
-   and keyboard handling, the URL bar, routing, realtime between two sessions,
-   file drop.
-4. **Pure functions** — `packages/shared` has its own Vitest project: no
-   database, no `globalSetup`, fully parallel. It stays that way only while it
-   stays free of I/O.
+List what the change promises. For each promise ask **who decides this?**, and test it there and nowhere else.
 
-The line between 2 and 3 is not "is it UI" but *what the browser adds*. A
-test that could run in layer 2 belongs there, where rollback cleans up and it
-runs in milliseconds.
+| Who decides | Kind of test | Where |
+|---|---|---|
+| **The server:** who may, what is stored, what is refused | **API test** (server integration): a request, the real app and a real database, no screen | `apps/server/test/**/*.test.ts` |
+| **The screen:** typing, the keyboard, what a refusal looks like, what is sent and when | **Screen test** (web component): screen to API to database, in a simulated browser (jsdom) | `apps/web/test/**/*.test.tsx` |
+| **A calculation** with many odd inputs, and nothing else running | **Unit test** | `packages/shared/test` |
+| **Nobody alone:** it works only when all of it fits together | **User journey:** a [tour](#tours), in a real browser | `apps/web/tours/*.tour.ts` |
+
+- **One home for each promise** (MECE: none tested twice, none left out). A promise tested in three places is three
+  tests to change when it changes, and nobody knows which one is meant to catch it. So the screen's test never checks the
+  server's rule again; it checks that the screen shows what the server said. Within a file, group by one question only,
+  such as what the person is doing.
+- **There is no right number of tests.** A number becomes a target and gets filled.
+- **Permissions are API tests,** as one list of cases (may read, shared with, only their own rows, no right). The
+  answer depends on roles, shares and rows in the database, and a unit test would have to fake all of that. A rule that is
+  a pure calculation is a unit test.
+- **A user journey is one feature, told as one person's ordinary day:** create, read, update and delete, on more than one
+  record, coming back at least once. Fast tests can't see a page that is laid out wrong, an app's own page file, or one
+  step handing over to the next. A second journey, or a failure in one, is for what would break someone's trust and takes
+  the whole system to show, such as *"the payment failed: was I charged?"*
+- **Any other browser test** (`apps/web/e2e`, Playwright) is for what only a browser can show: a rendered stylesheet, real
+  layout, a file dropped, the URL bar. Agents once wrote more and more of these, and everyone waited for them (#1080).
+- **See it fail for its own reason.** Before the feature exists every test fails, which proves little. Take away the one
+  rule a test is about and see whether it notices. Two traps met here: two Tables' rows need the same id before "not from
+  another Table" proves anything, and a check that passes the moment something shows can miss what goes wrong just after.
+
+[The tests of tags](../apps/web/test/tags.test.tsx) are the example to copy, with their
+[API tests](../apps/server/test/tags.test.ts) and their [tour](../apps/web/tours/tags.tour.ts).
+
+### Where the data comes from
+
+Each test makes its own, through the server, the way the product would: the Table, the rows, the people with their
+roles. So the whole story is in one place, and no test depends on another's leftovers. There are no fixture files. API and
+screen tests run in [a transaction that is rolled back](#the-sandbox-model); browser tests commit, so they run on a
+database of their own.
+
+### The Session's words
+
+A test that drives a screen is written in the words of
+[feather-testing-core](https://github.com/feather-tools/feather-testing-core), so that a person can read it:
+
+```ts
+await onScreen().clickButton('Tag').fillIn('Find or add a tag', 'urgent').pressKey('Enter').assertText('urgent')
+```
+
+Most of the words are the same in a screen test and a browser, so a test can move between them. In a screen test the Session
+is `renderSession(path, client)` for a page of the Admin, or `onScreen()` for a part the test mounts itself (both from
+`apps/web/test/pg-test.ts`); in a tour, `s.session`. For what has no word, use a named `.step('why', …)`, not raw calls
+around the chain: the name is what a failure prints. The same step needed twice is a word missing from the library:
+add it there.
+
+### A pretend server
+
+Screen tests use the real server, in-process. A pretend one only does what we believe the real one does, and still passes
+when the real one changes. It is right when the answer must be **late, or fail, at one exact moment**, which the real one
+can't be made to do. Keep those in a group of their own that says so.
+
+### The notices
+
+`pnpm test:notices` says what stands out in the tests a change adds: a browser test outside the tours, a pretend server,
+raw calls with no Session, and with `--times` (which runs the changed tests) any that takes over 5 seconds. **It asks; it
+never refuses**, because an agent stopped with no honest way on finds a dishonest one. Change the test, or keep it and write
+the reason in the file:
+
+```ts
+// why pretend server: the list must come after the second tag is typed
+```
+
+The kinds are `browser`, `pretend server`, `raw` and `slow`. Claude Code runs it by itself (`.claude/settings.json`) after a
+test file is written, and before `gh pr ready` and `gh pr merge`; its output, with the reasons given, is markdown for
+the PR, where a reviewer judges them. When most of the reasons for a kind are good ones, the notice is wrong: change it
+or drop it. `pnpm test:notices --promises <file>` reads a table (promise | who decides it | test) and says which named
+tests are not there.
 
 ## Running tests
 
@@ -36,6 +90,8 @@ pnpm --filter server test                        # server suite
 pnpm --filter server test test/naming.test.ts    # one file (anything after is a vitest filter)
 pnpm --filter web test                           # web component suite
 pnpm --filter web e2e                            # Playwright e2e, on its own isolated stack
+pnpm tour                                        # the tours; add a file name for one
+pnpm test:notices                                # what stands out in the tests of this change
 pnpm smoke                                       # server + web smoke (web half needs ./init.sh running)
 pnpm test:coverage                               # every suite with coverage and its floor
 pnpm --filter server typecheck
@@ -65,12 +121,12 @@ tears them down. `pnpm smoke` does not; it drives whatever is already up on
 - **The merge path**, run once per change by the merge queue, by a manual run,
   or on a PR labelled `run-ci`: both typechecks, the app-version check, the
   server and web component suites, the committed-write proofs, the client apps'
-  tests and the smoke test. No coverage. The suites run in lanes packed by each
+  tests, the smoke test and the tours. No coverage. The suites run in lanes packed by each
   file's last measured time (`tools/ci-lanes.mjs`, `tools/ci-timings.json`),
   three lanes per runner, each on a database of its own. A file missing from
   the timings counts as the median; refresh the file when lanes drift apart.
 - **Nightly**: everything, coverage and its thresholds included, plus the
-  validations and guards (`pnpm check:*`), tours, served and the quick start.
+  validations and guards (`pnpm check:*`), served and the quick start.
   A red nightly opens or updates the issue "Nightly CI is red". Run it by hand
   with **Run workflow → nightly**.
 
@@ -81,17 +137,11 @@ rest. `unit` and `e2e` report on every PR, so never add a workflow-level
 `paths` filter to `test.yml`. The app-version check fails a change that sets
 an app's `version` to one not greater than `main`'s (`pnpm check:app-versions`).
 
-The component and browser suites each use four CI shards, with a separate
-runner and PostgreSQL service per shard. Files still run sequentially within
-each shard: their server and instance-wide state is shared. `unit-web` merges
-all four Vitest blobs and enforces the component suite's unchanged coverage
-floor; `coverage-merged` combines that report with every browser shard.
-The required `e2e` check aggregates the smoke, served-page and tour results;
-only an explicit scope decision permits skipped suites. Server coverage merges
-as soon as its three shards and PostgreSQL 18 preflight finish, leaving `unit`
-as a lightweight final verdict rather than another serial setup/merge step.
-
-A scoped PR can break what it did not run; that shows on `main`, which runs it all.
+Nightly, for coverage, the server suite runs in three shards and the component suite in four, each with a runner and a
+PostgreSQL of its own. Files run one after another within a shard, because their server and instance-wide state is shared.
+`coverage-server` and `unit-web` merge the shards and enforce the floors; `coverage-merged` adds the browser runs. The
+required `unit` and `e2e` checks are light verdicts over the jobs that were wanted: a skipped job passes only when the run
+did not want it.
 
 ## The sandbox model
 
@@ -181,7 +231,7 @@ Every non-sandboxed test file says why in its header comment.
   and an assignment rule's stamp honour a locked set that an instance-settings
   apply commits while they wait (#493). Create a disposable database
   `featherbase_<worker>_settings_commit_e2e`, migrate it, and run the opt-in
-  command in the test's header; CI runs it in shard 3. It keeps its records.
+  command in the test's header; CI's `commit-proofs` job runs it. It keeps its records.
 - `apps/server/test/security-concurrency-commit.test.ts` proves concurrent
   workflow actions have one winner (#572), conditions are checked after a
   waiting edit commits, and comment/file/share saves serialize with parent
@@ -211,14 +261,10 @@ describe('naming-and-numbering', () => {
 })
 ```
 
-A new scenario test drives the screen with the Session DSL (feather-testing-core,
-through feather-testing-postgres's adapter): `renderSession(path, client)` from
-`apps/web/test/pg-test.ts`, or `onScreen()` for a page the test mounts itself,
-then one chain of verbs inside each step. It sets up data with the `seed(table,
-values)` and `createUser({ roles })` fixtures, and keeps the When as an explicit
-request. Raw Testing Library is for what no verb covers, with a comment saying why.
-On the server, check a refusal with `expectRefused(call, status, message?)` and a raw
-Response's status with `expectStatus(res, status)` (`apps/server/test/fixtures.ts`).
+A scenario on screen is one chain of [the Session's words](#the-sessions-words) inside each step. It sets up data with
+the `seed(table, values)` and `createUser({ roles })` fixtures, and keeps the When as an explicit request. On the
+server, check a refusal with `expectRefused(call, status, message?)` and a raw Response's status with
+`expectStatus(res, status)` (`apps/server/test/fixtures.ts`).
 
 ```ts
 await step('the user corrects the plant code', async () => {
@@ -227,9 +273,9 @@ await step('the user corrects the plant code', async () => {
 })
 ```
 
-`pnpm check:scenarios` (CI's `checks` job) fails unless every fenced scenario
+`pnpm check:scenarios` (nightly in CI, so run it yourself) fails unless every fenced scenario
 of the effective spec has exactly one bound test, and every binding names a
-scenario the spec has. A scenario still in prose needs none.
+scenario the spec has. A scenario in prose needs none; one proven by a tour is written in prose and names the tour.
 `pnpm scenarios:report` runs the bound tests and writes
 `scenarios-report/index.html`. It lists every capability, requirement and
 scenario with its Gherkin, the test that runs it and whether it passed, prose
@@ -237,14 +283,21 @@ scenarios included.
 
 ## Tours
 
-A tour (`apps/web/tours/*.tour.ts`, #1070) is one long browser test that tells
-one story the way a demo does. It catches what narrow tests miss: one feature
-handing over to the next, a normal user rather than Administrator, realistic
-amounts of data, and steps that are too slow.
+A tour (`apps/web/tours/*.tour.ts`, #1070) tells one story in a real browser, as the person in it lives it. It catches
+what narrow tests miss: one feature handing over to the next, a normal user rather than Administrator, realistic amounts of
+data, and steps that are too slow. They began after a basic feature failed twice in a demo while every narrow test was
+green.
 
-- **Through the screen only.** The one setup is the people who sign in.
-  Everything else is done the way a person does it, and later chapters use what
-  earlier chapters made.
+- **The product tour** (`featherbase.tour.ts`): what must always work, from a spreadsheet to an app you can navigate. First
+  the simple path with one clean sheet, then the stores' own messy sheets on top.
+- **A user journey** (`tags.tour.ts`): a short tour of one feature, or of one app, in
+  [the Session's words](#the-sessions-words), because this is the test people read.
+
+How they run:
+
+- **Through the screen only.** The setup is what is there before the day begins: the people who sign in (`ensurePerson`), and
+  an installed app with the records others put in it (`ensureApp`). Everything the story is about is done the way a person
+  does it, and later chapters use what earlier ones made.
 - **The watchdog.** A tour fails on any uncaught page error, server error
   (5xx) or request that got no answer, even if every assertion passes. It also
   fails on any chapter slower than its time limit.
@@ -255,8 +308,8 @@ amounts of data, and steps that are too slow.
 - **One install per run.** `playwright.tours.config.ts` builds the web app,
   resets its own database (`<name>_tours_e2e`) and serves both from the API
   server, as an instance does.
-- **Every CI run.** The `tours` job runs on every push and PR, whatever the
-  change touches. It is part of the required `e2e` check.
+- **Before every merge.** The `tours` job runs in the merge path, beside the others, whatever the change touches, and the
+  required `e2e` check needs it. For eleven days in December 2026 it ran only at night, where a red run stops nobody.
 
 ```bash
 pnpm tour                                   # every tour, as CI runs them
@@ -270,20 +323,15 @@ recording can serve as a product video. Playwright records it with its own
 ffmpeg (`pnpm --filter web exec playwright install ffmpeg`). Each chapter's time
 is printed and kept in the HTML report (`apps/web/tours-report/`).
 
-The **Featherbase base tour** (`featherbase.tour.ts`) goes from a spreadsheet to
-an app you can navigate: first the simple path with one clean sheet, then the
-stores' own messy sheets layered on top. Each app gets its own tour, and that tour shows the
-platform features the app relies on.
-
 ## E2E specs
 
 Every spec imports `test` or `anonymousTest` from `./fixtures`, and which one
 *is* its auth story: `test` is already signed in as Administrator (a
 `storageState` captured once per worker through the real login form);
 `anonymousTest` starts signed out, for the login surface itself, another
-identity, or a page reached with no session. Only `smoke.spec.ts` remains
-(#1080): behaviour is tested in the server and component suites, layout in
-Storybook, and demos in the tours.
+identity, or a page reached with no session. They are few on purpose (#1080):
+the smoke test, and what only a browser can show about layout or focus. Behaviour
+is tested where it is decided, and journeys are tours.
 
 Both fixtures are backed by the
 [feather-testing-core](https://github.com/feather-tools/feather-testing-core)
@@ -352,8 +400,9 @@ say why in a comment; `page.goto` for incidental fixture navigation is fine.
 - **Assert the shape.** `toBeTruthy()` / `toBeDefined()` are banned: use
   `toMatch` against an id pattern, `toEqual` against a structure, and
   `expectApiError` for an error envelope.
-- Never mock the database or the API; if a test can't run against the
-  sandbox, reshape the test. Don't add cleanup to sandboxed tests.
+- Don't mock the database: the sandbox gives every test a real one. For the
+  API, see [A pretend server](#a-pretend-server). Don't add cleanup to
+  sandboxed tests: the rollback is the cleanup.
 
 ## Coverage gates (ADR 0012)
 
