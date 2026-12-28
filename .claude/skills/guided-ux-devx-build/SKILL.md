@@ -91,7 +91,7 @@ pictures of the real screen.
 Then the DevX round, once the UX holds. One question leads it: *six months from now someone else has to change this; what
 would they need to be true?*
 
-1. **Tests.** Read them the promises, outside in. What else should it promise?
+1. **Tests.** Read them the promises, the user journey first. What else should it promise?
 2. **Data and business rules: a short quiz they have to pass.** Small situations from this feature, with three answers to
    pick from, not definitions: "Meena may only read a visit. She adds the tag 'urgent'. What happens?" They pick, then say
    why in a sentence. After a wrong answer, explain, and ask a new question on the same idea. They pass when every idea is

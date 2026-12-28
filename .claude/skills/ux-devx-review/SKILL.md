@@ -49,22 +49,33 @@ Starts when the UX is settled and the PR is ready.
 
 ### First understand it: the tests, outside in
 
-Think of rings: a person using the real page, then the screen part alone, then the server, then small rules. Read the outer
-ring in full, and only the names in the others; open one when its name surprises you. **What else would you expect it to
-promise?**
+Four kinds, from the person inwards, by the names in `docs/TESTING.md`:
+
+1. **User journey:** a person using the real page, with the real server and database behind it. It lives in
+   `apps/web/test/scenarios/` and needs no browser. An **E2E** test (Playwright, a real browser) is only for what a browser
+   alone can show, such as layout.
+2. **Web component test:** one part of the screen: typing, keyboard, slow answers, what a refusal looks like.
+3. **Server integration test:** the rules, whoever asks: who may, what is stored, what is refused.
+4. **Unit test:** one small rule with many odd inputs. Most features need none.
+
+Read the journey in full, and only the names of the others; open one when its name surprises you. **What else would you
+expect it to promise?**
 
 What makes the tests themselves good, as far as we know now:
 
-- **The outer ring opens with the everyday journey:** create, read, update and delete, told as one person's ordinary day. No
-  special permissions, no errors, none of our own words. For tags: *Meena opens a visit and adds "customer visit" and
-  "urgent". On the second visit both are offered, and she picks one. On the third she adds a new one. She goes back to the
-  first, where both still are, and removes one.* Using several records and coming back is where the surprises are.
+- **The journey is create, read, update and delete, told as one person's ordinary day.** No special permissions, no errors,
+  none of our own words. For tags: *Meena opens a visit and adds "customer visit" and "urgent". On the second visit both are
+  offered, and she picks one. On the third she adds a new one. She goes back to the first, where both still are, and removes
+  one.* Using several records and coming back is where the surprises are.
 - **A missing letter is a question, not a fault.** Tags have no update: a misspelt one is removed and added again. Is that
   all right?
-- **Keep the outer ring very small.** Often the journey is enough. Two questions for anything else: would it break someone's
-  trust (something private seen, work lost), and does it take the whole system to show it? Even with two yeses, look first
-  for an inner ring that can prove it. That a private record's tag is never offered is proved on the server.
-- **After the journey, one rule or exception per test,** in the innermost ring that can prove it.
+- **One journey is often enough.** Two questions for a second: would it break someone's trust (something private seen, work
+  lost), and does it take the whole system to show it? Even with two yeses, look first for a smaller test that can prove it.
+  That a private record's tag is never offered is proved on the server.
+- **The rest is MECE: no promise tested twice, none left out.** Each has one home, the smallest kind of test that can prove
+  it. Within a file, group by one question only. For the tags part that is what the person is doing (seeing, adding,
+  picking, removing); "when something goes wrong" would overlap with all four.
+- **Seen to fail.** Break the feature on purpose once: a test that still passes proves nothing.
 
 ### Then decide: hardest to change first
 
