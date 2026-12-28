@@ -41,13 +41,14 @@ describe('notifications-email-and-webhooks', () => {
         expect(await who.post('/api/dashboard/count', { table: NOTICE.name })).toEqual({ count: 0 })
         expect(await who.post('/api/dashboard/chart', { table: NOTICE.name, group_by: 'subject' })).toEqual({ data: [] })
         expect((await who.get<{ counts: Record<string, number> }>('/api/table_counts')).counts[NOTICE.name]).toBe(0)
+        expect(await who.post('/api/row_titles', { rows: [{ table: NOTICE.name, row_id: notice }] })).toEqual({ titles: [] })
         const event = { channel: `list:${NOTICE.name}`, event: 'updated', payload: { table: NOTICE.name, row_id: notice } }
         expect(await eventVisibleTo(who.user!, event)).toBe(false)
       }
     })
     await step('opening it by its id answers as an id that was never there', async () => {
       for (const who of [manager, admin])
-        for (const url of [NOTICE.rowUrl('ID'), `${NOTICE.rowUrl('ID')}:capabilities`, `/api/activity/${encodeURIComponent(NOTICE.name)}/ID`])
+        for (const url of [NOTICE.rowUrl('ID'), `${NOTICE.rowUrl('ID')}:capabilities`, `/api/activity/${encodeURIComponent(NOTICE.name)}/ID`, `/api/print/${encodeURIComponent(NOTICE.name)}/ID`])
           expect(await refusal(who, url, notice)).toEqual(await refusal(who, url, 'never-there'))
     })
     await step("Ravi's own unread count is 1", async () => expect(await w.ravi.get('/api/unread_count')).toEqual({ count: 1 }))

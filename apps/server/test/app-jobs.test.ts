@@ -132,6 +132,7 @@ const HANDLERS: Record<string, string> = {
     ctx.setResult(JSON.stringify({ all: all.map((r) => [r.body, r.created_by]), one: one.body, some: some.map((r) => r.body), none, errors, writes: typeof ctx.documents.create }))
   }`,
   read_other: `async read_other(ctx) { await ctx.documents.list('Person') }`,
+  read_notices: `async read_notices(ctx) { await ctx.documents.list('Notification Log') }`,
   read_shelf: `async read_shelf(ctx) { ctx.setResult(JSON.stringify((await ctx.documents.list('Shop Shelf')).map((r) => r.label))) }`,
   read_base: `async read_base(ctx) {
     const stores = await ctx.baseTables.list('Shop Store', { fields: ['row_id', 'code', 'manager'], filters: [['code', '=', 'LKS']] })
@@ -619,15 +620,16 @@ describe('a job that reads every row of its app\'s Tables', () => {
     expect(await discoverPackages([await writeApp({ jobs: [job], extra })])).toEqual([expect.objectContaining({ error: expect.stringContaining(`The job read_all may read every row only of stored Tables, not ${APP}.settings`) })])
   })
 
-  test('a platform system Table it names is refused when it asks, and recorded', async ({ admin }) => {
-    const readPeople: Job = { name: 'read_other', cadence: 'daily', description: 'Reads people.', readsAllRows: ['Person'] }
+  // Notification Log: an app's own code can't read people's notices (#1669).
+  test.for([['Person', 'read_other'], ['Notification Log', 'read_notices']] as const)('the platform\'s own %s, named by a job, is refused when it asks, and recorded', async ([table, name], { admin }) => {
+    const readPeople: Job = { name, cadence: 'daily', description: 'Reads every row.', readsAllRows: [table] }
     expect(await discoverPackages([await writeApp({ jobs: [readPeople], extra: PRIVATE })])).toEqual([])
     await admin.post('/api/install_app', { name: APP })
     await runDue()
-    const [run] = await sql`select outcome, error from job_execution where method = ${`${APP}.read_other`} order by started_at desc limit 1`
-    expect(run).toMatchObject({ outcome: 'error', error: `The job ${APP}.read_other may read every row only of stored Tables, not Person` })
-    expect(await sql`select method from access_log where "user" = ${`${APP}.read_other`} and operation = 'app_access_denied'`)
-      .toEqual([{ method: `${APP}.read_other:reads_all_rows` }])
+    const [run] = await sql`select outcome, error from job_execution where method = ${`${APP}.${name}`} order by started_at desc limit 1`
+    expect(run).toMatchObject({ outcome: 'error', error: `The job ${APP}.${name} may read every row only of stored Tables, not ${table}` })
+    expect(await sql`select method from access_log where "user" = ${`${APP}.${name}`} and operation = 'app_access_denied'`)
+      .toEqual([{ method: `${APP}.${name}:reads_all_rows` }])
   })
 
   test('a Table it did not name is refused when it asks, and recorded', async ({ admin }) => {
