@@ -93,7 +93,7 @@ export { LookOnly, Writes, WRITE_ATTRIBUTE, actAs, forgetViewing, isWriteControl
 // Still changing: the filter bar, with the list view redesign (#1623).
 export { FilterBar, choiceWords, choicesIn, filterRows, useFilterBar, withChoice, withChoices, type FilterBarState, type FilterChoices, type FilterDropdown, type FilterLevel, type FilterOption, type FilterResult } from './FilterBar'
 // #1665: the list of a Table, the same in the Admin and on any app's page
-export { NO_COLUMN_TYPES, ROW_ID_COLUMN, dataColumns, defaultColumnNames, isLinkTable, isShown, isTickColumn, linkRowsTable, listDefaultsWith, listDiffers, listFields, listLeader, listOrder, readableLinks, tableLabel, switchColumn, titleListColumn, viewColumns, withReadableColumns, type ColumnArrangement, type ListColumn, type ListColumnDef, type ListSort, type ListTableMeta } from './list-columns'
+export { NO_COLUMN_TYPES, ROW_ID_COLUMN, dataColumns, defaultColumnNames, isLinkTable, isPickColumn, isShown, isTickColumn, linkRowsTable, listDefaultsWith, listDiffers, listFields, listLeader, listOrder, readableLinks, tableLabel, switchColumn, titleListColumn, viewColumns, withReadableColumns, type ColumnArrangement, type ListColumn, type ListColumnDef, type ListSort, type ListTableMeta } from './list-columns'
 export { cellText, formatCurrency, formatDate, formatDateTime, formatNumber, formatValue, type DisplaySettings } from './display-values'
 export { ListSearch, StandardFilters, hasFieldBoxes, heldByBoxes, searchColumn, type LinkFilterBox } from './ListFilterBoxes'
 export { ListPager, pageRange } from './ListPager'
@@ -101,6 +101,7 @@ export { MoreColumnsHint, OneLine, useMoreToTheRight } from './OneLine'
 export { NAME_CLIP, SortHeading, nextSort } from './ListHeading'
 export { metaPath } from './platform-reads'
 export { TableForm, type TableFormProps } from './TableForm'
+export { WaitsNote, emptiedWith, waitsFor } from './needs-column'
 export { TableList, type TableListShape } from './TableList'
 export { TableImport } from './import/TableImport'
 export { BulkBar, SelectAllRows, SelectRow, useRowSelection } from './BulkBar'

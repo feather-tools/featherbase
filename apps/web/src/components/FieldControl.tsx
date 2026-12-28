@@ -1,7 +1,7 @@
 import { useId } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link as RouterLink } from '@tanstack/react-router'
-import { isEmptyFor, pickFirstMessage, prettifyLabel, tableHref, SITE_FILE } from 'shared'
+import { tableHref, SITE_FILE } from 'shared'
 import { api } from '../lib/api'
 import { useIsSystemManager } from '../lib/session'
 import type { ColumnDef, TableMeta } from '../lib/meta'
@@ -12,18 +12,10 @@ import {
   unlinkedSourceTable,
 } from './FormArrangement'
 import { GlossaryHelp } from './GlossaryHelp'
-import { ColumnControl, inputClasses, labelClasses } from '@featherbase/ui-kit'
+import { ColumnControl, WaitsNote, emptiedWith, inputClasses, labelClasses, waitsFor } from '@featherbase/ui-kit'
 import type { Row } from './form-row'
 import { LinkControl, anyTableFilters } from './LinkControl'
 import { ChildGrid } from './ChildGrid'
-
-/** The columns that need this one, and those that need them, in turn. */
-function dependantsOf(columns: ColumnDef[], name: string, seen = new Set<string>()): ColumnDef[] {
-  return columns.filter((c) => c.needs_column === name && !seen.has(c.column_name)).flatMap((c) => {
-    seen.add(c.column_name)
-    return [c, ...dependantsOf(columns, c.column_name, seen)]
-  })
-}
 
 export function FieldControl({
   field,
@@ -53,12 +45,11 @@ export function FieldControl({
 }) {
   const settings = useSettings()
   // needs-column: while the column this one needs is empty, the field waits, greyed out; emptying that
-  // column empties the fields that need it, and theirs in turn, as the save will.
-  const needed = field.needs_column ? meta.columns.find((c) => c.column_name === field.needs_column) : undefined
-  const waiting = needed ? isEmptyFor(needed.column_type, values[needed.column_name]) : false
+  // column empties the fields that need it, and theirs in turn, as the save will. The UI kit's rule (#1850).
+  const needed = waitsFor(meta.columns, field, values)
+  const waiting = Boolean(needed)
   const onChange = (next: unknown) => {
-    if (isEmptyFor(field.column_type, next)) for (const c of dependantsOf(meta.columns, field.column_name))
-      setField(c.column_name, c.column_type === 'Check' ? false : null)
+    for (const [name, empty] of Object.entries(emptiedWith(meta.columns, field.column_name, next))) setField(name, empty)
     changeValue(next)
   }
   const { t } = useI18n()
@@ -98,11 +89,7 @@ export function FieldControl({
     </p>
   ) : null
   const waitsId = `${controlId}-waits`
-  const waitsNote = waiting && needed ? (
-    <p id={waitsId} className="mt-1 text-xs text-ink-subtle" data-testid={`waits-${field.column_name}`}>
-      {t(pickFirstMessage(needed.label || prettifyLabel(needed.column_name)))}
-    </p>
-  ) : null
+  const waitsNote = needed ? <WaitsNote id={waitsId} column={field.column_name} needed={needed} translate={t} /> : null
   const managedId = `${controlId}-managed`
   const managedNote = managedHint ? (
     <p id={managedId} className="mt-1 text-xs text-ink-subtle" data-testid={`managed-${field.column_name}`}>
