@@ -54,7 +54,7 @@ export async function repointRowActivity(tx: typeof sql, table: string, oldId: s
     delete from ${tx(`${PLATFORM_SCHEMA}.tag_link`)} old
     where old.ref_table = ${table} and old.ref_name = ${oldId}
       and exists (select 1 from ${tx(`${PLATFORM_SCHEMA}.tag_link`)} t
-                  where t.ref_table = ${table} and t.ref_name = ${newId} and t.tag_key = old.tag_key)`
+                  where t.ref_table = ${table} and t.ref_name = ${newId} and t.tag_id = old.tag_id)`
   // #1654: likewise someone's choice to follow the target id's conversation; the renamed row's own choice stands.
   await tx`
     delete from ${tx(`${PLATFORM_SCHEMA}.conversation_follow`)} t

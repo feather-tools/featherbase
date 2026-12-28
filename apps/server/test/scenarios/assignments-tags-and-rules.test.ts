@@ -152,4 +152,27 @@ describe('the tags in use (#1656)', () => {
       expect(offered).toEqual({ tags: [{ tag: 'Email', count: 1 }] })
     })
   })
+  scenario('A tag is renamed once', async ({ admin }, step) => {
+    const VISIT = 'Asn Visit'
+    const tags = (table: string, row: string) => admin.get(`/api/tags/${encodeURIComponent(table)}/${row}`)
+    await step('two Tasks and a Visit tagged "urgent"', async () => {
+      for (const [table, rows] of [[TASK, ['T-1', 'T-2']], [VISIT, ['V-1']]] as const) {
+        await admin.post('/api/table_def', { name: table, id_pattern: 'prompt', columns: [{ column_name: 'title', column_type: 'Data' }] })
+        for (const row_id of rows) {
+          await admin.post('/api/save_row', { table, row: { row_id, title: 'x' } })
+          await admin.post('/api/tags', { table, row_id, tag: 'urgent' })
+        }
+      }
+    })
+    await step('an administrator renames the Tasks\' tag to "very urgent"', async () => {
+      const { data } = await admin.get<{ data: { row_id: string; updated_at: string }[] }>(
+        `/api/table/Tag?filters=${encodeURIComponent(JSON.stringify([['ref_table', '=', TASK]]))}&fields=${encodeURIComponent('["row_id","updated_at"]')}`)
+      expect(data).toHaveLength(1)
+      await admin.post('/api/save_row', { table: 'Tag', row: { ...data[0]!, tag: 'very urgent' } })
+    })
+    await step('both Tasks show "very urgent"', async () => {
+      for (const row of ['T-1', 'T-2']) expect(await tags(TASK, row)).toEqual({ tags: ['very urgent'] })
+    })
+    await step('the Visit still shows "urgent"', async () => { expect(await tags(VISIT, 'V-1')).toEqual({ tags: ['urgent'] }) })
+  })
 })

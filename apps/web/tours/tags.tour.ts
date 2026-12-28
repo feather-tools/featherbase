@@ -1,8 +1,8 @@
 // Tagging, on an ordinary day (#1656). Meena plans visits and works on the Visits app's own page. She adds, sees, picks and
-// removes tags, on more than one visit, and comes back. What she may not do, and what goes wrong, is tested where it is
+// removes tags, on more than one visit, and comes back. Meanwhile the administrator renames one for everybody. What she may not do, and what goes wrong, is tested where it is
 // decided: the server's rules in apps/server/test/tags.test.ts, the screen's in apps/web/test/tags.test.tsx.
 import type { Session } from 'feather-testing-core/playwright'
-import { ensureApp, ensurePerson, tour, type Person } from './tour'
+import { ADMIN, ensureApp, ensurePerson, tour, type Person } from './tour'
 
 const MEENA: Person = { user: 'meena@visits.example', password: 'tour-meena-pw', fullName: 'Meena Iyer' }
 const GATE = '/visits/#VIS-1', LIFT = '/visits/#VIS-2', FENCE = '/visits/#VIS-3'
@@ -56,6 +56,21 @@ tour('Meena tags her visits as she goes through them', async ({ story, request }
     await s.step('It stays that way, and the lift is still urgent', async () => {
       await hasTags(s.session.reload().assertText('Check the gate'), 'customer visit')
       await hasTags(s.session.visit(LIFT).assertText('Repair the lift'), 'urgent')
+    })
+  })
+
+  await s.chapter('The administrator says what "urgent" means', 20_000, async () => {
+    await s.step('On the Tags page, it becomes "very urgent"', async () => {
+      await s.as({ ...ADMIN, fullName: 'Administrator' })
+      await s.session.visit('/featherbase/admin/table/tag').click('urgent')
+        .fillIn('Tag', 'very urgent').fillIn('When To Use It', 'Must be done today').clickButton('Save').assertText('Saved')
+    })
+    await s.step('Meena finds the new word on the lift, and what it means when she tags the gate', async () => {
+      s.show(s.lead)
+      await hasTags(s.session.visit(LIFT).reload().assertText('Repair the lift'), 'very urgent')
+      const visit = s.session.visit(GATE).assertText('Check the gate').clickButton('Tag').assertText('Must be done today')
+      await visit.within('[role="listbox"]', (offered) => offered.click('very urgent'))
+      await hasTags(visit, 'customer visit', 'very urgent')
     })
   })
 })

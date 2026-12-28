@@ -147,6 +147,15 @@ describe('Picking from those in use', () => {
     await isTicked(session, 'Email3')
   })
 
+  test('when to use a tag is said under it in the list, and never on the row', async ({ admin }) => {
+    await customers(admin, { 'C-1': ['Email'], 'C-2': ['Email'] })
+    const { data: [email] } = await admin.get<{ data: { row_id: string; updated_at: string }[] }>(`/api/table/Tag?filters=${encodeURIComponent('[["tag","=","Email"]]')}&fields=${encodeURIComponent('["row_id","updated_at"]')}`)
+    await admin.post('/api/save_row', { table: 'Tag', row: { ...email!, note: 'They wrote to us' } })
+    const { session } = open(admin)
+    await offers(session.clickButton('Tag'), 'EmailThey wrote to us2')
+    await hasTags(session, 'Email')
+  })
+
   test('Enter picks what the arrows chose, and in an empty box picks nothing', async ({ admin }) => {
     await customers(admin, { 'C-1': [], 'C-2': ['Email', 'Hosting'] })
     const { session } = open(admin)
@@ -181,13 +190,10 @@ describe('Removing one', () => {
     await hasTags(session, 'urgent')
   })
 
-  test('a tag on the row in another spelling than most is ticked, and unticking it takes it off', async ({ admin, createUser }) => {
-    await customers(admin, { 'C-1': [], 'C-2': ['Email'], 'C-3': ['Email'] })
-    // They can't see how the others spell it, so theirs is kept as typed.
-    const { guest } = await sharedWith(admin, createUser)
-    await guest.post('/api/tags', { table: 'Customer', row_id: 'C-1', tag: 'e-mail' })
+  test('unticking a tag in the list takes it off', async ({ admin }) => {
+    await customers(admin, { 'C-1': ['Email'], 'C-2': ['Email'] })
     const { session } = open(admin)
-    await isTicked(hasTags(session.clickButton('Tag'), 'e-mail'), 'Email3')
+    await isTicked(session.clickButton('Tag'), 'Email2')
     await hasTags(session.within('[role="listbox"]', (list) => list.click('Email')))
   })
 

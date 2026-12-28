@@ -12,7 +12,8 @@ import { PickMenu } from './record-list/PickMenu'
 import type { Anchor } from './record-list/types'
 import { TagError, tagChipClasses } from './Tags'
 
-interface InUse { tags: { tag: string; count: number }[] }
+/** `note`: when to use the tag, as whoever looks after the tags wrote it (#1656). */
+interface InUse { tags: { tag: string; note?: string; count: number }[] }
 /** Where the tags a Table uses are read, each with how many rows this person may read carry it. */
 const inUsePath = (table: string) => `/api/tags/${encodeURIComponent(table)}`
 const KEPT_FOR = 60_000
@@ -27,7 +28,7 @@ export function useTagCounted(table: string): (tag: string, by: 1 | -1) => void 
   }))
 }
 
-type Option = { tag: string; count?: number; fresh?: boolean }
+type Option = { tag: string; note?: string; count?: number; fresh?: boolean }
 
 export function TagMenu({ table, mine, anchor, opener, error, change, onClose }: { table: string; mine: string[]; anchor: Anchor; opener: HTMLElement | null; error: string | null; change: (tag: string, by: 1 | -1) => Promise<boolean>; onClose: () => void }) {
   const read = usePlatformRead<InUse>(inUsePath(table), { keep: KEPT_FOR })
@@ -85,11 +86,14 @@ export function TagMenu({ table, mine, anchor, opener, error, change, onClose }:
         {options.map((o, i) => (
           <div key={o.fresh ? '+' : o.tag} id={`${id}-${i}`} role="option" aria-selected={ticked(o.tag)}
             ref={(el) => { if (i === at) el?.scrollIntoView?.({ block: 'nearest' }) }}
-            className={cx('flex cursor-pointer items-center gap-2 rounded-control px-2 py-1.5 text-sm text-ink hover:bg-hover', i === at && 'bg-action-tint')}
+            className={cx('flex cursor-pointer items-start gap-2 rounded-control px-2 py-1.5 text-sm text-ink hover:bg-hover', i === at && 'bg-action-tint')}
             // The box keeps the focus, for the next tag.
             onMouseDown={(e) => e.preventDefault()} onClick={() => toggle(o)}>
-            <span className="w-4 shrink-0">{o.fresh ? <Plus size={15} aria-hidden /> : ticked(o.tag) && <Check size={15} aria-hidden />}</span>
-            {o.fresh ? <span className="min-w-0 wrap-anywhere">Add “{o.tag}” as a new tag</span> : <span className={tagChipClasses(o.tag)} data-chip={chipHue(o.tag)}>{o.tag}</span>}
+            <span className="flex h-5 w-4 shrink-0 items-center">{o.fresh ? <Plus size={15} aria-hidden /> : ticked(o.tag) && <Check size={15} aria-hidden />}</span>
+            {o.fresh ? <span className="min-w-0 wrap-anywhere">Add “{o.tag}” as a new tag</span> : <span className="flex min-w-0 flex-col items-start gap-0.5">
+              <span className={tagChipClasses(o.tag)} data-chip={chipHue(o.tag)}>{o.tag}</span>
+              {o.note && <span className="text-xs text-ink-subtle wrap-anywhere">{o.note}</span>}
+            </span>}
             {o.count !== undefined && <span className="ml-auto shrink-0 text-ink-subtle tabular-nums">{fmtCount(o.count)}</span>}
           </div>
         ))}

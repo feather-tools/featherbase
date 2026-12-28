@@ -2,10 +2,11 @@ import { describe, expect } from 'vitest'
 import { test } from './pg-test'
 import type { TestClient } from 'feather-testing-postgres'
 import { expectRefused, grantRole } from './fixtures'
+import { sql } from '../src/db'
 
 // UI-017, #1656: a row's tags. Grouped by the question asked of the server, so that each promise has one place. That
 // another row's spelling is kept, that a private row's tag is never offered, and that nothing is taken where tags are
-// switched off, are scenarios of the spec: scenarios/assignments-tags-and-rules.test.ts.
+// switched off, and that a rename follows, are scenarios of the spec: scenarios/assignments-tags-and-rules.test.ts.
 const DT = 'Tag Srv DT'
 
 // Each test builds its Table + document inside its own sandbox transaction.
@@ -34,6 +35,17 @@ async function otherTable(admin: TestClient, tag: string) {
 }
 const tagPath = `/api/tags/${encodeURIComponent(DT)}/t1`
 const tag = (as: TestClient, tag: string, row_id = 't1') => as.post('/api/tags', { table: DT, row_id, tag })
+
+interface TagRow { row_id: string; tag: string; ref_table: string; updated_at: string }
+/** The tag's own record, on this Table unless another is named, as the Tags page opens it. */
+async function record(as: TestClient, word: string, table = DT) {
+  const { data } = await as.get<{ data: TagRow[] }>(`/api/table/Tag?filters=${encodeURIComponent(JSON.stringify([['tag', '=', word], ['ref_table', '=', table]]))}&fields=${encodeURIComponent('["row_id","tag","ref_table","updated_at"]')}`)
+  return data[0]!
+}
+const change = async (as: TestClient, word: string, to: Partial<TagRow & { note: string }>) => {
+  const { row_id, updated_at } = await record(as, word)
+  return as.post('/api/save_row', { table: 'Tag', row: { row_id, updated_at, ...to } })
+}
 
 describe('What a row keeps', () => {
   test('adds, lists, and removes tags, and only on the row asked for', async ({ admin }) => {
@@ -106,15 +118,26 @@ describe('Whether tags are offered, and which', () => {
     expect(await inUse(admin)).toEqual({ tags: [{ tag: 'Email', count: 2 }, { tag: 'Hosting', count: 1 }] })
   })
 
-  test('a spelling only on rows the person may not read is not told: theirs is kept, and is the same tag to whoever reads both', async ({ admin, createUser }) => {
+  test('typing the word of a tag that is only on rows the person may not read joins them to it', async ({ admin, createUser }) => {
     await setup(admin)
     await admin.post('/api/save_row', { table: 'Role', row: { row_id: 'Tag Own Reader' } })
     await grantRole(admin, { table: DT, role: 'Tag Own Reader', can_read: true, can_create: true, own_rows_only: true })
-    await admin.post('/api/tags', { table: DT, row_id: 't1', tag: 'Resignation' })
+    await tag(admin, 'Resignation')
     const user = await createUser({ roles: ['Tag Own Reader'] })
     await user.post(`/api/table/${encodeURIComponent(DT)}`, { row_id: 't2', title: 'x' })
-    expect(await user.post('/api/tags', { table: DT, row_id: 't2', tag: 'resignation' })).toEqual({ tag: 'resignation' })
-    expect((await inUse(admin)).tags).toMatchObject([{ count: 2 }])
+    expect(await inUse(user)).toEqual({ tags: [] })
+    // One tag, renamed once, can't have a spelling of their own: they are told how it is spelled, and still only of their row.
+    expect(await tag(user, 'resignation', 't2')).toEqual({ tag: 'Resignation' })
+    expect(await inUse(user)).toEqual({ tags: [{ tag: 'Resignation', count: 1 }] })
+  })
+
+  test('a note is given with the tag, and a retired tag is offered no more but stays on its rows', async ({ admin }) => {
+    await setup(admin)
+    await tagged(admin, { t1: ['urgent', 'old'] })
+    await change(admin, 'urgent', { note: 'Must be done today' })
+    await admin.post(`/api/table/Tag/${(await record(admin, 'old')).row_id}:retire`, { reason: 'Nobody uses it' })
+    expect(await inUse(admin)).toEqual({ tags: [{ tag: 'urgent', note: 'Must be done today', count: 1 }] })
+    expect(await admin.get(tagPath)).toEqual({ tags: ['old', 'urgent'] })
   })
 
   test('someone who may not read the Table is refused', async ({ admin, createUser }) => {
@@ -125,6 +148,76 @@ describe('Whether tags are offered, and which', () => {
   test('a settings Table takes no tags and has none in use', async ({ admin }) => {
     expect(await inUse(admin, 'System Settings')).toEqual({ tags: [] })
     expect(await admin.get('/api/table/System%20Settings/System%20Settings:capabilities')).toMatchObject({ tag: false })
+  })
+})
+
+// #1656. That a rename shows on every record of the Table, and not on another Table's, is a scenario of the spec.
+describe('Changing a tag itself', () => {
+  const KEEPER = 'Tag Keeper'
+  const PEOPLE: [who: string, may: boolean, arrange: (admin: TestClient) => Promise<unknown>][] = [
+    ['someone who may tag and change the rows', false, async () => {}],
+    ['someone given the right to change tags', true, (admin) => grantRole(admin, { table: 'Tag', role: KEEPER, can_read: true, can_write: true })],
+  ]
+  test.for(PEOPLE)('%s: %s', async ([, may, arrange], { admin, createUser }) => {
+    await setup(admin)
+    await admin.post('/api/save_row', { table: 'Role', row: { row_id: KEEPER } })
+    await grantRole(admin, { table: DT, role: KEEPER, can_read: true, can_write: true })
+    await arrange(admin)
+    const person = await createUser({ roles: [KEEPER] })
+    await tag(person, 'urgent')
+    const { row_id, updated_at } = await record(admin, 'urgent')
+    if (!may) await expectRefused(person.get('/api/table/Tag'), 403)
+    const asked = person.post('/api/save_row', { table: 'Tag', row: { row_id, updated_at, tag: 'very urgent' } })
+    if (may) await asked
+    else await expectRefused(asked, 403)
+    expect(await admin.get(tagPath)).toEqual({ tags: [may ? 'very urgent' : 'urgent'] })
+  })
+
+  test('its history says who changed the word, and from what', async ({ admin }) => {
+    await setup(admin)
+    await tag(admin, 'urgent')
+    await change(admin, 'urgent', { tag: 'very urgent' })
+    const [last] = await sql`select created_by, data->'changed' as changed from version
+      where ref_table = 'Tag' and ref_name = ${(await record(admin, 'very urgent')).row_id} and data->'changed' is not null order by created_at desc limit 1`
+    expect(last).toMatchObject({ created_by: 'Administrator', changed: expect.arrayContaining([['tag', 'urgent', 'very urgent']]) })
+  })
+
+  test('only its capitals or spaces may change, and it can be renamed back', async ({ admin }) => {
+    await setup(admin)
+    await tag(admin, 'followup')
+    for (const word of ['Follow up', 'chase', 'followup']) {
+      await change(admin, (await admin.get<{ tags: string[] }>(tagPath)).tags[0]!, { tag: word })
+      expect(await admin.get(tagPath)).toEqual({ tags: [word] })
+    }
+  })
+
+  test('a word its Table has already, one that no tag may be, and another Table are refused', async ({ admin }) => {
+    await setup(admin)
+    await tagged(admin, { t1: ['urgent', 'very urgent'] })
+    await otherTable(admin, 'chase')
+    await expectRefused(change(admin, 'urgent', { tag: 'Very-Urgent' }), 417, 'already has the tag "very urgent"')
+    await expectRefused(change(admin, 'urgent', { tag: '..' }), 417, 'A tag cannot be')
+    await expectRefused(change(admin, 'urgent', { ref_table: 'Tag Srv Other' }), 417, 'stays with its Table')
+    // The other Table's word is free here.
+    await change(admin, 'urgent', { tag: 'chase' })
+  })
+
+  test('one that is on a record is not deleted, and says on how many; one on none is', async ({ admin }) => {
+    await setup(admin)
+    await tagged(admin, { t1: ['urgent'], t2: ['urgent'] })
+    const { row_id } = await record(admin, 'urgent')
+    await expectRefused(admin.delete(`/api/table/Tag/${row_id}`), 417, '"urgent" is on 2 records')
+    for (const row of ['t1', 't2']) await admin.delete(`/api/tags/${encodeURIComponent(DT)}/${row}/urgent`)
+    await admin.delete(`/api/table/Tag/${row_id}`)
+    expect(await record(admin, 'urgent')).toBeUndefined()
+  })
+
+  test('a deleted Table takes its tags along, and another keeps its own', async ({ admin }) => {
+    await setup(admin)
+    await tag(admin, 'urgent')
+    await otherTable(admin, 'urgent')
+    await admin.delete(`/api/table_def/${encodeURIComponent(DT)}`)
+    expect(await sql`select t.ref_table from tag_link l join tag t on t.row_id = l.tag_id where t.tag = 'urgent'`).toEqual([{ ref_table: 'Tag Srv Other' }])
   })
 })
 

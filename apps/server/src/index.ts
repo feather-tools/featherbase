@@ -91,7 +91,7 @@ import { logAccess } from './audit'
 import { recordAppAccessRefusal } from './app-access'
 import { eventSummary, listKeyHasFilter, whoLabels, recordEvents, routineSuggestion, validateEventBatch } from './events'
 import { rowTitles, validateRowTitleRequest } from './row-titles'
-import { spelledAsInUse, tagsInUse } from './tags-in-use'
+import { tagNamed, tagsInUse } from './tags-in-use'
 import { createSavedView, deleteSavedView, listSavedViews, listSidebarViews, setSavedViewShared } from './saved-views'
 import { currentDefaultIds, resetViewSettings, setTableViewDefault, tableViewDefault, undoTableViewDefault } from './table-view-defaults'
 import { runApiScript } from './server-scripts'
@@ -1880,9 +1880,9 @@ app.get('/api/tags/:table/:name', async (c) => {
   // #1656: a view's row is its base's row, and so are its tags.
   const meta = await getMeta(c.req.param('table'))
   const rows = await sql`
-    select tag from tag_link
-    where ref_table = ${meta.view_of ?? meta.name} and ref_name = ${c.req.param('name')}
-    order by created_at, tag`
+    select t.tag from tag_link l join tag t on t.row_id = l.tag_id
+    where l.ref_table = ${meta.view_of ?? meta.name} and l.ref_name = ${c.req.param('name')}
+    order by l.created_at, t.tag`
   return c.json({ tags: rows.map((r) => r.tag as string) })
 })
 
@@ -1897,32 +1897,29 @@ app.post('/api/tags', async (c) => {
   }
   if (!table || !name || !tag?.trim())
     throw new AppError('ValidationError', 'Expected { table, row_id, tag }')
-  // The column's length (tag_link.tag).
+  // The column's length, said in words for the list of tags.
   if (tag.trim().length > 140) throw new AppError('ValidationError', 'A tag can be at most 140 characters long')
-  // An address ending in /. or /.. is another one, so such a tag could never be taken off.
-  if (/^\.{1,2}$/.test(tag.trim())) throw new AppError('ValidationError', 'A tag cannot be "." or ".."')
   // #1021: tagged through its base row, never through a view.
   const meta = await getMeta(table)
   assertNotView(meta, 'tagged')
   await getDoc(table, name, who(c))
   if (!offersTags(meta)) throw new AppError('ValidationError', `${table} takes no tags`)
-  // One tag, however it is spelled: the spelling in use is kept, and a row carries it once.
-  const key = tagKey(tag)
+  // One tag, however it is spelled, and a row carries it once.
+  const on = await tagNamed(table, tag.trim(), who(c))
   await sql`
-    insert into tag_link ${sql({ ref_table: table, ref_name: name, tag: await spelledAsInUse(table, tag.trim(), who(c)), tag_key: key, created_by: who(c) })}
+    insert into tag_link ${sql({ ref_table: table, ref_name: name, tag_id: on.row_id, created_by: who(c) })}
     on conflict do nothing`
-  const [on] = await sql`select tag from tag_link where ref_table = ${table} and ref_name = ${name} and tag_key = ${key}`
   // #1672: pages watching this row show its tags afresh.
   publishRowEvent(table, name, 'tagged')
-  return c.json({ tag: on?.tag ?? tag.trim() }, 201)
+  return c.json({ tag: on.tag }, 201)
 })
 
 app.delete('/api/tags/:table/:name/:tag', async (c) => {
   assertNotView(await getMeta(c.req.param('table')), 'tagged')
   await getDoc(c.req.param('table'), c.req.param('name'), who(c))
   await sql`
-    delete from tag_link where ref_table = ${c.req.param('table')}
-      and ref_name = ${c.req.param('name')} and tag_key = ${tagKey(c.req.param('tag'))}`
+    delete from tag_link where ref_table = ${c.req.param('table')} and ref_name = ${c.req.param('name')}
+      and tag_id in (select row_id from tag where tag_key = ${tagKey(c.req.param('tag'))})`
   publishRowEvent(c.req.param('table'), c.req.param('name'), 'tagged')
   return c.json({ ok: true })
 })
