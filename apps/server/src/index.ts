@@ -91,7 +91,7 @@ import { logAccess } from './audit'
 import { recordAppAccessRefusal } from './app-access'
 import { eventSummary, listKeyHasFilter, whoLabels, recordEvents, routineSuggestion, validateEventBatch } from './events'
 import { rowTitles, validateRowTitleRequest } from './row-titles'
-import { spelledAsInUse, tagsInUse, tagsOfRows } from './tags-in-use'
+import { hasTags, spelledAsInUse, tagsInUse, tagsOfRows } from './tags-in-use'
 import { createSavedView, deleteSavedView, listSavedViews, listSidebarViews, setSavedViewShared } from './saved-views'
 import { currentDefaultIds, resetViewSettings, setTableViewDefault, tableViewDefault, undoTableViewDefault } from './table-view-defaults'
 import { runApiScript } from './server-scripts'
@@ -2199,12 +2199,14 @@ app.get('/api/table/:table', async (c) => {
   if (!args.writable && !withTags) return c.json(await getList(table, args, user.row_id))
   const list = await getList(table, { ...args, fields: [...new Set(['row_id', ...(args.fields ?? [])])] }, user.row_id)
   const ids = list.data.map((row) => String(row.row_id))
+  const tags = withTags ? await tagsOfRows(table, ids) : undefined
   return c.json({
     ...list,
     // tick-in-list: the answer also says which of its rows the caller may change each named column on.
     ...(args.writable ? { writable: await writableCells(table, args.writable, ids, user.row_id) } : {}),
     // #1867: apart from the rows, as a Table may have a column named "tags".
-    ...(withTags ? { tags: await tagsOfRows(table, ids) } : {}),
+    // `tagged`: whether the list has any the person may see, for its Tags button.
+    ...(tags ? { tags, tagged: await hasTags(table, user.row_id, Object.keys(tags).length > 0, args.with_retired) } : {}),
   })
 })
 

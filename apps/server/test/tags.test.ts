@@ -189,6 +189,20 @@ describe('Finding rows by tag', () => {
     expect(await offered(URGENT, '&with_retired=true')).toEqual({ tags: [{ tag: 'urgent', count: 2 }, { tag: 'gone', count: 1 }, { tag: 'visit', count: 1 }] })
   })
 
+  test('a list says there are tags whatever it is narrowed to, for its own rows and those it shows', async ({ admin }) => {
+    await setup(admin)
+    await otherTable(admin, 'elsewhere')
+    const tagsAre = async (more = '', filters: unknown[] = [], table = DT) => (await list(admin, filters, `&with_tags=true${more}`, table) as Listed & { tagged: boolean }).tagged
+    expect(await tagsAre()).toBe(false)
+    await tagged(admin, { t2: ['gone'], t3: [] })
+    expect(await tagsAre('', [['row_id', '=', 't3']])).toBe(true)
+    await admin.post('/api/table_def', { name: 'Tag Srv View', kind: 'view', view_of: DT, view_filters: [['row_id', '=', 't3']] })
+    expect(await tagsAre('', [], 'Tag Srv View')).toBe(false)
+    await admin.post(`${at()}/t2:retire`, { reason: 'Done with' })
+    expect(await tagsAre()).toBe(false)
+    expect(await tagsAre('&with_retired=true', [['row_id', '=', 't3']])).toBe(true)
+  })
+
   test('a view\'s list has its rows\' tags, finds by them, and is offered no others', async ({ admin }) => {
     await setup(admin)
     await tagged(admin, { t1: ['urgent'], t2: ['urgent', 'later'] })

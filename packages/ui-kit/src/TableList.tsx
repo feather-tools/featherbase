@@ -48,7 +48,7 @@ import { ResetViewItem, SaveViewItem, SavedViewsBar } from './SavedViews'
 import { isRowsReadOnly, type RowsWritableMeta } from './rows-read-only'
 import { Segmented } from './Segmented'
 import { cellClasses, headCellClasses, kindOfColumnType, RowDensityContext, TABLE_CLASSES } from './TableLook'
-import { NameAndTags, TagFilter, tagClick } from './TagFilter'
+import { AfterTagged, NameAndTags, TagFilter, tagClick, useTagged } from './TagFilter'
 import { ViewsMenu } from './ViewsMenu'
 
 const PAGE = 20
@@ -249,7 +249,9 @@ function OneTableList({ table, name, fresh, shape }: { table: string; name: stri
   query.set('limit_start', String(start))
   query.set('limit_page_length', String(PAGE))
   const ready = Boolean(meta.data) && ownSettled && defaultSettled && filters !== null
-  const list = usePlatformRead<{ data: Record<string, unknown>[]; total: number; tags?: Record<string, string[]> }>(ready ? `/api/table/${at}?${query}` : null, { topics: [`list:${table}`] })
+  const list = usePlatformRead<{ data: Record<string, unknown>[]; total: number; tags?: Record<string, string[]>; tagged?: boolean }>(ready ? `/api/table/${at}?${query}` : null, { topics: [`list:${table}`], live: { table } })
+  const tagged = useTagged(meta.data, list.data, Boolean(list.error))
+  const barKnown = !has('tags') || tagged !== undefined
   const rows = list.error ? [] : list.data?.data ?? []
   const total = list.data?.total ?? 0
   // UI-012: the rows picked for the bulk bar.
@@ -414,10 +416,12 @@ function OneTableList({ table, name, fresh, shape }: { table: string; name: stri
                   <ChevronDown aria-hidden data-chevron size={18} />
                 </Button>
               )}
-              {has('tags') && <TagFilter meta={meta.data} filters={filters} pageFilters={ownFilters} withRetired={withRetired} onChange={changeFilters} />}
+              <AfterTagged known={barKnown}>
+              {has('tags') && <TagFilter meta={meta.data} tagged={tagged} filters={filters} pageFilters={ownFilters} withRetired={withRetired} onChange={changeFilters} />}
               {has('quick-filter') && quickFilter.button}
               {/* #1289: the active filters as big chips, in this same row. */}
               <FilterChips meta={meta.data} filters={filters} onChange={changeFilters} held={held} settings={settings} {...quickFilter.chips} onSaveView={filters.length && has('views') ? () => setNamingView(true) : undefined} flow />
+              </AfterTagged>
             </>
           )}
         </div>
@@ -440,7 +444,7 @@ function OneTableList({ table, name, fresh, shape }: { table: string; name: stri
       )}
       {selectable && <BulkBar table={table} scope={scope} meta={meta.data} selected={selected} onSelect={select}
         nameOf={(id) => { const row = rows.find((r) => String(r.row_id) === id); return row ? nameOf(row) : id }} />}
-      <QuickFilterBeside panel={quickFilter.panel}>
+      <QuickFilterBeside panel={barKnown && quickFilter.panel}>
       <div className="relative">
       <div className="featherbase-scroll overflow-auto" ref={setTableScroll} data-testid="list-table-scroll">
         <table className={`${TABLE_CLASSES} text-sm`}>

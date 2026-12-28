@@ -54,7 +54,7 @@ function answerRows(path: string) {
     return (x < y ? -1 : x > y ? 1 : 0) * (dir === 'desc' ? -1 : 1)
   })
   const start = Number(q.get('limit_start') ?? 0)
-  return { data: rows.slice(start, start + Number(q.get('limit_page_length') ?? 20)), total: rows.length }
+  return { data: rows.slice(start, start + Number(q.get('limit_page_length') ?? 20)), total: rows.length, tagged: true }
 }
 
 let own: Record<string, unknown> | null = null

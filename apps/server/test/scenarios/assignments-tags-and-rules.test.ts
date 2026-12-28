@@ -174,6 +174,25 @@ describe('finding rows by tag (#1867)', () => {
     await step('the user lists the Tasks tagged "urgent" and "customer-visit"', async () => { listed = await list(admin, 'urgent', 'customer-visit') })
     await step('only the Task carrying both is listed', () => expect(listed).toMatchObject({ data: [{ row_id: both }], total: 1 }))
   })
+  scenario('A list has a Tags button only where the person may see a tag', async ({ admin, createUser }, step) => {
+    let user!: TestClient, own = ''
+    const open = () => user.get<{ tagged: boolean }>(`/api/table/${encodeURIComponent(TASK)}?with_tags=true`)
+    let list!: { tagged: boolean }
+    await step('a user who may read only the Tasks they made', async () => {
+      await admin.post('/api/table_def', { name: TASK, columns: [{ column_name: 'title', column_type: 'Data' }] })
+      await admin.post('/api/save_row', { table: 'Role', row: { row_id: READER } })
+      await grantRole(admin, { table: TASK, role: READER, can_read: true, can_create: true, own_rows_only: true })
+      user = await createUser({ roles: [READER] })
+    })
+    await step('their own Task, and someone else\'s tagged "Resignation"', async () => {
+      own = await task(user)
+      await task(admin, 'Resignation')
+    })
+    await step('the user opens the list of Tasks', async () => { list = await open() })
+    await step('it is told there are no tags', () => expect(list.tagged).toBe(false))
+    await step('the user tags their own Task "Follow up"', () => user.post('/api/tags', { table: TASK, row_id: own, tag: 'Follow up' }))
+    await step('the list is told there are tags', async () => expect((await open()).tagged).toBe(true))
+  })
   scenario('A list tells nothing of a tag on a row the person may not read', async ({ admin, createUser }, step) => {
     let user!: TestClient, own = '', listed!: Listed
     await step('a user who may read only the Tasks they made', async () => {

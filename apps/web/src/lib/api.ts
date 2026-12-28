@@ -304,6 +304,8 @@ export interface ListResult<T = Record<string, unknown>> {
   writable?: Record<string, string[]>
   /** The listed rows' tags, by row, when asked for with `with_tags`; a row with none is left out. */
   tags?: Record<string, string[]>
+  /** With `with_tags`: whether the list has any this person may see, whatever it is narrowed to. */
+  tagged?: boolean
 }
 
 export function listResource<T = Record<string, unknown>>(

@@ -25,9 +25,26 @@ export function tagClick(meta: ListTableMeta | undefined, filters: Filter[] | nu
   return (tag) => { const next = withTag(filters, tag); if (next !== filters) onChange(next) }
 }
 
+/** Whether the list has tags this person may see, as its own answer says (`tagged`), kept while the next answer comes;
+ *  undefined until the first (AfterTagged). */
+export function useTagged(meta: ListTableMeta | undefined, answer: { tagged?: boolean } | undefined, failed: boolean): boolean | undefined {
+  const last = useRef<boolean | undefined>(undefined)
+  if (answer) last.current = answer.tagged === true
+  if (meta && (meta.data_source || meta.enable_tags === false)) return false
+  return last.current ?? (failed ? false : undefined)
+}
+
+/** The Tags button and what stands after it in the bar: laid out but not seen until it is known whether there is a button,
+ *  so that nothing in the bar, nor the rows under it, moves when the list answers. */
+export const AfterTagged = ({ known, children }: { known: boolean; children: ReactNode }) => (
+  <div className={known ? 'contents' : 'invisible contents'} data-testid="after-tagged">{children}</div>
+)
+
 /** The list's Tags button: the tags on the rows it now holds, each with how many carry it, to tick. */
-export function TagFilter({ meta, filters, pageFilters = [], withRetired = false, onChange }: {
+export function TagFilter({ meta, tagged, filters, pageFilters = [], withRetired = false, onChange }: {
   meta: ListTableMeta
+  /** Whether there are any (useTagged): with none there is no button, but while the list is narrowed by one. */
+  tagged: boolean | undefined
   /** The person's filters, the tags picked among them. */
   filters: Filter[]
   /** Filters the page always applies. */
@@ -38,7 +55,7 @@ export function TagFilter({ meta, filters, pageFilters = [], withRetired = false
   const [menu, setMenu] = useState<Anchor | null>(null)
   const button = useRef<HTMLButtonElement>(null)
   const close = useCallback(() => setMenu(null), [])
-  if (meta.data_source || meta.enable_tags === false) return null
+  if (meta.data_source || meta.enable_tags === false || (tagged === false && !filters.some((f) => filterTag(f) !== null))) return null
   const asked = new URLSearchParams({ filters: JSON.stringify([...pageFilters, ...filters]), ...(withRetired ? { with_retired: 'true' } : {}) })
   return <>
     <Button ref={button} aria-haspopup="dialog" aria-expanded={!!menu} data-testid="tag-filter"

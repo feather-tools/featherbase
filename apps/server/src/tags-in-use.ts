@@ -4,12 +4,15 @@
 import { tagKey } from 'shared'
 import { isBound } from './sources/dispatch'
 import { sql } from './db'
-import { getMeta } from './meta'
+import { getMeta, offersTags } from './meta'
 import { hideRetired, readFiltered, scopedWhere, type Filter } from './query'
 import { COUNT_MS, skipRefused, withinTime } from './table-counts'
 
 /** More than anyone reads through; a tag beyond them is found by a word (`find`). */
 const MOST = 500
+
+/** A list never waits longer than this to learn whether it has tags. */
+const TELL_MS = 300
 
 /** What a list of the Table is narrowed by (#1867). */
 interface Narrowed { filters?: Filter[]; with_retired?: boolean }
@@ -58,4 +61,18 @@ export async function tagsOfRows(name: string, ids: string[]): Promise<Record<st
     select ref_name, array_agg(tag order by created_at, tag) as tags from tag_link
     where ref_table = ${meta.view_of ?? meta.name} and ref_name in ${sql(ids)} group by ref_name` : []
   return Object.fromEntries(rows.map((r) => [r.ref_name as string, r.tags as string[]]))
+}
+
+/** Whether any row of this list that this person may read carries a tag, whatever they narrowed it to. A Table with no
+ *  tags costs one look in the index; where some are, and none is on the rows just read (`seen`), one more read. Not told
+ *  in time counts as none, so that it never tells of a tag they may not see. */
+export async function hasTags(name: string, user: string, seen: boolean, with_retired?: boolean): Promise<boolean> {
+  const meta = await getMeta(name)
+  if (!offersTags(meta) || isBound(meta)) return false
+  if (seen) return true
+  const [any] = await sql`select 1 from tag_link where ref_table = ${meta.view_of ?? meta.name} limit 1`
+  const on = any && await onTheirRows(name, user, { with_retired })
+  if (!on) return false
+  const rows = await withinTime<readonly unknown[]>(sql`select 1 from tag_link where ${on.theirs} limit 1`, TELL_MS)
+  return Boolean(rows?.length)
 }

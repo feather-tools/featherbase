@@ -25,8 +25,22 @@ Proven in a real browser, on the app's own page, by the tour `apps/web/tours/tag
 
 The Tags button SHALL offer the tags carried by the rows the list now holds, each with how many of them carry it. The rows
 and the numbers SHALL cover only rows the person may read. Where a Table uses more tags than are sent at once, a word typed
-SHALL be looked for among all of them, there and while tagging a row. A Table that takes no tags, or whose rows live in an
-outside database, SHALL have no Tags button.
+SHALL be looked for among all of them, there and while tagging a row.
+
+A list SHALL have a Tags button only where rows the person may read carry a tag, or while it is narrowed by one, and SHALL
+get it without a reload when the first tag is put on. A Table that takes no tags, or whose rows live in an outside
+database, SHALL have none.
+
+#### Scenario: A list has a Tags button only where the person may see a tag
+
+```gherkin
+Given a user who may read only the Tasks they made
+And their own Task, and someone else's tagged "Resignation"
+When the user opens the list of Tasks
+Then it is told there are no tags
+When the user tags their own Task "Follow up"
+Then the list is told there are tags
+```
 
 #### Scenario: A list tells nothing of a tag on a row the person may not read
 

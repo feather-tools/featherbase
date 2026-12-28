@@ -4,13 +4,19 @@
 // scenarios/assignments-tags-and-rules.test.ts).
 import { cleanup, render, screen } from '@testing-library/react'
 import type { TestClient } from 'feather-testing-postgres'
-import { afterEach, describe } from 'vitest'
+import { afterEach, beforeEach, describe, vi } from 'vitest'
 import { PlatformProvider, TableList, Tags, forgetPlatformReads, pageCalls, signPageCallsAs, type TableListShape } from '@featherbase/ui-kit'
 import { sql } from '../../server/src/db'
+import { bridgeRealtime } from './realtime-bridge'
 import { byTestId, expect, onScreen, renderSession, test, type Session } from './pg-test'
 
+// From the first test on: a page that could not connect waits longer and longer before it tries again.
+let stopBridge: () => void
+beforeEach(() => { stopBridge = bridgeRealtime() })
 afterEach(() => {
   cleanup()
+  stopBridge()
+  vi.unstubAllGlobals()
   localStorage.removeItem('fc_token')
   signPageCallsAs({})
   forgetPlatformReads()
@@ -26,6 +32,8 @@ const lists = (s: Session, ...rows: string[]) => s.until(`the rows are ${rows.jo
 })
 /** The open list, from its first line to its last, each tag with its number. */
 const offers = (s: Session, ...lines: string[]) => s.within('[role="listbox"]', (list) => list.assertExactText(lines.join('')))
+/** The page hears of changes made elsewhere. */
+const listens = (s: Session) => s.until('the page listens to the list', () => (document.documentElement.dataset.realtimeChannels ?? '').includes('list:Customer'))
 const pick = (s: Session, tag: string) => s.within('[role="listbox"]', (list) => list.click(tag))
 
 /** Customers, each with its tags. */
@@ -140,6 +148,49 @@ describe('Finding a tag by typing', () => {
     render(<PlatformProvider calls={{ ...pageCalls }}><Tags table="Customer" row="Asha" /></PlatformProvider>)
     await offers(onScreen().clickButton('Tag').fillIn('Find or add a tag', 'rare 2998'), 'rare 29981')
   })
+})
+
+describe.for(PLACES)('On %s, whether there is a Tags button', ([, open]) => {
+  test('none where no row has a tag, and there without a reload once one has', async ({ admin }) => {
+    await customers(admin, { Asha: [], Bala: [] })
+    const { session: s } = await open(admin)
+    await lists(s, 'Asha', 'Bala')
+    expect(screen.queryByRole('button', { name: 'Tags' })).not.toBeInTheDocument()
+    await listens(s)
+    await admin.post('/api/tags', { table: 'Customer', row_id: 'Asha', tag: 'urgent' })
+    await offers(lists(s, 'Ashaurgent', 'Bala').clickButton('Tags'), 'urgent1')
+  })
+
+  test('it stays while the list is narrowed by a tag no row has any more', async ({ admin }) => {
+    await customers(admin, { Asha: ['urgent'] })
+    const { session: s } = await open(admin)
+    await lists(s.clickButton('Show rows tagged urgent'), 'Ashaurgent')
+    await listens(s)
+    await admin.delete('/api/tags/Customer/Asha/urgent')
+    await s.assertText('No Rows Match These Filters')
+    expect(screen.getByRole('button', { name: 'Tags' })).toBeInTheDocument()
+  })
+})
+
+// why pretend server: the list must answer after the bar above it is drawn.
+test('nothing in the bar moves when the list says there are tags: the button and what follows it hold their places, unseen', async ({ admin }) => {
+  await customers(admin, { Asha: ['urgent'] })
+  let answer!: () => void
+  const answered = new Promise<void>((done) => { answer = done })
+  localStorage.setItem('fc_token', admin.token!)
+  signPageCallsAs({ storedSignIn: true })
+  history.replaceState(null, '', `/?list.filters=${encodeURIComponent('[["row_id","=","Asha"]]')}`)
+  const calls = { ...pageCalls, get: async <T,>(path: string) => { if (path.startsWith('/api/table/Customer?')) await answered; return pageCalls.get<T>(path) } }
+  render(<PlatformProvider calls={calls}><TableList table="Customer" /></PlatformProvider>)
+  const s = onScreen()
+  await s.assertText('Add filter')
+  const seen = () => !screen.getByTestId('after-tagged').classList.contains('invisible')
+  expect(screen.getByTestId('after-tagged')).toContainElement(screen.getByTestId('filter-chips'))
+  expect(screen.getByTestId('after-tagged')).toContainElement(screen.getByTestId('tag-filter'))
+  expect(seen()).toBe(false)
+  answer()
+  await s.until('the bar is seen whole', seen)
+  expect(screen.getByRole('button', { name: 'Tags' })).toBeInTheDocument()
 })
 
 describe('What a row and a page show', () => {
