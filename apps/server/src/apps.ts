@@ -127,7 +127,7 @@ export interface AppManifest {
   // owned by this app — that is the whole point of doc_events (PLAT-002). The
   // "*" key hooks EVERY Table.
   doc_events?: Record<string, Partial<Record<HookEvent, Hook>>>
-  // ADR 0030 §1: the doc_events Tables whose hooks are this app's rules on a Table that is not its own.
+  // ADR 0037 §1: the doc_events Tables whose hooks are this app's rules on a Table that is not its own.
   // They run after the Table's own hooks, in app-name order, and stop while the app is off.
   rule_tables?: string[]
   // Recurring jobs this app schedules. Wired as
@@ -140,7 +140,7 @@ const available = new Map<string, AppManifest>()
 // Controllers currently wired for each installed app, for clean removal.
 const wired = new Map<string, TableController[]>()
 
-// ADR 0030: on a Table some app known here adds rules to, each such app's rules run only while
+// ADR 0037: on a Table some app known here adds rules to, each such app's rules run only while
 // its installation says it is on, wherever it was switched (the CLI, another server).
 setRuleGate((table) => {
   const declarers = [...available.values()].filter((manifest) => manifest.rule_tables?.includes(table)).map((manifest) => manifest.name)
@@ -842,7 +842,7 @@ async function uninstallAppImpl(name: string): Promise<{ name: string; removed: 
     const [view] = await viewsOf(t)
     if (view) throw new AppError('ValidationError', `Cannot uninstall ${name}: the view ${view.name} is based on ${t}. Delete that view first.`)
   }
-  // ADR 0030: the same link check deleting a Table makes. A link from a Table that stays (another
+  // ADR 0037: the same link check deleting a Table makes. A link from a Table that stays (another
   // app's, the platform's or a hand-made one) would break when the drop below cascades past it.
   for (const t of tables) {
     const blockers = await tableLinkBlockers(t, tables)

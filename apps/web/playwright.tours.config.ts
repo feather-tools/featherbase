@@ -90,7 +90,9 @@ export default defineConfig({
           PREAUTH_LOGIN_MAX: '10000',
           // The apps an instance offers to install (built by `pnpm apps:prepare`).
           // Offered, not installed: a tour installs what its story needs.
-          FEATHERBASE_APP_PATHS: JSON.stringify([fileURLToPath(new URL('../../example-apps/tickets', import.meta.url))]),
+          FEATHERBASE_APP_PATHS: JSON.stringify(
+            // Visits: a made-up app with a page of its own, for what any app's page can do.
+            ['example-apps/tickets', 'test-apps/visits'].map((app) => fileURLToPath(new URL(`../../${app}`, import.meta.url)))),
         },
       },
 })

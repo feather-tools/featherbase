@@ -1,4 +1,4 @@
-// ADR 0030 §1: an app may add rules to a Table that is not its own (another app's, or the
+// ADR 0037 §1: an app may add rules to a Table that is not its own (another app's, or the
 // instance's), visibly. It declares each in its featherbase.json `rules`; the Table's settings page lists
 // them under "Rules from other apps", in the order they run, and a switched-off app's rules show
 // as paused. Read from what each installation recorded, so an app whose files are not loaded here

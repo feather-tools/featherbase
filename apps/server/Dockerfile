@@ -46,7 +46,7 @@ COPY packages/shared packages/shared
 COPY packages/ui-kit packages/ui-kit
 COPY packages/sdk packages/sdk
 COPY apps/web apps/web
-# ADR 0030 §4: the build also writes the modules packages' pages import (apps/web/dist-modules), versioned by
+# ADR 0037 §4: the build also writes the modules packages' pages import (apps/web/dist-modules), versioned by
 # this commit, which Railway passes as a build argument of the same name.
 ARG RAILWAY_GIT_COMMIT_SHA=""
 RUN pnpm --filter web build

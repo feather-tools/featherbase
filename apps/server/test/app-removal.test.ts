@@ -145,7 +145,7 @@ describe('removing', () => {
       const said = await save(admin, 'Comment', { ref_table: at, ref_name: '1', content: 'Low' })
       bytes[at] = await upload(admin, at, '1')
       bytes[`${at} comment`] = await upload(admin, 'Comment', said.row_id)
-      await sql`insert into tag_link (ref_table, ref_name, tag) values (${at}, '1', 'check')`
+      await sql`insert into tag_link (ref_table, ref_name, tag, tag_key) values (${at}, '1', 'check', 'check')`
       await sql`insert into starred_record (person, ref_table, ref_name, place) values (${me}, ${at}, '1', ${at === SHELF ? 1 : 2})`
       await sql`insert into conversation_follow (ref_table, ref_name, person, mode) values (${at}, '1', ${me}, 'Following')`
       await sql`insert into share ${sql({ row_id: `share-${at}`, share_table: at, share_name: '1', person: me } as never)}`

@@ -14,14 +14,14 @@ import { assertNotView, storedTable } from './views'
 import { AppError, errorResponse } from './errors'
 import { addressRoutes, servesAppRoot } from './unavailable-address'
 import { conversationRoutes } from './conversation-routes'
-import { PAGE_HEADER, REQUEST_TRAIL_PATH, STARTED_BY_HEADER, STARTED_FROM_HEADER, STARTED_LABEL_HEADER, unavailableHref } from 'shared'
+import { PAGE_HEADER, REQUEST_TRAIL_PATH, STARTED_BY_HEADER, STARTED_FROM_HEADER, STARTED_LABEL_HEADER, tagKey, unavailableHref } from 'shared'
 import { runInSession } from './session-context'
 import { NOT_WHILE_ACTING, VIEW_AS_ENDED, VIEW_AS_READ_ONLY, viewAsStillHolds, activeViewAs, endViewAs, endViewAsSession, searchViewAs, sweepExpiredViewAs, startViewAs, viewAsRoute, viewAsState } from './view-as'
 import { actingAs, runViewingAs } from './view-as-context'
 import { actSession, actingMarks, mySessions, undoActSession } from './act-as'
 import { rowPeople } from './row-people'
 import { actorNames } from './actor-names'
-import { ROW_KEY, fileColumns, getMeta, resolveTableName } from './meta'
+import { ROW_KEY, fileColumns, getMeta, offersTags, resolveTableName } from './meta'
 import { tableStorageIdentity } from './table-engine'
 import { deleteDoc, getDoc, revokeGrant, rowCapabilities, saveDoc, writableCells } from './document'
 import { columnsReadOnRecords, rowForCaller } from './row-readers'
@@ -91,6 +91,7 @@ import { logAccess } from './audit'
 import { recordAppAccessRefusal } from './app-access'
 import { eventSummary, listKeyHasFilter, whoLabels, recordEvents, routineSuggestion, validateEventBatch } from './events'
 import { rowTitles, validateRowTitleRequest } from './row-titles'
+import { spelledAsInUse, tagsInUse } from './tags-in-use'
 import { createSavedView, deleteSavedView, listSavedViews, listSidebarViews, setSavedViewShared } from './saved-views'
 import { currentDefaultIds, resetViewSettings, setTableViewDefault, tableViewDefault, undoTableViewDefault } from './table-view-defaults'
 import { runApiScript } from './server-scripts'
@@ -1878,12 +1879,17 @@ app.post('/api/assign', async (c) => {
 // the document.
 app.get('/api/tags/:table/:name', async (c) => {
   await getDoc(c.req.param('table'), c.req.param('name'), who(c))
+  // #1656: a view's row is its base's row, and so are its tags.
+  const meta = await getMeta(c.req.param('table'))
   const rows = await sql`
     select tag from tag_link
-    where ref_table = ${c.req.param('table')} and ref_name = ${c.req.param('name')}
-    order by tag`
+    where ref_table = ${meta.view_of ?? meta.name} and ref_name = ${c.req.param('name')}
+    order by created_at, tag`
   return c.json({ tags: rows.map((r) => r.tag as string) })
 })
+
+// #1656: the tags in use on a Table, for whoever tags one of its rows.
+app.get('/api/tags/:table', async (c) => c.json({ tags: await tagsInUse(c.req.param('table'), who(c)) }))
 
 app.post('/api/tags', async (c) => {
   const { table, row_id: name, tag } = (await c.req.json()) as {
@@ -1893,22 +1899,32 @@ app.post('/api/tags', async (c) => {
   }
   if (!table || !name || !tag?.trim())
     throw new AppError('ValidationError', 'Expected { table, row_id, tag }')
+  // The column's length (tag_link.tag).
+  if (tag.trim().length > 140) throw new AppError('ValidationError', 'A tag can be at most 140 characters long')
+  // An address ending in /. or /.. is another one, so such a tag could never be taken off.
+  if (/^\.{1,2}$/.test(tag.trim())) throw new AppError('ValidationError', 'A tag cannot be "." or ".."')
   // #1021: tagged through its base row, never through a view.
-  assertNotView(await getMeta(table), 'tagged')
+  const meta = await getMeta(table)
+  assertNotView(meta, 'tagged')
   await getDoc(table, name, who(c))
+  if (!offersTags(meta)) throw new AppError('ValidationError', `${table} takes no tags`)
+  // One tag, however it is spelled: the spelling in use is kept, and a row carries it once.
+  const key = tagKey(tag)
   await sql`
-    insert into tag_link ${sql({ ref_table: table, ref_name: name, tag: tag.trim(), created_by: who(c) })}
+    insert into tag_link ${sql({ ref_table: table, ref_name: name, tag: await spelledAsInUse(table, tag.trim(), who(c)), tag_key: key, created_by: who(c) })}
     on conflict do nothing`
+  const [on] = await sql`select tag from tag_link where ref_table = ${table} and ref_name = ${name} and tag_key = ${key}`
   // #1672: pages watching this row show its tags afresh.
   publishRowEvent(table, name, 'tagged')
-  return c.json({ ok: true }, 201)
+  return c.json({ tag: on?.tag ?? tag.trim() }, 201)
 })
 
 app.delete('/api/tags/:table/:name/:tag', async (c) => {
+  assertNotView(await getMeta(c.req.param('table')), 'tagged')
   await getDoc(c.req.param('table'), c.req.param('name'), who(c))
   await sql`
     delete from tag_link where ref_table = ${c.req.param('table')}
-      and ref_name = ${c.req.param('name')} and tag = ${c.req.param('tag')}`
+      and ref_name = ${c.req.param('name')} and tag_key = ${tagKey(c.req.param('tag'))}`
   publishRowEvent(c.req.param('table'), c.req.param('name'), 'tagged')
   return c.json({ ok: true })
 })
@@ -2328,7 +2344,7 @@ export function serveWebDist(target: Hono<Env>, dir: string): boolean {
   return true
 }
 servePageFrame(app) // #1410
-servePlatformModules(app) // ADR 0030 §4: the modules an app's page imports by name
+servePlatformModules(app) // ADR 0037 §4: the modules an app's page imports by name
 serveWebDist(app, webDist)
 
 /** Boot this process as the server: refuse a bad configuration, listen on

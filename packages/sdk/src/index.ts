@@ -1,10 +1,10 @@
-// @featherbase/sdk (ADR 0030 §4): everything an app uses from the platform besides the screen
+// @featherbase/sdk (ADR 0037 §4): everything an app uses from the platform besides the screen
 // building blocks (@featherbase/ui-kit). An app's page gets it at run time from the platform, through the
 // import map the server writes into its index.html; its tests and typechecks use the types-only output.
 //
 // Every name is listed. An app needing something else asks for it here; it never reaches into
 // `shared` or `apps/server`. `featherbase validate` refuses an import of a name this file does not
-// list, and changing a listed name is a breaking change (ADR 0030 §4, "Settled with it", 6).
+// list, and changing a listed name is a breaking change (ADR 0037 §4, "Settled with it", 6).
 
 // The API client: the app's reads, actions and Tables, at the version its page was built at.
 export { ApiError, VIEWING_AS_ATTRIBUTE, VIEWING_ONLY, appClient, myPlaces, runningApp, startViewAs, viewAsOffer, viewingAs, type AppClient, type AppTable, type RowFilter, type RowPeople } from './app-client'

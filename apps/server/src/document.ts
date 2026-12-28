@@ -17,7 +17,7 @@ import { UNTICK_INSTEAD, assertNothingRetained, deleteInstead, repointRowActivit
 import { rowLabel } from './row-titles'
 import { allowedTables, anyTableLinkHolder, linkableTable, repointAnyTableLinks } from './any-table-link'
 import { EVERYONE_ROLES_FIELD, checkEveryoneRoles, parseEveryoneRoles } from './everyone-roles'
-import { fileColumns, ROW_KEY, defaultValueFor, getMeta, physicalRowKey, type TableMeta } from './meta'
+import { fileColumns, ROW_KEY, defaultValueFor, getMeta, offersTags, physicalRowKey, type TableMeta } from './meta'
 import { RESERVED_COLUMNS, canRetire, seriesKey, storedRelation, tableName, tableRelation } from './table-engine'
 import { runHooks, type HookContext } from './controllers'
 import { gridRows } from './grid-rows'
@@ -2231,7 +2231,7 @@ export function getDoc(...args: Parameters<typeof getDocImpl>) {
 // Read first through the normal path, including parent access, tiers and Data
 // Scopes. Never turn an unreadable/missing row into a capabilities response.
 /** #1469: what a row never offers while a tester acts as someone: these go by routes closed to acting. */
-const CLOSED_TO_ACTING = new Set(['rename', 'purge', 'assign', 'upload'])
+const CLOSED_TO_ACTING = new Set(['rename', 'purge', 'assign', 'upload', 'tag'])
 export function rowCapabilities(table: string, name: string, user: string): Promise<RowCapabilities> {
   // #1222: while viewing as someone, a row offers no change of any kind. #1469: while acting, the person's own.
   const as = viewingAs()
@@ -2328,7 +2328,8 @@ function rowCapabilitiesFor(table: string, name: string, user: string): Promise<
     const readable = await getDoc(table, name, user)
     const meta = await getMeta(table)
     // #1021: a view's row is its base's row; what may be done to it is too.
-    if (meta.kind === 'view') return rowCapabilitiesFor(meta.view_of!, name, user)
+    // Tags aside: no page tags a row through a view (#1656).
+    if (meta.kind === 'view') return { ...await rowCapabilitiesFor(meta.view_of!, name, user), tag: false }
     // A read share can bypass Data Scopes, but (unlike a write share) cannot
     // authorize saving. Check mutations against the full row, not a read-tier
     // projection that may omit a restricted Reference used by a Data Scope.
@@ -2373,7 +2374,7 @@ function rowCapabilitiesFor(table: string, name: string, user: string): Promise<
       cancel: Boolean(meta.is_submittable) && row.submission_status === 'submitted' && await rowGrant('cancel'),
       amend: Boolean(meta.is_submittable) && row.submission_status === 'cancelled' && await rowGrant('amend'),
       assign: await createIn('ToDo'),
-      tag: true, // tags, unlike ToDo/Comment/File creation, need only row read
+      tag: offersTags(meta), // where the Table offers them, tags, unlike ToDo/Comment/File creation, need only row read
       comment: await createIn('Comment'),
       upload: write || await createIn('File'), // as /api/upload_file decides: changing the row includes attaching to it
     }

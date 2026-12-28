@@ -7,7 +7,7 @@ import { join } from 'node:path'
 import { render, screen } from '@testing-library/react'
 import { describe, expect, test } from 'vitest'
 import {
-  buttonClasses, cardClasses, cellClasses, Chip, chipHue, headCellClasses, iconButtonClasses, inputClasses, panelClasses, raisedClasses, Segmented, statusHue, tagClasses, TextArea,
+  buttonClasses, CATEGORY_HUES, cardClasses, cellClasses, Chip, chipHue, headCellClasses, iconButtonClasses, inputClasses, panelClasses, raisedClasses, Segmented, statusHue, tagClasses, TextArea,
 } from '@featherbase/ui-kit'
 
 const classes = (s: string) => s.split(' ')
@@ -107,10 +107,17 @@ describe('chips with meaning', () => {
   })
   test("a category's tint comes from its name, so a value has the same colour everywhere", () => {
     expect(chipHue('Coastal')).toBe(chipHue('Coastal'))
-    const eight = ['blue', 'teal', 'violet', 'pink', 'orange', 'lime', 'cyan', 'yellow']
-    const seen = new Set(['Coastal', 'Inland', 'Cluster North', 'Cluster South', 'Cluster Hills', 'Apparel', 'Footwear', 'Home', 'Kids', 'Beauty'].map(chipHue))
-    for (const hue of seen) expect(eight).toContain(hue)
-    expect(seen.size).toBeGreaterThan(4)
+    expect(chipHue(' coastal')).toBe(chipHue('Coastal'))
+  })
+  test('there are 24 category tints, and names spread evenly over them (#1871)', () => {
+    expect(new Set(CATEGORY_HUES).size).toBe(24)
+    for (const meaning of ['green', 'amber', 'grey', 'red']) expect(CATEGORY_HUES).not.toContain(meaning)
+    expect(chipHue('Email')).not.toBe(chipHue('Cold'))
+    // Names much alike, as a list of clusters or shifts is: 100 to a tint if they were dealt out.
+    const count = new Map<string, number>()
+    for (let i = 0; i < 2400; i++) count.set(chipHue(`Cluster ${i}`), (count.get(chipHue(`Cluster ${i}`)) ?? 0) + 1)
+    expect(count.size).toBe(24)
+    for (const [hue, names] of count) expect(names, hue).toBeGreaterThan(60)
   })
   test('a status chip is a pill with its dot; Compact Rows drops the dot and shrinks it', () => {
     const { rerender } = render(<Chip hue="green" dot>Open</Chip>)

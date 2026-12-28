@@ -246,7 +246,7 @@ describe('declared transactional runtime actions', () => {
         await writeFile(manifestPath, JSON.stringify({ ...manifest, actions }))
         expect(await discoverPackages([second])).toHaveLength(1)
       }
-      // ADR 0030: an instance Table among an action's Tables needs no permission the package declares; the
+      // ADR 0037: an instance Table among an action's Tables needs no permission the package declares; the
       // acting person's grants decide when it runs (another-apps-tables.test.ts, the Shop Note action).
       await writeFile(manifestPath, JSON.stringify({ ...manifest, actions: { ...manifest.actions, tables: [...manifest.actions.tables, 'Undeclared Shared'] } }))
       expect(await discoverPackages([second])).toEqual([])

@@ -844,11 +844,36 @@ be answered, or not within two seconds of the database's time.
 ### Requirement: The same file is known by its contents, or its name and a row
 
 A file counts as already imported by its contents, under any name, or by its
-name and sheet when some of its rows are among those the last import of that
-name added; other rows that look the same SHALL NOT count. Nor SHALL an undone
-import, nor a file whose rows each carry a value the table takes only once.
+name and sheet when some of its rows are among those the last five imports of
+that name added; other rows that look the same SHALL NOT count. Nor SHALL an
+undone import, nor a file whose rows each carry a value the table takes only
+once.
 
 #### Scenario: Next week's file has the same name
 
 - **WHEN** a file has the name of an earlier one, and none of its rows are there
 - **THEN** it is imported without a question
+
+#### Scenario: The name was used again before the correction
+
+- **WHEN** a person imports a file, then another one under the same name, then
+  the first one with a row corrected
+- **THEN** it says when they imported the first one, and asks before adding any
+
+### Requirement: Checking for rows already there keeps nobody waiting
+
+The server SHALL go on answering other people while it checks whether a file's
+rows are already there, however big the table and however alike its rows. The
+check of each 500 rows SHALL take two seconds of the database's time at most.
+When that is not enough, the import SHALL go on without the warning.
+
+#### Scenario: Few distinct values in a big table
+
+- **WHEN** a file of 500 rows from two shops goes into a table of 300,000 rows
+  of those two shops, while someone else opens a page
+- **THEN** the page opens without waiting for the check
+
+#### Scenario: The database is too busy to say
+
+- **WHEN** the check of the file's rows takes longer than two seconds
+- **THEN** the import goes on without the warning

@@ -27,6 +27,16 @@
 //   const task = usePlatformRead(`/api/table/${table}/${row}`, { live: { table, row } })
 //
 // The server tells a page only about rows its person may read, decided at each change.
+//
+// What the person may do is asked, not passed in. A part about one record reads `rowCapabilitiesPath(table, row)`
+// (Tags.tsx) and offers a change only once the answer says yes; while viewing as someone every answer is no. Its controls
+// sit in <Writes> (LookOnly.tsx), so that a page drawing <LookOnly /> stops them too, and a refused change shows the
+// platform's words. Tags.tsx is the smallest whole example (#1656).
+//
+// What is the person's own and not a record's (their unread notices, say) has no `live`: read it with a topic, and with
+// `usePlatform().listen` ask for `user:<their id>`, the one such channel the server gives them. A listener hears every
+// event the page's socket gets, so act only on that channel's event for this data (`notification`), and on `system`'s
+// `reconnected`, since what came meanwhile was missed; then name the topic as changed.
 import { createContext, createElement, useContext, useEffect, useMemo, useRef, useSyncExternalStore, type ReactNode } from 'react'
 import { CUT_OFF_ANSWER, PLATFORM_CHOICES } from 'shared'
 import { RealtimeClient, type RealtimeEvent } from './realtime'
@@ -46,8 +56,9 @@ export interface PlatformCalls {
   /** A file the platform serves (a record's PDF, an attachment), with the same sign-in and versions as every call, so
    *  it holds what the person may read. A plain link carries neither, and is refused once an app has had a migration. */
   download(path: string): Promise<PlatformFile>
-  /** #1672: hears the platform's events on `channels` (`row:<Table>:<row>`, `list:<Table>`), and `system` ones such as
-   *  `reconnected`, until the returned function is called. A client without it keeps no read current. */
+  /** #1672: asks for the platform's events on `channels` (`row:<Table>:<row>`, `list:<Table>`) until the returned
+   *  function is called. `heard` gets every event the page's socket does, other channels' and `system` ones such as
+   *  `reconnected` included, so it checks the channel. A client without it keeps no read current. */
   listen?(channels: string[], heard: (event: RealtimeEvent) => void): () => void
 }
 
@@ -233,8 +244,11 @@ const FORGET = 'featherbase:platform-data-forget'
 type Change = { topics: string[]; from?: unknown }
 
 /** One path's read. `stale`: its answer may be old, so the next to show it reads again. `ask`: how it is read, when not
- *  by a GET of its path (platform-reads.ts). `at`: when its last answer came. */
-interface Read { path: string; topics: Set<string>; data?: unknown; error?: Error; out?: Promise<void>; seen: number; stale?: boolean; at?: number; following?: boolean; ask?: () => Promise<unknown>; listeners: Set<() => void> }
+ *  by a GET of its path (platform-reads.ts). `at`: when its last answer came. `keep`: for how long it is good enough. */
+interface Read { path: string; topics: Set<string>; data?: unknown; error?: Error; out?: Promise<void>; seen: number; stale?: boolean; at?: number; keep?: number; following?: boolean; ask?: () => Promise<unknown>; listeners: Set<() => void> }
+
+/** Read so lately, or being read, that it need not be read again, for a read that says how long that is. */
+const kept = (read: Read) => read.keep !== undefined && (!!read.out || (read.at !== undefined && !read.error && Date.now() - read.at < read.keep))
 
 /** The reads that describe a Table: its columns, and the Tables linking to it. */
 const DESCRIPTION = /:(meta|backlinks)$/
@@ -308,7 +322,7 @@ class Reads {
   /** The window regained focus: every shown read is read again, once. A Table's description seldom changes and a list
    *  asks for that of every Table linked to it, so one read within the last minute is left as it is. */
   focused(): void {
-    for (const read of this.reads.values()) if (read.listeners.size && !(DESCRIPTION.test(read.path) && Date.now() - (read.at ?? 0) < 60_000)) void this.load(read.path, false)
+    for (const read of this.reads.values()) if (read.listeners.size && !kept(read) && !(DESCRIPTION.test(read.path) && Date.now() - (read.at ?? 0) < 60_000)) void this.load(read.path, false)
   }
 }
 
@@ -371,16 +385,20 @@ export function onPlatformChange(listen: (topics: string[]) => void): () => void
 }
 
 /** One GET, shared by every component in the window that shows `path` through the same client (null: nothing to read
- *  yet). `topics` are what it shows, for usePlatformChange. `refresh` reads it again for all of them. */
-export function usePlatformRead<T>(path: string | null, { topics = [], live }: { topics?: readonly string[]; live?: PlatformLive } = {}): { data: T | undefined; error: Error | undefined; loading: boolean; refresh: () => Promise<void> } {
+ *  yet). `topics` are what it shows, for usePlatformChange. `keep`: for this many milliseconds the last answer is good
+ *  enough, so showing it again asks nothing; after that it is drawn while it is read again. For what may be a little old
+ *  (the tags in use), never for a record. `refresh` reads it again for all of them. */
+export function usePlatformRead<T>(path: string | null, { topics = [], live, keep }: { topics?: readonly string[]; live?: PlatformLive; keep?: number } = {}): { data: T | undefined; error: Error | undefined; loading: boolean; refresh: () => Promise<void> } {
   const store = storeOf(usePlatform())
   // #1672: read again when it changes elsewhere, and once a dropped connection is back.
   usePlatformLive(path === null ? null : live ?? null, () => { if (path !== null) store.heard(path) })
   const read = path === null ? undefined : store.entry(path, topics)
+  if (read && keep !== undefined) read.keep = keep
   const subscribe = useMemo(() => (changed: () => void) => {
     if (!read) return () => {}
+    if (!read.listeners.size && read.seen > 0 && read.keep !== undefined && !kept(read)) read.stale = true
     read.listeners.add(changed)
-    return () => { read.listeners.delete(changed); if (!read.listeners.size) read.stale = true }
+    return () => { read.listeners.delete(changed); if (!read.listeners.size && !kept(read)) read.stale = true }
   }, [read])
   // The entry is changed in place; this stamp is what React compares.
   const stamp = () => (read ? `${read.seen}:${read.out ? 1 : 0}:${read.stale ? 1 : 0}` : '')

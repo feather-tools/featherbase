@@ -293,7 +293,7 @@ describe('references between apps', () => {
 })
 
 describe('what loading an app checks of its declaration alone', () => {
-  // ADR 0030: a record page may be for another package's Table; only a page on another site is an error.
+  // ADR 0037: a record page may be for another package's Table; only a page on another site is an error.
   test('a record page for a Table that is not the app\'s own is fine; one on another site is an error', async () => {
     const { root } = repo((edit) => edit(SHELF, (m) => { m.recordPages = { 'stock.bin': '/shelf/?item={row}' } }))
     expect((await validate({ paths: [root] })).errors).toEqual([])
@@ -577,7 +577,7 @@ describe('the command', () => {
   })
 })
 
-// ADR 0030 §4: a package's page gets @featherbase/ui-kit and @featherbase/sdk from the platform at run time,
+// ADR 0037 §4: a package's page gets @featherbase/ui-kit and @featherbase/sdk from the platform at run time,
 // so it may use only the names those two export. Every part of the kit is in that one list (22-Dec-2026).
 describe("the platform's UI and SDK", () => {
   const withSource = (files: Record<string, string>) => {

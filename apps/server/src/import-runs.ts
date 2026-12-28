@@ -90,7 +90,7 @@ export async function writtenRows(person: string, meta: TableMeta, parts: RunPar
   if (ids.length)
     for (const row of await sql<StoredRow[]>`select ${whole ? sql`*` : sql([...new Set([meta.row_key, ...ownerColumns(meta), 'created_at', 'updated_at'])])} from ${sql(await tableRelation(meta.name))} where ${sql(meta.row_key)} = any(${ids})`)
       stored.set(String(row[meta.row_key]), row)
-  const told = await rowsSeenBy(person, meta, ROW_KEY, [...stored].map(([row_id, row]) => ({ row_id, owners: row })))
+  const told = await rowsSeenBy(person, meta, ROW_KEY, [...stored].map(([row_id, row]) => ({ row_id, created_by: String(row.created_by) })))
   // A System Manager reads every row there was, but for private work (an access policy), which is nobody's by default.
   const everything = !meta.access_policy && await isPrivileged(person)
   for (const part of parts)

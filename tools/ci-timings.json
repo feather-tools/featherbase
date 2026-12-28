@@ -383,7 +383,7 @@
   "test/table-view-default-list.test.tsx": 9443,
   "test/table-view-default.test.ts": 5,
   "test/table-views.test.tsx": 6550,
-  "test/tags-remove.test.tsx": 172,
+  "test/tags.test.tsx": 172,
   "test/theme-no-import-paint.test.ts": 331,
   "test/theme.test.tsx": 2720,
   "test/tickets-at-a-glance.test.tsx": 17837,
