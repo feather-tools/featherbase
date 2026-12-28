@@ -8,7 +8,7 @@ import { getMeta } from './meta'
 import { hideRetired, readFiltered, scopedWhere, type Filter } from './query'
 import { COUNT_MS, skipRefused, withinTime } from './table-counts'
 
-/** More than anyone reads through; a tag beyond them can still be typed. */
+/** More than anyone reads through; a tag beyond them is found by a word (`find`). */
 const MOST = 500
 
 /** What a list of the Table is narrowed by (#1867). */
@@ -26,14 +26,18 @@ async function onTheirRows(name: string, user: string, list?: Narrowed) {
   return { theirs: sql`ref_table = ${meta.name} and ref_name in (select ${sql(phys('row_id'))}::text from ${sql(table)} where ${where})` }
 }
 
-export async function tagsInUse(name: string, user: string, list?: Narrowed): Promise<{ tag: string; count: number }[]> {
+/** `find`: only those with this word in them, the word itself first. `more`: there are others, not sent. */
+export async function tagsInUse(name: string, user: string, list?: Narrowed, find?: string): Promise<{ tags: { tag: string; count: number }[]; more?: true }> {
   const on = await onTheirRows(name, user, list)
-  if (!on) return []
+  if (!on) return { tags: [] }
+  const key = find?.trim() ? tagKey(find) : ''
   const rows = await readFiltered(list?.filters, () => withinTime<{ tag: string; count: number }[]>(sql`
     select mode() within group (order by tag) as tag, count(*)::int as count from tag_link
-    where ${on.theirs} group by tag_key order by count(*) desc, tag_key limit ${MOST}`, COUNT_MS))
+    where ${on.theirs} and strpos(tag_key, ${key}) > 0
+    group by tag_key order by tag_key = ${key} desc, count(*) desc, tag_key limit ${MOST + 1}`, COUNT_MS))
   // Too slow to count: nothing is offered, and a tag is typed.
-  return rows ? rows.map(({ tag, count }) => ({ tag, count })) : []
+  const tags = (rows ?? []).slice(0, MOST).map(({ tag, count }) => ({ tag, count }))
+  return (rows?.length ?? 0) > MOST ? { tags, more: true } : { tags }
 }
 
 /** `typed` as the rows this person may read already spell it; as typed when none has it, or it can't be told in time. */

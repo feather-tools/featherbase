@@ -2,7 +2,9 @@ import { describe, expect } from 'vitest'
 import { test } from './pg-test'
 import type { TestClient } from 'feather-testing-postgres'
 import { onEvent } from '../src/realtime'
-import { expectRefused, grantRole } from './fixtures'
+import { sql } from '../src/db'
+import { tableRelation } from '../src/table-engine'
+import { createUserWithRole, expectRefused, grantRole } from './fixtures'
 
 // UI-017, #1656: a row's tags. Grouped by the question asked of the server, so that each promise has one place. That
 // another row's spelling is kept, that a private row's tag is never offered, and that nothing is taken where tags are
@@ -105,6 +107,23 @@ describe('Whether tags are offered, and which', () => {
     expect(await inUse(admin)).toEqual({ tags: [{ tag: 'Email', count: 3 }, { tag: 'Access', count: 1 }, { tag: 'Hosting', count: 1 }] })
     await admin.post(`/api/table/${encodeURIComponent(DT)}/t3:retire`, { reason: 'Done with' })
     expect(await inUse(admin)).toEqual({ tags: [{ tag: 'Email', count: 2 }, { tag: 'Hosting', count: 1 }] })
+  })
+
+  test('more tags than are sent at once: the answer says so, and a word finds one left out, only on rows the person may read', async ({ admin, createUser }) => {
+    await setup(admin)
+    await tagged(admin, { t2: ['rare secret'], t3: ['rare 2998'] })
+    const reader = await createUserWithRole(admin, createUser, { table: DT, role: 'Tag Own Reader', can_read: true, own_rows_only: true })
+    await sql`insert into tag_link (ref_table, ref_name, tag, tag_key) select ${DT}, 't1', 'a ' || n, 'a' || n from generate_series(1, 500) n`
+    await sql`update ${sql(await tableRelation(DT))} set created_by = ${reader.user!} where row_id in ('t1', 't3')`
+    const first = await inUse(reader)
+    expect(first).toMatchObject({ more: true })
+    expect(first.tags).toHaveLength(500)
+    const find = (word: string, more = '') => reader.get(`/api/tags/${encodeURIComponent(DT)}?find=${encodeURIComponent(word)}${more}`)
+    // Any spelling, a part of it, and under a list's filters too.
+    for (const word of ['Rare-2998', '2998', 'rare']) expect(await find(word)).toEqual({ tags: [{ tag: 'rare 2998', count: 1 }] })
+    expect(await find('rare', `&filters=${encodeURIComponent('[["row_id","=","t1"]]')}`)).toEqual({ tags: [] })
+    // The word itself comes first, however many have it inside.
+    expect(((await find('a 5')) as { tags: { tag: string }[] }).tags[0]).toEqual({ tag: 'a 5', count: 1 })
   })
 
   test('a spelling only on rows the person may not read is not told: theirs is kept, and is the same tag to whoever reads both', async ({ admin, createUser }) => {

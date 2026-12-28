@@ -1887,10 +1887,10 @@ app.get('/api/tags/:table/:name', async (c) => {
 })
 
 // #1656: the tags in use on a Table, for whoever tags one of its rows.
-// #1867: with a list's `filters` (and `with_retired`), those on the rows that list holds.
+// #1867: with a list's `filters` (and `with_retired`), those on the rows that list holds; with `find`, those with that word.
 app.get('/api/tags/:table', async (c) => {
   const { filters, with_retired } = listArgsFromQuery(c.req.query())
-  return c.json({ tags: await tagsInUse(c.req.param('table'), who(c), filters && { filters, with_retired }) })
+  return c.json(await tagsInUse(c.req.param('table'), who(c), filters && { filters, with_retired }, c.req.query('find')))
 })
 
 app.post('/api/tags', async (c) => {

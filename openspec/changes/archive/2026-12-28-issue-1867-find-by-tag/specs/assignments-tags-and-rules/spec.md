@@ -24,8 +24,9 @@ Proven in a real browser, on the app's own page, by the tour `apps/web/tours/tag
 ### Requirement: A list offers only the tags of the rows it holds
 
 The Tags button SHALL offer the tags carried by the rows the list now holds, each with how many of them carry it. The rows
-and the numbers SHALL cover only rows the person may read. A Table that takes no tags, or whose rows live in an outside
-database, SHALL have no Tags button.
+and the numbers SHALL cover only rows the person may read. Where a Table uses more tags than are sent at once, a word typed
+SHALL be looked for among all of them, there and while tagging a row. A Table that takes no tags, or whose rows live in an
+outside database, SHALL have no Tags button.
 
 #### Scenario: A list tells nothing of a tag on a row the person may not read
 
