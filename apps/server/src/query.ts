@@ -6,7 +6,8 @@ import { appOperation, orWhenAppUnavailable } from './app-lifecycle'
 import { openFilePaths } from './file-columns'
 import { ROW_KEY, getMeta, physicalRowKey, type TableMeta } from './meta'
 import { RETIREMENT_COLUMNS, STANDARD_COLUMNS, canRetire, tableRelation } from './table-engine'
-import { getScopeMap, includesColumn, isPrivileged, permissionScope, permittedColumns, tableScope } from './permissions'
+import { getScopeMap, includesColumn, isPrivileged, leastReachedRows, ownRowPeople, permissionGrants, permissionScope, permittedColumns, tableScope } from './permissions'
+import { NOBODYS_ROW, ownRowsCondition, type StoredRow } from './own-rows'
 import { SENSITIVE_COLUMNS } from './sensitive-columns'
 import { ROW_ATTACHED_TABLES, SENSITIVE_HISTORY_TABLES, childColumns, seesEveryColumn } from './row-readers'
 import { boundCountDocs, boundGetList, boundGroupCount, isBound } from './sources/dispatch'
@@ -184,13 +185,17 @@ export async function scopedWhere(
   // Callers always speak the logical row key (`row_id`); only the SQL we emit
   // uses the physical one, which differs for `Table` alone (see meta.ts).
   const phys = (field: string) => (field === ROW_KEY ? meta.row_key : field)
-  const unrestricted = await permittedColumns(user, table, 'read', '')
-  const creatorColumns = new Set(meta.columns.filter((column) =>
-    cols.has(column.column_name) && !includesColumn(unrestricted, column)).map((column) => column.column_name))
+  // The Columns read only on the caller's own rows, each with the person
+  // columns that make a row theirs in the grants reaching it.
+  const unrestricted = await permittedColumns(user, table, 'read', NOBODYS_ROW)
+  const grants = await permissionGrants(user, table, 'read')
+  const ownRowColumns = new Map(meta.columns.filter((column) =>
+    cols.has(column.column_name) && !includesColumn(unrestricted, column)).map((column) => [column.column_name,
+    [...new Set(grants.filter((grant) => includesColumn(new Set(grant.columns), column)).flatMap((grant) => grant.people))]]))
   // Apply the Column's own scope before selecting, sorting or aggregating.
   // An unrelated unrestricted Row grant must never expose this value.
-  const readExpression = (field: string) => creatorColumns.has(field)
-    ? sql`case when ${sql(tbl)}.created_by = ${user} then ${sql(phys(field))} else null end`
+  const readExpression = (field: string) => ownRowColumns.has(field)
+    ? sql`case when ${ownRowsCondition(tbl, user, ownRowColumns.get(field)!)} then ${sql(phys(field))} else null end`
     : sql`${sql(phys(field))}`
 
   const filters = [...callerFilters]
@@ -198,7 +203,7 @@ export async function scopedWhere(
   // filters (they need OR with IS NULL).
   const extraConds: ReturnType<typeof sql>[] = [(await mandatoryWhere(meta, user)).frag]
   if (resolved.view) extraConds.push(viewCondition(tbl, resolved.filters))
-  if (scope === 'own_rows') filters.push(['created_by', '=', user])
+  if (scope === 'own_rows') extraConds.push(ownRowsCondition(tbl, user, await ownRowPeople(user, table, 'read')))
   // PERM-005: user permissions narrow by the table itself and by any
   // Reference column pointing at a restricted table. An UNSET reference does
   // not disqualify a row — the restriction applies to values, so NULL passes
@@ -275,8 +280,8 @@ export async function scopedWhere(
       assertPlainValue(field, op, value)
       condition = { frag: plainCond(field, op, value) }
     }
-    return { frag: creatorColumns.has(field)
-      ? sql`(${sql(tbl)}.created_by = ${user} and ${condition.frag})`
+    return { frag: ownRowColumns.has(field)
+      ? sql`(${ownRowsCondition(tbl, user, ownRowColumns.get(field)!)} and ${condition.frag})`
       : condition.frag }
   }
 
@@ -376,13 +381,14 @@ export async function scopedWhere(
       // Columns this reader may read on every row; a hidden relationship must
       // not shape the answer.
       const grids: string[] = []
+      const rows = await leastReachedRows(user, table, 'read')
       for (const link of meta.columns.filter((f) => f.column_type === 'Sub-table' && f.row_table === spec.via &&
         (spec.parentfield === undefined || f.column_name === spec.parentfield))) {
-        // Rows limited to the caller's own may use their creator-scoped reach.
-        const ownOnly = scope === 'own_rows'
-        const linkReach = ownOnly ? await permittedColumns(user, table, 'read') : unrestricted
-        if (!includesColumn(linkReach, link)) continue
-        if (includesColumn(await childColumns(user, meta.name, spec.via, link.row_id, 'read', ownOnly ? user : ''), viaCol)) grids.push(link.column_name)
+        let everywhere = true
+        for (const row of rows)
+          everywhere &&= includesColumn(await permittedColumns(user, table, 'read', row), link)
+            && includesColumn(await childColumns(user, meta.name, spec.via, link.row_id, 'read', row), viaCol)
+        if (everywhere) grids.push(link.column_name)
       }
       if (!grids.length)
         throw new AppError('PermissionError', `No read permission on ${spec.via}.${spec.column}`)
@@ -422,8 +428,8 @@ export async function scopedWhere(
         const holding = meta.columns.filter((f) => f.column_type === 'Sub-table' && f.row_table === target.meta.name)
         if (!holding.length)
           throw new AppError('ValidationError', `${spec.table} rows are not held by ${meta.name}`)
-        const reach = scope === 'own_rows' ? await permittedColumns(user, table, 'read') : unrestricted
-        const grids = holding.filter((f) => includesColumn(reach, f)).map((f) => f.column_name)
+        const reaches = await Promise.all((await leastReachedRows(user, table, 'read')).map((row) => permittedColumns(user, table, 'read', row)))
+        const grids = holding.filter((f) => reaches.every((reach) => includesColumn(reach, f))).map((f) => f.column_name)
         if (!grids.length)
           throw new AppError('PermissionError', `No read permission on ${meta.name}'s ${spec.table} rows`)
         return {
@@ -474,12 +480,12 @@ export async function scopedWhere(
 
   const allConds = [...conds, ...extraConds]
   const where = allConds.length ? allConds.reduce((acc, c) => sql`${acc} and ${c}`) : sql`true`
-  return { meta, table: tbl, cols, where, phys, readExpression, creatorColumns }
+  return { meta, table: tbl, cols, where, phys, readExpression, ownRowColumns }
 }
 
 // One OR-branch per Table that can own rows of this child Table: 'all' scope
 // admits every row parented there, 'own_rows' admits only those hanging off
-// rows the caller created, 'none' admits nothing. No branch at all means no
+// the caller's own rows, 'none' admits nothing. No branch at all means no
 // reachable parent, so the child list is empty rather than wide open.
 // Boxed in { frag } for the same reason compileFilter is: a bare fragment is
 // a thenable, and awaiting it would run the query instead of returning it.
@@ -516,13 +522,15 @@ async function parentScopeCond(
       const places = await placeCondition(holder, user, await tableRelation(holder))
       if (places) narrowed.push(places.frag)
     }
+    const relation = await tableRelation(holder)
+    if (scope === 'own_rows') narrowed.push(ownRowsCondition(relation, user, await ownRowPeople(user, holder, 'read')))
     const scoped = narrowed.reduce((acc, c) => sql`${acc} and ${c}`, sql`true`)
     branches.push(
-      scope === 'all' && !holderMeta.access_policy && !narrowed.length
+      !holderMeta.access_policy && !narrowed.length
         ? sql`parenttype = ${holder}`
         : sql`(parenttype = ${holder} and parent in (
-             select ${sql(physicalRowKey(holder))} from ${sql(await tableRelation(holder))}
-             where ${(await mandatoryWhere(holderMeta, user)).frag} and ${scope === 'own_rows' ? sql`created_by = ${user}` : sql`true`} and ${scoped}))`,
+             select ${sql(physicalRowKey(holder))} from ${sql(relation)}
+             where ${(await mandatoryWhere(holderMeta, user)).frag} and ${scoped}))`,
     )
   }
   if (!branches.length) return { frag: sql`false` }
@@ -566,9 +574,9 @@ export async function attachedRowScopeCond(
   const branches: ReturnType<typeof sql>[] = []
   // #1751: a file put in a column the caller may not read is left out, wherever it is now.
   // A fragment is awaited as a query, so it is handed over inside an object, as `frag` is.
-  const inOpenColumn = async (target: TableMeta, createdBy: string) => {
+  const inOpenColumn = async (target: TableMeta, row: StoredRow) => {
     if (table !== 'File') return { open: 0, only: sql`` }
-    const { open, every } = await openFilePaths(user, target, createdBy)
+    const { open, every } = await openFilePaths(user, target, row)
     return { open: open.length, only: every ? sql`` : sql` and (${rel}.ref_column is null${open.length ? sql` or ${rel}.ref_column in ${sql(open)}` : sql``})` }
   }
   // One on no record: with the grant on File, but (#1751) one chosen for a column of a record not saved yet is its
@@ -600,25 +608,37 @@ export async function attachedRowScopeCond(
     const scope = await permissionScope(user, target, 'read')
     if (scope === 'none') continue
     const ownHistoryOnly = SENSITIVE_HISTORY_TABLES.has(table) && !(await seesEveryColumn(user, targetMeta))
-    if (ownHistoryOnly && !(await seesEveryColumn(user, targetMeta, user))) continue
+    if (ownHistoryOnly && !(await seesEveryColumn(user, targetMeta, { created_by: user }))) continue
     if (isBound(targetMeta)) {
       const narrowed = tableScope(targetMeta, scopes) !== null
-      if (scope === 'all' && !narrowed && !ownHistoryOnly) branches.push(sql`(${rel}.ref_table = ${target}${(await inOpenColumn(targetMeta, '')).only})`)
+      if (scope === 'all' && !narrowed && !ownHistoryOnly) branches.push(sql`(${rel}.ref_table = ${target}${(await inOpenColumn(targetMeta, NOBODYS_ROW)).only})`)
       continue
     }
     if (targetMeta.kind === 'settings') {
-      if (!ownHistoryOnly) branches.push(sql`(${rel}.ref_table = ${target}${(await inOpenColumn(targetMeta, '')).only})`)
+      if (!ownHistoryOnly) branches.push(sql`(${rel}.ref_table = ${target}${(await inOpenColumn(targetMeta, NOBODYS_ROW)).only})`)
       continue
     }
     const scoped = await scopedWhere(target, user, [])
-    const visible = ownHistoryOnly ? sql`${scoped.where} and created_by = ${user}` : scoped.where
+    let visible = scoped.where
+    if (ownHistoryOnly) {
+      // Of the rows that only name them, those they read whole.
+      const whole: string[] = []
+      for (const column of await ownRowPeople(user, target, 'read'))
+        if (await seesEveryColumn(user, targetMeta, { [column]: user })) whole.push(column)
+      visible = sql`${scoped.where} and ${ownRowsCondition(scoped.table, user, whole)}`
+    }
     const onRows = (where: typeof visible) => sql`${rel}.ref_table = ${target} and ${rel}.ref_name in (
       select ${sql(scoped.meta.row_key)} from ${sql(scoped.table)} where ${where})`
-    const everyones = await inOpenColumn(targetMeta, '')
+    const everyones = await inOpenColumn(targetMeta, NOBODYS_ROW)
     branches.push(sql`(${onRows(visible)}${everyones.only})`)
-    // Someone may read a column on their own rows only.
-    const own = await inOpenColumn(targetMeta, user)
-    if (own.open > everyones.open) branches.push(sql`(${onRows(sql`${visible} and created_by = ${user}`)}${own.only})`)
+    // Someone may read a column on their own rows only: the rows they created, and each kind of row that names them.
+    const kinds: [StoredRow, ReturnType<typeof sql>][] = [[{ created_by: user }, ownRowsCondition(scoped.table, user, [])]]
+    for (const column of table === 'File' ? await ownRowPeople(user, target, 'read') : [])
+      kinds.push([{ [column]: user }, sql`${sql(scoped.table)}.${sql(column)} = ${user}`])
+    for (const [row, theirs] of kinds) {
+      const own = await inOpenColumn(targetMeta, row)
+      if (own.open > everyones.open) branches.push(sql`(${onRows(sql`${visible} and ${theirs}`)}${own.only})`)
+    }
   }
   if (!branches.length) return { frag: sql`false` }
   return { frag: sql`(${branches.reduce((acc, b) => sql`${acc} or ${b}`)})` }

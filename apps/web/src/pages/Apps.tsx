@@ -27,7 +27,7 @@ interface CatalogApp {
   preparation: { state: 'needed' | 'preparing' | 'ready' | 'failed' | 'unavailable'; error?: string }
   declarations: {
     tables: { name: string; label: string }[]
-    permissions: { table: string; role: string; scope_mode?: 'all' | 'creator'; operations: Record<string, string[] | string | true> }[]
+    permissions: { table: string; role: string; scope_mode?: 'all' | 'creator'; person_columns?: string[]; operations: Record<string, string[] | string | true> }[]
     roles: string[]
     settings: { name: string; required: boolean }[]
     roleDefaults?: Record<string, string[]>
@@ -257,7 +257,7 @@ function AppDetails({ app, installed, repositoryUrl }: { app: CatalogApp; instal
                 <tr key={i}>
                   <td className="py-2 pr-3">{tables.find(t => t.name === permission.table)?.label ?? permission.table}</td>
                   <td className="py-2 pr-3">{permission.role}</td>
-                  <td className="py-2">{describeGrant(permission.operations)}{permission.scope_mode === 'creator' ? ' · Own rows only' : ''}</td>
+                  <td className="py-2">{describeGrant(permission.operations)}{permission.scope_mode === 'creator' ? ` · Own rows ${permission.person_columns?.length ? `and rows naming them in ${permission.person_columns.join(', ')}` : 'only'}` : ''}</td>
                 </tr>
               ))}</tbody>
             </table>

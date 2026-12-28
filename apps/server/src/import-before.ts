@@ -6,7 +6,7 @@ import { describeRun, importLog, isTheAddedRow, seenParts, touchedBy, type RunPa
 import { rowsSeenBy } from './actions/collection-import'
 import { sql, withinTime } from './db'
 import { ROW_KEY, type TableMeta } from './meta'
-import { hasPermission, hasSharedRow, includesColumn, permissionScope, permittedColumns } from './permissions'
+import { hasPermission, hasSharedRow, includesColumn, leastReachedRows, permittedColumns } from './permissions'
 import { tableRelation } from './table-engine'
 
 /** The database time one import's check may take, in all. */
@@ -125,8 +125,8 @@ export async function broughtRows(person: string, meta: TableMeta, runs: string[
 /** Of these columns, those whose values this person may read in every row they may read. */
 async function readableEverywhere(person: string, meta: TableMeta, columns: string[]): Promise<TableMeta['columns']> {
   const read = await permittedColumns(person, meta.name, 'read')
-  const everywhere = await permittedColumns(person, meta.name, 'read', '')
-  const ownOnly = await permissionScope(person, meta.name, 'read') === 'own_rows'
+  // One row of each kind their grants reach least: a column read on all of those is read on every row they list.
+  const everywhere = await Promise.all((await leastReachedRows(person, meta.name, 'read')).map((row) => permittedColumns(person, meta.name, 'read', row)))
   return meta.columns.filter((c) => columns.includes(c.column_name) && !c.read_only && !['Section Break', 'Column Break', 'Sub-table'].includes(c.column_type)
-    && includesColumn(read, c) && (ownOnly || includesColumn(everywhere, c)))
+    && includesColumn(read, c) && everywhere.every((columns) => includesColumn(columns, c)))
 }

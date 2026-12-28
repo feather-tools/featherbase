@@ -31,6 +31,13 @@ export function readLegacyPermission(input: unknown): unknown {
 /** #1217: a grant as the deploy and the activity log say it: "Team Report Manager read, create
  *  (own rows only) on dash.report_access". A grant limited to the rows its holder made says so,
  *  so nobody reads it as a write on every row. */
-export function grantWords(p: { role: string; table: string; operations: Record<string, unknown>; scope_mode?: string }): string {
-  return `${p.role} ${Object.keys(p.operations).join(', ')}${p.scope_mode === 'creator' ? ' (own rows only)' : ''} on ${p.table}`
+export function grantWords(p: { role: string; table: string; operations: Record<string, unknown>; scope_mode?: string; person_columns?: string[] }): string {
+  return `${p.role} ${Object.keys(p.operations).join(', ')}${p.scope_mode === 'creator' ? ` (own rows only${p.person_columns?.length ? `, or rows naming them in ${p.person_columns.join(', ')}` : ''})` : ''} on ${p.table}`
 }
+
+/** Whether a column can say whose row it is: a link to Person. */
+export const linksToPerson = (column: { column_type: string; reference_table?: string | null }): boolean =>
+  column.column_type === 'Reference' && column.reference_table === 'Person'
+
+export const notAPersonColumn = (table: string, column: string): string =>
+  `Permission on ${table} counts the people named in ${column}, which is not one of its columns that link to Person`
