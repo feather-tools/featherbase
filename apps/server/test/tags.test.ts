@@ -152,6 +152,16 @@ describe('Whether tags are offered, and which', () => {
 })
 
 describe('What is refused', () => {
+  test('where tags are switched off, the server takes none on and none off, not only the screen', async ({ admin }) => {
+    await setup(admin)
+    await admin.post('/api/tags', { table: DT, row_id: 't1', tag: 'gate' })
+    await admin.post('/api/save_row', { table: 'Metadata Override', row: { table_name: DT, property: 'enable_tags', value: 'false' } })
+    const refused = { status: 403, message: expect.stringContaining('switched off') }
+    await expectApiError(admin.post('/api/tags', { table: DT, row_id: 't1', tag: 'urgent' }), refused)
+    await expectApiError(admin.fetch(`${tagPath}/gate`, { method: 'DELETE' }), refused)
+    expect(await admin.get(tagPath)).toEqual({ tags: ['gate'] })
+  })
+
   test('rejects tagging a document that does not exist (404)', async ({ admin }) => {
     await setup(admin)
     const res = await admin.fetch('/api/tags', {
