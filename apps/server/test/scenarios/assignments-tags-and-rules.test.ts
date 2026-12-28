@@ -153,3 +153,48 @@ describe('the tags in use (#1656)', () => {
     })
   })
 })
+
+describe('finding rows by tag (#1867)', () => {
+  type Listed = { data: { row_id: string }[]; total: number }
+  const list = (as: TestClient, ...tags: string[]) => as.get<Listed>(
+    `/api/table/${encodeURIComponent(TASK)}?filters=${encodeURIComponent(JSON.stringify(tags.map((t) => ['row_id', 'tagged', t])))}`)
+  const task = async (as: TestClient, ...tags: string[]) => {
+    const { row_id } = await as.post<{ row_id: string }>('/api/save_row', { table: TASK, row: { title: tags.join() } })
+    for (const tag of tags) await as.post('/api/tags', { table: TASK, row_id, tag })
+    return row_id
+  }
+  scenario('Two tags keep the rows that carry both', async ({ admin }, step) => {
+    let both = '', listed!: Listed
+    await step('a Task tagged "Urgent" and "Customer visit", one tagged "Urgent" and one tagged "Customer visit"', async () => {
+      await admin.post('/api/table_def', { name: TASK, columns: [{ column_name: 'title', column_type: 'Data' }] })
+      both = await task(admin, 'Urgent', 'Customer visit')
+      await task(admin, 'Urgent')
+      await task(admin, 'Customer visit')
+    })
+    await step('the user lists the Tasks tagged "urgent" and "customer-visit"', async () => { listed = await list(admin, 'urgent', 'customer-visit') })
+    await step('only the Task carrying both is listed', () => expect(listed).toMatchObject({ data: [{ row_id: both }], total: 1 }))
+  })
+  scenario('A list tells nothing of a tag on a row the person may not read', async ({ admin, createUser }, step) => {
+    let user!: TestClient, own = '', listed!: Listed
+    await step('a user who may read only the Tasks they made', async () => {
+      await admin.post('/api/table_def', { name: TASK, columns: [{ column_name: 'title', column_type: 'Data' }] })
+      await admin.post('/api/save_row', { table: 'Role', row: { row_id: READER } })
+      await grantRole(admin, { table: TASK, role: READER, can_read: true, can_create: true, own_rows_only: true })
+      user = await createUser({ roles: [READER] })
+    })
+    await step('their own Task and someone else\'s, both tagged "Follow up", and someone else\'s also tagged "Resignation"', async () => {
+      own = await task(user, 'Follow up')
+      await task(admin, 'Follow up', 'Resignation')
+    })
+    await step('the user lists the Tasks tagged "Follow up"', async () => { listed = await list(user, 'Follow up') })
+    await step('only their own Task is listed, and the tags offered are "Follow up", on one Task', async () => {
+      expect(listed).toMatchObject({ data: [{ row_id: own }], total: 1 })
+      const offered = await user.get(`/api/tags/${encodeURIComponent(TASK)}?filters=${encodeURIComponent('[["row_id","tagged","Follow up"]]')}`)
+      expect(offered).toEqual({ tags: [{ tag: 'Follow up', count: 1 }] })
+    })
+    await step('the Tasks tagged "Resignation" are none, the same as for a tag that no Task carries', async () => {
+      expect(await list(user, 'Resignation')).toEqual(await list(user, 'Nobody uses this'))
+      expect((await list(admin, 'Resignation')).total).toBe(1)
+    })
+  })
+})

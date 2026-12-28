@@ -40,6 +40,8 @@ export interface ListTableMeta<C extends ListColumnDef = ListColumnDef> {
   /** A sub-table's rows are held by rows of another Table. */
   kind?: string
   data_source?: string | null
+  /** False where an administrator switched tags off, and on a settings Table. */
+  enable_tags?: boolean
   /** On a connected Table, its source's engine: only a PostgreSQL source follows links. */
   source_engine?: string | null
   external_modified?: string | null

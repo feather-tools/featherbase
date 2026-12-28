@@ -8,6 +8,7 @@ import { SearchInput } from './Field'
 import { fmtCount } from './format'
 import { Check, Plus } from './icons'
 import { storeOf, usePlatform, usePlatformRead } from './platform'
+import { useSteadyRead } from './platform-reads'
 import { PickMenu } from './record-list/PickMenu'
 import type { Anchor } from './record-list/types'
 import { TagError, tagChipClasses } from './Tags'
@@ -43,6 +44,21 @@ interface TagListProps {
 /** What "+ Tag" opens: the tags in use on the Table, and the word typed as a new one. */
 export function TagMenu({ table, ...rest }: TagListProps & { table: string }) {
   return <TagList {...rest} read={usePlatformRead<InUse>(inUsePath(table), { keep: KEPT_FOR })} adds />
+}
+
+/** What a list's Tags button opens (#1867): the tags on the rows the list now holds, `asked` for by its filters, to
+ *  narrow it by. */
+export function TagFilterMenu({ table, asked, ...rest }: TagListProps & { table: string; asked: string }) {
+  // The last list stays while the next one comes, so ticking one does not blank it.
+  const { data, error } = useSteadyRead<InUse>(`${inUsePath(table)}?${asked}`, { topics: [`list:${table}`], about: table })
+  // Each tag keeps its line while the list is open, at 0 once no row left has it, so a second click never lands on another.
+  const lines = useRef<InUse['tags']>([])
+  if (data) {
+    const now = new Map(data.tags.map((t) => [tagKey(t.tag), t]))
+    const held = new Set(lines.current.map((t) => tagKey(t.tag)))
+    lines.current = [...lines.current.map((t) => now.get(tagKey(t.tag)) ?? { ...t, count: 0 }), ...data.tags.filter((t) => !held.has(tagKey(t.tag)))]
+  }
+  return <TagList {...rest} read={{ data: data && { tags: lines.current }, error }} />
 }
 
 /** Tags to tick, found by typing. `adds`: a word that is none of them is offered as a new tag. */
@@ -103,7 +119,7 @@ function TagList({ read, adds = false, mine, anchor, opener, error, change, onCl
         {options.map((o, i) => (
           <div key={o.fresh ? '+' : o.tag} id={`${id}-${i}`} role="option" aria-selected={ticked(o.tag)}
             ref={(el) => { if (i === at) el?.scrollIntoView?.({ block: 'nearest' }) }}
-            className={cx('flex cursor-pointer items-center gap-2 rounded-control px-2 py-1.5 text-sm text-ink hover:bg-hover', i === at && 'bg-action-tint')}
+            className={cx('flex cursor-pointer items-center gap-2 rounded-control px-2 py-1.5 text-sm text-ink hover:bg-hover', i === at && 'bg-action-tint', o.count === 0 && !ticked(o.tag) && 'opacity-50')}
             // The box keeps the focus, for the next tag.
             onMouseDown={(e) => e.preventDefault()} onClick={() => toggle(o)}>
             <span className="w-4 shrink-0">{o.fresh ? <Plus size={15} aria-hidden /> : ticked(o.tag) && <Check size={15} aria-hidden />}</span>

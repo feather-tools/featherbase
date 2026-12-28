@@ -111,6 +111,7 @@ export { AddFilterRow, FilterChips, FilterWords, filterValueLabel, type FilterWo
 
 // How a kit component reads and writes the platform's data, in the Admin and on any app's page (#1653)
 export { Tags, rowCapabilitiesPath, tagsPath } from './Tags'
+export { NameAndTags, TagFilter, tagClick } from './TagFilter'
 export { RecordPdf, recordPdfPath } from './RecordPdf'
 export { PlatformProvider, PlatformRefusal, forgetPlatformReads, onPlatformChange, pageCalls, pageClient, platformCallsForThisPage, platformCallsOf, platformChanged, signPageCallsAs, usePlatform, usePlatformChange, usePlatformLive, usePlatformRead, type PageSignIn, type PlatformCalls, type PlatformFile, type PlatformLive, type PlatformUpload } from './platform'
 

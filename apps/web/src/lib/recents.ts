@@ -1,6 +1,6 @@
 // Per-user warm history cache, reconciled with the server on app load.
 
-import { ADMIN_NAMED_PAGE_KINDS, ADMIN_UNRECORDED_ROOTS, RELATED_OPS, adminPageTitle, adminPathTitle, choiceLabel, pageHref } from 'shared'
+import { ADMIN_NAMED_PAGE_KINDS, ADMIN_UNRECORDED_ROOTS, RELATED_OPS, adminPageTitle, adminPathTitle, choiceLabel, filterTag, pageHref } from 'shared'
 import { fmtDate } from '@featherbase/ui-kit'
 import { viewedPerson } from './viewing-as'
 import type { ColumnDef } from './meta'
@@ -347,6 +347,8 @@ export function describeFilters(
       .filter((f): f is [string, string, unknown] => Array.isArray(f) && f.length >= 3)
       .map((f) => {
         // #1285: a Linked to filter's value is a spec, named by the Tables its chain walks.
+        const tag = filterTag(f)
+        if (tag !== null) return `${t('Tag')}: ${tag}`
         if (RELATED_OPS.includes(f[1] as (typeof RELATED_OPS)[number])) return linkedWords(f[1], f[2], t)
         const column = columns.find(c => c.column_name === f[0])
         const label = t(column?.label ?? f[0])

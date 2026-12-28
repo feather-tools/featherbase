@@ -34,7 +34,7 @@ import { useListFacts } from '../lib/record-facts'
 import { ArchivedBanner } from './ArchiveTable'
 import { rememberListPlace } from './RecordNav'
 import { FilterBar, FilterChips, ListSearch, StandardFilters, hasFieldBoxes, heldByBoxes, type Filter } from './ListFilters'
-import { BulkBar, ListTotal, QuickFilterBeside, ResetViewItem, SaveViewItem, SavedViewsBar, SelectAllRows, ViewsMenu, failureMessage, listDiffers, useFitToWindow, useQuickFilter, useRowSelection } from '@featherbase/ui-kit'
+import { BulkBar, ListTotal, QuickFilterBeside, ResetViewItem, SaveViewItem, SavedViewsBar, SelectAllRows, ViewsMenu, failureMessage, listDiffers, useFitToWindow, useQuickFilter, useRowSelection, TagFilter, tagClick } from '@featherbase/ui-kit'
 import { LayoutSwitch } from './LayoutSwitch'
 import { RecordCards } from './RecordCards'
 import { RecentStrip } from './RecentStrip'
@@ -345,6 +345,7 @@ export function ListView({
         fields: [...new Set([...listFields(columns), ...(retirable ? ['retired_at'] : []), ...ticked.fields])],
         writable: ticked.columns,
         with_retired: withRetired,
+        with_tags: true,
         order_by: orderBy,
         limit_start: start,
         limit_page_length: PAGE,
@@ -708,6 +709,7 @@ export function ListView({
               <ChevronDown aria-hidden data-chevron size={18} />
             </Button>
             {/* #1623: Quick Filter opens its lists beside the table, or as a sheet on a phone. */}
+            <TagFilter meta={meta.data} filters={filters} pageFilters={pageFilters} withRetired={withRetired} onChange={onFiltersChange} />
             {quickFilter.button}
             {/* #1289: the active filters as big chips, in this same row. */}
             <FilterChips meta={meta.data} filters={filters} onChange={onFiltersChange} held={heldByBoxes(meta.data, filters)}
@@ -934,6 +936,8 @@ export function ListView({
                 row={row}
                 table={table}
                 starTable={starTable}
+                tags={list.data?.tags?.[String(row.row_id)]}
+                onTag={tagClick(meta.data, filters, onFiltersChange)}
                 columns={columns}
                 settings={settings}
                 title={rowTitle(row)}

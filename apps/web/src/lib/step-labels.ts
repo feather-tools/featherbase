@@ -1,5 +1,5 @@
 import { useQueries } from '@tanstack/react-query'
-import { choiceLabel, RELATED_OPS } from 'shared'
+import { choiceLabel, filterTag, RELATED_OPS } from 'shared'
 import type { ListFilter } from 'shared'
 import { linkRowsTable, metaQuery, tableLabel, type TableMeta } from './meta'
 import { stepKind, stepRefs, type NavStep } from './nav-path'
@@ -55,6 +55,8 @@ export function filterText(table: string, meta: TableMeta | undefined, filter: L
     const named = `${related.table}${refs.length ? `: ${refs.map(name).join(', ')}` : ''}`
     return op === 'related' ? named : `not ${named}`
   }
+  const tag = filterTag(filter)
+  if (tag !== null) return `Tag: ${tag}`
   const col = meta?.columns.find((c) => c.column_name === column)
   const label = column === 'row_id' ? 'Row ID' : col?.label ?? column
   // #1196: is blank / is not blank take no value.

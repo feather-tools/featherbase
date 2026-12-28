@@ -1,6 +1,7 @@
 import { describe, expect } from 'vitest'
 import { test } from './pg-test'
 import type { TestClient } from 'feather-testing-postgres'
+import { onEvent } from '../src/realtime'
 import { expectRefused, grantRole } from './fixtures'
 
 // UI-017, #1656: a row's tags. Grouped by the question asked of the server, so that each promise has one place. That
@@ -126,6 +127,75 @@ describe('Whether tags are offered, and which', () => {
     expect(await inUse(admin, 'System Settings')).toEqual({ tags: [] })
     expect(await admin.get('/api/table/System%20Settings/System%20Settings:capabilities')).toMatchObject({ tag: false })
   })
+})
+
+// #1867. Both tags at once, and what someone who may not read a row learns, are scenarios of the spec.
+describe('Finding rows by tag', () => {
+  type Listed = { data: { row_id: string }[]; total: number; tags?: Record<string, string[]> }
+  const at = (table = DT) => `/api/table/${encodeURIComponent(table)}`
+  const query = (filters: unknown[], more = '') => `filters=${encodeURIComponent(JSON.stringify(filters))}${more}`
+  const list = (as: TestClient, filters: unknown[], more = '', table = DT) => as.get<Listed>(`${at(table)}?order_by=row_id&${query(filters, more)}`)
+  const ids = (listed: Listed) => listed.data.map((r) => r.row_id)
+
+  test('only this Table\'s rows that carry it now, and it narrows with the other filters', async ({ admin }) => {
+    await setup(admin)
+    await tagged(admin, { t1: ['urgent'], t2: ['urgent'], t3: ['later'], t4: [] })
+    // The other Table's t1 carries "elsewhere"; this one's does not.
+    await otherTable(admin, 'elsewhere')
+    expect(ids(await list(admin, [['row_id', 'tagged', 'urgent']]))).toEqual(['t1', 't2'])
+    expect(ids(await list(admin, [['row_id', 'tagged', 'urgent'], ['row_id', '!=', 't1']]))).toEqual(['t2'])
+    expect(ids(await list(admin, [['row_id', 'tagged', 'elsewhere']]))).toEqual([])
+    await admin.delete(`${tagPath}/urgent`)
+    expect(ids(await list(admin, [['row_id', 'tagged', 'urgent']]))).toEqual(['t2'])
+  })
+
+  test('a list asked for them has its rows\' tags, as each record shows them; one not asked has none', async ({ admin }) => {
+    await setup(admin)
+    await tagged(admin, { t1: ['urgent', 'Customer visit'], t2: [], t3: ['later'] })
+    await otherTable(admin, 'elsewhere')
+    const { data, tags } = await list(admin, [['row_id', '!=', 't3']], '&with_tags=true')
+    expect(data).toEqual([{ row_id: 't1' }, { row_id: 't2' }])
+    expect(tags).toEqual({ t1: (await admin.get<{ tags: string[] }>(tagPath)).tags })
+    expect(tags!.t1).toHaveLength(2)
+    expect(await list(admin, [])).not.toHaveProperty('tags')
+  })
+
+  test('the tags offered are those of the rows the list holds, retired ones only where it shows them', async ({ admin }) => {
+    await setup(admin)
+    await tagged(admin, { t1: ['urgent', 'visit'], t2: ['urgent', 'gone'], t3: ['visit', 'later'] })
+    await admin.post(`${at()}/t2:retire`, { reason: 'Done with' })
+    const offered = (filters: unknown[], more = '') => admin.get(`/api/tags/${encodeURIComponent(DT)}?${query(filters, more)}`)
+    const URGENT = [['row_id', 'tagged', 'urgent']]
+    expect(await offered(URGENT)).toEqual({ tags: [{ tag: 'urgent', count: 1 }, { tag: 'visit', count: 1 }] })
+    expect(await offered(URGENT, '&with_retired=true')).toEqual({ tags: [{ tag: 'urgent', count: 2 }, { tag: 'gone', count: 1 }, { tag: 'visit', count: 1 }] })
+  })
+
+  test('a view\'s list has its rows\' tags, finds by them, and is offered no others', async ({ admin }) => {
+    await setup(admin)
+    await tagged(admin, { t1: ['urgent'], t2: ['urgent', 'later'] })
+    await admin.post('/api/table_def', { name: 'Tag Srv View', kind: 'view', view_of: DT, view_filters: [['row_id', '=', 't1']] })
+    expect(await list(admin, [['row_id', 'tagged', 'urgent']], '&with_tags=true', 'Tag Srv View')).toMatchObject({ total: 1, tags: { t1: ['urgent'] } })
+    expect(await admin.get(`/api/tags/Tag%20Srv%20View?${query([])}`)).toEqual({ tags: [{ tag: 'urgent', count: 1 }] })
+  })
+
+  test('a tag filter on another column, or with no tag, is refused', async ({ admin }) => {
+    await setup(admin)
+    for (const filter of [['title', 'tagged', 'urgent'], ['row_id', 'tagged', ' '], ['row_id', 'tagged', ['urgent']]])
+      await expectRefused(list(admin, [filter]), 417, 'A tag filter')
+  })
+})
+
+// #1672, #1867: who is told is checked for each event where it is sent (realtime.test.ts).
+test('adding a tag, and taking one off, is told to the row\'s own pages and to its Table\'s lists', async ({ admin }) => {
+  await setup(admin)
+  const told: string[] = []
+  const stop = onEvent(({ channel, event }) => { if (event === 'tagged') told.push(channel) })
+  try {
+    await tag(admin, 'urgent')
+    expect(told).toEqual([`list:${DT}`, `row:${DT}:t1`])
+    await admin.delete(`${tagPath}/urgent`)
+    expect(told).toHaveLength(4)
+  } finally { stop() }
 })
 
 describe('What is refused', () => {
