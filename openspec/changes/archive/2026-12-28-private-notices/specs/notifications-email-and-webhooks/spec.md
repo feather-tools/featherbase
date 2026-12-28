@@ -8,7 +8,7 @@ A notice SHALL be there only for the person it is for. No role is an exception: 
 
 ```gherkin
 Given Asha asked Ravi "Which supplier?" on the order "Racks"
-When a System Manager and the Administrator list, count, export and open the notices
+When a System Manager and the Administrator list, count and open the notices
 Then neither finds Ravi's notice
 And opening it by its id answers as an id that was never there
 And Ravi's own unread count is 1

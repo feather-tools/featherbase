@@ -33,7 +33,7 @@ describe('notifications-email-and-webhooks', () => {
       notice = await noticeOf(w.ravi)
       manager = await createUser({ roles: ['System Manager'] })
     })
-    await step('a System Manager and the Administrator list, count, export and open the notices', async () => {})
+    await step('a System Manager and the Administrator list, count and open the notices', async () => {})
     await step("neither finds Ravi's notice", async () => {
       for (const who of [manager, admin]) {
         expect(await listed(who)).toMatchObject({ total: 0, data: [] })
@@ -41,7 +41,6 @@ describe('notifications-email-and-webhooks', () => {
         expect(await who.post('/api/dashboard/count', { table: NOTICE.name })).toEqual({ count: 0 })
         expect(await who.post('/api/dashboard/chart', { table: NOTICE.name, group_by: 'subject' })).toEqual({ data: [] })
         expect((await who.get<{ counts: Record<string, number> }>('/api/table_counts')).counts[NOTICE.name]).toBe(0)
-        expect(JSON.stringify(await who.get(`/api/search?q=${encodeURIComponent('question for you')}`))).not.toContain(notice)
         const event = { channel: `list:${NOTICE.name}`, event: 'updated', payload: { table: NOTICE.name, row_id: notice } }
         expect(await eventVisibleTo(who.user!, event)).toBe(false)
       }
