@@ -69,7 +69,7 @@ One page may mix all four.
 <fb-list table="Task"> is the platform's list.
 - where="status != Done and due_on < today": conditions the list always keeps. Operators: = != > < >= <= like, not like, in (a, b), not in, is blank, is not blank. \`me\` is the person looking, \`today\` is today. Quote a value that holds "and".
 - columns="title, due_on" and sort="due_on desc": instead of the Table's own.
-- without="bulk, views": the pieces to take off. The pieces: ${LIST_PIECES.join(', ')}. \`bulk\` is the tick boxes and the bulk edit bar. only="search" keeps just those named.
+- without="bulk, views": the pieces to take off. The pieces: ${LIST_PIECES.join(', ')}. \`bulk\` is the tick boxes and the bulk edit bar, \`tags\` each row's tags and Quick Filter's list of them. only="search" keeps just those named.
 - Inside it, <fb-action label="Mark Done" set="status = Done" when="status != Done"> is a button on each row that saves those values. With no \`set\` it fires \`fb-action\` on the page, with event.detail.name and event.detail.row, for your script. \`primary\` makes it blue.
 - Inside it, <fb-column label="Days Left" value="daysLeft"> is a column of your own: window.daysLeft = (row) => words, or an element.
 

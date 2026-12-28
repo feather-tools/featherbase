@@ -355,6 +355,21 @@ describe('what needs an owner, since a commit', () => {
     ])
   })
 
+  test('of two grants a role holds on one Table, only the one that changed is listed', async () => {
+    const { root, edit } = committed()
+    edit(SHELF, (m) => {
+      const grant = m.permissions.shift()
+      m.permissions.unshift(
+        { table: grant.table, role: grant.role, scope_mode: 'creator', operations: { delete: true } },
+        { table: grant.table, role: grant.role, scope_mode: 'creator', operations: { read: '*' } },
+      )
+    })
+    git(root, 'commit', '-q', '-a', '-m', 'two grants')
+    edit(SHELF, (m) => { m.permissions[1].operations.update = '*' })
+    const { needsOwner } = await validate({ paths: [root], since: 'HEAD' })
+    expect(needsOwner).toEqual([expect.objectContaining({ kind: 'grant', change: 'changed', message: expect.stringContaining('update') })])
+  })
+
   test('a new step that drops a column, drops a Table or alters destructively is listed; an old one is not', async () => {
     const { root, edit } = committed()
     edit(SHELF, (m) => { m.version = '0.3.0' })

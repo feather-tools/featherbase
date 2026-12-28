@@ -15,13 +15,15 @@ import { getRoles } from './permissions'
 // The reach test checks the answer against real token requests.
 export interface TableReach {
   table: string
-  /** Reached only for rows the owner created (creator-scoped grants). */
+  /** Reached only for the owner's own rows (creator-scoped grants). */
   own_rows: boolean
   /** #628: the owner's roles whose grants reach it, by name. */
   roles: string[]
-  /** #1224: of those, the roles that reach it only for rows the owner
-   *  created, so a role is explained by its own scope, not the merged one. */
+  /** #1224: of those, the roles that reach it only for the owner's
+   *  own rows, so a role is explained by its own scope, not the merged one. */
   own_rows_roles: string[]
+  /** By role, the columns (by label) that make a row the owner's own by naming them. */
+  own_rows_people: Record<string, string[]>
 }
 
 export interface Reach {
@@ -39,7 +41,7 @@ export interface Reach {
 
 const BUILT_IN = new Set(['All', 'Guest'])
 
-type Grant = { all: boolean; own: boolean; roles: Set<string>; allRoles: Set<string> }
+type Grant = { all: boolean; own: boolean; roles: Set<string>; allRoles: Set<string>; people: Record<string, string[]> }
 
 export async function principalReach(owner: string): Promise<Reach> {
   const roles = await getRoles(owner)
@@ -49,7 +51,10 @@ export async function principalReach(owner: string): Promise<Reach> {
   const rows = await sql`
     select p.ref_table as name, p.role, p.scope_mode = 'creator' as own_rows_only,
       p.operation = 'read' as can_read, p.operation in ('update', 'create', 'delete') as can_change,
-      to_jsonb(t)->'access_policy' as policy
+      to_jsonb(t)->'access_policy' as policy,
+      array(select coalesce(nullif(d.label, ''), d.column_name) from featherbase.permission_column n join column_def d on d.row_id = n.target_column
+        where n.parent = p.row_id and n.parentfield = 'person_columns' and d.parent = p.ref_table
+          and d.column_type = 'Reference' and d.reference_table = 'Person') as people
     from permission p
     join table_def t on t.name = p.ref_table
     where p.parent_permission is null and p.requires_permission is null
@@ -60,11 +65,12 @@ export async function principalReach(owner: string): Promise<Reach> {
   let own_reach = false
   const read = new Map<string, Grant>()
   const change = new Map<string, Grant>()
-  const add = (into: Map<string, Grant>, table: string, ownOnly: boolean, role: string) => {
-    const grant = into.get(table) ?? { all: false, own: false, roles: new Set<string>(), allRoles: new Set<string>() }
+  const add = (into: Map<string, Grant>, table: string, ownOnly: boolean, role: string, people: string[]) => {
+    const grant = into.get(table) ?? { all: false, own: false, roles: new Set<string>(), allRoles: new Set<string>(), people: {} }
     if (ownOnly) grant.own = true
     else { grant.all = true; grant.allRoles.add(role) }
     grant.roles.add(role)
+    if (people.length) grant.people[role] = [...new Set([...(grant.people[role] ?? []), ...people])].sort()
     into.set(table, grant)
   }
   for (const row of rows) {
@@ -72,11 +78,12 @@ export async function principalReach(owner: string): Promise<Reach> {
     const table = String(row.name)
     if (!BUILT_IN.has(String(row.role))) own_reach = true
     const role = String(row.role)
-    if (row.can_read) add(read, table, Boolean(row.own_rows_only), role)
-    if (row.can_change) add(change, table, Boolean(row.own_rows_only), role)
+    if (row.can_read) add(read, table, Boolean(row.own_rows_only), role, row.people as string[])
+    if (row.can_change) add(change, table, Boolean(row.own_rows_only), role, row.people as string[])
   }
   const list = (grants: Map<string, Grant>): TableReach[] =>
     [...grants].map(([table, g]) => ({ table, own_rows: !g.all, roles: [...g.roles].sort(),
-      own_rows_roles: [...g.roles].filter((role) => !g.allRoles.has(role)).sort() }))
+      own_rows_roles: [...g.roles].filter((role) => !g.allRoles.has(role)).sort(),
+      own_rows_people: g.people }))
   return { every_table: false, own_roles, own_reach, read: list(read), change: list(change) }
 }

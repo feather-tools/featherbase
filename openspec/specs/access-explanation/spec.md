@@ -140,3 +140,15 @@ On a person's own page every section SHALL address them as "you". On someone els
 
 - **WHEN** a System Manager reads another person's page
 - **THEN** the sections read "Tables they reach" and "Shared with them"
+
+### Requirement: The page says which columns make a row someone's own
+
+Where a person reaches only their own rows of a table, and rows that name them count as their own, the page SHALL name the columns that count.
+
+#### Scenario: Errands that name the person
+
+```gherkin
+Given members reach only the errands they created or are named in under "Assigned to"
+When a member opens the page of what they can see
+Then "Errands" is listed as limited to their own rows, counting "Assigned to"
+```

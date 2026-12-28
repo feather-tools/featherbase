@@ -3,6 +3,7 @@
 // left the column: replaced, cleared, its line deleted, or chosen on a form that was never saved.
 import { sql } from './db'
 import { fileColumns, getMeta, type TableMeta } from './meta'
+import { NOBODYS_ROW, ownerColumns, type StoredRow } from './own-rows'
 import { includesColumn, isPrivileged, isSharedWith } from './permissions'
 import { FULL_READER, readerFor, type RowReader } from './row-readers'
 import { boundFetchDoc, isBound } from './sources/dispatch'
@@ -31,10 +32,11 @@ async function filePaths(meta: TableMeta, reader: RowReader): Promise<{ path: st
   return paths
 }
 
-/** Which file columns' files `user` may read on the rows of `meta` that `createdBy` made. `every`: a System
- *  Manager reads them all, so also a file whose restricted column was taken off the Table: nobody can say who else might. */
-export async function openFilePaths(user: string, meta: TableMeta, createdBy = ''): Promise<{ open: string[]; every: boolean }> {
-  const paths = await filePaths(meta, await readerFor(user, meta.name, 'read', createdBy))
+/** Which file columns' files `user` may read on a row of `meta` stored as `row`: nobody's, unless one is given. `every`:
+ *  a System Manager reads them all, so also a file whose restricted column was taken off the Table: nobody can say who
+ *  else might. */
+export async function openFilePaths(user: string, meta: TableMeta, row: StoredRow = NOBODYS_ROW): Promise<{ open: string[]; every: boolean }> {
+  const paths = await filePaths(meta, await readerFor(user, meta.name, 'read', row))
   return { open: paths.filter((path) => path.open).map((path) => path.path), every: await isPrivileged(user) }
 }
 
@@ -75,10 +77,11 @@ export async function heldFiles(tx: typeof sql, meta: TableMeta, row: string): P
 /** Of a record's files, given as the caller may already open the record: whether they may see each. */
 export async function filesSeenOn(table: string, row: string, user: string): Promise<(file: RowValues) => boolean> {
   const meta = await getMeta(table)
-  const createdBy = meta.kind === 'settings' ? 'Administrator' : isBound(meta) ? ''
-    : String((await sql`select created_by from ${sql(await tableRelation(table))} where ${sql(meta.row_key)} = ${row}`)[0]?.created_by ?? '')
+  // The row as stored: its creator and the people it names decide what of it this reader may read (PERM-007).
+  const stored: StoredRow = meta.kind === 'settings' ? { created_by: 'Administrator' } : isBound(meta) ? NOBODYS_ROW
+    : (await sql`select ${sql(ownerColumns(meta))} from ${sql(await tableRelation(table))} where ${sql(meta.row_key)} = ${row}`)[0] ?? NOBODYS_ROW
   if (await isSharedWith(user, table, row, 'read')) return () => true
-  const { open, every } = await openFilePaths(user, meta, createdBy)
+  const { open, every } = await openFilePaths(user, meta, stored)
   if (every) return () => true
   const shown = new Set(open)
   // While a column they may not read holds the file, it is closed, whatever column it remembers.
@@ -100,9 +103,9 @@ export async function maySeeFile(file: RowValues, user: string): Promise<boolean
  * the moment it holds the file and also once the open one lets go. `user` null: nobody's change, so it moves no file
  * out of a column. Answers the files it moved, each with the column it remembered until then.
  */
-export async function rememberFileColumns(tx: typeof sql, meta: TableMeta, row: string, createdBy: string, user: string | null, before: HeldFiles = new Map()): Promise<Record<string, string>> {
+export async function rememberFileColumns(tx: typeof sql, meta: TableMeta, row: string, stored: StoredRow, user: string | null, before: HeldFiles = new Map()): Promise<Record<string, string>> {
   const left: Record<string, string> = {}
-  const paths = await filePaths(meta, user === null || await isSharedWith(user, meta.name, row, 'read') ? FULL_READER : await readerFor(user, meta.name, 'read', createdBy))
+  const paths = await filePaths(meta, user === null || await isSharedWith(user, meta.name, row, 'read') ? FULL_READER : await readerFor(user, meta.name, 'read', stored))
   if (!paths.length) return left
   const now = await heldFiles(tx, meta, row)
   const mayRead = new Set(paths.filter((path) => user !== null && path.open).map((path) => path.path))

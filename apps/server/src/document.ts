@@ -29,6 +29,7 @@ import { getActiveWorkflow, stateField, rethrowWorkflowConflict, notifyApprovers
 import { evaluateWebhooks } from './webhooks'
 import { runDocEventScripts } from './server-scripts'
 import { SENSITIVE_COLUMNS } from './sensitive-columns'
+import { NOBODYS_ROW, type StoredRow } from './own-rows'
 import { heldFiles, maySeeFile, openFilePaths, rememberFileColumns } from './file-columns'
 import { FULL_READER, ROW_ATTACHED_TABLES, SENSITIVE_HISTORY_TABLES, childColumns, readerFor, restrictRow, seesEveryColumn } from './row-readers'
 import { assertRowsWritable } from './system-written'
@@ -438,7 +439,7 @@ async function lockCoreDocumentTargets(tx: typeof sql, meta: TableMeta, row: Row
  *  person's grants, then their Data Scopes and places. */
 async function assertRowReach(user: string, meta: TableMeta, row: RowValues, action: PermAction) {
   await assertMandatoryAccess(user, meta, row)
-  await assertDocPermission(user, meta.name, action, String(row.created_by ?? ''))
+  await assertDocPermission(user, meta.name, action, row)
   await assertUserPermissions(user, meta, row)
 }
 
@@ -525,7 +526,7 @@ async function assertAttachedRowReadable(table: string, row: RowValues, user: st
   const refMeta = await getMeta(refTable).catch(() => null)
   if (!refMeta) throw await refused()
   const target = await orWhenRefused(() => getDoc(refTable, refName, user), async (): Promise<never> => { throw await refused() })
-  if (SENSITIVE_HISTORY_TABLES.has(table) && !(await isSharedWith(user, refTable, refName, 'read')) && !(await seesEveryColumn(user, refMeta, String(target.created_by))))
+  if (SENSITIVE_HISTORY_TABLES.has(table) && !(await isSharedWith(user, refTable, refName, 'read')) && !(await seesEveryColumn(user, refMeta, target)))
     throw await refused()
   // #1751: a file put in a column this reader may not read stays with those who may.
   if (table === 'File' && !(await maySeeFile(row, user))) throw await refused()
@@ -675,7 +676,7 @@ async function assertAccessColumnsUnchanged(
     }
     const childMeta = await getMeta(input.childTable)
     const parentColumn = meta.columns.find((column) => column.column_name === input.columnName)!.row_id
-    const childTiers = await childWriteColumns(user, writeTiers, meta.name, childMeta.name, parentColumn, 'write', String(existing.created_by))
+    const childTiers = await childWriteColumns(user, writeTiers, meta.name, childMeta.name, parentColumn, 'write', existing)
     const cols = childMeta.columns.filter((f) => !NO_COLUMN_TYPES.has(f.column_type))
     const key = (r: RowValues) => JSON.stringify(cols.map((f) => (own(r, f.column_name) == null ? '' : String(r[f.column_name]))))
     const current = await tx`
@@ -753,19 +754,20 @@ async function assertAccessColumnsUnchanged(
 // reaches a restricted child column. Basic columns stay writable whatever the
 // tier grant says: whether this writer may save these child rows at all was
 // already settled on the parent (a create-only grant carries no write tier).
-async function childWriteColumns(user: string, parentColumns: ColumnSelection, parentTable: string, childTable: string, parentColumn: string, action: 'write' | 'create', createdBy?: string): Promise<ColumnSelection> {
+async function childWriteColumns(user: string, parentColumns: ColumnSelection, parentTable: string, childTable: string, parentColumn: string, action: 'write' | 'create', stored: StoredRow): Promise<ColumnSelection> {
   if (parentColumns.has('*')) return new Set(ALL_COLUMNS)
   // A parent grant that reaches the grid lends its level to the line items;
   // childColumns checks each grant's reach to this link.
-  const columns = new Set(await childColumns(user, parentTable, childTable, parentColumn, action, createdBy))
+  const columns = new Set(await childColumns(user, parentTable, childTable, parentColumn, action, stored))
   // #608: what a new line item may hold is what create or edit access reaches.
-  if (action === 'create') for (const column of await childColumns(user, parentTable, childTable, parentColumn, 'write', createdBy)) columns.add(column)
+  if (action === 'create') for (const column of await childColumns(user, parentTable, childTable, parentColumn, 'write', stored)) columns.add(column)
   return columns
 }
 
 // #608: a new row keeps every Column its creator's create or edit grant reaches.
 async function insertColumns(user: string, table: string): Promise<ColumnSelection> {
-  return new Set([...await permittedColumns(user, table, 'create', user), ...await permittedColumns(user, table, 'write', user)])
+  const theirs = { created_by: user }
+  return new Set([...await permittedColumns(user, table, 'create', theirs), ...await permittedColumns(user, table, 'write', theirs)])
 }
 
 // Defaults may initialise a hidden column, but may not overwrite an existing
@@ -787,14 +789,15 @@ async function saveChildren(
   user: string,
   parentWriteTiers: ColumnSelection,
   action: 'write' | 'create',
-  createdBy: string,
+  /** The parent as stored before this save: whose row it is. */
+  holder: StoredRow,
   /** #1223: judge each child row as written against the writer's Data Scopes (not for a trusted or shared write). */
   checkScope: boolean,
 ) {
   const childMeta = await getMeta(input.childTable)
   // Child columns are subject to the same atomic refusal as parent columns.
   const parentColumn = parentMeta.columns.find((column) => column.column_name === input.columnName)!.row_id
-  const writeTiers = await childWriteColumns(user, parentWriteTiers, parentMeta.name, childMeta.name, parentColumn, action, createdBy)
+  const writeTiers = await childWriteColumns(user, parentWriteTiers, parentMeta.name, childMeta.name, parentColumn, action, holder)
   const table = await tableRelation(childMeta.name)
   const childKey = childMeta.row_key
   const existing = await tx`
@@ -931,7 +934,7 @@ export async function checkRowForInsert(meta: TableMeta, values: RowValues, user
   stripUnwritableFields(meta.columns, reach, pickFieldValues(meta, values))
   for (const link of meta.columns.filter((column) => column.column_type === 'Sub-table' && Array.isArray(values[column.column_name]))) {
     const childMeta = await getMeta(link.row_table!)
-    const childReach = await childWriteColumns(user, reach, meta.name, childMeta.name, link.row_id, 'create', user)
+    const childReach = await childWriteColumns(user, reach, meta.name, childMeta.name, link.row_id, 'create', { created_by: user })
     for (const line of values[link.column_name] as RowValues[]) stripUnwritableFields(childMeta.columns, childReach, pickFieldValues(childMeta, line))
   }
   const inserted = applyDefaults(meta, pickFieldValues(meta, values))
@@ -1228,11 +1231,11 @@ async function writeDoc(
       // #897: roles given at creation are a grant like any later one.
       const accessBefore = await accessChildSummaries(stx, meta, String(rowId), finalChildInputs)
       for (const input of finalChildInputs)
-        await saveChildren(stx, meta, rowId, input, user, writeTiers, 'create', user, !opts.skipPermissions)
+        await saveChildren(stx, meta, rowId, input, user, writeTiers, 'create', { created_by: user }, !opts.skipPermissions)
       const accessChanges = await accessChildChanges(stx, meta, String(rowId), finalChildInputs, accessBefore)
       await recordVersion(stx, meta, String(rowId), inserted[0] as RowValues, inserted[0] as RowValues, user, accessChanges, true)
       await tieChosenFiles(stx, meta, inserted[0] as RowValues, user)
-      await rememberFileColumns(stx, meta, String(rowId), user, user)
+      await rememberFileColumns(stx, meta, String(rowId), { created_by: user }, user)
       ctx.row = { ...(inserted[0] as RowValues) }
       await runHooks('after_insert', ctx)
       await runHooks('after_save', ctx)
@@ -1349,7 +1352,7 @@ async function updateBoundDoc(
       'ValidationError',
       'Updates must include the updated_at timestamp of the loaded row',
     )
-  const writeTiers = await permittedColumns(user, meta.name, 'write', String(current.created_by ?? ''))
+  const writeTiers = await permittedColumns(user, meta.name, 'write', current)
   const fieldValues = validateValues(
     meta,
     stripUnwritableFields(meta.columns, writeTiers, pickFieldValues(meta, values), current),
@@ -1432,9 +1435,9 @@ async function updateDoc(
       // PERM-008: a share with write grants update even without role write.
       if (!trusted) await assertMandatoryAccess(user, meta, existing as RowValues)
       if (!sharedWrite) {
-        await assertDocPermission(user, meta.name, 'write', String(existing.created_by))
+        await assertDocPermission(user, meta.name, 'write', existing)
         await assertUserPermissions(user, meta, existing as RowValues)
-        writeTiers = await permittedColumns(user, meta.name, 'write', String(existing.created_by))
+        writeTiers = await permittedColumns(user, meta.name, 'write', existing)
       }
       // After the checks above, so someone who may not change the row learns nothing from it (#1702).
       if (values.updated_at == null)
@@ -1527,11 +1530,11 @@ async function updateDoc(
       // #1498: a change made while acting keeps the grid rows it replaces, so Undo can put them back.
       if (childInputs.length && actingMark()) ctx.oldGrids = await gridRows(meta, name, stx)
       for (const input of childInputs)
-        await saveChildren(stx, meta, name, input, user, writeTiers, 'write', String(existing.created_by), !sharedWrite)
+        await saveChildren(stx, meta, name, input, user, writeTiers, 'write', existing, !sharedWrite)
       const accessChanges = await accessChildChanges(stx, meta, name, childInputs, accessBefore)
       await recordVersion(stx, meta, name, existing as RowValues, updated as RowValues, user, accessChanges)
       await tieChosenFiles(stx, meta, updated as RowValues, user)
-      ctx.movedFiles = await rememberFileColumns(stx, meta, name, String(existing.created_by), user, filesBefore)
+      ctx.movedFiles = await rememberFileColumns(stx, meta, name, existing, user, filesBefore)
       ctx.row = { ...(updated as RowValues) }
       await runHooks('after_save', ctx)
       await runHooks('on_update', ctx)
@@ -1742,7 +1745,9 @@ async function amendDocImpl(
   const source = await getDoc(table, name, user)
   if ((source.submission_status as string) !== 'cancelled')
     throw new AppError('ValidationError', `${table} ${name} must be cancelled before amending`)
-  await assertDocPermission(user, table, 'amend', String(source.created_by))
+  // Judged as stored: what this caller reads of it may leave out the column that names them.
+  const [stored] = await sql`select * from ${sql(await tableRelation(table))} where ${sql(meta.row_key)} = ${name}`
+  await assertDocPermission(user, table, 'amend', stored ?? NOBODYS_ROW)
 
   const [{ count }] = await sql`
     select count(*)::int as count from ${sql(await tableRelation(table))}
@@ -2044,10 +2049,10 @@ async function setRetirement(
     previous = existing as RowValues
     if (!opts.skipPermissions) await assertMandatoryAccess(user, meta, existing as RowValues)
     if (!sharedWrite && !opts.skipPermissions) {
-      await assertDocPermission(user, table, retire ? 'delete' : 'write', String(existing.created_by))
+      await assertDocPermission(user, table, retire ? 'delete' : 'write', existing)
       // #1772: bringing a row back is not setting one of its columns: someone who may set only some of them (a
       // job that sets one column) may not.
-      if (!retire && !(await seesEveryColumn(user, meta, String(existing.created_by), 'write')))
+      if (!retire && !(await seesEveryColumn(user, meta, existing, 'write')))
         throw new AppError('PermissionError', `You may change only some columns of ${meta.label ?? table}, so you can't bring a retired row back.`)
       await assertUserPermissions(user, meta, existing as RowValues)
     }
@@ -2180,7 +2185,7 @@ async function renameDocImpl(
     if (!existing) return refuseMissingRow(meta, oldName, user, 'write')
     await assertRowReach(user, meta, existing as RowValues, 'write')
     // #1772: a row's id is none of the columns a column-limited job may set.
-    if (!(await seesEveryColumn(user, meta, String(existing.created_by), 'write')))
+    if (!(await seesEveryColumn(user, meta, existing, 'write')))
       throw new AppError('PermissionError', `You may change only some columns of ${meta.label ?? table}, so you can't rename a row.`)
     // #1772: what a role was given follows its new name; the old name is left with nothing.
     if (table === 'Role') await tx`update featherbase.app_grant set holder = ${target} where holder_kind = 'role' and holder = ${oldName}`
@@ -2271,7 +2276,7 @@ function mayTakeRowAction(meta: TableMeta, name: string, row: RowValues, user: s
     } else if (action === 'write' && (shared ?? await isSharedWith(user, table, name, 'write'))) {
       return
     } else {
-      await assertDocPermission(user, table, action, String(row.created_by))
+      await assertDocPermission(user, table, action, row)
     }
     if (action !== 'amend') await assertUserPermissions(user, meta, row)
     if (action === 'delete' && ROW_ATTACHED_TABLES.has(table)) await assertAttachedRowReadable(table, row, user)
@@ -2325,7 +2330,7 @@ export function writableCells(table: string, columns: string[], rowIds: string[]
       const id = String(row[meta.row_key])
       const shared = shares.has(id)
       if (!(granted || shared) || !(await maySaveRow(meta, id, row, user, shared))) continue
-      const reach = shared ? ALL_COLUMNS : await permittedColumns(user, meta.name, 'write', String(row.created_by ?? ''))
+      const reach = shared ? ALL_COLUMNS : await permittedColumns(user, meta.name, 'write', row)
       // #465, #1505: a value the settings file or an app sets.
       const locked = new Set(await managedFieldsOf(meta.name, id))
       for (const column of open)
@@ -2355,7 +2360,7 @@ function rowCapabilitiesFor(table: string, name: string, user: string): Promise<
       && !meta.id_pattern?.startsWith('opaque:') && await allowed(async () => {
         assertRowsWritable(meta, 'renamed')
         await assertSecurityWriter(table, user)
-        await assertDocPermission(user, table, 'write', String(row.created_by))
+        await assertDocPermission(user, table, 'write', row)
         await assertUserPermissions(user, meta, row)
       })
     const createIn = (target: string) => allowed(async () => {
@@ -2368,7 +2373,7 @@ function rowCapabilitiesFor(table: string, name: string, user: string): Promise<
       assertRowsWritable(meta, 'changed')
       await assertSecurityWriter(table, user)
       if (action === 'delete' || !(await isSharedWith(user, table, name, 'write'))) {
-        await assertDocPermission(user, table, action, String(row.created_by))
+        await assertDocPermission(user, table, action, row)
         await assertUserPermissions(user, meta, row)
       }
       await assertRowNotManaged(sql, meta, name, user)
@@ -2421,12 +2426,12 @@ async function getDocImpl(
     const doc = await boundFetchDoc(meta, name)
     if (!doc) return refuseMissingRow(meta, name, user, 'read')
     if (!boundShared) {
-      await assertDocPermission(user, table, 'read', String(doc.created_by ?? ''))
+      await assertDocPermission(user, table, 'read', doc)
       await assertUserPermissions(user, meta, doc)
     }
     const tiers = boundShared
       ? new Set(ALL_COLUMNS)
-      : await permittedColumns(user, table, 'read', String(doc.created_by ?? ''))
+      : await permittedColumns(user, table, 'read', doc)
     return { table, ...filterReadFields(meta.columns, tiers, doc) }
   }
   const [row] = await sql`
@@ -2438,13 +2443,13 @@ async function getDocImpl(
   const shared = await isSharedWith(user, table, name, 'read')
   if (!shared) {
     await assertPermission(user, table, 'read')
-    await assertDocPermission(user, table, 'read', String(row.created_by))
+    await assertDocPermission(user, table, 'read', row)
     await assertUserPermissions(user, meta, row as RowValues)
     if (meta.kind === 'sub_table') await assertParentReadable(meta, row as RowValues, user)
   }
   // A share grants full field visibility; otherwise honor tiers, on the row
   // and on its sub-table rows alike (#341).
-  const reader = shared ? FULL_READER : await readerFor(user, table, 'read', String(row.created_by))
+  const reader = shared ? FULL_READER : await readerFor(user, table, 'read', row)
   const readable = await restrictRow(meta, await loadChildren(meta, { table, ...(row as RowValues) }), reader)
   const outside = await linksOutsideViews(meta, readable)
   return outside.length ? { ...readable, links_outside_view: outside } : readable
@@ -2485,7 +2490,7 @@ async function getSingle(meta: TableMeta, user: string): Promise<RowValues> {
     const raw = stored.has(f.column_name) ? (stored.get(f.column_name) ?? null) : (f.default_value ?? null)
     row[f.column_name] = coerceSingleValue(f.column_type, raw)
   }
-  const readTiers = await permittedColumns(user, meta.name, 'read', 'Administrator')
+  const readTiers = await permittedColumns(user, meta.name, 'read', NOBODYS_ROW)
   return filterReadFields(meta.columns, readTiers, row)
 }
 
@@ -2531,7 +2536,7 @@ async function saveSingleImpl(
   await assertSecurityWriter(table, user)
   if (meta.kind !== 'settings') throw new AppError('ValidationError', `${table} is not a Settings Table`)
   await assertPermission(user, table, 'write')
-  const writeTiers = await permittedColumns(user, table, 'write', 'Administrator')
+  const writeTiers = await permittedColumns(user, table, 'write', NOBODYS_ROW)
   let clean: RowValues = {}
   // #465: one transaction, and a version like any other row's save, so a
   // settings change has history. Compared as stored text, both sides.

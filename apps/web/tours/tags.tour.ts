@@ -1,8 +1,9 @@
 // Tagging, on an ordinary day (#1656). Meena plans visits and works on the Visits app's own page. She adds, sees, picks and
 // removes tags, on more than one visit, puts back one she took off by mistake, and comes back; Arun, who may only read
-// visits, sees who took a tag off. Meanwhile the administrator renames one for everybody. What she may not do, and what goes
+// visits, sees who took a tag off. Meanwhile the administrator renames one for everybody, and she
+// finds her visits by it (#1867). What she may not do, and what goes
 // wrong, is tested where it is decided: the server's rules in apps/server/test/tags.test.ts, the screen's in
-// apps/web/test/tags.test.tsx.
+// apps/web/test/tags.test.tsx and tag-filter.test.tsx.
 import type { Session } from 'feather-testing-core/playwright'
 import { ADMIN, ensureApp, ensurePerson, tour, type Person } from './tour'
 
@@ -10,8 +11,16 @@ const MEENA: Person = { user: 'meena@visits.example', password: 'tour-meena-pw',
 const ARUN: Person = { user: 'arun@visits.example', password: 'tour-arun-pw', fullName: 'Arun Prakash' }
 const GATE = '/visits/#VIS-1', LIFT = '/visits/#VIS-2', FENCE = '/visits/#VIS-3'
 
+/** The list holds these visits and no others. */
+const lists = (page: Session, ...visits: string[]) => {
+  page.assertHas('[data-testid="list-rows"] tr', { count: visits.length })
+  for (const visit of visits) page.assertHas('[data-testid="list-rows"] tr', { text: visit })
+  return page
+}
 const GATE_IN_THE_ADMIN = '/featherbase/admin/table/visits.visit/row/VIS-1'
 
+/** Ticks a tag in Quick Filter. */
+const pickTag = (page: Session, tag: string) => page.within('section[aria-label="Tags"]', (tags) => tags.click(tag))
 const addTag = (visit: Session, tag: string) => visit.fillIn('Find or add a tag', tag).pressKey('Enter')
 /** The visit has these tags and no others. */
 const hasTags = (visit: Session, ...tags: string[]) =>
@@ -100,6 +109,18 @@ tour('Meena tags her visits as she goes through them', async ({ story, request }
       const visit = s.session.visit(GATE).assertText('Check the gate').clickButton('Tag').assertText('Must be done today')
       await visit.within('[role="listbox"]', (offered) => offered.click('very urgent'))
       await hasTags(visit, 'customer visit', 'very urgent')
+    })
+  })
+
+  await s.chapter('She finds her visits by their tags', 15_000, async () => {
+    await s.step('Of all her visits, two are very urgent, and she opens the lift', async () => {
+      const list = s.session.visit('/visits/').assertText('Paint the fence').clickButton('Quick Filter')
+      await hasTags(lists(pickTag(list, 'very urgent'), 'Check the gate', 'Repair the lift').clickLink('Repair the lift'), 'very urgent')
+    })
+    await s.step('Back on the list, she adds what waits for parts, and the fence is there too', async () => {
+      await s.page.goBack()
+      const list = s.session
+      await lists(pickTag(lists(list, 'Check the gate', 'Repair the lift'), 'waiting for parts'), 'Check the gate', 'Repair the lift', 'Paint the fence')
     })
   })
 })

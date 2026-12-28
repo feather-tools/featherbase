@@ -8,28 +8,45 @@ import { SearchInput } from './Field'
 import { fmtCount } from './format'
 import { Check, Plus } from './icons'
 import { storeOf, usePlatform, usePlatformRead } from './platform'
+import { usePlatformReads } from './platform-reads'
 import { PickMenu } from './record-list/PickMenu'
 import type { Anchor } from './record-list/types'
 import { TagError, tagChipClasses } from './Tags'
 
 /** `row_id`: the tag itself, whose word may have been changed since the list was read. `note`: when to use the tag, as whoever looks after the tags wrote it (#1656).
- *  `former`: the keys of the words it had before. */
-interface InUse { tags: { row_id?: string; tag: string; note?: string; former?: string[]; count: number }[] }
+ *  `former`: the keys of the words it had before. `more`: the Table uses others too, too many to send at once (#1867). */
+interface InUse { tags: { row_id?: string; tag: string; note?: string; former?: string[]; count: number }[]; more?: boolean }
 /** Where the tags a Table uses are read, each with how many rows this person may read carry it. */
 const inUsePath = (table: string) => `/api/tags/${encodeURIComponent(table)}`
 const KEPT_FOR = 60_000
 /** As many as are drawn; typing finds the rest. */
 const DRAWN = 50
+/** How long the typing rests before a word is looked for on the server. */
+const RESTS = 200
 
 /** Puts a change just made into the list held for the Table, so the next opening shows it without asking again. */
 export function useTagCounted(table: string): (tag: string, by: 1 | -1) => void {
   const store = storeOf(usePlatform())
-  return (tag, by) => store.saved<InUse>(inUsePath(table), ({ tags }) => ({
+  // One left out of a list cut short has a number this page does not know, so it stays out.
+  return (tag, by) => store.saved<InUse>(inUsePath(table), ({ tags, more }) => (more && !tags.some((t) => tagKey(t.tag) === tagKey(tag)) ? { tags, more } : { more,
     tags: (tags.some((t) => tagKey(t.tag) === tagKey(tag)) ? tags : [...tags, { tag, count: 0 }]).map((t) => (tagKey(t.tag) === tagKey(tag) ? { ...t, count: t.count + by } : t)).filter((t) => t.count > 0),
   }))
 }
 
 type Option = { row_id?: string; tag: string; former?: string[]; note?: string; count?: number; fresh?: boolean }
+
+/** The tags in use with this word in them, asked for where the list `read` was cut short. */
+function useTagsWith(word: string, table: string, read: { data?: InUse }) {
+  const [asked, setAsked] = useState('')
+  const wanted = read.data?.more ? word : ''
+  useEffect(() => {
+    if (!wanted) { setAsked(''); return }
+    const rest = setTimeout(() => setAsked(wanted), RESTS)
+    return () => clearTimeout(rest)
+  }, [wanted])
+  const [answer] = usePlatformReads<InUse>(asked && asked === wanted ? [`${inUsePath(table)}?find=${encodeURIComponent(asked)}`] : [], [`list:${table}`])
+  return { tags: answer?.data?.tags ?? [], searching: Boolean(wanted) && !answer?.data && !answer?.error }
+}
 
 export function TagMenu({ table, mine, anchor, opener, error, change, onClose }: { table: string; mine: string[]; anchor: Anchor; opener: HTMLElement | null; error: string | null; change: (tag: string, by: 1 | -1, id?: string) => Promise<boolean>; onClose: () => void }) {
   const read = usePlatformRead<InUse>(inUsePath(table), { keep: KEPT_FOR })
@@ -40,14 +57,16 @@ export function TagMenu({ table, mine, anchor, opener, error, change, onClose }:
   const id = useId()
   useEffect(() => input.current?.focus(), [])
 
-  const known = read.data !== undefined || read.error !== undefined
   const word = draft.trim()
+  const beyond = useTagsWith(word, table, read)
+  const known = (read.data !== undefined || read.error !== undefined) && !beyond.searching
   const ticked = (tag: string) => mine.some((t) => tagKey(t) === tagKey(tag))
-  const listed = read.data?.tags ?? []
+  const sent = read.data?.tags ?? []
+  const listed = [...sent, ...beyond.tags.filter((t) => !sent.some((s) => tagKey(s.tag) === tagKey(t.tag)))]
   const used: Option[] = [...listed, ...mine.filter((t) => !listed.some((u) => tagKey(u.tag) === tagKey(t))).map((tag) => ({ tag }))]
   // The word typed comes first: the tag in use that it is, however it is spelled, or was before, else a new one.
   const same = word ? used.find((o) => tagKey(o.tag) === tagKey(word)) ?? used.find((o) => o.former?.includes(tagKey(word))) : undefined
-  const found = word ? used.filter((o) => o !== same && o.tag.toLowerCase().includes(word.toLowerCase())) : used
+  const found = word ? used.filter((o) => o !== same && tagKey(o.tag).includes(tagKey(word))) : used
   const options: Option[] = (same ? [same, ...found] : found).slice(0, DRAWN)
   if (word && known && !same) options.push({ tag: word, fresh: true })
   const at = arrowed ?? (word ? options.findIndex((o) => o === same || o.fresh) : -1)
@@ -99,7 +118,7 @@ export function TagMenu({ table, mine, anchor, opener, error, change, onClose }:
           </div>
         ))}
       </div>
-      {!options.length && <p className="m-0 px-2 py-1.5 text-sm text-ink-subtle">{known ? 'Type a tag to add it.' : 'Loading…'}</p>}
+      {!options.length && <p className="m-0 px-2 py-1.5 text-sm text-ink-subtle">{known ? 'Type a tag to add it.' : beyond.searching ? 'Searching…' : 'Loading…'}</p>}
     </PickMenu>
   )
 }

@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
-import { NOT_A_LOGIN } from 'shared'
+import { NOT_A_LOGIN, tagKey } from 'shared'
+import { chipHue } from './Chip'
 import { cx } from './cx'
 import { useFitToWindow } from './fit-to-window'
 import { fmtCount } from './format'
@@ -7,12 +8,13 @@ import { useChainCountTip } from './LinkedFilter'
 import { parseChain, type Backlink, type Filter } from './linked-filters'
 import type { ListTableMeta } from './list-columns'
 import { searchColumn } from './ListFilterBoxes'
-import { QUICK_FILTER, narrowLists, pickFilter, splitPicks, togglePick, type MetaOf, type NarrowList, type Picked } from './narrow'
+import { QUICK_FILTER, narrowLists, ofRecords, pickFilter, splitPicks, togglePick, type MetaOf, type NarrowList, type Picked } from './narrow'
 import { usePlatformRead } from './platform'
 import { backlinksPath, metaPath, rowsPath, usePlatformReads, useSteadyRead } from './platform-reads'
 import { RecordLink, useRecordHref } from './RecordLink'
 import { filterRowName, useRowNames } from './row-names'
 import { Sentence, type SentencePart } from './Sentence'
+import { tagChipClasses } from './Tags'
 
 // #1289 option C, Quick Filter (board A, docs/design/mockups/look-and-relationships.html):
 // beside every list, one list of values per table the list's rows reach. Every
@@ -35,7 +37,7 @@ type Value = { value: string | null; count: number }
 
 /** The panel's lists for this Table once every table they reach has its
  *  metadata; null until then. A table the viewer may not read is left out. */
-export function useNarrowLists(table: string, meta: ListTableMeta | undefined, enabled: boolean): NarrowList[] | null {
+export function useNarrowLists(table: string, meta: ListTableMeta | undefined, enabled: boolean, tags: boolean): NarrowList[] | null {
   const backlinks = usePlatformRead<{ backlinks: Backlink[] }>(enabled && meta ? backlinksPath(table) : null)
   const [wanted, setWanted] = useState<string[]>([])
   const metas = usePlatformReads<ListTableMeta>(wanted.map(metaPath))
@@ -47,7 +49,7 @@ export function useNarrowLists(table: string, meta: ListTableMeta | undefined, e
   }
   // A Table whose links the viewer may not list still has its own lists.
   const back = backlinks.data?.backlinks ?? (backlinks.error ? [] : undefined)
-  const result = enabled && meta && back ? narrowLists(meta, back, metaOf) : null
+  const result = enabled && meta && back ? narrowLists(meta, back, metaOf, tags) : null
   const ask = result?.missing.filter((t) => !wanted.includes(t)) ?? []
   const askKey = ask.join('\u0000')
   useEffect(() => {
@@ -58,7 +60,7 @@ export function useNarrowLists(table: string, meta: ListTableMeta | undefined, e
 
 /** Every list's counts in one request: under the list's filters and every
  *  other list's picks, scoped by the server to what the viewer may read. */
-function useNarrowCounts(table: string, lists: NarrowList[], filters: Filter[], pageFilters: Filter[], withRetired: boolean, refreshedAt: number) {
+export function useNarrowCounts(table: string, lists: NarrowList[], filters: Filter[], pageFilters: Filter[], withRetired: boolean, refreshedAt: number) {
   const split = splitPicks(lists, filters)
   const { picks } = split
   const base = [...pageFilters, ...split.base]
@@ -152,11 +154,13 @@ function NarrowValues({ list, values, picked, onToggle }: {
   const top = matching.filter((v) => v !== none).slice(0, TOP)
   // Back in rank order, so "Not linked" stays before ruled-out values.
   const shown = boxed ? matching : [...top, ...(none ? [none] : [])].sort((a, b) => rank(a) - rank(b))
-  const records = list.kind !== 'choice'
+  const records = ofRecords(list)
   const refs = records ? shown.filter((v) => v.value !== null).map((v) => ({ table: list.table!, row_id: v.value! })) : []
   const names = useRowNames(refs)
   const labelOf = (v: string | null) => v === null ? noneLabel(list)
     : records ? filterRowName(names[refs.findIndex((r) => r.row_id === v)]) : v
+  // #1867: tags are listed only where there are any.
+  if (list.kind === 'tags' && !all.length) return null
   const max = Math.max(1, ...all.map((v) => v.count))
   const possible = all.filter((v) => v.count > 0).length
   const findLabel = `Find in ${list.label}`
@@ -208,7 +212,7 @@ function NarrowValue({ list, value: v, label, max, on, title, onToggle }: {
   onToggle: () => void
 }) {
   const out = !on && v.count === 0
-  const record = list.kind !== 'choice' && v.value !== null
+  const record = ofRecords(list) && v.value !== null
   const href = useRecordHref(list.table ?? '', v.value ?? '')
   const className = cx(
     'grid w-full cursor-pointer grid-cols-[minmax(0,1fr)_54px_44px] items-center gap-2 rounded-[7px] px-1.5 py-[5px] text-left text-[13px] leading-4 no-underline focus-visible:outline-2 focus-visible:outline-focus',
@@ -216,7 +220,9 @@ function NarrowValue({ list, value: v, label, max, on, title, onToggle }: {
     v.value === null && !on && !out && list.kind !== 'choice' && 'text-negative',
   )
   const body = <>
-    <span className="truncate" title={title ?? label}>{label}</span>
+    {list.kind === 'tags'
+      ? <span className="flex min-w-0" title={label}><span className={tagChipClasses(label)} data-chip={chipHue(label)}><span className="min-w-0 truncate">{label}</span></span></span>
+      : <span className="truncate" title={title ?? label}>{label}</span>}
     <span
       aria-hidden
       className={cx('h-1.5 rounded-[3px]', on ? 'bg-picked-bar' : out ? 'bg-ruled-out-bar' : 'bg-count-bar')}
@@ -256,7 +262,7 @@ function NarrowValue({ list, value: v, label, max, on, title, onToggle }: {
 /** Which values a list's search finds: by the row's searchable column on the
  *  server for records (as the list's own Search does), by the words for a Choice. */
 function useFound(list: NarrowList, q: string, values: Value[]): (value: string | null) => boolean {
-  const records = list.kind !== 'choice'
+  const records = ofRecords(list)
   const meta = usePlatformRead<ListTableMeta>(records && q ? metaPath(list.table!) : null)
   const column = meta.data ? searchColumn(meta.data) : undefined
   // Search among this list's own values, so a limit never hides one of them
@@ -270,7 +276,7 @@ function useFound(list: NarrowList, q: string, values: Value[]): (value: string 
   const words = q.toLowerCase()
   const hits = new Set((rows.data?.data ?? []).map((r) => String(r.row_id)))
   return (value) => value === null ? noneLabel(list).toLowerCase().includes(words)
-    : records ? hits.has(value) : value.toLowerCase().includes(words)
+    : records ? hits.has(value) : value.toLowerCase().includes(words) || (list.kind === 'tags' && tagKey(value).includes(tagKey(q)))
 }
 
 /** One picked value as its chip reads, through the shared Sentence: the list's
@@ -285,7 +291,7 @@ export function NarrowPickWords({ list, value, canOpen = 'ask' }: {
   const filter = list.kind === 'link' ? pickFilter(list, value === null ? 'none' : [value]) : null
   const chain = filter ? parseChain(filter) : null
   const tip = useChainCountTip(chain?.steps ?? [])
-  const records = list.kind !== 'choice'
+  const records = ofRecords(list)
   const [name] = useRowNames(records && value !== null ? [{ table: list.table!, row_id: value }] : [])
   const parts: SentencePart[] = value === null ? [noneLabel(list)]
     : [`${list.label}: `, records && name?.state === 'read' ? { record: { table: list.table!, row: value, name: name.title } } : records ? filterRowName(name) : value]

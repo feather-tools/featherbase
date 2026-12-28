@@ -1,7 +1,7 @@
 import type { Server } from 'node:http'
 import { WebSocketServer, type WebSocket } from 'ws'
 import { credentialFromCookieHeader, endedSessionIds, resolveToken, type SessionUser } from './auth'
-import { getRoles, getScopeMap, hasPermission, isPrivileged, requiresScope, tableScope } from './permissions'
+import { getRoles, getScopeMap, hasPermission, isPrivileged, ownRowPeople, permissionScope, requiresScope, tableScope } from './permissions'
 import { REALTIME_MAX_FRAME_BYTES } from 'shared'
 import { needsMandatoryRowRead } from './mandatory-access'
 import { activeViewAs, whileViewAsHolds } from './view-as'
@@ -54,7 +54,7 @@ interface Client {
 async function rowInScope(principal: string, table: string, rowId: string): Promise<boolean> {
   const protectedRow = await needsMandatoryRowRead(table)
   if (!protectedRow && await isPrivileged(principal)) return true
-  if (!protectedRow && !(await getScopeMap(principal)).size && !(await scopeRequired(table)) && !(await placeScoped(table))) return true
+  if (!protectedRow && !(await getScopeMap(principal)).size && !(await scopeRequired(table)) && !(await placeScoped(table)) && !(await ownByName(principal, table))) return true
   const { getDoc } = await import('./document')
   try {
     await getDoc(table, rowId, principal)
@@ -95,6 +95,11 @@ async function placeScoped(table: string): Promise<boolean> {
   return (await placeScopeOf(table)) !== null
 }
 
+/** PERM-007: rows this principal reads only while they are theirs, some because a row names them. */
+async function ownByName(principal: string, table: string): Promise<boolean> {
+  return (await permissionScope(principal, table, 'read')) === 'own_rows' && (await ownRowPeople(principal, table, 'read')).length > 0
+}
+
 /** #246: a Table that refuses everyone without a Data Scope on its dimensions. */
 async function scopeRequired(table: string): Promise<boolean> {
   const { getMeta } = await import('./meta')
@@ -121,6 +126,8 @@ export async function eventVisibleTo(principal: string, msg: RealtimeEvent): Pro
   // #1454: a row of a Table about places reaches only the people whose places hold it; a deleted one, whose places
   // can no longer be read, reaches none of them (an id can name its store)
   if (await placeScoped(payload.table)) return msg.event !== 'deleted' && rowInScope(principal, payload.table, String(payload.row_id))
+  // Likewise a row that names someone: only while they may open it, and nothing once it is gone.
+  if (await ownByName(principal, payload.table)) return msg.event !== 'deleted' && rowInScope(principal, payload.table, String(payload.row_id))
   const scope = await getScopeMap(principal)
   if (!scope.size && !(await scopeRequired(payload.table))) return true
   const rowId = String(payload.row_id)
@@ -240,9 +247,16 @@ export function publishTableEvent(table: string): void {
   publish(`list:${table}`, 'changed', { table })
 }
 
-/** #1672: a change to one row that only pages watching that row need to hear (a tag), not its list. */
-export function publishRowEvent(table: string, rowId: string, event: string): void {
-  publish(`row:${table}:${rowId}`, event, { table, row_id: rowId })
+/** #1672: a row's tags changed: its own pages hear it, and its Table's lists, which show them (#1867), without which row
+ *  it was. */
+export function publishTagged(table: string, rowId: string): void {
+  publishTableEvent(table)
+  publishRowTagged(table, rowId)
+}
+
+/** The same, to the row's own pages only: a tag on many rows was renamed, which their Table's lists hear once. */
+export function publishRowTagged(table: string, rowId: string): void {
+  publish(`row:${table}:${rowId}`, 'tagged', { table, row_id: rowId })
 }
 
 export function publishUserEvent(user: string, event: string, payload?: unknown): void {

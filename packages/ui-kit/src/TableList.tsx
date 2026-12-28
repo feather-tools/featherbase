@@ -44,6 +44,7 @@ import { QuickFilterBeside, useQuickFilter } from './QuickFilter'
 import { RecordLink } from './RecordLink'
 import { RecordPicker } from './RecordPicker'
 import { RetiredBadge } from './Retirement'
+import { NameAndTags, tagClick, usePresentTags } from './RowTags'
 import { ResetViewItem, SaveViewItem, SavedViewsBar } from './SavedViews'
 import { isRowsReadOnly, type RowsWritableMeta } from './rows-read-only'
 import { Segmented } from './Segmented'
@@ -243,11 +244,17 @@ function OneTableList({ table, name, fresh, shape }: { table: string; name: stri
     // The page's own columns and buttons are given the whole row, with the stamp a save of it takes.
     ...(added ? [...readableColumns(meta.data), 'updated_at'] : [])])]))
   if (withRetired) query.set('with_retired', 'true')
+  if (has('tags')) query.set('with_tags', 'true')
   if (orderBy) query.set('order_by', orderBy)
   query.set('limit_start', String(start))
   query.set('limit_page_length', String(PAGE))
   const ready = Boolean(meta.data) && ownSettled && defaultSettled && filters !== null
-  const list = usePlatformRead<{ data: Record<string, unknown>[]; total: number }>(ready ? `/api/table/${at}?${query}` : null, { topics: [`list:${table}`] })
+  const list = usePlatformRead<{ data: Record<string, unknown>[]; total: number; tags?: Record<string, string[]>; tag_words?: Record<string, string> }>(ready ? `/api/table/${at}?${query}` : null, { topics: [`list:${table}`], live: { table } })
+  const named = usePresentTags(list.data)
+  // Quick Filter's numbers are read again with the rows.
+  const answers = useRef<{ last?: unknown; n: number }>({ n: 0 })
+  if (list.data && list.data !== answers.current.last) answers.current = { last: list.data, n: answers.current.n + 1 }
+  const refreshedAt = answers.current.n
   const rows = list.error ? [] : list.data?.data ?? []
   const total = list.data?.total ?? 0
   // UI-012: the rows picked for the bulk bar.
@@ -306,7 +313,7 @@ function OneTableList({ table, name, fresh, shape }: { table: string; name: stri
     choose({ status: next })
   }
   const quickFilter = useQuickFilter({
-    table, meta: meta.data, filters: filters ?? [], withRetired, enabled: filters !== null && has('quick-filter'),
+    table, meta: meta.data, filters: named(filters ?? []), withRetired, refreshedAt, enabled: filters !== null && has('quick-filter'), tags: has('tags'),
     pageFilters: ownFilters,
     open: mine.narrowOpen === true,
     onOpenChange: (open) => choose({ narrowOpen: open }),
@@ -364,6 +371,7 @@ function OneTableList({ table, name, fresh, shape }: { table: string; name: stri
     return <RecordLink table={into} rowId={linked} name={linkedName ?? UNSEEN_ROW} canOpen={linkedName !== null && 'ask'} />
   }
 
+  const onTag = tagClick(meta.data, filters && named(filters), changeFilters)
   const noRows: ReactNode = list.error ? list.error.message
     : !list.data ? 'Loading…'
     : filters?.length ? (
@@ -413,7 +421,7 @@ function OneTableList({ table, name, fresh, shape }: { table: string; name: stri
               )}
               {has('quick-filter') && quickFilter.button}
               {/* #1289: the active filters as big chips, in this same row. */}
-              <FilterChips meta={meta.data} filters={filters} onChange={changeFilters} held={held} settings={settings} {...quickFilter.chips} onSaveView={filters.length && has('views') ? () => setNamingView(true) : undefined} flow />
+              <FilterChips meta={meta.data} filters={named(filters)} onChange={changeFilters} held={held} settings={settings} {...quickFilter.chips} onSaveView={filters.length && has('views') ? () => setNamingView(true) : undefined} flow />
             </>
           )}
         </div>
@@ -465,6 +473,7 @@ function OneTableList({ table, name, fresh, shape }: { table: string; name: stri
                 )}
                 {columns.map((column, i) => (
                   <td key={column.column_name} className={cellClasses({ kind: kindOfColumnType(column.column_type), density, className: i === 0 ? 'sticky left-0 z-[1] bg-surface' : undefined })}>
+                    <NameAndTags tags={i === 0 ? list.data?.tags?.[String(row.row_id)] : undefined} onPick={onTag}>
                     <OneLine className={i === 0 ? NAME_CLIP : 'max-w-80'}>
                       {i === 0
                         ? <>
@@ -473,6 +482,7 @@ function OneTableList({ table, name, fresh, shape }: { table: string; name: stri
                           </>
                         : cellOf(column, row)}
                     </OneLine>
+                    </NameAndTags>
                   </td>
                 ))}
                 {shape.extraColumns?.map((column) => <td key={column.label} className={cellClasses({ density })}>{column.value(row)}</td>)}
