@@ -1,6 +1,6 @@
 // A row's tags, the UI kit's component on its own with a pretend server, so that an answer can be slow or a refusal
 // (#380, #1653). Grouped by what the person is doing, so that each promise has one place. The everyday journey is in
-// scenarios/tags-on-an-app-page.test.tsx; who may tag, and what is one tag, are the server's (its tags.test.ts).
+// tours/tags.tour.ts; who may tag, and what is one tag, are the server's (its tags.test.ts).
 import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, test, vi } from 'vitest'

@@ -1177,16 +1177,10 @@ Then the app's page shows "cold" and "fragile"
 
 #### Scenario: Meena tags her visits as she goes through them
 
-```gherkin
-Given Meena has three visits, none of them tagged
-When she opens the first and adds "customer visit" and "urgent"
-And she opens the second and presses "+ Tag"
-Then both are offered
-When she picks "urgent"
-And she opens the third and adds a new one, "waiting for parts"
-And she goes back to the first, which still has its two tags, and removes "urgent"
-Then the first has only "customer visit", and the second is still "urgent"
-```
+Proven in a real browser, on the app's own page, by the tour `apps/web/tours/tags.tour.ts`.
+
+- **WHEN** Meena tags one visit "customer visit" and "urgent", is offered both on the next and picks "urgent", adds a new tag on a third, and goes back to the first and removes "urgent"
+- **THEN** the first visit has only "customer visit", and the second is still "urgent"
 
 ### Requirement: Remove an app that is switched off
 

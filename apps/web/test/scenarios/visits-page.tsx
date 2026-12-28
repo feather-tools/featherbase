@@ -74,15 +74,12 @@ export function VisitForm({ id }: { id: string }) {
   )
 }
 
-let served: typeof fetch
-export async function onThePage(as: TestClient, visit = 'VIS-1') {
+export async function onThePage(as: TestClient) {
   cleanup()
   // Which Tables the person may open is asked by the page's sign-in cookie, which a browser sends on its own; the test
   // server carries no cookies, so the page's own sign-in goes with that one question here.
   forgetOpens()
-  // A second visit opened in one test finds that already in place: it wraps the server's own, never itself.
-  if (!vi.isMockFunction(globalThis.fetch)) served = globalThis.fetch
-  const bridged = served
+  const bridged = globalThis.fetch
   vi.spyOn(globalThis, 'fetch').mockImplementation((input, init) => String(input) === '/api/navigable_tables'
     ? bridged(input, { ...init, headers: { Authorization: `Bearer ${as.token}` } })
     : bridged(input, init))
@@ -90,7 +87,7 @@ export async function onThePage(as: TestClient, visit = 'VIS-1') {
   signPageCallsAs({})
   signPageCallsAs({ storedSignIn: true })
   // pageCalls named: this test process also loads the Admin's client module, which makes the Admin's the default
-  render(<PlatformProvider calls={pageCalls}><VisitForm id={visit} /></PlatformProvider>)
+  render(<PlatformProvider calls={pageCalls}><VisitForm id="VIS-1" /></PlatformProvider>)
   await screen.findByTestId('visit-form', {}, LONG)
 }
 

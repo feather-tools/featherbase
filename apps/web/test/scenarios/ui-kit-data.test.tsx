@@ -1,5 +1,5 @@
 // #1653: one UI kit component on an app's page and in the Admin, on the same record. The app's page is the
-// kit's Tags mounted alone, with nothing declared (tags-on-an-app-page.test.tsx has a page of an app's own); the Admin
+// kit's Tags mounted alone, with nothing declared (tours/tags.tour.ts has a page of an app's own); the Admin
 // is the real Admin's form. Both against the in-process server.
 import { join, resolve } from 'node:path'
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
