@@ -26,7 +26,7 @@ const giveRole = (person: string, role: string) => sql`insert into has_role (row
 
 describe('Act as: what an app declares', () => {
   test.for([
-    // ADR 0030: any role may be the Act as role (a platform role's holders already act), only not the View as role itself.
+    // ADR 0037: any role may be the Act as role (a platform role's holders already act), only not the View as role itself.
     [(m: Record<string, any>) => { m.viewAs.actRole = VIEWER }, `The app's Act as role must be another role than its View as role: ${VIEWER}`],
     [(m: Record<string, any>) => { m.actAsActions = ['transform', 'give_everything'] }, "An action open to acting must be one of the app's actions: give_everything"],
   ] as const)('a wrong declaration is refused (%#)', async ([change, error]) => {

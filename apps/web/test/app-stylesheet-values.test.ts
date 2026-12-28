@@ -1,4 +1,4 @@
-// ADR 0030 §4: an app's stylesheet references Tailwind's theme and the kit's tokens and writes no values; the
+// ADR 0037 §4: an app's stylesheet references Tailwind's theme and the kit's tokens and writes no values; the
 // platform's ui-kit.css, served once at run time, holds the kit's. A standard class (max-w-3xl, bg-white) whose value
 // the platform's file leaves out still works, because Tailwind writes its value in as a fallback; a read with no
 // fallback and no value would not. This compiles the platform's stylesheet as its build does, then each app's with

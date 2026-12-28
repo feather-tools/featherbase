@@ -1,4 +1,4 @@
-// The Vite preset an app's build uses (ADR 0030 §4): `@featherbase/sdk/vite`.
+// The Vite preset an app's build uses (ADR 0037 §4): `@featherbase/sdk/vite`.
 //
 //   import { defineConfig } from 'vite'
 //   import react from '@vitejs/plugin-react'

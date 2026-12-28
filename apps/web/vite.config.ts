@@ -134,7 +134,7 @@ export default defineConfig({
       '/api': api,
       [APP_ROOT_PATTERN]: api,
       [LEGACY_HUMAN_ROOT_PATTERN]: api,
-      // ADR 0030 §4: the platform's modules, which the API serves to a package's page.
+      // ADR 0037 §4: the platform's modules, which the API serves to a package's page.
       '/featherbase/modules': api,
       // #1410: the document a runtime page is drawn in.
       '/featherbase/page-frame': api,

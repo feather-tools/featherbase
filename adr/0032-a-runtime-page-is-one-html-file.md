@@ -19,7 +19,7 @@ actions. The owner also ruled out a sandbox: pages are written by trusted people
 2. **The platform's own screens are tags**: `<fb-list>`, `<fb-form>`, `<fb-record>`. They draw the shared React
    components of `@featherbase/ui-kit`. A setting takes named pieces off (`without`); `<fb-action>` and `<fb-column>` add to them.
    Everything else is ordinary HTML, CSS and script, with `fb` as a short way to read, save, run actions and open records.
-3. **A page is trusted**, as a package is (ADR 0030). It runs as the person looking, with their sign-in, and may call
+3. **A page is trusted**, as an app is (ADR 0037). It runs as the person looking, with their sign-in, and may call
    anything on the server. The server's permissions are the only guard. It is drawn in a frame of the same origin, for clean styles and a
    fresh document on each edit, not as a wall.
 4. **Tags are checked when a page is saved**; its script is not.

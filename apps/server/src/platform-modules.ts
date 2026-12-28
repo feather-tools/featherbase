@@ -1,4 +1,4 @@
-// ADR 0030 §4 ("way 3"): an app's screens get the platform's UI at run time.
+// ADR 0037 §4 ("way 3"): an app's screens get the platform's UI at run time.
 //
 // An app's build leaves React, @featherbase/ui-kit and @featherbase/sdk out (the preset,
 // packages/sdk/vite.mjs). The platform builds one module for each of those names
