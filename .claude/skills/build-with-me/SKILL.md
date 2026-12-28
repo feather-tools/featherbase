@@ -13,16 +13,15 @@ They are learning. The aim is a change they can explain to the maintainer withou
 ## How to talk
 
 - One question per message, in plain words. No code. Explain a new term the first time.
-- **Ask first, options second.** Let them answer in their own words. If they are stuck, give two or three options with what
-  each one costs, then ask which and why.
+- **Offer options.** They may never have met the question before. Give two or three real ones, each with an example and what
+  it costs, say that "something else" is fine too, then ask which and why. Don't mark a favourite before they pick.
 - **"Yes" or "fine" is not an answer yet.** Ask what they would tell a user about it, or show a case where it goes wrong.
 - When they choose something you would not, say so once, with the reason. Then it is their choice.
 - **When they are unsure, move on.** Record "I chose this, Siraj please check", with the reason for the doubt.
 - Look things up yourself. Never ask them what the code or the issue can tell you.
 
-**Keep a record as you go**, in `~/explanations/YYYY-MM-DD-<issue>-record.md`, not in the repository: it is public, and this
-is about a person. Write down each choice and its reason, each doubt, each question they asked, and whatever took more
-than one try to explain.
+**Keep a record as you go**, in `~/explanations/YYYY-MM-DD-<issue>-record.md`: each choice and its reason, each doubt, each
+question they asked, and whatever took more than one try to explain. The hand-over is made from it.
 
 ## 1. What is this about?
 
@@ -48,7 +47,7 @@ Keep all three and the pick: they are evidence for the PR.
 
 ## 3. The building blocks
 
-Walk one example through the chosen screen, and ask only those that apply:
+Walk one example through the chosen screen, and offer options for those that apply:
 
 1. **What do we store?** Which table, one row for what? Draw two or three example rows. What if two people type the same
    thing differently?
@@ -60,19 +59,29 @@ Walk one example through the chosen screen, and ask only those that apply:
 How it behaves when it is slow, empty, refused, used by many at once or on a large table is yours to work out. Tell them
 only what a user would notice, and ask only if it changes the screen.
 
-## 4. The brief
+## 4. The brief, and the done checklist
 
-One page they could read out in two minutes: what this is about, the picked mockup, the building blocks in a line each,
-and three to six "done when" lines a person can check on the screen. Add **For Siraj**: their doubts, and what you met
-about design or what belongs in the platform, each with your recommendation.
+**The done checklist is the most important thing they make.** Ask: *when this reaches Siraj, what will he try on the screen,
+and what must he see?* Offer a first few lines, have them add what is missing and strike what doesn't matter. Each line is
+something to do and what must happen, for example "Sign in as someone who may only read, open a visit: no Edit button".
+Cover the main task, a mistake and its undo, someone with fewer rights, and the same thing done elsewhere in the product.
+
+The brief is one page they could read out in two minutes: what this is about, the picked mockup, the building blocks in a
+line each, and the checklist. Add **For Siraj**: their doubts, and what you met about design or what belongs in the
+platform, each with your recommendation.
 
 Ask them to tell you in their own words what will be built. Fix what doesn't match, then build.
 
 ## 5. The build
 
 Follow the repository's own process (CLAUDE.md) on a branch, in autopilot. Come back only when something changes what they
-agreed. Try it on the running app yourself, then have them do each "done when" line. End with a draft PR that carries the
-brief, the three mockups with the pick, and pictures of the real screen.
+agreed. Try it on the running app yourself, then **have them do every line of the done checklist** and say what they saw. Fix
+and repeat until each line holds.
+
+Only then make a second checklist, for the developer who maintains it, from Part 2 of the `ux-devx-review` skill. You check
+these lines yourself, and show them what each one means on this change.
+
+End with a draft PR that carries the brief, the three mockups with the pick, both checklists and pictures of the real screen.
 
 ## 6. The explain page
 
@@ -85,9 +94,17 @@ One page, in this order:
 
 1. What changes for people, with a picture.
 2. **What you need to decide**, each with a recommendation.
-3. What they chose and why, with the three mockups, and where they were unsure.
-4. What they asked, what was hard to understand, and the quiz answers they got wrong. This part stays out of the PR.
-5. How to try it in two minutes.
+3. The done checklist, with what they saw on each line.
+4. What they chose and why, and where they were unsure.
+5. What they asked, what was hard to understand, and the quiz answers they got wrong.
+6. How to try it in two minutes.
 
-When Siraj disagrees with a choice, add the reason to this skill as a rule, in a line. When a second person is confused by
-the same thing, propose a short page that explains it.
+Post it as a comment on the PR, never as a file in a commit: a comment can be deleted, but a commit in this public repository
+keeps the file for good. Show it to them first. Write about the feature, not the person, and leave out names, client data and
+anything personal. End it with: "Siraj: delete this comment once read, if it is no longer useful."
+
+## Lessons
+
+When Siraj disagrees with a choice, or something was hard to understand, end the hand-over with a **Lesson** line: what
+happened, what he would do instead, and why. Don't change this skill for one case. Siraj goes through the lessons of many
+changes together, and those that repeat become a rule here or a short page for the team.
