@@ -121,6 +121,19 @@ describe('What its history keeps of them', () => {
     expect(await told(admin)).toEqual(['added Urgent', 'removed Urgent'])
   })
 
+  test('the word the tag has now, whether an old word was typed or it was picked by its id', async ({ admin }) => {
+    await setup(admin)
+    await tag(admin, 'urgent')
+    await change(admin, 'urgent', { tag: 'very urgent' })
+    const { row_id } = await record(admin, 'very urgent')
+    await tag(admin, 'urgent')
+    await admin.delete(`${tagPath}/urgent`)
+    await tag(admin, 'Urgent')
+    await admin.delete(`${tagPath}/very urgent`)
+    await admin.post('/api/tags', { table: DT, row_id: 't1', tag: 'urgent', tag_id: row_id })
+    expect(await told(admin)).toEqual(['added urgent', 'removed very urgent', 'added very urgent', 'removed very urgent', 'added very urgent'])
+  })
+
   test('it does not hold back the deletion of the row, and a later row of that id has neither its tags nor their history', async ({ admin }) => {
     await setup(admin)
     await tagged(admin, { t2: ['urgent'] })
@@ -232,6 +245,18 @@ describe('Changing a tag itself', () => {
       await change(admin, (await admin.get<{ tags: string[] }>(tagPath)).tags[0]!, { tag: word })
       expect(await admin.get(tagPath)).toEqual({ tags: [word] })
     }
+  })
+
+  test('taking one off answers with the tag itself, by which it is put back whatever it is called by then', async ({ admin }) => {
+    await setup(admin)
+    await tagged(admin, { t1: ['urgent'], t2: ['soon'] })
+    const { row_id } = await record(admin, 'urgent')
+    expect(await admin.delete(`${tagPath}/urgent`)).toEqual({ ok: true, row_id })
+    await change(admin, 'urgent', { tag: 'today' })
+    // Its old word is another's by now.
+    await change(admin, 'soon', { tag: 'urgent' })
+    expect(await admin.post('/api/tags', { table: DT, row_id: 't1', tag: 'urgent', tag_id: row_id })).toEqual({ tag: 'today' })
+    expect(await admin.get(tagPath)).toEqual({ tags: ['today'] })
   })
 
   test('its old word, typed or taken off, is still that tag, and is told with it to whoever is offered it', async ({ admin }) => {

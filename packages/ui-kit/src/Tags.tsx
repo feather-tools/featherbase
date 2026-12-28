@@ -50,8 +50,9 @@ export function Tags({ table, row, onChange, className }: { table: string; row: 
   const [menu, setMenu] = useState<Anchor | null>(null)
   const pill = useRef<HTMLButtonElement>(null)
   const [error, setError] = useState<string | null>(null)
-  // What was just taken off, until it is back or the page is left; `path`, as another row may be shown here next.
-  const [removed, setRemoved] = useState<{ path: string; tag: string }[]>([])
+  // What was just taken off, until it is back or the page is left; `path`, as another row may be shown here next, and
+  // `id`, the tag itself, which may be called something else when it is put back.
+  const [removed, setRemoved] = useState<{ path: string; tag: string; id?: string }[]>([])
   const toUndo = removed.filter((was) => was.path === path && !has(shown ?? [], was.tag))
   useEffect(() => setRemoved((all) => all.filter((was) => was.path !== path || !has(tags.data?.tags ?? [], was.tag))), [path, tags.data])
   const close = useCallback(() => setMenu(null), [])
@@ -76,11 +77,11 @@ export function Tags({ table, row, onChange, className }: { table: string; row: 
   async function save(tag: string, by: 1 | -1, id?: string): Promise<boolean> {
     // Asked twice, or done elsewhere meanwhile.
     if (latest.current && has(latest.current, tag) === (by === 1)) return true
-    let spelled = tag
+    let spelled = tag, taken: string | undefined
     try {
       // The server answers with the spelling in use.
       if (by === 1) spelled = (await calls.post<{ tag: string }>('/api/tags', { table, row_id: row, tag, ...(id ? { tag_id: id } : {}) })).tag
-      else await calls.delete(`${path}/${encodeURIComponent(tag)}`)
+      else taken = (await calls.delete<{ row_id?: string } | undefined>(`${path}/${encodeURIComponent(tag)}`))?.row_id
     } catch (err) {
       // A refusal says why in the platform's words; anything else was not answered.
       setError((err as { status?: number }).status ? (err as Error).message : by === 1 ? 'Add tag failed' : 'Remove tag failed')
@@ -88,7 +89,8 @@ export function Tags({ table, row, onChange, className }: { table: string; row: 
     }
     counted(spelled, by)
     await changed(path)
-    if (by === -1) setRemoved((all) => [...all, { path, tag }])
+    if (by === -1) setRemoved((all) => [...all, { path, tag, id: taken }])
+    else if (id) setRemoved((all) => all.filter((was) => was.path !== path || was.id !== id))
     onChange?.()
     return true
   }
@@ -116,8 +118,8 @@ export function Tags({ table, row, onChange, className }: { table: string; row: 
               onClick={(e) => { setMenu(menu ? null : anchorOf(e.currentTarget)); setError(null) }}><Plus size={12} aria-hidden />Tag</button>}
           </div>
           {offered && <div role="status" className="flex flex-wrap items-center gap-x-3 text-sm text-ink-muted empty:hidden" data-testid="tags-removed">
-            {toUndo.map(({ tag }) => <span key={tagKey(tag)} className="wrap-anywhere">Removed “{tag}”<button type="button" aria-label={`Undo removing ${tag}`}
-              className={smallButtonClasses('-my-0.5 !min-h-6 px-2', 'quiet')} onClick={() => { pill.current?.focus(); void change(tag, 1) }}>Undo</button></span>)}
+            {toUndo.map(({ tag, id }) => <span key={tagKey(tag)} className="wrap-anywhere">Removed “{tag}”<button type="button" aria-label={`Undo removing ${tag}`}
+              className={smallButtonClasses('-my-0.5 !min-h-6 px-2', 'quiet')} onClick={() => { pill.current?.focus(); void change(tag, 1, id) }}>Undo</button></span>)}
           </div>}
         </div>
         {menu && offered && <TagMenu table={table} mine={shown ?? []} anchor={menu} opener={pill.current} error={error} change={change} onClose={close} />}

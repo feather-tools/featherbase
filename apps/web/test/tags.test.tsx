@@ -240,7 +240,7 @@ describe('Putting back one just taken off', () => {
     await saysRemoved(hasTags(session.clickButton('Tag').pressKey('Backspace').pressKey('Escape'), 'Email'), 'urgent', 'vip')
     await onAdd(saysRemoved(hasTags(session.clickButton('Undo removing urgent'), 'Email', 'urgent'), 'vip'))
     // Typed again rather than undone: nothing is left to undo.
-    await saysRemoved(hasTags(add(session.clickButton('Tag'), 'VIP'), 'Email', 'urgent', 'VIP'))
+    await saysRemoved(hasTags(add(session.clickButton('Tag'), 'VIP'), 'Email', 'urgent', 'vip'))
   })
 
   test('a tag undone, and later taken off by someone else, is not offered as theirs to undo', async ({ admin }) => {
@@ -250,6 +250,17 @@ describe('Putting back one just taken off', () => {
     await admin.delete('/api/tags/Customer/C-1/urgent')
     act(() => { window.dispatchEvent(new Event('focus')) })
     await saysRemoved(hasTags(session))
+  })
+
+  test('a tag renamed since it was taken off is put back under its new word, though its old one is another tag\'s now', async ({ admin }) => {
+    await customers(admin, { 'C-1': ['urgent'], 'C-2': ['urgent', 'soon'] })
+    const { session } = open(admin)
+    await saysRemoved(session.clickButton('Remove urgent'), 'urgent')
+    for (const [from, to] of [['urgent', 'today'], ['soon', 'urgent']]) {
+      const { data: [row] } = await admin.get<{ data: { row_id: string; updated_at: string }[] }>(`/api/table/Tag?filters=${encodeURIComponent(JSON.stringify([['tag', '=', from]]))}&fields=${encodeURIComponent('["row_id","updated_at"]')}`)
+      await admin.post('/api/save_row', { table: 'Tag', row: { ...row!, tag: to } })
+    }
+    await saysRemoved(hasTags(session.clickButton('Undo removing urgent'), 'today'))
   })
 
   test('a refused Undo says why, and the tag is not shown as back', async ({ admin, createUser }) => {

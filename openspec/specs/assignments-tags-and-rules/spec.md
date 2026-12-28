@@ -285,7 +285,7 @@ And the Tasks use one tag, "very urgent", on two Tasks
 
 Taking a tag off SHALL ask nothing, and SHALL then say beside the tags what was taken off, with a way to put it back, for
 each tag taken off, until the person leaves the page or the tag is on the row again. Putting it back SHALL be adding it: whoever may tag
-the row may do it, and a refusal SHALL say why.
+the row may do it, and a refusal SHALL say why. It SHALL be the same tag, whatever it is called by then.
 
 #### Scenario: A tag taken off by mistake
 
