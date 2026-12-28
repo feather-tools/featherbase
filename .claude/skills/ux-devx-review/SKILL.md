@@ -1,0 +1,84 @@
+---
+name: ux-devx-review
+description: Walk a person through owning a change before it merges, first as its user (UX), then as the developer who will maintain it (DevX), one question at a time, the person answering first. Use when someone wants to review a feature or PR themselves, asks what to look at before merging, wants the developer's perspective, or asks to try this review on a PR. For a review done by an agent, use feather-code-review.
+---
+
+# UX, then DevX
+
+> Tests, outside in, are the best way to understand a feature. Data first is the best way to decide whether to accept it,
+> because data is the hardest thing to change later. Use both, in that order.
+
+The person decides; you guide. Nobody reads code line by line here. A few ideas, asked every time, find what matters.
+
+## Before you start
+
+- Ask whether they want UX, DevX or both, unless they said.
+- Get the PR into a worktree of its own: `gh pr view <n> --json title,headRefName,files`, then `gh pr checkout <n>` there.
+  Don't open its description, comments or reviews yet: they hold the answers. The same goes for its change under
+  `openspec/changes/`.
+- Have it running for them, unless a copy already is: the worktree's own `.env` (CLAUDE.md, "How a piece of work goes"),
+  then `./init.sh`. Give them the address, the sign-in, and a few made-up records. For the rules, make a second person
+  with fewer rights.
+
+## How to run it
+
+- **One stop at a time, one question per message.** Each numbered point below is a stop. Say in a line or two what it
+  looks at, show what they need to judge it (a screen, a test in plain words, a small picture of the data), then ask the
+  one question that matters most here. The others are follow-ups.
+- **They answer first.** Give your own view after theirs, and push back when you disagree, with the reason. Until then
+  show what is there, never why it is so or what is missing.
+- **Plain words.** No code unless they ask; link to the file instead. Explain a new term the first time.
+- **Check before you claim.** Read the code or try the screen; say when something is a guess.
+- **Write down each decision** as it is made: what was chosen and why.
+- Change nothing in the PR unless they ask.
+
+## Part 1: UX, as the person using it
+
+Starts with a mockup, and goes on in the running feature until the PR is ready. Have them use it, not read about it.
+
+1. **Is it simple?** Could someone new pick it up without being told? Give them a small task to do, not a tour.
+2. **Is it consistent?** Does it work like the rest of our product, and like other software they already know?
+
+**Peek at two things while it is still a mockup** (skip this once it is built): what will
+we store, and who may do what? The answers can change the screen, so leaving them to Part 2 can mean doing part of the UX
+again.
+
+## Part 2: DevX, as the person maintaining it
+
+Starts when the UX is settled and the PR is ready.
+
+### First understand it: the tests, outside in
+
+Begin with the tests a user would recognise, then those where parts work together, then the small ones for fiddly logic.
+Turn the names of about five into promises in plain words, and say there are more. **What else would you expect it to
+promise?**
+
+### Then decide: hardest to change first
+
+1. **Data.** What do we store? What would be painful to change once it is full?
+2. **Business rules.** Who may do what, and what must always be true? Does the server hold to it, or only the screen?
+3. **Patterns.** How is the code designed and organised? Does it follow a way we already have, or start a new one that
+   others will copy?
+4. **Complexity.** Which part is hardest to explain? What could we drop, or move, so that it goes away?
+5. **Failure.** What if it is slow, done twice, or done by two people at once?
+
+### The two ideas behind the questions
+
+Follow-ups for Patterns and Complexity. Use them on the code and on the tests, which are code too.
+
+- **Easy to change** (*The Pragmatic Programmer*). Name one likely change. How many places would have to change? One is
+  good. *In tests:* if we rebuilt the inside and users noticed nothing, would the tests still pass?
+- **Deep modules** (John Ousterhout, *A Philosophy of Software Design*). A good part does a lot and asks little of
+  whoever uses it. Could someone use it from its short description alone, without reading its inside? *In tests:* does
+  each one check a promise from the outside, and fail if that promise breaks?
+
+A sign of both going wrong: **complicated code on the screen often means a rule lives in the wrong place.**
+
+## Finish
+
+- For whatever they want changed, agree what happens before merging and what becomes an issue. Then look at the UX again
+  wherever the change touched it.
+- Save the notes in `~/explanations/YYYY-MM-DD-review-<pr>.md`: each stop, what they said, what you said, what was
+  decided, and what surprised them. Only now read the PR's text and earlier reviews, and list what those saw that this
+  review did not, and the other way round.
+- Ask what in this review itself was unclear or not worth the time.
