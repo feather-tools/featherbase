@@ -40,11 +40,11 @@ const OWN_SIGN_IN = /^(?:\/api\/(?:login|signup|accounts|logout|reset_password|p
  *  is `ctx.people` (people-directory.test.ts). A new route that isn't understood here fails the test: ask it properly,
  *  or add it here on purpose. */
 const UNASKED = [
-  'GET /api/app_bar/:app', 'GET /api/identifiers', 'GET /api/pages/:name', 'GET /api/script_report/:name', 'GET /api/signed_url',
+  'GET /api/app_bar/:app', 'GET /api/identifiers', 'GET /api/pages/:name', 'GET /api/signed_url',
   'GET /files/:stored', 'GET /privacy', 'GET /privacy/', 'GET /private/files/:stored', 'POST /api/access_request',
   'POST /api/access_request/:id/:decision', 'POST /api/access_tokens', 'POST /api/app_actions/:app/:action', 'POST /api/app_reads/:app/:read',
-  'POST /api/comments/:id/ticket', 'POST /api/conversation/:table/:name/follow', 'POST /api/copy_load', 'POST /api/events',
-  'POST /api/glossary/take_app_wording', 'POST /api/pages/:name/problem', 'POST /api/pin_chart_to_dashboard', 'POST /api/questions/:id/close',
+  'POST /api/conversation/:table/:name/follow', 'POST /api/copy_load', 'POST /api/events',
+  'POST /api/glossary/take_app_wording', 'POST /api/pages/:name/problem', 'POST /api/pin_chart_to_dashboard',
   'POST /api/questions/:id/pass_on', 'POST /api/request_trail', 'POST /api/reset_password_request', 'POST /api/run_script_report',
   'POST /api/saved_views', 'POST /api/saved_views/:name/share', 'POST /api/server_script/:method', 'POST /api/set_language', 'POST /api/set_theme',
   'POST /api/shares', 'POST /api/stars/move', 'POST /api/table/:table/:name', 'POST /api/tags', 'POST /api/upload_file',
@@ -120,6 +120,8 @@ const bodies = (w: World) => [
   { table: TASK, row_id: w.task, rows: [w.task, w.own], columns: ['lead'], ids: [w.priya], refs: [{ table: 'Person', row_id: w.priya }],
     titles: [{ table: 'Person', row_id: w.priya }], group_by: 'lead', column: 'lead', filters: [] },
   { rows: [{ table: TASK, row_id: w.own }, { table: 'Person', row_id: w.priya }] },
+  { columns: ['lead', 'title'], file: { name: 'Priya.csv', sheets: [{ name: 'Sheet1', fingerprint: w.priya }] } },
+  { columns: ['lead', 'title'], rows: [{ lead: w.priya }], run_ids: ['pr-import'], within_ms: 2000 },
   { table: TASK, row_id: w.own, person: w.priya, assign_to: w.priya, may: 'view', row: { title: 'Count shelf 6', lead: w.priya } },
 ]
 
@@ -128,7 +130,8 @@ test('no route tells someone who may not read people more than who they are in o
   const routes = [...new Set(app.routes.filter((r) => ['GET', 'POST'].includes(r.method) && !OWN_SIGN_IN.test(r.path) && !SAME_FOR_ALL.includes(r.path)).map((r) => `${r.method} ${r.path}`))].sort()
   // A Table's and a row's own reads hang on a colon: `:meta`, `:count`, `:export`, and whatever is registered next.
   const { collection, row } = suffixes()
-  const reads = [...collection.map((s) => `GET /api/table/:table:${s}`), ...row.map((s) => `GET /api/table/:table/:name:${s}`)]
+  // The import's question is a POST for its size alone, so it is asked here by name.
+  const reads = ['POST /api/table/:table:import-before', ...collection.map((s) => `GET /api/table/:table:${s}`), ...row.map((s) => `GET /api/table/:table/:name:${s}`)]
   expect(routes.length).toBeGreaterThan(120)
   expect(reads.length).toBeGreaterThan(5)
 

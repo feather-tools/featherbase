@@ -33,6 +33,10 @@ import { basename, dirname, join, resolve } from 'node:path'
 export const SHARED_SKILLS = [
   // Explaining a change to its owner (owner, 22-Dec-2026): SKILL.md and big-changes.md.
   'explain-diff',
+  // Building and reviewing a change, UX then DevX (owner, 28-Dec-2026): the same for an app as for the platform.
+  'guided-ux-devx-build',
+  'ux-devx-review',
+  'feather-code-review',
 ]
 
 /** The record of what was inherited, beside the packed packages. */

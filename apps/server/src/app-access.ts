@@ -87,7 +87,7 @@ export interface DeclaredAppOperation {
   scopeProvider?: () => Promise<ScopeProviderBinding | undefined>
 }
 
-// Validation uses the artifact's own Table definitions, before they exist in DB. ADR 0030: a dimension or
+// Validation uses the artifact's own Table definitions, before they exist in DB. ADR 0037: a dimension or
 // fact Table may be any app's or the platform's; one the app does not declare is checked when an
 // operation reads it (localTable below), since another app's upgrade may have reshaped it since.
 export function validateOperationFacts(operation: AppOperationDeclaration, tables: TableDef[]) {

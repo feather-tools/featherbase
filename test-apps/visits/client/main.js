@@ -1,10 +1,11 @@
 // #1670: an app's page placing the platform's record and person picker, and the field for any other column. No build: React and the kit come from the
 // platform's import map, and the kit's page client signs in by the cookie. The visit is named in the address
 // (`#VIS-1`); the page reads it, lets the person pick its site and lead, and saves with their own rights.
+// #1656: the visit's tags, and its history with who changed them, the same as in the Admin: naming the visit is enough.
 // #1676: `#site/BAY` and `#person/psn_…` show what is linked to a site or a person: naming the record is enough.
 import { createElement as h, useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
-import { ColumnField, LinkedRecords, PersonPicker, RecordPagesProvider, RecordPicker, Writes, usePlatform, usePlatformChange, usePlatformRead } from '@featherbase/ui-kit'
+import { ColumnField, Comments, LinkedRecords, PersonPicker, RecordPagesProvider, RecordPicker, Tags, Writes, usePlatform, usePlatformChange, usePlatformRead } from '@featherbase/ui-kit'
 
 const VISITS = '/api/table/visits.visit'
 // The visit's other columns, each drawn as the Admin's form draws it: naming the column is enough.
@@ -43,6 +44,7 @@ function Visit({ id }) {
   }
   return h('section', { 'data-testid': 'visit-form', style: { display: 'grid', gap: '0.75rem' } },
     h('h2', null, visit.data.title),
+    h(Tags, { table: 'visits.visit', row: id }),
     h('label', null, 'Site', h(RecordPicker, { table: 'visits.site', name: 'site', label: 'Site', value: site, onChange: setSite })),
     h('label', null, 'Lead', h(PersonPicker, { name: 'lead', label: 'Lead', value: lead, onChange: setLead })),
     ...OTHERS.map((column) => h(ColumnField, {
@@ -51,6 +53,7 @@ function Visit({ id }) {
     })),
     h(Writes, null, h('button', { type: 'button', onClick: save, 'data-testid': 'visit-save' }, 'Save')),
     said && h('p', { role: 'status', 'data-testid': 'visit-said' }, said),
+    h(Comments, { table: 'visits.visit', row: id, changedAt: visit.data.updated_at }),
   )
 }
 

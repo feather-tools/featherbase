@@ -80,7 +80,10 @@ const titleOf = (meta: TableMeta, row: Row) => rowDisplayTitle(meta, row, String
 
 /** The rows one import run added that are still there. */
 async function runRows(db: Db, table: string, runId: string, lock = false): Promise<string[]> {
-  const parts = await db`
+  const meta = await getMeta(table)
+  // Rows private until shared are never deleted here (purgeRefusal), and whether an import wrote any is not told: such a
+  // run is one that isn't known.
+  const parts = meta.access_policy ? [] : await db`
     select touched from ${db(platformRelation(tableName('Import Log')))}
     where ref_table = ${table} and run_id = ${runId}
       and created_at >= (select created_at from table_def where name = ${table})`
@@ -90,7 +93,6 @@ async function runRows(db: Db, table: string, runId: string, lock = false): Prom
     for (const t of (Array.isArray(part.touched) ? part.touched : []) as { action?: string; row_id: string; stamp: string }[])
       if (t.action === 'inserted') inserted.set(String(t.row_id), Date.parse(t.stamp))
   if (!inserted.size) return []
-  const meta = await getMeta(table)
   const present = await db`select ${db(meta.row_key)} as id, created_at from ${db(await tableRelation(table))} where ${db(meta.row_key)} = any(${[...inserted.keys()]}) ${lock ? db`for update` : db``}`
   // A row is born with created_at equal to the stamp the import recorded. A
   // later row that reuses the id after this one was deleted is not its row.

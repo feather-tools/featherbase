@@ -232,8 +232,9 @@ export async function applyWorkflowAction(
     // getDoc's reads through this connection, including after a lock wait.
     const [held] = await sql`select 1 from ${sql(relation)}
       where ${sql(physicalRowKey(table))} = ${name} for update`
-    if (!held) throw new AppError('NotFoundError', `${table} ${name} not found`)
+    // The read answers for a record that is not there, too.
     await getDoc(table, name, user)
+    if (!held) throw new AppError('NotFoundError', `${table} ${name} not found`)
     // Transition rules evaluate stored state, not the caller's redacted view.
     const row = await runAsSystemActor('workflow-read', () => getDoc(table, name, 'workflow-read'))
     const from = currentState(wf, row)

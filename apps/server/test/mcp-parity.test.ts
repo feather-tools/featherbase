@@ -220,6 +220,9 @@ describe('#1806 what surrounds a row', () => {
     const agent = await agentOf(await createUser({ roles: [KEEPER] }))
     expect(await agent.ok('tag_row', { table: 'Parity Task', id: one, tag: 'urgent' })).toEqual({ tags: ['urgent'] })
     expect(await agent.ok('tag_row', { table: 'Parity Task', id: one, tag: 'urgent', remove: true })).toEqual({ tags: [] })
+    // The row's history says an agent did both, not only whose token it was.
+    const { history } = await agent.ok<{ history: { data: { tag?: { action: string }; agent?: object } }[] }>('get_row_context', { table: 'Parity Task', id: one })
+    expect(history.filter((h) => h.data.tag).map((h) => [h.data.tag!.action, Boolean(h.data.agent)]).sort()).toEqual([['added', true], ['removed', true]])
     expect(await agent.ok('follow_row', { table: 'Parity Task', id: one, mode: 'Muted' })).toEqual({ follow: 'Muted' })
     expect((await agent.ok<{ follow: string }>('get_row_context', { table: 'Parity Task', id: one })).follow).toBe('Muted')
   })

@@ -15,7 +15,7 @@ import { AppendWarning, CheckResult, CONFIRM_UPDATES_OVER, ConfirmUpdates, confi
 import { ColumnMatching, MatchKey, mappedColumns, type ColumnChoice, type MappableColumn } from './ColumnMatching'
 import { FileDrop } from './FileDrop'
 import { ImportHistory } from './ImportHistory'
-import { importFinished, importStopped, noteStoppedImport, rowsAlreadyThere, sendImportRun, type ImportFailure, type ImportRunReport } from './import-run'
+import { askBeforeAdding, fingerprintOf, importFinished, importStarted, noteStoppedImport, sendImportRun, type WhyAsk, type ImportFailure, type ImportRunReport } from './import-run'
 import { countDataRows, excelRow, isImportableFile, parseWorkbook, type ParsedSheet } from './parse-file'
 import { SheetPreview } from './SheetPreview'
 
@@ -34,7 +34,7 @@ interface ImportOptions {
 type Check = ImportRunReport & { skipped: number }
 type Result = { updated: number; inserted: number; skipped: number; failed: ImportFailure[] }
 /** What Import asked before writing, for the choices as they were then. */
-type Ask = { kind: 'changes'; total: number; typed: string } | { kind: 'append'; acknowledged: boolean }
+type Ask = { kind: 'changes'; total: number; typed: string } | { kind: 'append'; acknowledged: boolean; why: WhyAsk }
 
 export const importOptionsPath = (table: string) => `/api/table/${encodeURIComponent(table)}:import-options`
 
@@ -147,14 +147,16 @@ function Import({ table, options }: { table: string; options: ImportOptions }) {
         }
       } else if (!(ask?.kind === 'append' && ask.acknowledged)) {
         // Every column they bring, not only those they may match on: someone who may only add rows can add them twice.
-        const again = importStopped(...source) || await rowsAlreadyThere(calls, { table, rows, columns: mappedColumns(choice!) })
-        if (again) { setAsk({ kind: 'append', acknowledged: false }); return }
+        const why = await askBeforeAdding(calls, { table, rows, columns: mappedColumns(choice!), file: file.name, sheets: [sheet] })
+        if (why) { setAsk({ kind: 'append', acknowledged: false, why }); return }
       }
       const run = crypto.randomUUID()
+      const fingerprint = await fingerprintOf(sheet)
       sending = true
+      importStarted(run, ...source)
       const report = await sendImportRun(calls, {
         table, rows, upsert, columnLabel, leaveOut: now.failed,
-        context: (part, parts) => ({ file_name: file.name, sheet_name: sheet.sheetName, part, parts, run_id: run, batch_id: file.batch }),
+        context: (part, parts) => ({ file_name: file.name, sheet_name: sheet.sheetName, part, parts, run_id: run, batch_id: file.batch, fingerprint }),
         onChunk: ({ from, to, total }) => setBusy(`Importing rows ${fmtCount(from)}–${fmtCount(to)} of ${fmtCount(total)}…`),
       })
       setResults((was) => ({ ...was, [at]: { updated: report.updated, inserted: report.inserted, skipped, failed: report.failed } }))
@@ -240,7 +242,7 @@ function Import({ table, options }: { table: string; options: ImportOptions }) {
             <ConfirmUpdates total={ask.total} typed={ask.typed} busy={!!busy} onTyped={(typed) => setAsk({ ...ask, typed })} onGo={() => void runImport()} />
           )}
           {ask?.kind === 'append' && (
-            <AppendWarning rows={check?.valid ?? rows.length} to={name} mayMatch={options.may_change} acknowledged={ask.acknowledged} busy={!!busy}
+            <AppendWarning rows={check?.valid ?? rows.length} to={name} mayMatch={options.may_change} why={[{ to: name, ask: ask.why }]} acknowledged={ask.acknowledged} busy={!!busy}
               onAcknowledge={(acknowledged) => setAsk({ ...ask, acknowledged })} onGo={() => void runImport()} />
           )}
           {!ask && (

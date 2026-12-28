@@ -88,6 +88,7 @@ export const REACH: Readonly<Record<string, Reach>> = {
   'GET /api/assignments/:table/:name': by('get_row_context'),
   'POST /api/assign': by('assign_row'),
   'GET /api/tags/:table/:name': by('get_row_context'),
+  'GET /api/tags/:table': out('later', 'tag_row keeps the spelling a tag already has on the Table.'),
   'POST /api/tags': by('tag_row'),
   'DELETE /api/tags/:table/:name/:tag': by('tag_row'),
   'GET /api/files/:table/:row': by('get_row_context'),

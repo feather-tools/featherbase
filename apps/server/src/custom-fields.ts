@@ -2,6 +2,7 @@ import { assertNotSystemWritten } from './system-written'
 import { prettifyLabel } from 'shared'
 import { sql } from './db'
 import { AppError } from './errors'
+import { leaveFileColumn } from './file-column-names'
 import { getMeta, invalidateMeta } from './meta'
 import { RESERVED_COLUMNS, columnSchema, pgType, tableRelation, quoteRelation } from './table-engine'
 import { isColumnName, quoteIdent } from './sql-identifier'
@@ -80,6 +81,7 @@ export async function applyCustomField(
 
 export async function removeCustomField(dt: string, columnName: string): Promise<void> {
   // Drop the column_def (keep the column + data — non-destructive, like schema sync).
+  await leaveFileColumn(sql, dt, columnName)
   await sql`delete from column_def where parent = ${dt} and column_name = ${columnName} and custom = true`
   invalidateMeta(dt)
 }

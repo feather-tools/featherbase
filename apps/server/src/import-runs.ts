@@ -5,6 +5,7 @@ import { AppError } from './errors'
 import { rowsSeenBy, type TouchedRow } from './actions/collection-import'
 import { sql } from './db'
 import { ROW_KEY, type TableMeta } from './meta'
+import { isBeside } from './record-history'
 import { hasPermission, hasSharedRow, isPrivileged, permissionScope } from './permissions'
 import { platformRelation } from './platform-schema'
 import { tableName, tableRelation } from './table-engine'
@@ -50,11 +51,11 @@ export interface RunRow { row_id: string; wrote: 'added' | 'changed' | 'unchange
 /** The row itself is read only where `whole` was asked. */
 export type StoredRow = Record<string, unknown> & { updated_at: Date; created_at: Date; created_by: string }
 
-const importLog = () => sql(platformRelation(tableName('Import Log')))
+export const importLog = () => sql(platformRelation(tableName('Import Log')))
 
 /** The log parts of a Table's runs that this person may see: their own, and everyone's where they read import records.
  *  Boxed: a fragment is a thenable, and awaiting it would run it. */
-async function seenParts(person: string, table: string) {
+export async function seenParts(person: string, table: string) {
   const everyones = await permissionScope(person, 'Import Log', 'read') === 'all'
   // #432: history outlives its Table; a namesake's runs are not the runs of the Table made again under its name.
   return { seen: sql`ref_table = ${table} and run_id is not null ${everyones ? sql`` : sql`and created_by = ${person}`}
@@ -106,6 +107,7 @@ export async function putBack(table: string, runId: string, ids: string[]): Prom
   if (!ids.length) return new Set()
   const last = await sql<{ ref_name: string; undid: string | null }[]>`select distinct on (ref_name) ref_name, data->>'import_revert' as undid from version
     where ref_table = ${table} and ref_name = any(${ids}) and created_at >= (select created_at from table_def where name = ${table})
+      and not ${isBeside()}
     order by ref_name, created_at desc, row_id desc`
   return new Set(last.filter((v) => v.undid === runId).map((v) => String(v.ref_name)))
 }

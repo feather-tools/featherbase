@@ -12,7 +12,7 @@ import {
   unlinkedSourceTable,
 } from './FormArrangement'
 import { GlossaryHelp } from './GlossaryHelp'
-import { ColumnControl, inputClasses, labelClasses } from '@featherbase/ui-kit'
+import { ColumnControl, WaitsNote, emptiedWith, inputClasses, labelClasses, waitsFor } from '@featherbase/ui-kit'
 import type { Row } from './form-row'
 import { LinkControl, anyTableFilters } from './LinkControl'
 import { ChildGrid } from './ChildGrid'
@@ -21,7 +21,7 @@ export function FieldControl({
   field,
   value,
   error,
-  onChange,
+  onChange: changeValue,
   meta,
   values,
   setField,
@@ -44,6 +44,14 @@ export function FieldControl({
   managedHint?: string
 }) {
   const settings = useSettings()
+  // needs-column: while the column this one needs is empty, the field waits, greyed out; emptying that
+  // column empties the fields that need it, and theirs in turn, as the save will. The UI kit's rule (#1850).
+  const needed = waitsFor(meta.columns, field, values)
+  const waiting = Boolean(needed)
+  const onChange = (next: unknown) => {
+    for (const [name, empty] of Object.entries(emptiedWith(meta.columns, field.column_name, next))) setField(name, empty)
+    changeValue(next)
+  }
   const { t } = useI18n()
   const base = inputClasses()
   const instanceId = useId()
@@ -80,6 +88,8 @@ export function FieldControl({
       {t(hintText)}
     </p>
   ) : null
+  const waitsId = `${controlId}-waits`
+  const waitsNote = needed ? <WaitsNote id={waitsId} column={field.column_name} needed={needed} translate={t} /> : null
   const managedId = `${controlId}-managed`
   const managedNote = managedHint ? (
     <p id={managedId} className="mt-1 text-xs text-ink-subtle" data-testid={`managed-${field.column_name}`}>
@@ -99,7 +109,7 @@ export function FieldControl({
       No longer in the {field.reference_table} view. The link stays as it is; a new choice must be one of them.
     </p>
   ) : null
-  const describedBy = [hintText ? hintId : null, managedHint ? managedId : null, unlinkedTarget ? unlinkedId : null]
+  const describedBy = [waiting ? waitsId : null, hintText ? hintId : null, managedHint ? managedId : null, unlinkedTarget ? unlinkedId : null]
     .filter(Boolean)
     .join(' ')
   const common = {
@@ -107,7 +117,7 @@ export function FieldControl({
     'aria-labelledby': labelId,
     ...(describedBy ? { 'aria-describedby': describedBy } : {}),
     'aria-required': field.reqd || undefined,
-    disabled: field.read_only,
+    disabled: field.read_only || waiting,
     'data-field': field.column_name,
     'data-fieldtype': field.column_type,
   }
@@ -117,6 +127,7 @@ export function FieldControl({
     <div className={`min-w-0 ${wide && columns === 2 ? '@2xl:col-span-2' : ''}`} data-form-field={field.column_name} data-label={field.label ?? field.column_name}>
       {label}
       {control}
+      {waitsNote}
       {hint}
       {managedNote}
       {unlinkedNote}

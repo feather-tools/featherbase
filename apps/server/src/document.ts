@@ -6,6 +6,7 @@ import { DEFAULT_ID_PATTERN, idFromColumn, namingColumn, tableSchemaToZod, zodFi
 import { assertMandatoryAccess, hasMandatoryRowAccess } from './mandatory-access'
 import { sql } from './db'
 import { AppError, orWhenRefused } from './errors'
+import { applyNeededColumns } from './needs-column'
 import { refusalSubject, tableWords } from './refusals'
 import { sessionMayAddWayIn } from './session-context'
 import { actingMark, viewingAs } from './view-as-context'
@@ -16,7 +17,7 @@ import { UNTICK_INSTEAD, assertNothingRetained, deleteInstead, repointRowActivit
 import { rowLabel } from './row-titles'
 import { allowedTables, anyTableLinkHolder, linkableTable, repointAnyTableLinks } from './any-table-link'
 import { EVERYONE_ROLES_FIELD, checkEveryoneRoles, parseEveryoneRoles } from './everyone-roles'
-import { fileColumns, ROW_KEY, defaultValueFor, getMeta, physicalRowKey, type TableMeta } from './meta'
+import { fileColumns, ROW_KEY, defaultValueFor, getMeta, offersTags, physicalRowKey, type TableMeta } from './meta'
 import { RESERVED_COLUMNS, canRetire, seriesKey, storedRelation, tableName, tableRelation } from './table-engine'
 import { runHooks, type HookContext } from './controllers'
 import { gridRows } from './grid-rows'
@@ -28,11 +29,13 @@ import { getActiveWorkflow, stateField, rethrowWorkflowConflict, notifyApprovers
 import { evaluateWebhooks } from './webhooks'
 import { runDocEventScripts } from './server-scripts'
 import { SENSITIVE_COLUMNS } from './sensitive-columns'
+import { heldFiles, maySeeFile, openFilePaths, rememberFileColumns } from './file-columns'
 import { FULL_READER, ROW_ATTACHED_TABLES, SENSITIVE_HISTORY_TABLES, childColumns, readerFor, restrictRow, seesEveryColumn } from './row-readers'
 import { assertRowsWritable } from './system-written'
 import { assertNotView, linkTargetNames, rowsInView } from './views'
 import { scopedWhere } from './query'
 import { agentMark } from './agent-context'
+import { isBeside } from './record-history'
 import { noteTarget } from './request-context'
 import { assertManagedUnchanged, assertNoManagedReference, assertRowNotManaged, holdManagedSet, managedFieldsOf } from './managed-settings'
 import { assertSecurityWriter, directWriteRestriction, isSecurityTable, securityRefusal } from './security-tables'
@@ -47,6 +50,8 @@ import {
   isPrivileged,
   countingShares,
   isSharedWith,
+  outOfReach,
+  tableScope,
   ALL_COLUMNS,
   includesColumn,
   permissionScope,
@@ -54,6 +59,7 @@ import {
   sameStoredValue,
   stripUnwritableFields,
   type ColumnSelection,
+  type PermAction,
 } from './permissions'
 import {
   assertBoundScope,
@@ -400,7 +406,7 @@ async function anyTableLinkProblem(tx: typeof sql, f: TableMeta['columns'][numbe
   return null
 }
 
-async function lockCoreDocumentTargets(tx: typeof sql, meta: TableMeta, row: RowValues, user: string, old?: RowValues) {
+async function lockCoreDocumentTargets(tx: typeof sql, meta: TableMeta, row: RowValues, user: string, trusted: boolean, old?: RowValues) {
   if (!['Comment', 'Version', 'File', 'Share'].includes(meta.name)) return
   const tableField = meta.name === 'Share' ? 'share_table' : 'ref_table'
   const nameField = meta.name === 'Share' ? 'share_name' : 'ref_name'
@@ -423,22 +429,35 @@ async function lockCoreDocumentTargets(tx: typeof sql, meta: TableMeta, row: Row
     const targetMeta = await getMeta(table)
     const [exists] = await tx`select 1 from ${tx(await tableRelation(table))}
       where ${tx(targetMeta.row_key)} = ${name} for key share`
-    if (!exists) throw new AppError('NotFoundError', `${table} ${name} not found`)
+    if (!exists) await refuseMissingRow(targetMeta, name, user, 'read', trusted)
     if (appTable) await getDoc(table, name, user)
   }
 }
 
-/** #1702: an update to a row that is not there is refused as not found, and makes nothing. Someone the row
- *  would be out of reach for is first answered as an out-of-reach row would answer them, through the checks an
- *  update meets, in its order (updateDoc), so the answer does not tell them whether the row is there. */
-async function refuseMissingRow(meta: TableMeta, name: string, user: string, trusted: boolean): Promise<never> {
-  // Someone who may reach every row learns nothing from "not found".
-  if (!trusted && !(await isPrivileged(user))) {
-    const row = { [ROW_KEY]: name }
-    await assertMandatoryAccess(user, meta, row)
-    // No one created a row that is not there, so a grant on one's own rows only reaches none.
-    await assertDocPermission(user, meta.name, 'write', '')
-    await assertUserPermissions(user, meta, row)
+/** The checks every operation on one row makes, in one order: what keeps the row from everyone but certain people, the
+ *  person's grants, then their Data Scopes and places. */
+async function assertRowReach(user: string, meta: TableMeta, row: RowValues, action: PermAction) {
+  await assertMandatoryAccess(user, meta, row)
+  await assertDocPermission(user, meta.name, action, String(row.created_by ?? ''))
+  await assertUserPermissions(user, meta, row)
+}
+
+/** #1740: a row that is not there. Only someone who may reach every row of the Table is told so. Anyone else is answered
+ *  as a row out of their reach would answer them, through the same checks, so nobody learns which of the two it is. */
+async function refuseMissingRow(meta: TableMeta, name: string, user: string, action: PermAction, trusted = false): Promise<never> {
+  if (!trusted) {
+    // No one made it, so a grant on one's own rows only reaches none.
+    const row = { [ROW_KEY]: name, created_by: '' }
+    const privileged = await isPrivileged(user)
+    const onARow = ROW_ATTACHED_TABLES.has(meta.name) && !privileged
+    if (action === 'read' && onARow) throw await attachedRefusal(meta.name, user)
+    await assertRowReach(user, meta, row, action)
+    if (onARow) throw await attachedRefusal(meta.name, user)
+    if (!privileged) {
+      if (action === 'read' && meta.kind === 'sub_table') throw outOfReach(meta)
+      // A Data Scope on a table this one refers to may keep any of its rows away.
+      if (tableScope(meta, await getScopeMap(user))?.refs.length) throw outOfReach(meta)
+    }
   }
   throw new AppError('NotFoundError', `${meta.name} ${name} not found`)
 }
@@ -448,13 +467,14 @@ export async function assertUserPermissions(
   user: string,
   meta: TableMeta,
   row: RowValues,
+  as?: 'stored' | 'given',
 ) {
   await assertMandatoryAccess(user, meta, { created_by: user, ...row })
   if (await isPrivileged(user)) return
-  checkUserPermissions(user, meta, row, await getScopeMap(user))
+  checkUserPermissions(user, meta, row, await getScopeMap(user), as)
   // #1454: a Table about places: the row is within the person's places, or theirs
   if (!(await rowInPlaces(meta.name, user, row)))
-    throw new AppError('PermissionError', `${meta.name} ${String(row.row_id ?? '')} is outside the places the org chart gives you`.replace('  ', ' '))
+    throw outOfReach(meta)
 }
 
 // PERM-007: a child row is only as readable as the row it hangs on. A grant
@@ -464,7 +484,7 @@ export async function assertUserPermissions(
 // child directly: the child's created_by is whoever saved the parent, and the
 // row is served. Sub-tables never hang off a source-bound Table (the engine
 // refuses that shape), so the parent always has a physical row to judge.
-async function assertParentReadable(row: RowValues, user: string) {
+async function assertParentReadable(meta: TableMeta, row: RowValues, user: string) {
   const parentType = row.parenttype ? String(row.parenttype) : ''
   const parentRowId = row.parent ? String(row.parent) : ''
   // An orphan has no parent to defer to; the child's own grant governs.
@@ -475,20 +495,26 @@ async function assertParentReadable(row: RowValues, user: string) {
     select * from ${sql(await tableRelation(parentType))}
     where ${sql(parentMeta.row_key)} = ${parentRowId}`
   if (!parent) return
-  await assertPermission(user, parentType, 'read')
-  await assertDocPermission(user, parentType, 'read', String(parent.created_by))
-  await assertUserPermissions(user, parentMeta, parent as RowValues)
+  // Refused in the words of a row that is not there, never the parent's (#1740).
+  await orWhenRefused(() => assertRowReach(user, parentMeta, parent as RowValues, 'read'), async (): Promise<never> => { throw outOfReach(meta) })
 }
 
 // #342: a comment or an edit opens only for someone who may open its row;
 // an edit also needs every column of that row, unless the row is shared with
 // them (a share shows every column). The row's activity is the way in for
 // everyone else. Mandatory privacy also applies to privileged callers.
+const attachedRefusal = async (table: string, user: string) =>
+  new AppError('PermissionError', `${refusalSubject(user)} have read permission on the row this ${await tableWords(table)} is on.`)
 async function assertAttachedRowReadable(table: string, row: RowValues, user: string) {
-  const refused = async () => new AppError('PermissionError', `${refusalSubject(user)} have read permission on the row this ${await tableWords(table)} is on.`)
+  const refused = () => attachedRefusal(table, user)
   if (await isPrivileged(user) && !(await hasMandatoryRowAccess(String(row.ref_table ?? ''), String(row.ref_name ?? '')))) return
   const refTable = row.ref_table ? String(row.ref_table) : ''
   const refName = row.ref_name ? String(row.ref_name) : ''
+  // #1751: one chosen for a column of a record not saved yet is its uploader's, and theirs who may read that column.
+  if (table === 'File' && refTable && !refName && row.ref_column && row.created_by !== user) {
+    const forTable = await getMeta(refTable).catch(() => null)
+    if (!forTable || !(await openFilePaths(user, forTable)).open.includes(String(row.ref_column))) throw await refused()
+  }
   if (!refTable || !refName) return
   // A comment or file may sit on a comment, edit or file that is itself on a
   // plain row, one level deep (assertAttachedTarget); a deeper chain, which
@@ -501,6 +527,8 @@ async function assertAttachedRowReadable(table: string, row: RowValues, user: st
   const target = await orWhenRefused(() => getDoc(refTable, refName, user), async (): Promise<never> => { throw await refused() })
   if (SENSITIVE_HISTORY_TABLES.has(table) && !(await isSharedWith(user, refTable, refName, 'read')) && !(await seesEveryColumn(user, refMeta, String(target.created_by))))
     throw await refused()
+  // #1751: a file put in a column this reader may not read stays with those who may.
+  if (table === 'File' && !(await maySeeFile(row, user))) throw await refused()
   // #1661: who else has the row is not told to someone who opens it only because a person shared it with them.
   if (table === 'Version' && (row.data as { sharing?: unknown } | null)?.sharing)
     await countingShares('app', () => orWhenRefused(() => getDoc(refTable, refName, user), async (): Promise<never> => { throw await refused() }))
@@ -553,7 +581,8 @@ async function assertAttachedTarget(
   if (!moved) return
   if (old && String(old.ref_name ?? '') && !refName && !(await isPrivileged(user)))
     throw new AppError('PermissionError', `Only a System Manager can take a ${meta.name} off its row`)
-  await assertAttachedRowReadable(meta.name, row, user)
+  // The column a file was in is a column of the record it leaves, so it goes there without one.
+  await assertAttachedRowReadable(meta.name, { ...row, ref_column: null }, user)
 }
 
 // META-007/DOC-005: extract Sub-table column arrays from the payload; they are
@@ -807,7 +836,7 @@ async function saveChildren(
     if (checkScope) {
       // An existing child is judged as stored and as it will be: neither can lie outside the scope.
       if (isExisting) await assertUserPermissions(user, childMeta, stored.get(String(rowId))!)
-      await assertUserPermissions(user, childMeta, isExisting ? { ...stored.get(String(rowId)), ...fieldValues } : { ...fieldValues, row_id: newId, [childKey]: newId })
+      await assertUserPermissions(user, childMeta, isExisting ? { ...stored.get(String(rowId)), ...fieldValues } : { ...fieldValues, row_id: newId, [childKey]: newId }, 'given')
     }
     const now = new Date()
     if (isExisting) {
@@ -911,7 +940,7 @@ export async function checkRowForInsert(meta: TableMeta, values: RowValues, user
   // would let Check say "ready" about a row the import then refuses.
   await validateLinks(sql, meta, inserted, user)
   // #1667: and a row outside what the person may reach (their Data Scopes, their places).
-  await assertUserPermissions(user, meta, { ...inserted, created_by: user })
+  await assertUserPermissions(user, meta, { ...inserted, created_by: user }, 'given')
   // #231: the real import inserts through saveDoc, so the dry run has to
   // apply the same required-children rule or it would pass rows the import
   // then refuses.
@@ -957,6 +986,8 @@ interface SaveOptions {
   // Only the upload route supplies the exact path returned by storage.
   // Never derive this option from a client row or request body.
   uploadedFileUrl?: string
+  /** #1704: the file column the upload was chosen for; the upload route's to say, as the address is. */
+  uploadedForColumn?: string
   // Only the upload route sets this, after rowCapabilities found that the
   // uploader may write the row the new File is attached to: that write stands
   // in for create on File. Every other check still runs. Never derive it from
@@ -984,7 +1015,7 @@ async function tieChosenFiles(tx: typeof sql, meta: TableMeta, row: RowValues, u
   const tie = async (rows: RowValues[], columns: string[], uploadedFor: string[], onLines: { table: string; ids: string[] } | null = null) => {
     const urls = rows.flatMap((held) => columns.map((column) => held[column]))
       .filter((value): value is string => typeof value === 'string' && value !== '')
-    if (urls.length) await tx`update file set ref_table = ${meta.name}, ref_name = ${id}
+    if (urls.length) await tx`update file set ref_table = ${meta.name}, ref_name = ${id}, ref_column = case when ref_table = ${meta.name} then ref_column end
       where file_url in ${tx(urls)} and ((ref_table in ${tx(uploadedFor)} and ref_name is null)
         ${onLines ? tx`or (ref_table = ${onLines.table} and ref_name in ${tx(onLines.ids)})` : tx``}) and created_by = ${user} and is_private`
   }
@@ -1098,18 +1129,18 @@ async function writeDoc(
     // certainly a mistyped update — refuse it. Insert mode is different:
     // the caller is explicitly creating, so the supplied id is intent
     // (UPS-R4) and resolveName adopts it verbatim.
-    if (mode === 'update') await refuseMissingRow(meta, String(values[ROW_KEY]), user, Boolean(opts.skipPermissions))
+    if (mode === 'update') await refuseMissingRow(meta, String(values[ROW_KEY]), user, 'write', Boolean(opts.skipPermissions))
     // Checked as an update of it would be, so someone who may not change it can't tell "missing" from "not yours".
     // On a Table whose rows are named by hand, or for an amended copy, the save makes the row if they may make one.
     const makesRow = (meta.id_pattern === 'prompt' || values.amended_from != null) && (Boolean(opts.skipPermissions) || await hasPermission(user, table, 'create'))
     if (mode !== 'insert' && !makesRow)
-      await refuseMissingRow(meta, String(values[ROW_KEY]), user, Boolean(opts.skipPermissions))
+      await refuseMissingRow(meta, String(values[ROW_KEY]), user, 'write', Boolean(opts.skipPermissions))
   } else if (mode === 'update') throw new AppError('NotFoundError', `${table}: an update names the row it changes`)
   // The upload route fills every column of a File on a writable row itself.
   const attachedWrite = Boolean(opts.attachedRowWritable) && meta.name === 'File' && Boolean(values.ref_table) && Boolean(values.ref_name)
   if (!opts.skipPermissions) {
     if (!attachedWrite) await assertPermission(user, table, 'create')
-    await assertUserPermissions(user, meta, { ...values, created_by: user })
+    await assertUserPermissions(user, meta, { ...values, created_by: user }, 'given')
   }
   const writeTiers = opts.skipPermissions || attachedWrite
     ? new Set(ALL_COLUMNS)
@@ -1158,13 +1189,15 @@ async function writeDoc(
       const ctx: HookContext = { row, meta, user, isNew: true, tx: stx }
       await runHooks('before_insert', ctx)
       await runHooks('before_validate', ctx)
+      // needs-column: a value its needed column no longer allows is refused or emptied, before the checks see the row.
+      applyNeededColumns(meta.columns, ctx.row, ctx.old ?? null)
       await runHooks('validate', ctx)
       await runDocEventScripts('validate', meta.name, ctx.row, ctx.tx)
       await runHooks('before_save', ctx)
       await runDocEventScripts('before_save', meta.name, ctx.row, ctx.tx)
       await assertMandatoryAccess(user, meta, row)
       // PERM-005 (#1223): the row as inserted, after defaults and hooks, sits inside the caller's Data Scopes.
-      if (!opts.skipPermissions) await assertUserPermissions(user, meta, { ...row, created_by: user })
+      if (!opts.skipPermissions) await assertUserPermissions(user, meta, { ...row, created_by: user }, 'given')
       stripUnwritableFields(meta.columns.filter((column) => !column.read_only), writeTiers, row, fieldValues)
       await assertAttachedTarget(meta, row, null, user, Boolean(opts.skipPermissions))
       assertStoredFileUrl(meta, row, opts.uploadedFileUrl)
@@ -1184,8 +1217,9 @@ async function writeDoc(
         updated_at: row.updated_at,
         submission_status: row.submission_status,
         position: row.position,
+        ...(meta.name === 'File' && opts.uploadedForColumn ? { ref_column: opts.uploadedForColumn } : {}),
       }
-      await lockCoreDocumentTargets(stx, meta, dbRow, user)
+      await lockCoreDocumentTargets(stx, meta, dbRow, user, Boolean(opts.skipPermissions))
       await validateLinks(stx, meta, dbRow, user)
       attemptedRow = dbRow
       const inserted = await tx`insert into ${tx(tbl)} ${tx(dbRow as unknown as Record<string, never>)} returning *`
@@ -1198,6 +1232,7 @@ async function writeDoc(
       const accessChanges = await accessChildChanges(stx, meta, String(rowId), finalChildInputs, accessBefore)
       await recordVersion(stx, meta, String(rowId), inserted[0] as RowValues, inserted[0] as RowValues, user, accessChanges, true)
       await tieChosenFiles(stx, meta, inserted[0] as RowValues, user)
+      await rememberFileColumns(stx, meta, String(rowId), user, user)
       ctx.row = { ...(inserted[0] as RowValues) }
       await runHooks('after_insert', ctx)
       await runHooks('after_save', ctx)
@@ -1247,12 +1282,11 @@ async function saveBoundDoc(
         throw new AppError('ConflictError', `${meta.name} ${providedName} already exists`)
       return updateBoundDoc(meta, ctx, providedName, mapRowOut(ctx.bind, existing), values, user)
     }
-    if (mode !== 'insert')
-      throw new AppError('NotFoundError', `${meta.name} ${providedName} not found`)
+    if (mode !== 'insert') await refuseMissingRow(meta, providedName, user, 'write')
   }
   // PERM-005: Data Scopes judge the incoming Reference values exactly as on
   // a native insert.
-  await assertUserPermissions(user, meta, values)
+  await assertUserPermissions(user, meta, values, 'given')
   const writeTiers = await insertColumns(user, meta.name)
   const fieldValues = validateValues(
     meta,
@@ -1263,12 +1297,14 @@ async function saveBoundDoc(
   const hctx: HookContext = { row, meta, user, isNew: true, tx: sql }
   await runHooks('before_insert', hctx)
   await runHooks('before_validate', hctx)
+  // needs-column: a value its needed column no longer allows is refused or emptied, before the checks see the row.
+  applyNeededColumns(meta.columns, hctx.row, hctx.old ?? null)
   await runHooks('validate', hctx)
   await runHooks('before_save', hctx)
   stripUnwritableFields(meta.columns.filter((column) => !column.read_only), writeTiers, hctx.row, fieldValues)
   // Re-judge the FINALIZED row: defaults and hooks can set Reference values
   // the raw payload never carried (review finding 2).
-  await assertUserPermissions(user, meta, hctx.row)
+  await assertUserPermissions(user, meta, hctx.row, 'given')
   const inserted = await ctx.driver
     .insert(ctx.bind, mapValuesIn(ctx.bind, columnValues(meta, hctx.row)), providedName)
     .catch((err) => explainRefusal(meta, ctx.bind, err))
@@ -1303,16 +1339,16 @@ async function updateBoundDoc(
   values: RowValues,
   user: string,
 ): Promise<RowValues> {
-  if (ctx.bind.modified && values.updated_at == null)
-    throw new AppError(
-      'ValidationError',
-      'Updates must include the updated_at timestamp of the loaded row',
-    )
   // Re-asserted for direct callers; own_rows can never authorize a bound
   // write (finding 1). Data Scopes judge the row as loaded — and again
   // below, after hooks, as it will be written.
   await assertBoundScope(meta, user, 'write')
   await assertUserPermissions(user, meta, current)
+  if (ctx.bind.modified && values.updated_at == null)
+    throw new AppError(
+      'ValidationError',
+      'Updates must include the updated_at timestamp of the loaded row',
+    )
   const writeTiers = await permittedColumns(user, meta.name, 'write', String(current.created_by ?? ''))
   const fieldValues = validateValues(
     meta,
@@ -1322,9 +1358,11 @@ async function updateBoundDoc(
   const row: RowValues = { ...current, ...fieldValues }
   const hctx: HookContext = { row, old: current, meta, user, isNew: false, tx: sql }
   await runHooks('before_validate', hctx)
+  // needs-column: a value its needed column no longer allows is refused or emptied, before the checks see the row.
+  const emptied = applyNeededColumns(meta.columns, hctx.row, hctx.old ?? null)
   await runHooks('validate', hctx)
   await runHooks('before_save', hctx)
-  stripUnwritableFields(meta.columns.filter((column) => !column.read_only), writeTiers, hctx.row, current)
+  stripUnwritableFields(meta.columns.filter((column) => !column.read_only && !emptied.has(column.column_name)), writeTiers, hctx.row, current)
   // BV2!: write only fields present in the payload — plus any a hook
   // actually changed — so CLI-owned columns the Admin never touched survive.
   const toWrite: RowValues = {}
@@ -1340,7 +1378,7 @@ async function updateBoundDoc(
   // must also sit inside the caller's Data Scopes — otherwise a permitted
   // row could be edited (by the payload or by a hook) into a Reference
   // value the caller may not access.
-  await assertUserPermissions(user, meta, { ...current, ...toWrite })
+  await assertUserPermissions(user, meta, { ...current, ...toWrite }, 'given')
   const expect = ctx.bind.modified ? expectedStamp(values.updated_at) : null
   const updated = await ctx.driver
     .update(ctx.bind, name, sourceValues, expect)
@@ -1389,8 +1427,7 @@ async function updateDoc(
       await holdBeforeRowLock(stx, meta, user, { ...values, [meta.row_key]: name })
       const [existing] = await tx`
         select * from ${tx(table)} where ${tx(meta.row_key)} = ${name} for update`
-      if (!existing)
-        throw new AppError('NotFoundError', `${meta.name} ${name} not found`)
+      if (!existing) return refuseMissingRow(meta, name, user, 'write', trusted)
       previous = { ...(existing as RowValues) }
       // PERM-008: a share with write grants update even without role write.
       if (!trusted) await assertMandatoryAccess(user, meta, existing as RowValues)
@@ -1447,6 +1484,8 @@ async function updateDoc(
         tx: stx,
       }
       await runHooks('before_validate', ctx)
+      // needs-column: a value its needed column no longer allows is refused or emptied, before the checks see the row.
+      const emptied = applyNeededColumns(meta.columns, ctx.row, ctx.old ?? null)
       await runHooks('validate', ctx)
       await runDocEventScripts('validate', meta.name, ctx.row, ctx.tx)
       await runHooks('before_save', ctx)
@@ -1455,22 +1494,25 @@ async function updateDoc(
       // Judged on the row the hooks and scripts leave behind — the one that
       // is written — against the stored row.
       // A grid is judged row by row in saveChildren, against its stored rows.
-      stripUnwritableFields(meta.columns.filter((column) => !column.read_only && column.column_type !== 'Sub-table'), writeTiers, row, existing as RowValues)
+      // needs-column: what the rule emptied is written whoever saves (the person changed only the column it needs).
+      stripUnwritableFields(meta.columns.filter((column) => !column.read_only && column.column_type !== 'Sub-table' && !emptied.has(column.column_name)), writeTiers, row, existing as RowValues)
       await assertAccessColumnsUnchanged(stx, meta, row, existing as RowValues, user, trusted, writeTiers)
       await assertMandatoryAccess(user, meta, row)
       // PERM-005 (#1223): the row as written must sit inside the caller's Data Scopes too, as on
       // the bound path; judging only the loaded row let a permitted row be edited out of scope.
-      if (!sharedWrite) await assertUserPermissions(user, meta, row)
+      if (!sharedWrite) await assertUserPermissions(user, meta, row, 'given')
       await assertAttachedTarget(meta, row, existing as RowValues, user, trusted)
       assertStoredFileUrl(meta, row, existing.file_url)
       const dbRow = {
         ...columnValues(meta, row),
         updated_at: new Date(),
         updated_by: user,
+        ...(meta.name === 'File' && (row.ref_table !== existing.ref_table || row.ref_name !== existing.ref_name) ? { ref_column: null } : {}),
       }
-      await lockCoreDocumentTargets(stx, meta, { ...existing, ...dbRow }, user, existing as RowValues)
+      await lockCoreDocumentTargets(stx, meta, { ...existing, ...dbRow }, user, trusted, existing as RowValues)
       await validateLinks(stx, meta, dbRow, user, '', existing as RowValues)
       attemptedRow = dbRow
+      const filesBefore = await heldFiles(stx, meta, name)
       const [updated] = await tx`
         update ${tx(table)} set ${tx(dbRow)} where ${tx(meta.row_key)} = ${name} returning *`
       // #465 D5: judged on the row as written (after hooks and scripts)
@@ -1489,6 +1531,7 @@ async function updateDoc(
       const accessChanges = await accessChildChanges(stx, meta, name, childInputs, accessBefore)
       await recordVersion(stx, meta, name, existing as RowValues, updated as RowValues, user, accessChanges)
       await tieChosenFiles(stx, meta, updated as RowValues, user)
+      ctx.movedFiles = await rememberFileColumns(stx, meta, name, String(existing.created_by), user, filesBefore)
       ctx.row = { ...(updated as RowValues) }
       await runHooks('after_save', ctx)
       await runHooks('on_update', ctx)
@@ -1629,11 +1672,9 @@ async function setStatus(
     await runHooks('before_lock', { row: { [meta.row_key]: name }, meta, user, isNew: false, tx: stx })
     const [existing] = await tx`
       select * from ${tx(tbl)} where ${tx(meta.row_key)} = ${name} for update`
-    if (!existing)
-      throw new AppError('NotFoundError', `${table} ${name} not found`)
-    await assertDocPermission(
-      user, table, event === 'on_submit' ? 'submit' : 'cancel', String(existing.created_by))
-    await assertUserPermissions(user, meta, existing as RowValues)
+    const action = event === 'on_submit' ? 'submit' : 'cancel'
+    if (!existing) return refuseMissingRow(meta, name, user, action)
+    await assertRowReach(user, meta, existing as RowValues, action)
     if ((existing.submission_status as string) !== from)
       throw new AppError(
         'ValidationError',
@@ -1742,7 +1783,9 @@ async function assertChildRowsWritable(tx: typeof sql, meta: TableMeta, name: st
 }
 
 // DOC-006: a row referenced by Reference columns anywhere cannot be deleted.
-export function deleteDoc(table: string, name: string, user = 'Administrator', opts: { expectUpdatedAt?: string | null } = {}) {
+/** `trusted`: the platform's own removal (an app's uninstall takes its fixtures away), told plainly that a row has gone. */
+type DeleteOptions = { expectUpdatedAt?: string | null; trusted?: boolean }
+export function deleteDoc(table: string, name: string, user = 'Administrator', opts: DeleteOptions = {}) {
   return appOperation(() => deleteDocImpl(table, name, user, opts))
 }
 // #1034: unticking a grant under Who Can Use It ends it even when the grant has history.
@@ -1757,7 +1800,7 @@ async function deleteDocImpl(
   table: string,
   name: string,
   user: string,
-  opts: { expectUpdatedAt?: string | null },
+  opts: DeleteOptions,
   revoking = false,
 ): Promise<void> {
   noteTarget(table, name)
@@ -1772,10 +1815,8 @@ async function deleteDocImpl(
     await holdBeforeRowLock(stx, meta, user, { [meta.row_key]: name })
     const [existing] = await tx`
       select * from ${tx(await tableRelation(table))} where ${tx(meta.row_key)} = ${name} for update`
-    if (!existing)
-      throw new AppError('NotFoundError', `${table} ${name} not found`)
-    await assertDocPermission(user, table, 'delete', String(existing.created_by))
-    await assertUserPermissions(user, meta, existing as RowValues)
+    if (!existing) return refuseMissingRow(meta, name, user, 'delete', opts.trusted)
+    await assertRowReach(user, meta, existing as RowValues, 'delete')
     // #610: a comment or file on a row is removed only by someone who may
     // open that row, as only they may read it (#342, #609).
     if (ROW_ATTACHED_TABLES.has(meta.name)) await assertAttachedRowReadable(meta.name, existing as RowValues, user)
@@ -1796,7 +1837,9 @@ async function deleteDocImpl(
       await assertNothingRetained(await retainedActivityCounts(stx, table, name), instead, label)
     }
     if (!revoking) {
-      await tx`delete from version where ref_table = ${table} and ref_name = ${name} and (data->>'created' = 'true' or data->'sharing' is not null)`
+      await tx`delete from version where ref_table = ${table} and ref_name = ${name} and (data->>'created' = 'true' or ${isBeside()})`
+      // Its tags go with their history: a later row of this id is another record.
+      await tx`delete from tag_link where ref_table = ${table} and ref_name = ${name}`
       // #1661: what is left is shares that have ended. A later row of this id must not find them.
       await tx`delete from share where share_table = ${table} and share_name = ${name}`
     }
@@ -1901,7 +1944,7 @@ async function deleteBoundDoc(
       { updated_at: 'Required — pass ?updated_at= from the row you loaded' },
     )
   const existing = await ctx.driver.getDoc(ctx.bind, name)
-  if (!existing) throw new AppError('NotFoundError', `${meta.name} ${name} not found`)
+  if (!existing) return refuseMissingRow(meta, name, user, 'delete')
   await assertUserPermissions(user, meta, mapRowOut(ctx.bind, existing))
   const linkFields = await sql`
     select parent, column_name from column_def
@@ -2087,7 +2130,7 @@ async function renamedSourceColumn(tx: typeof sql, meta: TableMeta, row: RowValu
   if (def.read_only) throw refuse(`${def.label ?? column} names this row and is read-only, so the row can't be renamed`)
   const source = validateValues(meta, { [column]: target.slice(prefix.length) }, 'update')
   await validateLinks(tx, meta, source, user, '', row)
-  await assertUserPermissions(user, meta, { ...row, ...source })
+  await assertUserPermissions(user, meta, { ...row, ...source }, 'given')
   return source
 }
 
@@ -2126,9 +2169,8 @@ async function renameDocImpl(
     await runHooks('before_lock', { row: { [meta.row_key]: oldName }, meta, user, isNew: false, tx: tx as unknown as typeof sql })
     const [existing] = await tx`
       select * from ${tx(tbl)} where ${tx(meta.row_key)} = ${oldName} for update`
-    if (!existing) throw new AppError('NotFoundError', `${table} ${oldName} not found`)
-    await assertDocPermission(user, table, 'write', String(existing.created_by))
-    await assertUserPermissions(user, meta, existing as RowValues)
+    if (!existing) return refuseMissingRow(meta, oldName, user, 'write')
+    await assertRowReach(user, meta, existing as RowValues, 'write')
     const [clash] = await tx`select 1 from ${tx(tbl)} where ${tx(meta.row_key)} = ${target}`
     if (clash) throw new AppError('ConflictError', `${table} ${target} already exists`)
     // #465 D5: neither a locked row's id, nor the id a locked field refers
@@ -2188,7 +2230,7 @@ export function getDoc(...args: Parameters<typeof getDocImpl>) {
 // Read first through the normal path, including parent access, tiers and Data
 // Scopes. Never turn an unreadable/missing row into a capabilities response.
 /** #1469: what a row never offers while a tester acts as someone: these go by routes closed to acting. */
-const CLOSED_TO_ACTING = new Set(['rename', 'purge', 'assign', 'upload'])
+const CLOSED_TO_ACTING = new Set(['rename', 'purge', 'assign', 'upload', 'tag'])
 export function rowCapabilities(table: string, name: string, user: string): Promise<RowCapabilities> {
   // #1222: while viewing as someone, a row offers no change of any kind. #1469: while acting, the person's own.
   const as = viewingAs()
@@ -2285,7 +2327,8 @@ function rowCapabilitiesFor(table: string, name: string, user: string): Promise<
     const readable = await getDoc(table, name, user)
     const meta = await getMeta(table)
     // #1021: a view's row is its base's row; what may be done to it is too.
-    if (meta.kind === 'view') return rowCapabilitiesFor(meta.view_of!, name, user)
+    // Tags aside: no page tags a row through a view (#1656).
+    if (meta.kind === 'view') return { ...await rowCapabilitiesFor(meta.view_of!, name, user), tag: false }
     // A read share can bypass Data Scopes, but (unlike a write share) cannot
     // authorize saving. Check mutations against the full row, not a read-tier
     // projection that may omit a restricted Reference used by a Data Scope.
@@ -2330,7 +2373,7 @@ function rowCapabilitiesFor(table: string, name: string, user: string): Promise<
       cancel: Boolean(meta.is_submittable) && row.submission_status === 'submitted' && await rowGrant('cancel'),
       amend: Boolean(meta.is_submittable) && row.submission_status === 'cancelled' && await rowGrant('amend'),
       assign: await createIn('ToDo'),
-      tag: true, // tags, unlike ToDo/Comment/File creation, need only row read
+      tag: offersTags(meta), // where the Table offers them, tags, unlike ToDo/Comment/File creation, need only row read
       comment: await createIn('Comment'),
       upload: write || await createIn('File'), // as /api/upload_file decides: changing the row includes attaching to it
     }
@@ -2363,7 +2406,7 @@ async function getDocImpl(
     const boundShared = await isSharedWith(user, table, name, 'read')
     if (!boundShared) await assertBoundScope(meta, user, 'read')
     const doc = await boundFetchDoc(meta, name)
-    if (!doc) throw new AppError('NotFoundError', `${table} ${name} not found`)
+    if (!doc) return refuseMissingRow(meta, name, user, 'read')
     if (!boundShared) {
       await assertDocPermission(user, table, 'read', String(doc.created_by ?? ''))
       await assertUserPermissions(user, meta, doc)
@@ -2375,7 +2418,7 @@ async function getDocImpl(
   }
   const [row] = await sql`
     select * from ${sql(await tableRelation(table))} where ${sql(meta.row_key)} = ${name}`
-  if (!row) throw new AppError('NotFoundError', `${table} ${name} not found`)
+  if (!row) return refuseMissingRow(meta, name, user, 'read')
   // PERM-008: a direct share grants read even without role permission.
   await assertMandatoryAccess(user, meta, row as RowValues)
   if (ROW_ATTACHED_TABLES.has(meta.name)) await assertAttachedRowReadable(meta.name, row as RowValues, user)
@@ -2384,7 +2427,7 @@ async function getDocImpl(
     await assertPermission(user, table, 'read')
     await assertDocPermission(user, table, 'read', String(row.created_by))
     await assertUserPermissions(user, meta, row as RowValues)
-    if (meta.kind === 'sub_table') await assertParentReadable(row as RowValues, user)
+    if (meta.kind === 'sub_table') await assertParentReadable(meta, row as RowValues, user)
   }
   // A share grants full field visibility; otherwise honor tiers, on the row
   // and on its sub-table rows alike (#341).

@@ -14,14 +14,15 @@ import { assertNotView, storedTable } from './views'
 import { AppError, errorResponse } from './errors'
 import { addressRoutes, servesAppRoot } from './unavailable-address'
 import { conversationRoutes } from './conversation-routes'
-import { PAGE_HEADER, REQUEST_TRAIL_PATH, STARTED_BY_HEADER, STARTED_FROM_HEADER, STARTED_LABEL_HEADER, unavailableHref } from 'shared'
+import { PAGE_HEADER, REQUEST_TRAIL_PATH, STARTED_BY_HEADER, STARTED_FROM_HEADER, STARTED_LABEL_HEADER, tagKey, unavailableHref } from 'shared'
 import { runInSession } from './session-context'
 import { NOT_WHILE_ACTING, VIEW_AS_ENDED, VIEW_AS_READ_ONLY, viewAsStillHolds, activeViewAs, endViewAs, endViewAsSession, searchViewAs, sweepExpiredViewAs, startViewAs, viewAsRoute, viewAsState } from './view-as'
 import { actingAs, runViewingAs } from './view-as-context'
+import { actionTransaction } from './action-transaction'
 import { actSession, actingMarks, mySessions, undoActSession } from './act-as'
 import { rowPeople } from './row-people'
 import { actorNames } from './actor-names'
-import { ROW_KEY, getMeta, resolveTableName } from './meta'
+import { ROW_KEY, fileColumns, getMeta, offersTags, resolveTableName } from './meta'
 import { tableStorageIdentity } from './table-engine'
 import { deleteDoc, getDoc, revokeGrant, rowCapabilities, saveDoc, writableCells } from './document'
 import { columnsReadOnRecords, rowForCaller } from './row-readers'
@@ -91,6 +92,8 @@ import { logAccess } from './audit'
 import { recordAppAccessRefusal } from './app-access'
 import { eventSummary, listKeyHasFilter, whoLabels, recordEvents, routineSuggestion, validateEventBatch } from './events'
 import { rowTitles, validateRowTitleRequest } from './row-titles'
+import { recordBeside } from './record-history'
+import { spelledAsInUse, tagsInUse } from './tags-in-use'
 import { createSavedView, deleteSavedView, listSavedViews, listSidebarViews, setSavedViewShared } from './saved-views'
 import { currentDefaultIds, resetViewSettings, setTableViewDefault, tableViewDefault, undoTableViewDefault } from './table-view-defaults'
 import { runApiScript } from './server-scripts'
@@ -1551,6 +1554,10 @@ app.post('/api/upload_file', async (c) => {
   // its holders legitimately attach to their own rows.
   const refTable = typeof body.ref_table === 'string' && body.ref_table ? body.ref_table : null
   const refName = typeof body.ref_name === 'string' && body.ref_name ? body.ref_name : null
+  // #1704: the file column it was chosen for, so the column's restriction covers it, saved there or not.
+  const refColumn = typeof body.ref_column === 'string' && body.ref_column ? body.ref_column : null
+  if (refColumn && !(refTable && fileColumns(await getMeta(refTable)).includes(refColumn)))
+    throw new AppError('ValidationError', `${refColumn} is not a file column of ${refTable ?? 'any Table named'}`)
   // A ref_table with no ref_name attaches to the TABLE rather than to any
   // one row (DEL-R7 registers such files so deleting the Table sweeps them),
   // so the Table's own read grant is what there is to check.
@@ -1585,7 +1592,7 @@ app.post('/api/upload_file', async (c) => {
     },
     who(c),
     'insert',
-    { uploadedFileUrl: stored.file_url, attachedRowWritable },
+    { uploadedFileUrl: stored.file_url, attachedRowWritable, ...(refColumn ? { uploadedForColumn: refColumn } : {}) },
   )
   // thumbnail_url is a read_only, system-managed field, so it's set with a
   // direct write (the save lifecycle ignores client values for read_only
@@ -1605,7 +1612,7 @@ app.get('/api/signed_url', async (c) => {
   const fileUrl = c.req.query('file_url')
   if (!fileUrl) throw new AppError('ValidationError', 'Expected file_url')
   const [row] = await sql`
-    select row_id, ref_table, ref_name, created_by from file where file_url = ${fileUrl}`
+    select row_id, file_url, ref_table, ref_name, ref_column, created_by from file where file_url = ${fileUrl}`
   if (!row) throw new AppError('NotFoundError', `File not found: ${fileUrl}`)
   const user = who(c)
   if (row.ref_table && row.ref_name && await hasMandatoryRowAccess(String(row.ref_table), String(row.ref_name))) {
@@ -1872,12 +1879,17 @@ app.post('/api/assign', async (c) => {
 // the document.
 app.get('/api/tags/:table/:name', async (c) => {
   await getDoc(c.req.param('table'), c.req.param('name'), who(c))
+  // #1656: a view's row is its base's row, and so are its tags.
+  const meta = await getMeta(c.req.param('table'))
   const rows = await sql`
     select tag from tag_link
-    where ref_table = ${c.req.param('table')} and ref_name = ${c.req.param('name')}
-    order by tag`
+    where ref_table = ${meta.view_of ?? meta.name} and ref_name = ${c.req.param('name')}
+    order by created_at, tag`
   return c.json({ tags: rows.map((r) => r.tag as string) })
 })
+
+// #1656: the tags in use on a Table, for whoever tags one of its rows.
+app.get('/api/tags/:table', async (c) => c.json({ tags: await tagsInUse(c.req.param('table'), who(c)) }))
 
 app.post('/api/tags', async (c) => {
   const { table, row_id: name, tag } = (await c.req.json()) as {
@@ -1887,23 +1899,44 @@ app.post('/api/tags', async (c) => {
   }
   if (!table || !name || !tag?.trim())
     throw new AppError('ValidationError', 'Expected { table, row_id, tag }')
+  // The column's length (tag_link.tag).
+  if (tag.trim().length > 140) throw new AppError('ValidationError', 'A tag can be at most 140 characters long')
+  // An address ending in /. or /.. is another one, so such a tag could never be taken off.
+  if (/^\.{1,2}$/.test(tag.trim())) throw new AppError('ValidationError', 'A tag cannot be "." or ".."')
   // #1021: tagged through its base row, never through a view.
-  assertNotView(await getMeta(table), 'tagged')
+  const meta = await getMeta(table)
+  assertNotView(meta, 'tagged')
   await getDoc(table, name, who(c))
-  await sql`
-    insert into tag_link ${sql({ ref_table: table, ref_name: name, tag: tag.trim(), created_by: who(c) })}
-    on conflict do nothing`
+  if (!offersTags(meta)) throw new AppError('ValidationError', `${table} takes no tags`)
+  // One tag, however it is spelled: the spelling in use is kept, and a row carries it once.
+  const key = tagKey(tag)
+  const user = who(c)
+  const spelled = await spelledAsInUse(table, tag.trim(), user)
+  await actionTransaction(async () => {
+    const [added] = await sql`
+      insert into tag_link ${sql({ ref_table: table, ref_name: name, tag: spelled, tag_key: key, created_by: user })}
+      on conflict do nothing returning tag`
+    // The row's history says who did it, and nothing of a tag that was there already.
+    if (added) await recordBeside(user, table, name, { tag: { action: 'added', tag: String(added.tag) } })
+  })
+  const [on] = await sql`select tag from tag_link where ref_table = ${table} and ref_name = ${name} and tag_key = ${key}`
   // #1672: pages watching this row show its tags afresh.
   publishRowEvent(table, name, 'tagged')
-  return c.json({ ok: true }, 201)
+  return c.json({ tag: on?.tag ?? tag.trim() }, 201)
 })
 
 app.delete('/api/tags/:table/:name/:tag', async (c) => {
-  await getDoc(c.req.param('table'), c.req.param('name'), who(c))
-  await sql`
-    delete from tag_link where ref_table = ${c.req.param('table')}
-      and ref_name = ${c.req.param('name')} and tag = ${c.req.param('tag')}`
-  publishRowEvent(c.req.param('table'), c.req.param('name'), 'tagged')
+  const { table, name, tag } = c.req.param()
+  const user = who(c)
+  assertNotView(await getMeta(table), 'tagged')
+  await getDoc(table, name, user)
+  await actionTransaction(async () => {
+    // Two people at once: one of them took it off.
+    const [removed] = await sql`
+      delete from tag_link where ref_table = ${table} and ref_name = ${name} and tag_key = ${tagKey(tag)} returning tag`
+    if (removed) await recordBeside(user, table, name, { tag: { action: 'removed', tag: String(removed.tag) } })
+  })
+  publishRowEvent(table, name, 'tagged')
   return c.json({ ok: true })
 })
 
@@ -2322,7 +2355,7 @@ export function serveWebDist(target: Hono<Env>, dir: string): boolean {
   return true
 }
 servePageFrame(app) // #1410
-servePlatformModules(app) // ADR 0030 §4: the modules an app's page imports by name
+servePlatformModules(app) // ADR 0037 §4: the modules an app's page imports by name
 serveWebDist(app, webDist)
 
 /** Boot this process as the server: refuse a bad configuration, listen on

@@ -126,6 +126,19 @@ describe('#1021: a view reads as its base, never wider', () => {
     expect(await admin.get(`${store.rowUrl('S-1')}:capabilities`)).toMatchObject({ write: true })
   })
 
+  test("a row opened through a view has its base row's history: what changed, what was said and its tags; one the view leaves out has none", async ({ admin }) => {
+    await sites(admin)
+    const s1 = await admin.get<Row>(site.rowUrl('S-1'))
+    await patchDoc(admin, site.rowUrl('S-1'), { updated_at: s1.updated_at, region: 'East' })
+    await admin.post('/api/save_row', { table: 'Comment', row: { ref_table: SITE, ref_name: 'S-1', content: 'Gate is stuck' } })
+    await admin.post('/api/tags', { table: SITE, row_id: 'S-1', tag: 'busy' })
+    type History = { comments: { content: string }[]; versions: { data: Record<string, unknown> }[] }
+    const history = await admin.get<History>(`/api/activity/${encodeURIComponent(STORE)}/S-1`)
+    expect(history.comments.map((c) => c.content)).toEqual(['Gate is stuck'])
+    expect(history.versions.map((v) => v.data)).toEqual([{ changed: [['region', 'North', 'East']] }, { changed: [], tag: { action: 'added', tag: 'busy' } }])
+    await expectRefused(admin.get(`/api/activity/${encodeURIComponent(STORE)}/W-1`), 404)
+  })
+
   test('someone who cannot read the base cannot read the view, by any road', async ({ admin, createUser }) => {
     await sites(admin)
     await sales(admin)
@@ -243,7 +256,14 @@ describe('#1021: rows are written as base rows only', () => {
     await expectApiError(admin.post('/api/save_row', { table: 'Comment', row: { ref_table: STORE, ref_name: 'S-1', content: 'Hello' } }), refused)
     await expectApiError(admin.post('/api/save_row', { table: 'Share', row: { share_table: STORE, share_name: 'S-1', person: 'Administrator', read: true } }), refused)
     await expectApiError(admin.post('/api/tags', { table: STORE, row_id: 'S-1', tag: 'busy' }), refused)
+    await expectApiError(admin.delete(`/api/tags/${encodeURIComponent(STORE)}/S-1/busy`), refused)
     await expectApiError(admin.post('/api/assign', { table: STORE, row_id: 'S-1', assign_to: 'Administrator' }), refused)
+    // #1656: its tags are its base row's, shown and not offered to change.
+    await admin.post('/api/tags', { table: SITE, row_id: 'S-1', tag: 'busy' })
+    expect(await admin.get(`/api/tags/${encodeURIComponent(STORE)}/S-1`)).toEqual({ tags: ['busy'] })
+    expect(await admin.get(`${store.rowUrl('S-1')}:capabilities`)).toMatchObject({ tag: false })
+    expect(await admin.get(`/api/tags/${encodeURIComponent(STORE)}`)).toEqual({ tags: [{ tag: 'busy', count: 1 }] })
+    expect(await admin.get(`${site.rowUrl('S-1')}:capabilities`)).toMatchObject({ tag: true })
     // Through the base, the same row is written as always.
     await patchDoc(admin, site.rowUrl('S-1'), { updated_at: s1.updated_at, region: 'East' })
     expect(await admin.get(store.rowUrl('S-1'))).toMatchObject({ region: 'East' })

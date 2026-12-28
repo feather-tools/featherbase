@@ -99,6 +99,11 @@ async function platformGet<T>(path: string): Promise<T> {
 export function appClient(app: string, version: string, { storedSignIn = false }: { storedSignIn?: boolean } = {}): AppClient {
   // The UI kit's components on this page sign in the same way, and send this app at this version (#1653).
   signPageCallsAs({ storedSignIn, app: `${app}@${version}` })
+  return clientOf(app, version, storedSignIn)
+}
+
+/** The client alone: whose page this is stays as it was. */
+function clientOf(app: string, version: string, storedSignIn: boolean): AppClient {
   const headers = { 'X-Featherbase-App-Version': `${app}@${version}` } as const
   /** What every call carries. `storedSignIn` (#1561): the sign-in this browser tab stored (the Admin's own, `fc_token`)
    *  goes ahead of the cookie, as Tasker, Tickets and Equipment have always sent it, so the page stays one account's
@@ -192,11 +197,11 @@ export function appClient(app: string, version: string, { storedSignIn = false }
 export const myPlaces = async (): Promise<number> => (await platformGet<{ places: number }>('/api/my_places')).places
 
 /** #1240: another app on this instance, at the version the instance runs now (a browser must name the version of
- *  the app it calls). Null when that app isn't running here. */
+ *  the app it calls). The page stays the calling app's (#1656). Null when that app isn't running here. */
 export async function runningApp(app: string): Promise<AppClient | null> {
   const versions = await platformGet<unknown>('/api/runtime_app_versions').catch(() => [])
   const identity = Array.isArray(versions) ? versions.find((v): v is string => typeof v === 'string' && v.startsWith(`${app}@`)) : undefined
-  return identity ? appClient(app, identity.slice(app.length + 1)) : null
+  return identity ? clientOf(app, identity.slice(app.length + 1), false) : null
 }
 
 /**

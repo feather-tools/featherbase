@@ -11,6 +11,7 @@ import { scenarioFor } from 'server/test/scenario'
 import { test, expect } from '../pg-test'
 import { gate, installApps, leaveApps, openPage } from '../saved-choice-page'
 import { commentBox } from '../comment-box'
+import { addTag, showsTags } from '../tag-line'
 
 const scenario = scenarioFor(test, 'shared-list')
 const JOBS = 'planner.job', LONG = { timeout: 15_000 }
@@ -166,6 +167,18 @@ scenario('Read a Job beside the list', async ({ admin, createUser }, step) => {
     expect(right().getByText('Stage').nextElementSibling).toHaveTextContent('Open')
   })
   await step('below them the user can write a comment', async () => expect(await commentBox(right(), LONG)).toBeInTheDocument())
+})
+
+test('a Job read beside the list can be tagged there; Escape closes the list of tags and leaves the Job open', async ({ admin, createUser }) => {
+  await jobs(admin, [FENCE])
+  await open(await planner(createUser))
+  await opened('beside', FENCE)
+  const tags = await within(screen.getByTestId('beside')).findByTestId('tags-panel', {}, LONG)
+  await addTag(tags, 'urgent')
+  await showsTags(tags, 'urgent')
+  await act(async () => { fireEvent.keyDown(screen.getByTestId('tag-input'), { key: 'Escape' }) })
+  expect(screen.queryByTestId('tag-input')).toBeNull()
+  await opened('beside', FENCE)
 })
 
 scenario('Read the Jobs as cards', async ({ admin, createUser }, step) => {

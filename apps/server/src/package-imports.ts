@@ -1,11 +1,11 @@
-// ADR 0030 §4, "The surface is enforced": `featherbase validate` refuses an import of a name that
+// ADR 0037 §4, "The surface is enforced": `featherbase validate` refuses an import of a name that
 // @featherbase/ui-kit or @featherbase/sdk does not export, so no app comes to depend on the
 // platform. The names are read from the two packages' entry files, following each `export * from
 // './…'`, so the list and the check cannot drift apart.
 //
 // An app's page gets these packages at run time from the platform (platform-modules.ts), so a
 // name they do not export would not even be there: this says so before the page is built. A rename
-// is made outright (ADR 0030 §4), so a client that moves its pin learns here what to fix.
+// is made outright (ADR 0037 §4), so a client that moves its pin learns here what to fix.
 import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import { dirname, join, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -20,7 +20,7 @@ export const PLATFORM_PACKAGES: Readonly<Record<string, string>> = {
 /** An app's build configuration may use the preset as well (packages/sdk/vite.mjs). */
 const BUILD_ONLY = { '@featherbase/sdk/vite': ['featherbasePackage', 'PLATFORM_MODULES'] }
 const CONFIG_FILE = /(^|\/)vite\.config\.[cm]?[jt]s$/
-/** The package that took the place of an entry an app once used, or null (ADR 0030). */
+/** The package that took the place of an entry an app once used, or null (ADR 0037). */
 function replacement(specifier: string): string | null {
   if (/^@featherbase\/shop-floor\/app-(client|start)$/.test(specifier)) return '@featherbase/sdk'
   if (/^@featherbase\/(shop-floor(\/|$)|ui-kit\/internal$)/.test(specifier)) return '@featherbase/ui-kit'

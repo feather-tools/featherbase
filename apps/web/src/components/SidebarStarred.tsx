@@ -19,7 +19,8 @@ const plainClick = (e: React.MouseEvent) => !(e.metaKey || e.ctrlKey || e.shiftK
 /**
  * #1650: one row, "Starred", with how many starred records are still to do; it opens the Starred page. Folded until the
  * person unfolds it, which is remembered for them. With nothing starred there is no row. It is on every page, so it is
- * also what keeps the stars fresh: a change to a starred record asks for them again, and no other row's does.
+ * also what keeps the stars fresh: a change to a starred record asks for them again, and no other row's does; a change
+ * that names only its Table, made by an app's action (#1689), may be one.
  */
 export function SidebarStarred() {
   const go = useGoTo()
@@ -30,7 +31,7 @@ export function SidebarStarred() {
   const channels = [...new Set(stars.map((s) => `list:${s.table}`))].sort()
   useRealtime(channels, (e) => {
     const rowId = (e.payload as { row_id?: string } | undefined)?.row_id
-    if (stars.some((s) => e.channel === `list:${s.table}` && s.row_id === rowId)) refresh()
+    if (stars.some((s) => e.channel === `list:${s.table}` && (rowId === undefined || s.row_id === rowId))) refresh()
   })
   // A star changed by the kit's RecordStar, on the app's page this sidebar stands beside (#1683).
   const latest = useRef(refresh)

@@ -22,7 +22,7 @@ import { assertPermission, checkUserPermissions, getScopeMap, includesColumn, is
 import { rowInPlaces } from '../place-scope'
 import { registerCollectionAction } from '../actions'
 import { sql } from '../db'
-import { tableName } from '../table-engine'
+import { tableName, tableRelation } from '../table-engine'
 import { platformRelation } from '../platform-schema'
 import type { TouchedRow } from './collection-import'
 
@@ -192,8 +192,10 @@ registerCollectionAction('import-revert', {
     await assertRevertPermitted(user.row_id, meta, plan, told, before)
     const conflicts = await sql`select ref_name, field from featherbase.import_conflict where ref_table = ${table} and run_id = ${runId} and closed is not true`
     for (const conflict of conflicts) {
-      const row = await orWhenRefused(() => getDoc(table, String(conflict.ref_name), user.row_id), (err) => {
-        if (err.type === 'NotFoundError') return null // the row went, and its conflict with it
+      const row = await orWhenRefused(() => getDoc(table, String(conflict.ref_name), user.row_id), async () => {
+        // The row may have gone, and its conflict with it. The refusal does not say which (#1740), so it is looked up.
+        const [there] = await sql`select 1 from ${sql(await tableRelation(table))} where ${sql(meta.row_key)} = ${String(conflict.ref_name)}`
+        if (!there) return null
         throw new AppError('PermissionError', NOT_YOURS)
       }, ['PermissionError', 'NotFoundError'])
       if (row && !(await mayResolve(meta, row, String(conflict.field), user.row_id)))

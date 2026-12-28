@@ -341,6 +341,8 @@ describe('permissions-and-roles', () => {
     let user!: TestClient
     let form!: Row
     let saved!: Row
+    /** Without the line's own id: made of random letters and digits, it may hold a 4200 of its own. */
+    const withoutId = (text: string) => text.replaceAll(String(form.lines[0].row_id), '')
     await step('a quote "Q-1" with a line "Bolt" whose unit cost is 4200, a sensitive column', async () => {
       await admin.post('/api/table_def', {
         name: CHILD, kind: 'sub_table',
@@ -368,18 +370,18 @@ describe('permissions-and-roles', () => {
     await step('no line shows the unit cost in the form', async () => {
       expect(form.lines).toHaveLength(1)
       for (const line of form.lines as Row[]) expect('unit_cost' in line).toBe(false)
-      expect(JSON.stringify(form)).not.toContain('4200')
+      expect(withoutId(JSON.stringify(form))).not.toContain('4200')
     })
     await step('no line shows the unit cost in the saved reply', async () => {
       expect(saved.lines).toHaveLength(1)
       expect(saved.lines[0].item).toBe('Bolt M8')
       for (const line of saved.lines as Row[]) expect('unit_cost' in line).toBe(false)
-      expect(JSON.stringify(saved)).not.toContain('4200')
+      expect(withoutId(JSON.stringify(saved))).not.toContain('4200')
     })
     await step('no line shows the unit cost in print', async () => {
       const html = await renderPrintHtml(PARENT, 'Q-1', user.user!)
       expect(html).toContain('Bolt M8')
-      expect(html).not.toContain('4200')
+      expect(withoutId(html)).not.toContain('4200')
     })
     await step('the stored unit cost is still 4200', async () => {
       const stored = await admin.get<Row>(quote.rowUrl('Q-1'))
