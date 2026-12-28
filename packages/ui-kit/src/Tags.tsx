@@ -1,6 +1,6 @@
 // UI-017: free-form tags on a row, the same in the Admin and on any app's page (#1653). It reads and writes
 // through the page's PlatformCalls (platform.ts): the Admin's api there, the kit's page client on an app's page.
-import { useCallback, useState } from 'react'
+import { useCallback, useRef, useState } from 'react'
 import { touchTargetClasses } from './Button'
 import { chipClasses, chipHue } from './Chip'
 import { cx } from './cx'
@@ -40,6 +40,7 @@ export function Tags({ table, row, onChange, className }: { table: string; row: 
   const changed = usePlatformChange()
   const counted = useTagCounted(table)
   const [menu, setMenu] = useState<Anchor | null>(null)
+  const pill = useRef<HTMLButtonElement>(null)
   const [error, setError] = useState<string | null>(null)
   const close = useCallback(() => setMenu(null), [])
 
@@ -77,11 +78,11 @@ export function Tags({ table, row, onChange, className }: { table: string; row: 
                 onClick={() => { if (window.confirm(`Remove the tag “${t}”?`)) void change(t, -1) }}><X size={12} aria-hidden /></button>}
             </span>
           ))}
-          {offered && <button type="button" aria-haspopup="dialog" aria-expanded={!!menu} data-testid="tag-add"
+          {offered && <button ref={pill} type="button" aria-haspopup="dialog" aria-expanded={!!menu} data-testid="tag-add"
             className={cx(chipClasses({ hue: 'grey', compact: true }), 'cursor-pointer hover:bg-fill-hover focus-visible:outline-2 focus-visible:outline-focus')}
             onClick={(e) => setMenu(menu ? null : anchorOf(e.currentTarget))}><Plus size={12} aria-hidden />Tag</button>}
         </div>
-        {menu && offered && <TagMenu table={table} mine={shown ?? []} anchor={menu} change={change} onClose={close} />}
+        {menu && offered && <TagMenu table={table} mine={shown ?? []} anchor={menu} opener={pill.current} change={change} onClose={close} />}
       </Writes>
       {error && <p role="alert" className="mt-1 text-xs text-negative" data-testid="tag-error">{error}</p>}
     </div>

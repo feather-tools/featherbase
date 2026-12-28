@@ -31,7 +31,7 @@ export function useTagCounted(table: string): (tag: string, by: 1 | -1) => void 
 
 type Option = { tag: string; count?: number; fresh?: boolean }
 
-export function TagMenu({ table, mine, anchor, change, onClose }: { table: string; mine: string[]; anchor: Anchor; change: (tag: string, by: 1 | -1) => Promise<boolean>; onClose: () => void }) {
+export function TagMenu({ table, mine, anchor, opener, change, onClose }: { table: string; mine: string[]; anchor: Anchor; opener: Element | null; change: (tag: string, by: 1 | -1) => Promise<boolean>; onClose: () => void }) {
   const read = usePlatformRead<InUse>(inUsePath(table), { keep: KEPT_FOR })
   const [draft, setDraft] = useState('')
   // Which option Enter takes: none until something is typed or an arrow is pressed.
@@ -68,7 +68,7 @@ export function TagMenu({ table, mine, anchor, change, onClose }: { table: strin
   })
 
   return (
-    <PickMenu anchor={anchor} label="Tags" width={280} onClose={onClose}>
+    <PickMenu anchor={anchor} label="Tags" width={280} opener={opener} onClose={onClose}>
       <SearchInput ref={input} value={draft} placeholder="Find or add a tag" aria-label="Find or add a tag" data-testid="tag-input" autoComplete="off"
         role="combobox" aria-expanded aria-controls={id} aria-activedescendant={options[at] ? `${id}-${at}` : undefined}
         onChange={(e) => { setDraft(e.target.value); setAt(e.target.value.trim() ? 0 : -1); setWaiting(false) }}

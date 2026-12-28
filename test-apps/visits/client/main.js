@@ -44,6 +44,7 @@ function Visit({ id }) {
   }
   return h('section', { 'data-testid': 'visit-form', style: { display: 'grid', gap: '0.75rem' } },
     h('h2', null, visit.data.title),
+    h(Tags, { table: 'visits.visit', row: id }),
     h('label', null, 'Site', h(RecordPicker, { table: 'visits.site', name: 'site', label: 'Site', value: site, onChange: setSite })),
     h('label', null, 'Lead', h(PersonPicker, { name: 'lead', label: 'Lead', value: lead, onChange: setLead })),
     ...OTHERS.map((column) => h(ColumnField, {
@@ -52,7 +53,6 @@ function Visit({ id }) {
     })),
     h(Writes, null, h('button', { type: 'button', onClick: save, 'data-testid': 'visit-save' }, 'Save')),
     said && h('p', { role: 'status', 'data-testid': 'visit-said' }, said),
-    h(Tags, { table: 'visits.visit', row: id }),
   )
 }
 

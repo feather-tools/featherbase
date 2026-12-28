@@ -123,6 +123,14 @@ test('the tags in use are asked for only when "+ Tag" is pressed, and pressing i
   expect(lists()).toBe(1)
 })
 
+test('pressing "+ Tag" again closes the list', async () => {
+  await tagging()
+  await press()
+  expect(await screen.findByRole('option', { name: /Email/ })).toBeInTheDocument()
+  await press()
+  expect(screen.queryByTestId('tag-input')).not.toBeInTheDocument()
+})
+
 test('closing the list before its answer has come does not ask for it a second time', async () => {
   let answer!: () => void
   const { lists } = await tagging({ until: new Promise<void>((done) => { answer = done }) })
