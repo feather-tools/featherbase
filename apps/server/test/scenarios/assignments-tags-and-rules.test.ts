@@ -152,4 +152,22 @@ describe('the tags in use (#1656)', () => {
       expect(offered).toEqual({ tags: [{ tag: 'Email', count: 1 }] })
     })
   })
+  scenario('Someone else sees who took a tag off', async ({ admin, createUser }, step) => {
+    let priya!: TestClient, user!: TestClient, row_id = ''
+    await step('a Task that Priya tagged "urgent"', async () => {
+      await admin.post('/api/table_def', { name: TASK, columns: [{ column_name: 'title', column_type: 'Data' }] })
+      await admin.post('/api/save_row', { table: 'Role', row: { row_id: READER } })
+      await grantRole(admin, { table: TASK, role: READER, can_read: true })
+      row_id = (await admin.post<{ row_id: string }>('/api/save_row', { table: TASK, row: { title: 'Count the stock' } })).row_id
+      priya = await createUser({ fullName: 'Priya Asn', roles: [READER] })
+      await priya.post('/api/tags', { table: TASK, row_id, tag: 'urgent' })
+    })
+    await step('a user who may only read Tasks', async () => { user = await createUser({ roles: [READER] }) })
+    await step('Priya takes "urgent" off the Task', () => priya.delete(`/api/tags/${encodeURIComponent(TASK)}/${row_id}/urgent`))
+    await step('the Task\'s history tells the user that Priya added "urgent" and later removed it', async () => {
+      const { versions } = await user.get<{ versions: { author_name: string; data: { tag?: unknown } }[] }>(`/api/activity/${encodeURIComponent(TASK)}/${row_id}`)
+      expect(versions.map((v) => [v.author_name, v.data.tag])).toEqual([
+        ['Priya Asn', { action: 'added', tag: 'urgent' }], ['Priya Asn', { action: 'removed', tag: 'urgent' }]])
+    })
+  })
 })

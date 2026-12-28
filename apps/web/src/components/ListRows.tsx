@@ -9,7 +9,7 @@ import { useLinkTitle } from '../lib/relations'
 import { useNavigation } from '../lib/navigation'
 import { push } from '../lib/nav-path'
 import { NO_COLUMN_TYPES, useMeta } from '../lib/meta'
-import { isTickColumn, type ListColumn } from '../lib/list-view-columns'
+import { isPickColumn, isTickColumn, type ListColumn } from '../lib/list-view-columns'
 import { useI18n } from '../lib/i18n'
 import { formatValue, useSettings, type Settings } from '../lib/settings'
 import { PrincipalLink, PrincipalName, usePrincipalLabels } from '../lib/people'
@@ -20,7 +20,7 @@ import { ArrowDown, ArrowUp } from '@featherbase/ui-kit'
 import { RetiredBadge } from './RowRetirement'
 import { fmtCount, fmtDuration, pillClasses, StatusPill } from '@featherbase/ui-kit'
 import { Indicator } from './Indicator'
-import { TickCell } from './ListTicks'
+import { ChoiceCell, TickCell } from './ListTicks'
 import { RowStar } from './RowStar'
 import { isCodeColumn, isDurationColumn, isSourceColumn } from '../lib/column-kinds'
 
@@ -144,8 +144,8 @@ export function ListRow({
         <td className={cellClasses({ density, first: !selectable && !expandable, className: 'w-6 pr-0' })}><RowStar table={starTable} rowId={rowId} name={shownTitle(title)} /></td>
         {columns.map((col, i) => (
           <td key={col.column_name} data-title-cell={i === 0 ? '' : undefined} className={cellClasses({ kind: columnKind(col), density, className: `${i === 0 ? 'sticky left-0 z-[1] bg-surface group-focus-visible:bg-hover' : 'group/cell relative'}` })}>
-            {/* A tick is never clipped: its target reaches past the circle. */}
-            {i > 0 && isTickColumn(col) ? <TickCell row={row} column={col} /> : <OneLine className={i === 0 ? NAME_CLIP : 'max-w-80'}>
+            {/* A tick is never clipped: its target reaches past the circle. A choice's box leaves room for its focus ring. */}
+            {i > 0 && isTickColumn(col) ? <TickCell row={row} column={col} /> : <OneLine className={i === 0 ? NAME_CLIP : isPickColumn(col) ? '-m-1 max-w-80 p-1' : 'max-w-80'}>
               <ListCell row={row} col={col} table={table} settings={settings} first={i === 0} />
             </OneLine>}
             {i > 0 && <LinkCellActions row={row} col={col} />}
@@ -253,7 +253,7 @@ export function ListCell({
     )
   if (isTickColumn(col)) return <TickCell row={row} column={col} />
   const value = row[col.column_name]
-  return (
+  const plain = (
     <span
       // A date never breaks at its hyphens in a narrow cell.
       className={`${quiet || col.column_type === 'Check' ? 'text-ink-subtle' : 'text-ink'} ${DATE_TYPES.has(col.column_type) ? 'whitespace-nowrap' : ''}`}
@@ -294,6 +294,8 @@ export function ListCell({
       )}
     </span>
   )
+  // choice-in-list: a choice is picked in place where the person may change it, and reads as it is elsewhere.
+  return isPickColumn(col) ? <ChoiceCell row={row} column={col} plain={plain} /> : plain
 }
 
 const isBlank = (v: unknown) => v == null || String(v).trim() === ''
