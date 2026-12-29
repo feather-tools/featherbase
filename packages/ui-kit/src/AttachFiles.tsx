@@ -30,6 +30,8 @@ export function useAttaching(on: RecordFiles | undefined, mayComment: boolean, u
   const [problem, setProblem] = useState<string | null>(null)
   const [over, setOver] = useState(false)
   const picker = useRef<HTMLInputElement>(null)
+  /** Which comment files are being added for. One that arrives after its comment was sent or cancelled is the history's. */
+  const round = useRef(0)
   useEffect(() => { unsent?.keep(KEPT, ids.length ? { ids } : null) }, [unsent, ids])
   const held = (on?.files ?? []).filter((file) => ids.includes(file.row_id))
   const run = async (work: Promise<unknown>) => { setProblem(null); try { await work } catch (err) { setProblem((err as Error).message) } }
@@ -37,15 +39,16 @@ export function useAttaching(on: RecordFiles | undefined, mayComment: boolean, u
   async function add(files: File[]) {
     const { attach } = on!
     if (!attach || !files.length) return
+    const mine = round.current
     setProblem(null)
     setUploading((n) => n + files.length)
     // One after another: they are in the history in the order they were given, and one refused doesn't stop the rest.
     for (const file of files) {
       try {
         const { row_id } = await attach(file)
-        if (mayComment) setIds((was) => [...was, row_id])
+        if (mayComment && mine === round.current) setIds((was) => [...was, row_id])
       } catch (err) { setProblem(`${file.name}: ${(err as Error).message}`) }
-      setUploading((n) => n - 1)
+      if (mine === round.current) setUploading((n) => n - 1)
     }
   }
   return {
@@ -56,7 +59,7 @@ export function useAttaching(on: RecordFiles | undefined, mayComment: boolean, u
       setIds((was) => was.filter((id) => id !== file.row_id))
       if (file.may_remove && on?.remove) void run(on.remove(file))
     },
-    clear: () => setIds([]),
+    clear() { round.current++; setIds([]); setUploading(0) },
     pick: () => picker.current?.click(),
     over,
     /** For the part of the page that takes a dropped file. */
