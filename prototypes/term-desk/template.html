@@ -1,0 +1,978 @@
+<title>Term Desk</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@500&display=swap">
+<style>
+/* Layout: sticky shelf-label header, a working area that swaps between three desks (glossary, quiz, add), and a term drawer on the right. */
+:root{
+  --paper:#f3f4ef; --panel:#ffffff; --ink:#1b2733; --muted:#5a6570; --line:#dcdfd6; --soft:#eceee7;
+  --accent:#c47f14; --accent-ink:#1b1305; --accent-soft:#f5e6c6;
+  --agreed:#2a5b86; --agreed-soft:#dfe9f2; --team:#6b4fa0; --team-soft:#ebe4f5;
+  --good:#2b7a4b; --good-soft:#dcefe2; --bad:#b03e2c; --bad-soft:#f6dfda;
+  --display:"Bricolage Grotesque", "Segoe UI", system-ui, sans-serif;
+  --body:"IBM Plex Sans", "Segoe UI", system-ui, sans-serif;
+  --mono:"IBM Plex Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
+  --r:10px;
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
+  --paper:#11171c; --panel:#192128; --ink:#e6eae4; --muted:#9ba6ae; --line:#2a353e; --soft:#1f2931;
+  --accent:#e4a440; --accent-ink:#1b1305; --accent-soft:#3a2d17;
+  --agreed:#86b5df; --agreed-soft:#1d2e3d; --team:#b9a1e6; --team-soft:#2b2340;
+  --good:#63c08a; --good-soft:#18301f; --bad:#ee8a76; --bad-soft:#3a201b; color-scheme:dark}}
+:root[data-theme="dark"]{
+  --paper:#11171c; --panel:#192128; --ink:#e6eae4; --muted:#9ba6ae; --line:#2a353e; --soft:#1f2931;
+  --accent:#e4a440; --accent-ink:#1b1305; --accent-soft:#3a2d17;
+  --agreed:#86b5df; --agreed-soft:#1d2e3d; --team:#b9a1e6; --team-soft:#2b2340;
+  --good:#63c08a; --good-soft:#18301f; --bad:#ee8a76; --bad-soft:#3a201b; color-scheme:dark}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+html,body{background:var(--paper)}
+body{color:var(--ink);font-family:var(--body);font-size:15px;line-height:1.5}
+body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset-top,0px);z-index:10;background:var(--panel)}
+h1,h2,h3{font-family:var(--display);text-wrap:balance;margin:0;line-height:1.15}
+button,input,select,textarea{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.wrap{padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+.inner{max-width:1180px;margin:0 auto}
+
+/* header */
+.top{position:sticky;top:env(safe-area-inset-top,0px);z-index:5;background:var(--panel);border-bottom:1px solid var(--line)}
+claude-header{display:flex;align-items:center;gap:16px;flex-wrap:wrap;max-width:1180px;margin:0 auto;padding-block:10px;--claude-font-family:var(--body);--claude-radius:8px}
+.brand{display:flex;align-items:center;gap:10px;font-family:var(--display);font-weight:700;font-size:19px;letter-spacing:-.01em;margin-right:auto}
+.brand .tag{font-family:var(--mono);font-size:11px;font-weight:500;background:var(--accent);color:var(--accent-ink);padding:3px 7px;border-radius:4px;letter-spacing:.06em}
+.tabs{display:flex;gap:2px;background:var(--soft);padding:3px;border-radius:9px;overflow-x:auto;max-width:100%}
+.tabs a{padding:6px 12px;border-radius:7px;text-decoration:none;color:var(--muted);font-weight:500;white-space:nowrap;font-size:14px}
+.tabs a[aria-current="page"]{background:var(--panel);color:var(--ink);box-shadow:0 1px 2px rgba(0,0,0,.08)}
+.tabs .n{font-family:var(--mono);font-size:11px;margin-left:4px;color:var(--muted)}
+
+main{padding-block:22px 64px}
+.view-head{display:flex;align-items:flex-end;gap:16px;flex-wrap:wrap;margin-bottom:18px}
+.view-head h1{font-size:30px;letter-spacing:-.02em}
+.view-head p{margin:4px 0 0;color:var(--muted);max-width:62ch}
+.view-head .spacer{flex:1}
+
+/* buttons, inputs */
+.btn{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);background:var(--panel);padding:7px 13px;border-radius:8px;cursor:pointer;font-weight:500;font-size:14px;text-decoration:none;color:var(--ink)}
+.btn:hover{border-color:var(--muted)}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+.btn.primary:hover{filter:brightness(1.05)}
+.btn.ghost{background:transparent;border-color:transparent;color:var(--muted)}
+.btn.ghost:hover{color:var(--ink);background:var(--soft)}
+.btn.danger{color:var(--bad)}
+.btn:disabled{opacity:.5;cursor:not-allowed}
+.field{display:flex;flex-direction:column;gap:5px;min-width:0}
+.field label{font-size:12px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.06em}
+.field .hint{font-size:12.5px;color:var(--muted)}
+input[type=text],input[type=search],input[type=date],select,textarea{width:100%;border:1px solid var(--line);background:var(--panel);border-radius:8px;padding:8px 10px;min-width:0}
+textarea{resize:vertical;min-height:70px}
+input::placeholder,textarea::placeholder{color:var(--muted);opacity:.8}
+
+/* chips & badges */
+.code{font-family:var(--mono);font-size:11px;letter-spacing:.04em;padding:2px 6px;border-radius:4px;background:var(--soft);color:var(--muted);white-space:nowrap}
+.badge{font-size:11.5px;font-weight:600;padding:2px 8px;border-radius:99px;white-space:nowrap}
+.b-agreed{background:var(--agreed-soft);color:var(--agreed)}
+.b-working{background:var(--soft);color:var(--muted)}
+.b-start{background:var(--accent-soft);color:var(--ink)}
+.b-team{background:var(--team-soft);color:var(--team)}
+.b-good{background:var(--good-soft);color:var(--good)}
+.b-bad{background:var(--bad-soft);color:var(--bad)}
+
+/* glossary */
+.gloss{display:grid;grid-template-columns:250px minmax(0,1fr);gap:28px;align-items:start}
+.cats{position:sticky;top:calc(env(safe-area-inset-top,0px) + 76px);display:flex;flex-direction:column;gap:1px;max-height:calc(100vh - 100px);overflow:auto;padding-right:4px}
+.cats .grp-row{display:flex;align-items:center;gap:2px;margin-top:12px}
+.cats .fold{padding:6px 4px 6px 6px;color:var(--muted);flex:none}
+.cats .fold[aria-expanded="true"] .caret{transform:rotate(45deg)}
+.cats .grp{flex:1;font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.08em;color:var(--muted);padding:6px 8px 6px 2px}
+.caret{display:inline-block;flex:none;font-size:0;width:7px;height:7px;margin:0 3px;border-right:2px solid var(--muted);border-bottom:2px solid var(--muted);transform:rotate(-45deg);transition:transform .15s}
+/* grouped outline: section → category → terms */
+.list.grouped{border:0;background:none;gap:14px;overflow:visible}
+.part{border:1px solid var(--line);border-radius:var(--r);background:var(--panel);overflow:hidden}
+.part>summary{display:flex;gap:12px;align-items:center;padding:14px 16px;cursor:pointer;list-style:none;background:var(--soft)}
+.part>summary::-webkit-details-marker,.cat>summary::-webkit-details-marker{display:none}
+.part[open]>summary{border-bottom:1px solid var(--line)}
+.part>summary .pt{display:flex;flex-direction:column;min-width:0;flex:1}
+.part>summary .pn{font-family:var(--display);font-weight:700;font-size:18px;letter-spacing:-.01em}
+.part>summary .pd{font-size:13px;color:var(--muted)}
+.part-start>summary{border-left:4px solid var(--accent)}
+.part-agreed>summary{border-left:4px solid var(--agreed)}
+.part-working>summary{border-left:4px solid var(--muted)}
+.part-team>summary{border-left:4px solid var(--team)}
+details[open]>summary>.caret{transform:rotate(45deg)}
+.part .ct,.cat .ct{font-family:var(--mono);font-size:11.5px;color:var(--muted);white-space:nowrap}
+.cat{border-bottom:1px solid var(--line)}
+.list.grouped>.cat{border:1px solid var(--line);border-radius:var(--r);background:var(--panel);overflow:hidden}
+.cat:last-child{border-bottom:0}
+.list.grouped>.cat:last-child{border-bottom:1px solid var(--line)}
+.cat>summary{display:flex;gap:10px;align-items:center;padding:11px 16px;cursor:pointer;list-style:none}
+.cat>summary:hover,.part>summary:hover{filter:brightness(.98)}
+.cat>summary:hover{background:var(--soft)}
+.cat>summary .cn{font-weight:600;flex:1;min-width:0}
+.cat[open]>summary{background:var(--accent-soft)}
+.cat-body{border-top:1px solid var(--line)}
+.cat-desc{margin:0;padding:10px 16px 10px 44px;font-size:13.5px;color:var(--muted);border-bottom:1px solid var(--line)}
+.cat-body .row{padding-left:28px}
+.count-line{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.fold-all{display:flex;gap:2px}
+.fold-all .btn{padding:4px 8px;font-size:13px}
+.cats button{display:flex;gap:8px;align-items:baseline;text-align:left;border:0;background:none;padding:6px 8px;border-radius:7px;cursor:pointer;color:var(--ink);font-size:13.5px}
+.cats button:hover{background:var(--soft)}
+.cats button[aria-pressed="true"]{background:var(--accent-soft);font-weight:600}
+.cats button .num{font-family:var(--mono);font-size:11px;color:var(--muted);width:22px;flex:none}
+.cats button .ct{margin-left:auto;font-family:var(--mono);font-size:11px;color:var(--muted)}
+.cat-select{display:none}
+.searchbar{display:flex;gap:10px;margin-bottom:14px}
+.searchbar input{font-size:16px;padding:11px 14px}
+.cat-intro{margin:0 0 14px;padding:12px 14px;border-left:3px solid var(--accent);background:var(--panel);border-radius:0 8px 8px 0;color:var(--muted);font-size:14px}
+.cat-intro strong{color:var(--ink);font-family:var(--display);font-size:17px;display:block;margin-bottom:2px}
+.list{display:flex;flex-direction:column;border:1px solid var(--line);border-radius:var(--r);background:var(--panel);overflow:hidden}
+.row{display:grid;grid-template-columns:52px minmax(0,1fr) auto;gap:14px;align-items:start;padding:12px 14px;border:0;border-bottom:1px solid var(--line);background:none;text-align:left;cursor:pointer;width:100%}
+.row:last-child{border-bottom:0}
+.row:hover{background:var(--soft)}
+.row .t{font-weight:600;font-size:15px}
+.row .s{color:var(--muted);font-weight:400}
+.row .m{color:var(--muted);font-size:13.5px;margin-top:2px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.row .side{display:flex;flex-direction:column;align-items:flex-end;gap:4px}
+.dot{width:8px;height:8px;border-radius:50%;display:inline-block}
+.empty{padding:36px 20px;text-align:center;color:var(--muted)}
+.count-line{font-size:13px;color:var(--muted);margin:0 0 8px}
+
+/* drawer */
+.scrim{position:fixed;inset:0;background:rgba(10,15,20,.35);z-index:20}
+.drawer{position:fixed;top:0;right:0;bottom:0;width:min(520px,100%);background:var(--panel);z-index:21;border-left:1px solid var(--line);overflow:auto;padding:calc(env(safe-area-inset-top,0px) + 18px) max(22px,env(safe-area-inset-right,0px)) calc(env(safe-area-inset-bottom,0px) + 30px) 22px;display:flex;flex-direction:column;gap:16px;box-shadow:-10px 0 30px rgba(0,0,0,.12)}
+.drawer .close{align-self:flex-end}
+.drawer h2{font-size:28px;letter-spacing:-.02em}
+.drawer .stands{font-size:16px;color:var(--muted);margin-top:4px}
+.drawer .meta{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.sect{display:flex;flex-direction:column;gap:4px}
+.sect h4{margin:0;font-size:11.5px;text-transform:uppercase;letter-spacing:.08em;color:var(--muted);font-weight:600}
+.sect p{margin:0}
+.ex{background:var(--soft);border-radius:8px;padding:10px 12px}
+.dont{background:var(--bad-soft);border-radius:8px;padding:10px 12px}
+.dont h4{color:var(--bad)}
+.actions{display:flex;gap:8px;flex-wrap:wrap}
+.mini{font-size:13px;color:var(--muted)}
+.qlist{display:flex;flex-direction:column;gap:8px}
+.qprev{border:1px solid var(--line);border-radius:8px;padding:10px 12px;font-size:13.5px}
+.qprev .q{font-weight:500;margin-bottom:6px}
+.qprev ol{margin:0;padding-left:20px;color:var(--muted)}
+.qprev li.ok{color:var(--good);font-weight:600}
+
+/* quiz */
+.quiz-grid{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:28px;align-items:start}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:var(--r);padding:18px}
+.panel h3{font-size:18px;margin-bottom:10px}
+.scopes{display:flex;flex-wrap:wrap;gap:6px}
+.scope{border:1px solid var(--line);background:var(--panel);border-radius:99px;padding:5px 12px;cursor:pointer;font-size:13.5px}
+.scope[aria-pressed="true"]{background:var(--ink);color:var(--paper);border-color:var(--ink)}
+.scope .ct{font-family:var(--mono);font-size:11px;opacity:.7;margin-left:4px}
+.setup-row{display:flex;gap:16px;flex-wrap:wrap;align-items:flex-end;margin-top:16px}
+.mastery{display:flex;flex-direction:column;gap:9px}
+.mrow{display:grid;grid-template-columns:minmax(0,1fr) 54px;gap:4px 10px;font-size:13px;align-items:center}
+.mrow .bar{grid-column:1/-1;height:6px;background:var(--soft);border-radius:4px;overflow:hidden;display:flex}
+.mrow .bar i{display:block;height:100%}
+.mrow .v{font-family:var(--mono);font-size:11.5px;text-align:right;color:var(--muted)}
+.legend{display:flex;gap:12px;font-size:12px;color:var(--muted);margin-bottom:10px}
+.legend span{display:inline-flex;align-items:center;gap:5px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:24px;display:flex;flex-direction:column;gap:16px}
+.card .top-line{display:flex;justify-content:space-between;gap:10px;align-items:center;flex-wrap:wrap}
+.progress{height:4px;background:var(--soft);border-radius:4px;overflow:hidden}
+.progress i{display:block;height:100%;background:var(--accent)}
+.stem{font-family:var(--display);font-size:22px;font-weight:500;line-height:1.3;letter-spacing:-.01em}
+.quote{border-left:3px solid var(--accent);padding:6px 0 6px 14px;font-size:16px;color:var(--ink)}
+.opts{display:flex;flex-direction:column;gap:8px}
+.opt{display:grid;grid-template-columns:30px minmax(0,1fr);gap:10px;align-items:start;text-align:left;border:1px solid var(--line);background:var(--panel);border-radius:10px;padding:11px 14px;cursor:pointer;font-size:15px}
+.opt:hover:not(:disabled){border-color:var(--accent);background:var(--accent-soft)}
+.opt .k{font-family:var(--mono);font-size:12px;width:24px;height:24px;border-radius:6px;background:var(--soft);display:grid;place-items:center;color:var(--muted)}
+.opt.right{border-color:var(--good);background:var(--good-soft)}
+.opt.right .k{background:var(--good);color:var(--panel)}
+.opt.wrong{border-color:var(--bad);background:var(--bad-soft)}
+.opt.wrong .k{background:var(--bad);color:var(--panel)}
+.opt:disabled{cursor:default}
+.feedback{border-radius:10px;padding:12px 14px;background:var(--soft);display:flex;flex-direction:column;gap:6px}
+.feedback .verdict{font-weight:700}
+.feedback.ok .verdict{color:var(--good)}
+.feedback.no .verdict{color:var(--bad)}
+.score{font-family:var(--display);font-size:56px;font-weight:700;letter-spacing:-.03em;line-height:1}
+.missed{display:flex;flex-direction:column;gap:6px}
+.missed .item{display:flex;gap:10px;align-items:center;justify-content:space-between;border:1px solid var(--line);border-radius:8px;padding:8px 12px;flex-wrap:wrap}
+.kbd{font-family:var(--mono);font-size:11px;border:1px solid var(--line);border-radius:4px;padding:0 5px;color:var(--muted)}
+
+/* add */
+.add-grid{display:grid;grid-template-columns:minmax(0,1fr) 380px;gap:28px;align-items:start}
+.form{display:flex;flex-direction:column;gap:14px}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.notice{padding:10px 14px;border-radius:8px;background:var(--accent-soft);font-size:14px}
+.similar{font-size:13px;color:var(--muted)}
+.similar button{border:0;background:none;color:var(--agreed);cursor:pointer;padding:0;text-decoration:underline;font-size:13px}
+
+.toast{position:fixed;left:50%;bottom:calc(env(safe-area-inset-bottom,0px) + 20px);transform:translateX(-50%);background:var(--ink);color:var(--paper);padding:10px 16px;border-radius:8px;z-index:30;font-size:14px;max-width:calc(100% - 32px)}
+
+@media (max-width:900px){
+  .gloss,.quiz-grid,.add-grid{grid-template-columns:minmax(0,1fr)}
+  .cats{display:none}
+  .cat-select{display:block;margin-bottom:10px}
+}
+@media (max-width:520px){
+  .view-head h1{font-size:25px}
+  .row{grid-template-columns:minmax(0,1fr) auto}
+  .row .code{display:none}
+  .two{grid-template-columns:minmax(0,1fr)}
+  .stem{font-size:19px}
+  .card{padding:18px}
+}
+@media (prefers-reduced-motion:no-preference){.opt,.btn,.row{transition:background .12s,border-color .12s}}
+</style>
+
+<div class="top wrap">
+  <claude-header>
+    <div class="brand"><span class="tag">TD</span>Term Desk</div>
+    <nav class="tabs" aria-label="Sections">
+      <a href="#glossary" data-view="glossary">Glossary<span class="n" id="n-terms"></span></a>
+      <a href="#quiz" data-view="quiz">Quiz</a>
+      <a href="#add" data-view="add">Add term</a>
+    </nav>
+  </claude-header>
+</div>
+
+<main class="wrap"><div class="inner">
+
+<section id="v-glossary">
+  <div class="view-head">
+    <div>
+      <h1>Company glossary</h1>
+      <p>Every term we use across stores, SAP, the tills and the data warehouse. Open a term to read it in full or quiz yourself on it.</p>
+    </div>
+  </div>
+  <div class="gloss">
+    <nav class="cats" id="cats" aria-label="Categories"></nav>
+    <div style="min-width:0">
+      <select id="cat-select" class="cat-select" aria-label="Category"></select>
+      <div class="searchbar"><input type="search" id="q" placeholder="Search terms, meanings, short forms… e.g. GRN, ShopTill, store" autocomplete="off"></div>
+      <div id="cat-intro"></div>
+      <p class="count-line" id="count-line"></p>
+      <div class="list" id="list"></div>
+    </div>
+  </div>
+</section>
+
+<section id="v-quiz" hidden>
+  <div class="view-head">
+    <div>
+      <h1>Quiz</h1>
+      <p>Multiple-choice questions built from every term, including the ones your team adds later. New to the team? Start with <em>Start here</em>, then work through the agreed categories.</p>
+    </div>
+  </div>
+  <div class="quiz-grid">
+    <div id="quiz-main" style="min-width:0"></div>
+    <aside class="panel">
+      <h3>Your progress</h3>
+      <div class="legend"><span><i class="dot" style="background:var(--good)"></i>Mastered</span><span><i class="dot" style="background:var(--accent)"></i>Practised</span></div>
+      <div class="mastery" id="mastery"></div>
+      <p class="mini" style="margin:12px 0 0">A term is mastered after two correct answers in a row. Progress is saved in this browser.</p>
+      <button class="btn ghost" id="reset-progress" style="margin-top:6px">Reset my progress</button>
+      <div id="reset-confirm" hidden class="actions" style="margin-top:6px"><span class="mini">Clear all quiz progress?</span><button class="btn danger" id="reset-yes">Clear</button><button class="btn ghost" id="reset-no">Keep</button></div>
+    </aside>
+  </div>
+</section>
+
+<section id="v-add" hidden>
+  <div class="view-head">
+    <div>
+      <h1 id="add-title">Add a term</h1>
+      <p>Write it so someone on their first day understands it. Quiz questions are generated as soon as you save, and the preview shows them while you type.</p>
+    </div>
+  </div>
+  <div class="add-grid">
+    <form class="panel form" id="term-form" autocomplete="off">
+      <div id="add-notice"></div>
+      <div class="two">
+        <div class="field"><label for="f-t">Term</label><input type="text" id="f-t" required maxlength="120" placeholder="e.g. Cross-dock"></div>
+        <div class="field"><label for="f-c">Category</label><select id="f-c"></select></div>
+      </div>
+      <div class="similar" id="similar"></div>
+      <div class="field" id="f-s-wrap" hidden><label for="f-s">Stands for</label><input type="text" id="f-s" maxlength="160" placeholder="e.g. Goods receipt note"></div>
+      <div class="field"><label for="f-m">Meaning</label><textarea id="f-m" required maxlength="1200" placeholder="One or two plain sentences. Say what it is, then what it belongs to."></textarea></div>
+      <div class="field" id="f-u-wrap" hidden><label for="f-u">What we use it for</label><textarea id="f-u" maxlength="600"></textarea></div>
+      <div class="field"><label for="f-e">Example</label><textarea id="f-e" maxlength="600" placeholder="A real case from our own sites, plants or systems, name before code."></textarea></div>
+      <div class="field"><label for="f-x">Don’t say</label><input type="text" id="f-x" maxlength="400" placeholder="Confusing or retired words, each with the reason"></div>
+      <div class="field"><label for="f-a">Agreed</label><input type="text" id="f-a" maxlength="120" placeholder="Date and who decided, e.g. 04-Nov-2026, the ops leads (leave blank if still working)"></div>
+      <div class="actions"><button class="btn primary" type="submit" id="f-save">Save term</button><button class="btn ghost" type="button" id="f-cancel" hidden>Cancel</button><span class="mini" id="f-status"></span></div>
+    </form>
+    <aside class="panel">
+      <h3>Quiz preview</h3>
+      <p class="mini" style="margin:-4px 0 12px">Built automatically from what you type. <span id="claude-note"></span></p>
+      <div class="qlist" id="preview"></div>
+    </aside>
+  </div>
+</section>
+
+</div></main>
+
+<div class="scrim" id="scrim" hidden></div>
+<aside class="drawer" id="drawer" hidden aria-label="Term details"></aside>
+<div class="toast" id="toast" hidden role="status"></div>
+
+<script type="application/json" id="seed">/*__DATA__*/</script>
+<script>
+(() => {
+"use strict";
+const SEED = JSON.parse(document.getElementById("seed").textContent);
+const CATS = SEED.cats.concat([{id:"new", n:"Other / new", part:"Team", d:"Terms the team added that don't fit an existing category yet."}]);
+const CAT = Object.fromEntries(CATS.map(c => [c.id, c]));
+const CAT_ORDER = Object.fromEntries(CATS.map((c, i) => [c.id, i]));
+const BASE = SEED.terms;
+const FIELDS = ["t","c","m","e","x","u","s","a","g"];
+
+const $ = (s, r = document) => r.querySelector(s);
+function el(tag, props, ...kids) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(props || {})) {
+    if (v == null || v === false) continue;
+    if (k === "class") e.className = v;
+    else if (k === "text") e.textContent = v;
+    else if (k.startsWith("on")) e.addEventListener(k.slice(2), v);
+    else e.setAttribute(k, v === true ? "" : v);
+  }
+  for (const c of kids.flat()) {
+    if (c == null || c === false) continue;
+    e.append(c instanceof Node ? c : document.createTextNode(String(c)));
+  }
+  return e;
+}
+const shuffle = a => { a = a.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+const norm = s => String(s || "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+let toastT;
+function toast(msg) { const t = $("#toast"); t.textContent = msg; t.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => t.hidden = true, 3200); }
+const store = {
+  get(k, d) { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch { return d; } },
+  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} }
+};
+
+/* ---------- state ---------- */
+let db = null, user = null, sample = null, meId = null;
+let dbState = "loading";            // loading | ready | off
+let canWrite = true;
+let remoteTerms = new Map();
+let claudeQs = [];                  // [{id, termId, q, o, a, why}]
+let TERMS = [], TMAP = new Map();
+let progress = store.get("termdesk.progress", {});
+
+function pick(o) { const r = {}; for (const f of FIELDS) if (o[f]) r[f] = String(o[f]); return r; }
+function rebuild() {
+  const out = [];
+  for (const b of BASE) {
+    const o = remoteTerms.get(b.id);
+    if (o && o.deleted) continue;
+    out.push(o ? Object.assign({}, b, pick(o), {id: b.id, src: "base", edited: true, by: o.by, at: o.at}) : Object.assign({src: "base"}, b));
+  }
+  for (const [id, o] of remoteTerms) {
+    if (o.deleted || BASE.some(b => b.id === id)) continue;
+    if (!o.t || !o.m) continue;
+    out.push(Object.assign(pick(o), {id, src: "team", by: o.by, at: o.at, c: CAT[o.c] ? o.c : "new"}));
+  }
+  out.sort((a, b) => (CAT_ORDER[a.c] - CAT_ORDER[b.c]) || a.t.localeCompare(b.t, undefined, {sensitivity: "base"}));
+  TERMS = out; TMAP = new Map(out.map(t => [t.id, t]));
+  $("#n-terms").textContent = TERMS.length;
+}
+rebuild();
+
+function partBadge(t) {
+  if (t.src === "team") return el("span", {class: "badge b-team", text: "Added by team"});
+  const c = CAT[t.c];
+  if (c.part === "Agreed") return el("span", {class: "badge b-agreed", text: "Agreed"});
+  if (c.part === "Start here") return el("span", {class: "badge b-start", text: "Start here"});
+  return el("span", {class: "badge b-working", text: "Working"});
+}
+const catCode = id => id === "sys" ? "SYS" : id === "abbr" ? "ABR" : id === "new" ? "NEW" : "C" + String(id).padStart(2, "0");
+
+/* ---------- quiz engine ---------- */
+const STOP = new Set(["the","and","for","of","a","to","in","on","or","by","at","is","an"]);
+function maskKeys(t) {
+  const keys = new Set();
+  const add = s => { s = String(s || "").replace(/[“”"‘’…]/g, "").trim().replace(/^(now called|usually just|also called|aka)\s+/i, ""); if (s.length >= 2 && !STOP.has(s.toLowerCase())) keys.add(s); };
+  add(t.t);
+  t.t.split(/[()\/,;]|\s+or\s+|\s+and\s+|\s+=\s+/).forEach(add);
+  if (t.s) { add(t.s); t.s.split("/").forEach(add); }
+  (t.t.match(/\b[A-Z][A-Z0-9&]{1,}\b/g) || []).forEach(add);
+  return [...keys].sort((a, b) => b.length - a.length);
+}
+const escRe = s => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+function mask(text, t) {
+  if (!text) return "";
+  let out = text;
+  for (const k of maskKeys(t)) {
+    const caseSens = k.length <= 3 && k === k.toUpperCase();
+    const re = new RegExp("(?<![\\p{L}\\p{N}])" + escRe(k) + "(?:s|es)?(?![\\p{L}\\p{N}])", caseSens ? "gu" : "giu");
+    out = out.replace(re, "_____");
+  }
+  return out;
+}
+function firstSentence(s, max = 175) {
+  s = String(s || "").trim();
+  const m = s.match(/^(.+?[.!?])\s+(?=[A-Z‘“(])/);
+  let r = m ? m[1] : s;
+  if (r.length > max) r = r.slice(0, max).replace(/\s+\S*$/, "") + "…";
+  return r;
+}
+function distractors(t, fn, n = 3, pool) {
+  const correct = norm(fn(t));
+  const seen = new Set([correct]);
+  const out = [];
+  const src = pool || TERMS;
+  const same = shuffle(src.filter(o => o.id !== t.id && o.c === t.c));
+  const near = shuffle(src.filter(o => o.id !== t.id && o.c !== t.c && CAT[o.c] && CAT[t.c] && CAT[o.c].part === CAT[t.c].part));
+  const rest = shuffle(src.filter(o => o.id !== t.id));
+  for (const o of same.concat(near, rest)) {
+    if (out.length >= n) break;
+    const v = fn(o); if (!v) continue;
+    const k = norm(v); if (!k || seen.has(k)) continue;
+    seen.add(k); out.push(v);
+  }
+  return out;
+}
+function mcq(t, type, label, stem, quote, correctText, wrong) {
+  if (!correctText || wrong.length < 3) return null;
+  const options = shuffle([{text: correctText, correct: true}].concat(wrong.map(w => ({text: w, correct: false}))));
+  return {termId: t.id, type, label, stem, quote, options};
+}
+const meaningOf = o => firstSentence(o.m);
+const BUILDERS = {
+  def: (t, P) => mcq(t, "def", "Name the term", "Which term matches this meaning?", firstSentence(mask(t.m, t), 260), t.t, distractors(t, o => o.t, 3, P)),
+  meaning: (t, P) => mcq(t, "meaning", "Pick the meaning", `What does “${t.t}” mean?`, null, meaningOf(t), distractors(t, meaningOf, 3, P)),
+  example: (t, P) => t.e && t.e.length >= 25 ? mcq(t, "example", "Spot the example", "This is a real example from our business. Which term does it show?", mask(t.e, t), t.t, distractors(t, o => o.t, 3, P)) : null,
+  dont: (t, P) => t.x ? mcq(t, "dont", "Watch your words", "The glossary warns against saying this. Which term is the warning about?", "Don’t say: " + mask(t.x, t), t.t, distractors(t, o => o.t, 3, P)) : null,
+  stands: (t, P) => t.s ? mcq(t, "stands", "Short form", `What does “${t.t}” stand for?`, null, t.s, distractors(t, o => o.s, 3, (P || TERMS).filter(o => o.s))) : null,
+  abbrOf: (t, P) => t.s ? mcq(t, "abbrOf", "Short form", `Which short form do we use for “${t.s}”?`, t.m ? mask(t.m, t) : null, t.t, distractors(t, o => o.t, 3, (P || TERMS).filter(o => o.s))) : null,
+  sysWhat: (t, P) => mcq(t, "sysWhat", "Know the system", "Which system is this?", mask(t.m, t), t.t, distractors(t, o => o.t, 3, (P || TERMS).filter(o => o.c === "sys"))),
+  sysUse: (t, P) => t.u ? mcq(t, "sysUse", "Know the system", `What do we use “${t.t}” for?`, null, firstSentence(mask(t.u, t)), distractors(t, o => o.u ? firstSentence(mask(o.u, o)) : "", 3, (P || TERMS).filter(o => o.u))) : null,
+};
+function typesFor(t) {
+  if (t.c === "abbr" || (t.s && t.c !== "sys")) return ["stands", "abbrOf", "def"];
+  if (t.c === "sys") return ["sysWhat", "sysUse", "def"];
+  const ts = ["def", "meaning"];
+  if (t.e && t.e.length >= 25) ts.push("example");
+  if (t.x) ts.push("dont");
+  return ts;
+}
+function claudeFor(id) { return claudeQs.filter(q => q.termId === id); }
+function fromClaude(t, cq) {
+  const options = shuffle(cq.o.map((text, i) => ({text, correct: i === cq.a})));
+  return {termId: t.id, type: "claude", label: "Written by Claude", stem: cq.q, quote: null, options, why: cq.why};
+}
+function questionFor(t, preferType, pool) {
+  const cqs = claudeFor(t.id);
+  if (!preferType && cqs.length && Math.random() < 0.5) return fromClaude(t, cqs[Math.floor(Math.random() * cqs.length)]);
+  const order = preferType ? [preferType] : shuffle(typesFor(t));
+  for (const ty of order.concat(shuffle(typesFor(t)))) { const q = BUILDERS[ty] && BUILDERS[ty](t, pool); if (q) return q; }
+  return null;
+}
+function allQuestionsFor(t, pool) {
+  const out = typesFor(t).map(ty => BUILDERS[ty](t, pool)).filter(Boolean);
+  for (const cq of claudeFor(t.id)) out.push(fromClaude(t, cq));
+  return out;
+}
+
+/* progress */
+function record(id, ok) {
+  const p = progress[id] || {c: 0, w: 0, s: 0};
+  if (ok) { p.c++; p.s++; } else { p.w++; p.s = 0; }
+  p.t = Date.now(); progress[id] = p; store.set("termdesk.progress", progress);
+}
+const mastered = id => (progress[id] && progress[id].s >= 2);
+const practised = id => !!progress[id];
+const weak = id => progress[id] && progress[id].s === 0 && progress[id].w > 0;
+
+/* ---------- routing ---------- */
+const VIEWS = ["glossary", "quiz", "add"];
+let current = "glossary";
+function route() {
+  const h = location.hash.slice(1);
+  if (h.startsWith("term-")) { const id = h.slice(5); if (TMAP.has(id)) { show("glossary"); openTerm(id, false); return; } }
+  show(VIEWS.includes(h) ? h : "glossary");
+}
+function show(v) {
+  current = v;
+  for (const x of VIEWS) $("#v-" + x).hidden = x !== v;
+  document.querySelectorAll(".tabs a").forEach(a => { if (a.dataset.view === v) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current"); });
+  if (v === "quiz") renderQuiz();
+  if (v === "add") { renderAddNotice(); renderPreview(); }
+}
+window.addEventListener("hashchange", route);
+
+/* ---------- glossary ---------- */
+let gCat = "all", gQ = "";
+const PARTS = [
+  {id: "start", key: "Start here", n: "Start here", d: "Read this first: the software we use and the short forms you will hear."},
+  {id: "agreed", key: "Agreed", n: "Agreed terms", d: "Terms the team has formally agreed (categories 1–6). Places first, then SAP units, then how the business is split and reported."},
+  {id: "working", key: "Working", n: "Working terms", d: "Day-to-day terms from the data team’s notes, not yet formally agreed (categories 7–15)."},
+  {id: "team", key: "Team", n: "Added by team", d: "New categories and terms your team has added here."},
+];
+const partOf = cat => (PARTS.find(p => p.key === CAT[cat].part) || PARTS[3]).id;
+const catsIn = pid => CATS.filter(c => partOf(c.id) === pid);
+// fold state, kept across re-renders
+const foldPart = new Set(store.get("termdesk.foldPart", []));      // sidebar parts the viewer folded
+const openPart = new Set(store.get("termdesk.openPart", ["start", "agreed", "working", "team"]));
+const openCat = new Set(store.get("termdesk.openCat", []));
+const saveFolds = () => { store.set("termdesk.foldPart", [...foldPart]); store.set("termdesk.openPart", [...openPart]); store.set("termdesk.openCat", [...openCat]); };
+function counts() { const c = {}; for (const t of TERMS) c[t.c] = (c[t.c] || 0) + 1; return c; }
+function renderCats() {
+  const c = counts(), nav = $("#cats"), sel = $("#cat-select");
+  nav.replaceChildren(); sel.replaceChildren();
+  const pick = id => { gCat = id; renderGlossary(); $("#list").scrollIntoView({block: "nearest"}); };
+  const btn = (id, label, num, ct) => el("button", {type: "button", "aria-pressed": String(gCat === id), onclick: () => pick(id)},
+    el("span", {class: "num", text: num || ""}), el("span", {text: label}), el("span", {class: "ct", text: ct}));
+  nav.append(btn("all", "All terms", "", TERMS.length));
+  sel.append(el("option", {value: "all", text: `All terms (${TERMS.length})`}));
+  const recent = TERMS.filter(t => t.src === "team" || t.edited).length;
+  if (recent) { nav.append(btn("recent", "Added or edited by team", "+", recent)); sel.append(el("option", {value: "recent", text: `Added or edited by team (${recent})`})); }
+  for (const p of PARTS) {
+    const cats = catsIn(p.id).filter(cat => c[cat.id]);
+    const n = cats.reduce((s, cat) => s + c[cat.id], 0);
+    if (!n) continue;
+    const folded = foldPart.has(p.id);
+    nav.append(el("div", {class: "grp-row"},
+      el("button", {class: "fold", type: "button", "aria-expanded": String(!folded), "aria-label": (folded ? "Show " : "Hide ") + p.n + " categories",
+        onclick: () => { folded ? foldPart.delete(p.id) : foldPart.add(p.id); saveFolds(); renderCats(); }}, el("span", {class: "caret", "aria-hidden": "true", text: "▸"})),
+      el("button", {class: "grp", type: "button", "aria-pressed": String(gCat === "part:" + p.id), onclick: () => pick("part:" + p.id)},
+        el("span", {text: p.n}), el("span", {class: "ct", text: n}))));
+    sel.append(el("option", {value: "part:" + p.id, text: `${p.n} (${n})`}));
+    for (const cat of cats) {
+      if (!folded) nav.append(btn(cat.id, cat.n, /^\d+$/.test(cat.id) ? cat.id : "", c[cat.id]));
+      sel.append(el("option", {value: cat.id, text: `   ${/^\d+$/.test(cat.id) ? cat.id + ". " : ""}${cat.n} (${c[cat.id]})`}));
+    }
+  }
+  sel.value = gCat;
+}
+function termRow(t) {
+  const p = progress[t.id];
+  return el("button", {class: "row", type: "button", onclick: () => openTerm(t.id)},
+    el("span", {class: "code", text: catCode(t.c)}),
+    el("span", {style: "min-width:0"},
+      el("div", {class: "t"}, t.t, t.s ? el("span", {class: "s", text: " · " + t.s}) : null),
+      el("div", {class: "m", text: t.m})),
+    el("span", {class: "side"}, partBadge(t),
+      mastered(t.id) ? el("span", {class: "badge b-good", text: "Mastered"}) : (p && weak(t.id) ? el("span", {class: "badge b-bad", text: "Review"}) : null)));
+}
+function catBlock(cat, terms) {
+  const m = terms.filter(t => mastered(t.id)).length;
+  const body = el("div", {class: "cat-body"});
+  const fill = () => { if (!body.childElementCount) { if (cat.d) body.append(el("p", {class: "cat-desc", text: cat.d})); terms.forEach(t => body.append(termRow(t))); } };
+  const d = el("details", {class: "cat", open: openCat.has(cat.id)},
+    el("summary", {},
+      el("span", {class: "caret", "aria-hidden": "true", text: "▸"}),
+      el("span", {class: "code", text: catCode(cat.id)}),
+      el("span", {class: "cn", text: cat.n}),
+      m ? el("span", {class: "badge b-good", text: `${m} mastered`}) : null,
+      el("span", {class: "ct", text: `${terms.length} term${terms.length === 1 ? "" : "s"}`})),
+    body);
+  if (d.open) fill();
+  d.addEventListener("toggle", () => { d.open ? (openCat.add(cat.id), fill()) : openCat.delete(cat.id); saveFolds(); });
+  return d;
+}
+function partBlock(p, byCat) {
+  const cats = catsIn(p.id).filter(c => byCat[c.id] && byCat[c.id].length);
+  const n = cats.reduce((s, c) => s + byCat[c.id].length, 0);
+  if (!n) return null;
+  const d = el("details", {class: "part part-" + p.id, open: openPart.has(p.id)},
+    el("summary", {},
+      el("span", {class: "caret", "aria-hidden": "true", text: "▸"}),
+      el("span", {class: "pt"}, el("span", {class: "pn", text: p.n}), el("span", {class: "pd", text: p.d})),
+      el("span", {class: "ct", text: `${cats.length} ${cats.length === 1 ? "category" : "categories"} · ${n} terms`})),
+    el("div", {class: "part-body"}, cats.map(c => catBlock(c, byCat[c.id]))));
+  d.addEventListener("toggle", () => { d.open ? openPart.add(p.id) : openPart.delete(p.id); saveFolds(); });
+  return d;
+}
+function setAllCats(open) {
+  const ids = gCat.startsWith("part:") ? catsIn(gCat.slice(5)).map(c => c.id) : CATS.map(c => c.id);
+  for (const id of ids) open ? openCat.add(id) : openCat.delete(id);
+  if (open) PARTS.forEach(p => openPart.add(p.id));
+  saveFolds(); renderGlossary();
+}
+function matches(t, q) {
+  const n = norm(q); if (!n) return 0;
+  const tt = norm(t.t), ss = norm(t.s);
+  if (tt === n || ss === n) return 100;
+  if (tt.startsWith(n)) return 80;
+  if (tt.includes(n) || ss.includes(n)) return 60;
+  const hay = norm([t.m, t.e, t.x, t.u, t.g].join(" "));
+  return n.split(" ").every(w => hay.includes(w)) ? 20 : 0;
+}
+function renderGlossary() {
+  renderCats();
+  let list = TERMS;
+  const isPart = gCat.startsWith("part:");
+  if (isPart) list = list.filter(t => partOf(t.c) === gCat.slice(5));
+  else if (gCat === "recent") list = list.filter(t => t.src === "team" || t.edited).sort((a, b) => (b.at || 0) - (a.at || 0));
+  else if (gCat !== "all") list = list.filter(t => t.c === gCat);
+  const searching = !!gQ.trim();
+  if (searching) list = list.map(t => [t, matches(t, gQ)]).filter(x => x[1] > 0).sort((a, b) => b[1] - a[1]).map(x => x[0]);
+  const grouped = !searching && (gCat === "all" || isPart);
+  const intro = $("#cat-intro"); intro.replaceChildren();
+  const P = isPart && PARTS.find(p => p.id === gCat.slice(5));
+  if (!searching && CAT[gCat]) intro.append(el("div", {class: "cat-intro"}, el("strong", {text: CAT[gCat].n}), CAT[gCat].d || ""));
+  else if (!searching && P) intro.append(el("div", {class: "cat-intro"}, el("strong", {text: P.n}), P.d));
+  const cl = $("#count-line"); cl.replaceChildren();
+  cl.append(el("span", {text: searching ? `${list.length} match${list.length === 1 ? "" : "es"} for “${gQ.trim()}”` : `${list.length} terms`}));
+  if (grouped) cl.append(el("span", {class: "fold-all"},
+    el("button", {class: "btn ghost", type: "button", onclick: () => setAllCats(true)}, "Expand all"),
+    el("button", {class: "btn ghost", type: "button", onclick: () => setAllCats(false)}, "Collapse all")));
+  const box = $("#list"); box.replaceChildren();
+  box.classList.toggle("grouped", grouped);
+  if (!list.length) {
+    box.append(el("div", {class: "empty"}, "No term matches that. ", el("a", {href: "#add", text: "Add it as a new term"}), "."));
+    return;
+  }
+  if (grouped) {
+    const byCat = {}; for (const t of list) (byCat[t.c] = byCat[t.c] || []).push(t);
+    if (isPart) { for (const c of catsIn(P.id)) if (byCat[c.id]) box.append(catBlock(c, byCat[c.id])); }
+    else for (const p of PARTS) { const b = partBlock(p, byCat); if (b) box.append(b); }
+    return;
+  }
+  const frag = document.createDocumentFragment();
+  for (const t of list.slice(0, 600)) frag.append(termRow(t));
+  box.append(frag);
+}
+$("#q").addEventListener("input", e => { gQ = e.target.value; renderGlossary(); });
+$("#cat-select").addEventListener("change", e => { gCat = e.target.value; renderGlossary(); });
+
+/* ---------- drawer ---------- */
+let openId = null;
+function closeDrawer() { openId = null; $("#drawer").hidden = true; $("#scrim").hidden = true; if (location.hash.startsWith("#term-")) history.replaceState(null, "", "#glossary"); }
+$("#scrim").addEventListener("click", closeDrawer);
+document.addEventListener("keydown", e => { if (e.key === "Escape" && openId) closeDrawer(); });
+function openTerm(id, push = true) {
+  openId = id; renderDrawer();
+  $("#drawer").hidden = false; $("#scrim").hidden = false;
+  if (push) history.replaceState(null, "", "#term-" + id);
+  $("#drawer .close")?.focus();
+}
+function renderDrawer() {
+  const d = $("#drawer"); const t = TMAP.get(openId);
+  if (!t) { closeDrawer(); return; }
+  const cat = CAT[t.c];
+  const p = progress[t.id];
+  const qs = allQuestionsFor(t);
+  d.replaceChildren(...[
+    el("button", {class: "btn ghost close", type: "button", onclick: closeDrawer, "aria-label": "Close"}, "Close ✕"),
+    el("div", {class: "meta"}, el("span", {class: "code", text: catCode(t.c)}), el("span", {class: "mini", text: cat.n}), partBadge(t), t.edited ? el("span", {class: "badge b-team", text: "Edited by team"}) : null),
+    el("div", {}, el("h2", {text: t.t}), t.s ? el("div", {class: "stands", text: t.s}) : null),
+    el("div", {class: "sect"}, el("h4", {text: "Meaning"}), el("p", {text: t.m})),
+    t.u ? el("div", {class: "sect"}, el("h4", {text: "What we use it for"}), el("p", {text: t.u})) : null,
+    t.e ? el("div", {class: "sect ex"}, el("h4", {text: "Example"}), el("p", {text: t.e})) : null,
+    t.x ? el("div", {class: "sect dont"}, el("h4", {text: "Don’t say"}), el("p", {text: t.x})) : null,
+    t.a ? el("div", {class: "sect"}, el("h4", {text: "Agreed"}), el("p", {text: t.a})) : null,
+    t.g ? el("div", {class: "sect"}, el("h4", {text: "Group"}), el("p", {text: t.g})) : null,
+    el("div", {class: "actions"},
+      el("button", {class: "btn primary", type: "button", onclick: () => { closeDrawer(); startQuiz([t], Math.min(4, Math.max(qs.length, 1)), true); location.hash = "quiz"; }}, "Quiz me on this"),
+      canWrite && dbState === "ready" ? el("button", {class: "btn", type: "button", onclick: () => { closeDrawer(); editTerm(t); }}, "Edit") : null),
+    el("div", {class: "sect"}, el("h4", {text: "Your quiz record"}),
+      el("p", {class: "mini", text: p ? `${p.c} correct, ${p.w} wrong${mastered(t.id) ? " · mastered" : ""}` : "Not quizzed yet."})),
+    el("div", {class: "sect"}, el("h4", {text: `Quiz questions (${qs.length})`}),
+      el("p", {class: "mini", text: `${qs.length - claudeFor(t.id).length} generated from this entry${claudeFor(t.id).length ? `, ${claudeFor(t.id).length} written by Claude` : ""}.`}),
+      claudeButton(t))
+  ].filter(Boolean));
+}
+function claudeButton(t) {
+  if (!sample || dbState !== "ready" || !canWrite) return null;
+  const b = el("button", {class: "btn", type: "button"}, "Write 3 more with Claude");
+  b.addEventListener("click", async () => {
+    b.disabled = true; b.textContent = "Writing questions…";
+    const n = await generateClaudeQs(t);
+    b.disabled = false; b.textContent = "Write 3 more with Claude";
+    if (n) toast(`Added ${n} question${n === 1 ? "" : "s"} for ${t.t}`);
+  });
+  return b;
+}
+
+/* ---------- Claude questions ---------- */
+async function generateClaudeQs(t) {
+  if (!sample || !db) return 0;
+  const related = TERMS.filter(o => o.c === t.c && o.id !== t.id).slice(0, 40);
+  const pickRel = shuffle(related).slice(0, 8).map(o => `- ${o.t}${o.s ? " (" + o.s + ")" : ""}: ${firstSentence(o.m)}`).join("\n");
+  const prompt = `You write multiple-choice quiz questions that help new employees learn a retail group's internal glossary. Its stores, tills, ERP and data warehouse each use their own words.
+
+Term: ${t.t}
+${t.s ? "Stands for: " + t.s + "\n" : ""}Category: ${CAT[t.c].n}
+Meaning: ${t.m}
+${t.u ? "What we use it for: " + t.u + "\n" : ""}${t.e ? "Example: " + t.e + "\n" : ""}${t.x ? "Don't say: " + t.x + "\n" : ""}
+Other terms in the same category (use them for plausible wrong answers):
+${pickRel || "(none)"}
+
+Write 3 questions that test understanding, not just recall. At least one must be a short workplace scenario (for example a colleague's sentence, a report, a store or a till situation). Each question has exactly 4 options and exactly one correct answer. Wrong options must be plausible, drawn from the related terms or the confusions in "Don't say". Use only facts stated above. Keep each option under 25 words.
+
+Reply with only a JSON array like:
+[{"q":"question text","options":["A","B","C","D"],"answer":0,"why":"one sentence explaining the right answer"}]`;
+  let arr;
+  try { arr = await sample.json(prompt, {modelTier: "default"}); }
+  catch (e) {
+    if (e && e.code === "not_granted") { sample = null; toast("Claude questions are switched off for you on this page."); }
+    else if (e && e.code === "rate_limited") toast("Claude is busy. Try again in a minute.");
+    else toast("Claude couldn't write questions this time. Try again.");
+    return 0;
+  }
+  if (!Array.isArray(arr)) return 0;
+  let n = 0;
+  for (const q of arr.slice(0, 3)) {
+    if (!q || typeof q.q !== "string" || !Array.isArray(q.options) || q.options.length !== 4) continue;
+    const o = q.options.map(x => String(x).slice(0, 300));
+    const a = Number(q.answer);
+    if (!Number.isInteger(a) || a < 0 || a > 3 || new Set(o.map(norm)).size !== 4) continue;
+    try {
+      await db.collection("questions").add({termId: t.id, q: q.q.slice(0, 500), o, a, why: String(q.why || "").slice(0, 400), by: meId || null, at: Date.now()});
+      n++;
+    } catch (e) { handleWriteError(e); break; }
+  }
+  return n;
+}
+
+/* ---------- quiz UI ---------- */
+let quiz = null; // {qs, i, answers, scope}
+let qScope = store.get("termdesk.scope", "start"), qLen = store.get("termdesk.len", 10);
+function scopeDefs() {
+  const c = counts();
+  const defs = [
+    {id: "start", label: "Start here", pool: () => TERMS.filter(t => t.c === "sys" || t.c === "abbr")},
+    {id: "agreed", label: "Agreed terms (1–6)", pool: () => TERMS.filter(t => CAT[t.c].part === "Agreed")},
+    {id: "all", label: "Everything", pool: () => TERMS},
+    {id: "weak", label: "My weak spots", pool: () => TERMS.filter(t => weak(t.id))},
+    {id: "unseen", label: "Not tried yet", pool: () => TERMS.filter(t => !practised(t.id))},
+    {id: "team", label: "Added by team", pool: () => TERMS.filter(t => t.src === "team")},
+  ];
+  for (const cat of CATS) if (/^\d+$/.test(cat.id) && c[cat.id]) defs.push({id: "c" + cat.id, label: `${cat.id}. ${cat.n}`, pool: () => TERMS.filter(t => t.c === cat.id)});
+  return defs;
+}
+function renderQuiz() {
+  renderMastery();
+  if (quiz && quiz.i < quiz.qs.length) return renderQuestion();
+  if (quiz && quiz.i >= quiz.qs.length) return renderResults();
+  const main = $("#quiz-main");
+  const defs = scopeDefs();
+  if (!defs.some(d => d.id === qScope)) qScope = "start";
+  const scopes = el("div", {class: "scopes"});
+  for (const d of defs) {
+    const n = d.pool().length;
+    if (!n && !["weak", "team"].includes(d.id)) continue;
+    scopes.append(el("button", {class: "scope", type: "button", "aria-pressed": String(qScope === d.id), disabled: !n, onclick: () => { qScope = d.id; store.set("termdesk.scope", qScope); renderQuiz(); }}, d.label, el("span", {class: "ct", text: n})));
+  }
+  const lenSel = el("select", {id: "q-len", onchange: e => { qLen = +e.target.value; store.set("termdesk.len", qLen); }},
+    [5, 10, 20, 30].map(n => el("option", {value: n, text: `${n} questions`, selected: n === qLen})));
+  const def = defs.find(d => d.id === qScope);
+  main.replaceChildren(el("div", {class: "panel"},
+    el("h3", {text: "Choose what to practise"}), scopes,
+    el("div", {class: "setup-row"},
+      el("div", {class: "field"}, el("label", {for: "q-len", text: "Length"}), lenSel),
+      el("button", {class: "btn primary", type: "button", onclick: () => startQuiz(def.pool(), qLen)}, "Start quiz"),
+      el("span", {class: "mini"}, "Answer with ", el("span", {class: "kbd", text: "1"}), "–", el("span", {class: "kbd", text: "4"}), ", next with ", el("span", {class: "kbd", text: "Enter"}))),
+  ), el("p", {class: "mini", style: "margin-top:14px", text: "Questions are built from each term’s meaning, example, “don’t say” list and short form, with wrong answers taken from neighbouring terms. Terms your team adds join the quiz straight away."}));
+}
+function startQuiz(pool, n, sameTerm) {
+  let qs = [];
+  if (sameTerm) qs = shuffle(allQuestionsFor(pool[0])).slice(0, n);
+  else {
+    // prefer unseen and weak terms a little
+    const weighted = shuffle(pool).sort((a, b) => (practised(a.id) ? 1 : 0) - (practised(b.id) ? 1 : 0) + (Math.random() - .5));
+    for (const t of weighted) { if (qs.length >= n) break; const q = questionFor(t); if (q) qs.push(q); }
+  }
+  if (!qs.length) { toast("No questions available for that selection yet."); return; }
+  quiz = {qs, i: 0, answers: []};
+  renderQuiz();
+}
+function renderQuestion() {
+  const q = quiz.qs[quiz.i]; const t = TMAP.get(q.termId); const main = $("#quiz-main");
+  const answered = quiz.answers[quiz.i];
+  const opts = el("div", {class: "opts"});
+  q.options.forEach((o, k) => {
+    const cls = "opt" + (answered != null ? (o.correct ? " right" : (answered === k ? " wrong" : "")) : "");
+    opts.append(el("button", {class: cls, type: "button", disabled: answered != null, onclick: () => answer(k)}, el("span", {class: "k", text: "ABCD"[k]}), el("span", {text: o.text})));
+  });
+  let fb = null;
+  if (answered != null && t) {
+    const ok = q.options[answered].correct;
+    fb = el("div", {class: "feedback " + (ok ? "ok" : "no")},
+      el("div", {class: "verdict", text: ok ? "Correct" : "Not quite"}),
+      q.why ? el("div", {text: q.why}) : null,
+      el("div", {}, el("strong", {text: t.t + (t.s ? " (" + t.s + ")" : "") + ": "}), t.m),
+      el("div", {class: "actions"},
+        el("button", {class: "btn primary", type: "button", id: "q-next", onclick: next}, quiz.i + 1 < quiz.qs.length ? "Next question" : "See results"),
+        el("button", {class: "btn ghost", type: "button", onclick: () => openTerm(t.id)}, "Open term")));
+  }
+  main.replaceChildren(el("div", {class: "card"},
+    el("div", {class: "top-line"}, el("span", {class: "mini", text: `Question ${quiz.i + 1} of ${quiz.qs.length}`}),
+      el("span", {class: "meta", style: "display:flex;gap:6px"}, el("span", {class: "code", text: t ? CAT[t.c].n : ""}), el("span", {class: "badge b-working", text: q.label}))),
+    el("div", {class: "progress"}, el("i", {style: `width:${(quiz.i / quiz.qs.length) * 100}%`})),
+    el("div", {class: "stem", text: q.stem}),
+    q.quote ? el("div", {class: "quote", text: q.quote}) : null,
+    opts, fb,
+    el("div", {class: "actions"}, el("button", {class: "btn ghost", type: "button", onclick: () => { quiz = null; renderQuiz(); }}, "End quiz"))));
+  if (answered != null) $("#q-next")?.focus();
+}
+function answer(k) {
+  if (!quiz || quiz.answers[quiz.i] != null) return;
+  const q = quiz.qs[quiz.i];
+  quiz.answers[quiz.i] = k;
+  record(q.termId, q.options[k].correct);
+  renderQuestion(); renderMastery();
+}
+function next() { if (!quiz) return; quiz.i++; renderQuiz(); }
+document.addEventListener("keydown", e => {
+  if (current !== "quiz" || !quiz || quiz.i >= quiz.qs.length || openId) return;
+  if (/INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName || "")) return;
+  const map = {"1": 0, "2": 1, "3": 2, "4": 3, a: 0, b: 1, c: 2, d: 3};
+  if (quiz.answers[quiz.i] == null && e.key.toLowerCase() in map) { answer(map[e.key.toLowerCase()]); e.preventDefault(); }
+  else if (quiz.answers[quiz.i] != null && e.key === "Enter" && document.activeElement?.id !== "q-next") { next(); e.preventDefault(); }
+});
+function renderResults() {
+  const right = quiz.qs.filter((q, i) => q.options[quiz.answers[i]]?.correct).length;
+  const missed = [...new Set(quiz.qs.filter((q, i) => !q.options[quiz.answers[i]]?.correct).map(q => q.termId))].map(id => TMAP.get(id)).filter(Boolean);
+  const pct = Math.round(right / quiz.qs.length * 100);
+  $("#quiz-main").replaceChildren(el("div", {class: "card"},
+    el("div", {class: "mini", text: "Quiz complete"}),
+    el("div", {class: "score", text: `${right}/${quiz.qs.length}`}),
+    el("div", {text: pct === 100 ? "Perfect round." : pct >= 70 ? "Good work. Review the ones you missed and go again." : "Keep going. Read the missed terms, then try “My weak spots”."}),
+    missed.length ? el("div", {class: "sect"}, el("h4", {text: "Terms to review"}),
+      el("div", {class: "missed"}, missed.map(t => el("div", {class: "item"}, el("span", {}, el("strong", {text: t.t}), t.s ? " · " + t.s : ""),
+        el("button", {class: "btn ghost", type: "button", onclick: () => openTerm(t.id)}, "Read"))))) : null,
+    el("div", {class: "actions"},
+      el("button", {class: "btn primary", type: "button", onclick: () => { quiz = null; renderQuiz(); }}, "New quiz"),
+      missed.length ? el("button", {class: "btn", type: "button", onclick: () => startQuiz(missed, Math.max(missed.length, 3))}, "Retry missed terms") : null)));
+}
+function renderMastery() {
+  const box = $("#mastery"); box.replaceChildren();
+  const groups = [{label: "Start here", f: t => t.c === "sys" || t.c === "abbr"}];
+  for (const cat of CATS) if (/^\d+$/.test(cat.id)) groups.push({label: `${cat.id}. ${cat.n}`, f: t => t.c === cat.id});
+  groups.push({label: "Added by team", f: t => t.src === "team"});
+  let tm = 0, tp = 0;
+  for (const g of groups) {
+    const ts = TERMS.filter(g.f); if (!ts.length) continue;
+    const m = ts.filter(t => mastered(t.id)).length, p = ts.filter(t => practised(t.id) && !mastered(t.id)).length;
+    tm += m; tp += p;
+    box.append(el("div", {class: "mrow"}, el("span", {text: g.label}), el("span", {class: "v", text: `${m}/${ts.length}`}),
+      el("div", {class: "bar"}, el("i", {style: `width:${m / ts.length * 100}%;background:var(--good)`}), el("i", {style: `width:${p / ts.length * 100}%;background:var(--accent)`}))));
+  }
+  box.prepend(el("div", {class: "mrow", style: "font-weight:600"}, el("span", {text: "All terms"}), el("span", {class: "v", text: `${TERMS.filter(t => mastered(t.id)).length}/${TERMS.length}`})));
+}
+$("#reset-progress").addEventListener("click", () => { $("#reset-confirm").hidden = false; $("#reset-progress").hidden = true; });
+$("#reset-no").addEventListener("click", () => { $("#reset-confirm").hidden = true; $("#reset-progress").hidden = false; });
+$("#reset-yes").addEventListener("click", () => { progress = {}; store.set("termdesk.progress", progress); $("#reset-confirm").hidden = true; $("#reset-progress").hidden = false; renderQuiz(); renderGlossary(); toast("Quiz progress cleared"); });
+
+/* ---------- add / edit term ---------- */
+let editingTerm = null;
+function fillCatSelect() {
+  const s = $("#f-c"); s.replaceChildren();
+  for (const c of CATS) s.append(el("option", {value: c.id, text: (/^\d+$/.test(c.id) ? c.id + ". " : "") + c.n}));
+  s.value = "new";
+}
+fillCatSelect();
+function draft() {
+  return {id: editingTerm || "draft", t: $("#f-t").value.trim(), c: $("#f-c").value, s: $("#f-s").value.trim(), m: $("#f-m").value.trim(),
+    u: $("#f-u").value.trim(), e: $("#f-e").value.trim(), x: $("#f-x").value.trim(), a: $("#f-a").value.trim(), src: "team"};
+}
+function syncFields() { const c = $("#f-c").value; $("#f-s-wrap").hidden = c !== "abbr" && !$("#f-s").value; $("#f-u-wrap").hidden = c !== "sys" && !$("#f-u").value; }
+function renderPreview() {
+  syncFields();
+  const d = draft(); const box = $("#preview"); box.replaceChildren();
+  $("#claude-note").textContent = sample ? "After saving, Claude also writes three scenario questions." : "";
+  const sim = $("#similar"); sim.replaceChildren();
+  if (d.t.length >= 2) {
+    const hits = TERMS.filter(t => t.id !== editingTerm && (matches(t, d.t) >= 60 || norm(t.x).includes(norm(d.t)))).slice(0, 5);
+    if (hits.length) sim.append("Already in the glossary: ", ...hits.flatMap((t, i) => [i ? ", " : "", el("button", {type: "button", onclick: () => openTerm(t.id)}, t.t)]), ". Check it isn’t the same thing under another name.");
+  }
+  if (!d.t || !d.m) { box.append(el("p", {class: "mini", text: "Fill in the term and its meaning to see the questions it will produce."})); return; }
+  const pool = TERMS.filter(t => t.id !== editingTerm).concat([d]);
+  const qs = typesFor(d).map(ty => BUILDERS[ty](d, pool)).filter(Boolean);
+  if (!qs.length) { box.append(el("p", {class: "mini", text: "Add a few more terms to this category, or pick a busier category, so there are enough wrong answers to choose from."})); return; }
+  for (const q of qs) box.append(el("div", {class: "qprev"}, el("div", {class: "mini", text: q.label}), el("div", {class: "q", text: q.stem}), q.quote ? el("div", {class: "quote", style: "font-size:13.5px;margin-bottom:6px", text: q.quote}) : null,
+    el("ol", {type: "A"}, q.options.map(o => el("li", {class: o.correct ? "ok" : "", text: o.text})))));
+}
+["#f-t", "#f-s", "#f-m", "#f-u", "#f-e", "#f-x"].forEach(s => $(s).addEventListener("input", renderPreview));
+$("#f-c").addEventListener("change", renderPreview);
+function renderAddNotice() {
+  const n = $("#add-notice"); n.replaceChildren();
+  const ok = dbState === "ready" && canWrite;
+  $("#f-save").disabled = !ok;
+  if (dbState === "loading") n.append(el("div", {class: "notice", text: "Connecting to the shared glossary…"}));
+  else if (dbState === "off") n.append(el("div", {class: "notice", text: "Saving needs this page’s shared database, which isn’t available in this view. You can still try the preview."}));
+  else if (!canWrite) n.append(el("div", {class: "notice", text: "You have view access. Ask the page owner for Contributor access to add terms."}));
+}
+function editTerm(t) {
+  editingTerm = t.id;
+  $("#f-t").value = t.t || ""; $("#f-c").value = CAT[t.c] ? t.c : "new"; $("#f-s").value = t.s || ""; $("#f-m").value = t.m || "";
+  $("#f-u").value = t.u || ""; $("#f-e").value = t.e || ""; $("#f-x").value = t.x || ""; $("#f-a").value = t.a || "";
+  $("#add-title").textContent = "Edit “" + t.t + "”"; $("#f-save").textContent = "Save changes"; $("#f-cancel").hidden = false;
+  location.hash = "add";
+}
+function resetTermForm() {
+  editingTerm = null; $("#term-form").reset(); $("#f-c").value = "new";
+  $("#add-title").textContent = "Add a term"; $("#f-save").textContent = "Save term"; $("#f-cancel").hidden = true; renderPreview();
+}
+$("#f-cancel").addEventListener("click", () => { resetTermForm(); location.hash = "glossary"; });
+const slug = s => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40) || "term";
+$("#term-form").addEventListener("submit", async e => {
+  e.preventDefault();
+  if (!db) return;
+  const d = draft(); if (!d.t || !d.m) return;
+  const body = {}; for (const f of FIELDS) if (d[f]) body[f] = d[f];
+  const isBase = editingTerm && BASE.some(b => b.id === editingTerm);
+  const id = editingTerm || ("u-" + slug(d.t) + "-" + Math.random().toString(36).slice(2, 6));
+  const prev = remoteTerms.get(id);
+  Object.assign(body, {by: (prev && prev.by) || meId || "", at: (prev && prev.at) || Date.now(), upd: Date.now()});
+  if (isBase) body.base = true;
+  const btn = $("#f-save"); btn.disabled = true; $("#f-status").textContent = "Saving…";
+  try {
+    await db.doc("terms/" + id).set(body);
+    $("#f-status").textContent = "";
+    const wasNew = !editingTerm;
+    toast(wasNew ? `Added “${d.t}”. It’s in the glossary and the quiz now.` : `Saved “${d.t}”`);
+    resetTermForm();
+    location.hash = "term-" + id;
+    if (wasNew && sample) {
+      const t = Object.assign({}, body, {id});
+      generateClaudeQs(Object.assign(t, {c: CAT[t.c] ? t.c : "new"})).then(n => { if (n) toast(`Claude wrote ${n} quiz questions for “${d.t}”`); });
+    }
+  } catch (err) { $("#f-status").textContent = ""; handleWriteError(err); }
+  btn.disabled = false;
+});
+
+function handleWriteError(e) {
+  const code = e && e.code;
+  if (code === "invalid_argument") { canWrite = false; toast("You don’t have permission to change shared data here."); renderAll(); }
+  else if (code === "quota_exceeded") toast("The shared database is full. Remove unused terms to make room.");
+  else toast("Couldn’t save. Check your connection and try again.");
+}
+
+/* ---------- render all ---------- */
+function renderAll() {
+  renderGlossary();
+  if (current === "quiz" && !quiz) renderQuiz(); else if (current === "quiz") renderMastery();
+  if (current === "add") { renderAddNotice(); renderPreview(); }
+  if (openId) renderDrawer();
+}
+
+/* ---------- boot ---------- */
+renderGlossary(); route();
+
+(async () => {
+  if (!window.claude || !window.claude.use) { dbState = "off"; renderAll(); return; }
+  const timer = setTimeout(() => { if (dbState === "loading") { dbState = "off"; renderAll(); } }, 10000);
+  claude.use("ui").catch(() => {});
+  claude.use("sample").then(s => { sample = s; if (current === "add") renderPreview(); if (openId) renderDrawer(); }).catch(() => {});
+  try {
+    user = await claude.use("user");
+    if (user) {
+      const me = await user.me(); meId = me.id;
+      const w = await user.can("data.write"); if (w === false) canWrite = false;
+    }
+  } catch {}
+  try { db = await claude.use("db"); } catch { db = null; }
+  if (!db) { clearTimeout(timer); dbState = "off"; renderAll(); return; }
+  const onErr = e => { if (e && (e.code === "revoked" || e.code === "not_granted")) { dbState = "off"; renderAll(); } };
+  let got = 0; const ready = () => { if (++got >= 1 && dbState !== "ready") { clearTimeout(timer); dbState = "ready"; } };
+  db.collection("terms").onSnapshot(s => { remoteTerms = new Map(s.docs.map(d => [d.id, d.data()])); ready(); rebuild(); renderAll(); }, onErr);
+  db.collection("questions").onSnapshot(s => {
+    claudeQs = s.docs.map(d => Object.assign({id: d.id}, d.data())).filter(q => q.termId && Array.isArray(q.o) && q.o.length === 4 && Number.isInteger(q.a));
+    ready(); if (openId) renderDrawer();
+  }, onErr);
+})();
+})();
+</script>

@@ -1,0 +1,348 @@
+{
+ "cats": [
+  {
+   "id": "sys",
+   "n": "Software we use",
+   "part": "Start here",
+   "d": "The till, business and reporting systems the company runs on."
+  },
+  {
+   "id": "abbr",
+   "n": "Short forms",
+   "part": "Start here",
+   "d": "Abbreviations you will hear in meetings and reports."
+  },
+  {
+   "id": "1",
+   "n": "Places and premises",
+   "part": "Agreed",
+   "d": "Where people work and where stock sits."
+  },
+  {
+   "id": "2",
+   "n": "ERP operating units",
+   "part": "Agreed",
+   "d": "How the ERP divides stock, sales and buying."
+  },
+  {
+   "id": "3",
+   "n": "Business structure",
+   "part": "Agreed",
+   "d": "How the group splits and reports its business."
+  },
+  {
+   "id": "8",
+   "n": "Sales, billing and payments",
+   "part": "Working",
+   "d": "Invoices, tills, tenders and returns. Sales are reported before tax."
+  },
+  {
+   "id": "10",
+   "n": "Stock and replenishment",
+   "part": "Working",
+   "d": "Stock on hand, cover, stockouts and reordering."
+  },
+  {
+   "id": "14",
+   "n": "Data warehouse",
+   "part": "Working",
+   "d": "Warehouse layers, loading and freshness."
+  }
+ ],
+ "terms": [
+  {
+   "t": "ShopTill POS",
+   "m": "The billing software at the tills of our Riverside and Hilltop stores.",
+   "u": "Ringing up customer bills. Its sales reach the warehouse every hour.",
+   "g": "Till systems",
+   "c": "sys",
+   "id": "shoptill-pos"
+  },
+  {
+   "t": "CounterBill",
+   "m": "Billing software used at the tills of our Lakeside stores.",
+   "u": "Ringing up customer bills at Lakeside. Its sales arrive once a night, so Lakeside figures are one day behind.",
+   "g": "Till systems",
+   "c": "sys",
+   "id": "counterbill"
+  },
+  {
+   "t": "Ledger ERP",
+   "m": "The company's main business software: one system that records sales, buying, stock and accounts. It is the official record.",
+   "u": "Purchase orders, stock movements, finance and rent.",
+   "g": "Main business system",
+   "c": "sys",
+   "id": "ledger-erp"
+  },
+  {
+   "t": "Data warehouse",
+   "m": "One central store of data that copies data from the ERP and the tills, cleans it and joins it up.",
+   "u": "The single source for reports, so every team sees the same numbers.",
+   "g": "Data and reporting tools",
+   "c": "sys",
+   "id": "data-warehouse"
+  },
+  {
+   "t": "PeopleHub HR",
+   "m": "Our HR and payroll software.",
+   "u": "Employee records and attendance punches.",
+   "g": "Other business apps",
+   "c": "sys",
+   "id": "peopledesk-hr"
+  },
+  {
+   "t": "POS",
+   "s": "Point of sale",
+   "m": "The till: the billing counter and software where a customer pays.",
+   "c": "abbr",
+   "id": "pos"
+  },
+  {
+   "t": "SKU",
+   "s": "Stock keeping unit",
+   "m": "One specific product we sell, for example one shirt in one colour and size.",
+   "c": "abbr",
+   "id": "sku"
+  },
+  {
+   "t": "GRN",
+   "s": "Goods receipt note",
+   "m": "The record that goods actually arrived.",
+   "c": "abbr",
+   "id": "grn"
+  },
+  {
+   "t": "SOH",
+   "s": "Stock on hand",
+   "m": "How much stock we hold right now.",
+   "c": "abbr",
+   "id": "soh"
+  },
+  {
+   "t": "ATV",
+   "s": "Average transaction value",
+   "m": "The average amount spent on one bill.",
+   "c": "abbr",
+   "id": "atv"
+  },
+  {
+   "t": "MRP",
+   "s": "Maximum retail price",
+   "m": "The highest price allowed, printed on the pack.",
+   "c": "abbr",
+   "id": "mrp"
+  },
+  {
+   "t": "PO",
+   "s": "Purchase order",
+   "m": "An official order we send a supplier.",
+   "c": "abbr",
+   "id": "po"
+  },
+  {
+   "t": "LFL",
+   "s": "Like-for-like",
+   "m": "A fair comparison using only stores that were open in both periods.",
+   "c": "abbr",
+   "id": "lfl"
+  },
+  {
+   "t": "Site",
+   "m": "A place people think of as one location, known by a short code. It holds one or more buildings.",
+   "e": "RVS Riverside: a supermarket and a small warehouse on one site",
+   "x": "Location (too vague); Store (only for a selling site)",
+   "a": "02-Jan-2026, the ops leads",
+   "c": "1",
+   "id": "site"
+  },
+  {
+   "t": "Building",
+   "m": "One physical building on a site, with its floors and whether it is rented or owned. Rent is paid on it.",
+   "e": "Riverside Warehouse: rented, 2 floors",
+   "a": "02-Jan-2026, the ops leads",
+   "c": "1",
+   "id": "building"
+  },
+  {
+   "t": "Store",
+   "m": "A site that shoppers walk into. It has an active selling plant.",
+   "e": "HLT Hilltop is a store (plant 1102). The Eastgate depot is a warehouse site, not a store.",
+   "x": "Outlet (say store); Branch (a till-system word for the same place)",
+   "a": "02-Jan-2026, the ops leads",
+   "c": "1",
+   "id": "store"
+  },
+  {
+   "t": "Warehouse",
+   "m": "A building that holds stock and sends it to stores. It never sells to shoppers.",
+   "e": "Plant 9101 Riverside Warehouse",
+   "x": "Godown in reports (say warehouse)",
+   "a": "02-Jan-2026, the ops leads",
+   "c": "1",
+   "id": "warehouse"
+  },
+  {
+   "t": "Plant",
+   "m": "The ERP's unit for stock and sales: a store, warehouse or online node.",
+   "e": "1101 Riverside Supermarket and 9101 Riverside Warehouse",
+   "x": "Store (for a plant that isn't one)",
+   "a": "02-Jan-2026, the ops leads",
+   "c": "2",
+   "id": "plant"
+  },
+  {
+   "t": "Plant type",
+   "m": "What a plant is: Store, Warehouse, Head office or Online fulfilment.",
+   "e": "9101 is a Warehouse; 8101 is Online fulfilment",
+   "a": "02-Jan-2026, the ops leads",
+   "c": "2",
+   "id": "plant-type"
+  },
+  {
+   "t": "Sales org",
+   "m": "The ERP's selling unit.",
+   "e": "Made Up Retail · 1000",
+   "x": "Reading a sales org code as a company",
+   "a": "02-Jan-2026, the ops leads",
+   "c": "2",
+   "id": "sales-org"
+  },
+  {
+   "t": "Purchasing org",
+   "m": "The ERP's buying unit. Each one buys for one legal company.",
+   "e": "Made Up Retail Buying · 1000",
+   "a": "02-Jan-2026, the ops leads",
+   "c": "2",
+   "id": "purchasing-org"
+  },
+  {
+   "t": "Business line",
+   "m": "The group's top split of what it does, across places, such as Retail or Food.",
+   "e": "Riverside's food counter is the Food line",
+   "x": "Vertical (retired)",
+   "a": "02-Jan-2026, the ops leads",
+   "c": "3",
+   "id": "business-line"
+  },
+  {
+   "t": "Business unit",
+   "m": "One business line running at one site: the unit that gets targets and a profit and loss.",
+   "e": "RVS-RETAIL and RVS-FOOD",
+   "a": "02-Jan-2026, the ops leads",
+   "c": "3",
+   "id": "business-unit"
+  },
+  {
+   "t": "Legal company",
+   "m": "The registered company that keeps the books.",
+   "e": "Made Up Retail Pvt Ltd · 1000",
+   "x": "Entity",
+   "a": "02-Jan-2026, the ops leads",
+   "c": "3",
+   "id": "legal-company"
+  },
+  {
+   "t": "Region",
+   "m": "Which operation a site reports under. It is not the same as the state it stands in.",
+   "e": "Hilltop stands in the next state but reports under the North region",
+   "x": "State (a different thing)",
+   "a": "02-Jan-2026, the ops leads",
+   "c": "3",
+   "id": "region"
+  },
+  {
+   "t": "Invoice",
+   "m": "A completed sale, whatever the till system calls it.",
+   "x": "Bill, receipt, ticket: these are till words for the same thing.",
+   "c": "8",
+   "id": "invoice"
+  },
+  {
+   "t": "Tender",
+   "m": "How a customer paid: cash, card, UPI or voucher.",
+   "e": "One bill paid half by card and half by cash has two tenders",
+   "c": "8",
+   "id": "tender"
+  },
+  {
+   "t": "Return",
+   "m": "A completed sale the customer brings back. It reduces sales but is never counted as a bill.",
+   "c": "8",
+   "id": "return"
+  },
+  {
+   "t": "Bill count",
+   "m": "The number of invoices in a period, used to work out average transaction value.",
+   "x": "Footfall (people through the door, a different number)",
+   "c": "8",
+   "id": "bill-count"
+  },
+  {
+   "t": "Discount",
+   "m": "Money taken off the price at the till, recorded per line.",
+   "e": "10% off all shirts at Riverside during the weekend sale",
+   "c": "8",
+   "id": "discount"
+  },
+  {
+   "t": "Days of cover",
+   "m": "How many days the stock on hand lasts at average daily sales.",
+   "e": "200 units on hand selling 20 a day is 10 days of cover",
+   "c": "10",
+   "id": "days-of-cover"
+  },
+  {
+   "t": "Stockout",
+   "m": "A day when an item that normally sells has no stock in a store.",
+   "x": "Out of range (the item isn't stocked at all)",
+   "c": "10",
+   "id": "stockout"
+  },
+  {
+   "t": "Shrink",
+   "m": "Stock lost without a sale. Only the loss-prevention team assigns this word.",
+   "x": "Using shrink for any stock difference",
+   "c": "10",
+   "id": "shrink"
+  },
+  {
+   "t": "Reorder point",
+   "m": "The stock level at which a store asks for more.",
+   "e": "Reorder milk at Hilltop when stock falls below 2 days of cover",
+   "c": "10",
+   "id": "reorder-point"
+  },
+  {
+   "t": "Stock count",
+   "m": "Counting what is physically on the shelf and in the back room, to correct the system's figures.",
+   "c": "10",
+   "id": "stock-count"
+  },
+  {
+   "t": "Bronze layer",
+   "m": "The raw copy of each source system's data, untouched.",
+   "x": "Raw tables (say Bronze)",
+   "c": "14",
+   "id": "bronze-layer"
+  },
+  {
+   "t": "Silver layer",
+   "m": "Cleaned data, one set per source system.",
+   "c": "14",
+   "id": "silver-layer"
+  },
+  {
+   "t": "Gold layer",
+   "m": "Combined data, ready for business reports. Always read from the highest layer that has the fact.",
+   "c": "14",
+   "id": "gold-layer"
+  },
+  {
+   "t": "Data freshness",
+   "m": "How old the newest data in a table is, compared with when it should have arrived.",
+   "e": "CounterBill sales are fresh if they arrived by 6 am",
+   "c": "14",
+   "id": "data-freshness"
+  }
+ ]
+}
