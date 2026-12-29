@@ -174,6 +174,8 @@ const EXPLICIT: Record<string, Record<string, ColumnSpec>> = {
     person: id, person_name: text, viewing_as: id, viewing_as_name: text, key_label: text, kind: code, outcome: code, ref_table: code,
     ref_row: on('ref_table'), operation: code, message: text, error_type: code, method: code, path: code, started_from: code, started_by: code, started_label: text, page: code,
   },
+  // #1891: who opened what in an app, under the name they had then.
+  app_view: { person: id, person_name: text, app: code, view: code, ready_by: code, ended_by: code },
   permission: { '*': code },
   pre_auth_bucket: { '*': code },
   print_format: { ref_table: code, template: text, letter_head: code },

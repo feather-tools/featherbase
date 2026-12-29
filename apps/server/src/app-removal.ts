@@ -61,7 +61,7 @@ const HUNG = ROW_ID_HOLDERS.filter((h) => !TESTIMONY.includes(h.relation))
 const NAMING_APP = [
   ['app_role_binding', 'app'], ['org_chart_role_rule', 'app'], ['app_role_from_org_chart', 'app'], ['app_setting', 'app'],
   ['approval_type', 'app'], ['change_proposal', 'app'], ['glossary_term', 'app'], ['access_request', 'app_name'],
-  ['runtime_action_result', 'app'], ['dataset_place_drop', 'app'], ['dataset_place_drop', 'provider'],
+  ['runtime_action_result', 'app'], ['app_view', 'app'], ['dataset_place_drop', 'app'], ['dataset_place_drop', 'provider'],
 ] as const
 
 const inWords = (relation: string) => relation.charAt(0).toUpperCase() + relation.slice(1).replaceAll('_', ' ')
