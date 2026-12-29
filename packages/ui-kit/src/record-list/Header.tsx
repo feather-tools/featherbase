@@ -58,12 +58,13 @@ export function Header<R extends RecordRow>({ list, at, groupings, group, words,
   )
 }
 
-/** The magnifier, and the box it turns into. Escape clears it and puts it away. */
+/** The magnifier, and the box it turns into. Escape clears it and puts it away. It says that no button finishes it, so
+ *  Cmd+Enter here never presses one of the open record's beside the list (#1894). */
 function SearchBox({ label, words, short, phone, onChange }: { label: string; words: string | null; short: boolean; phone: boolean; onChange: (words: string | null) => void }) {
   if (words === null) return <IconButton label={label} testid="search" onClick={() => onChange('')}><Search size={16} aria-hidden /></IconButton>
   return (
     <span className={cx('relative flex shrink-0', phone ? 'order-last w-full' : short ? 'w-36' : 'w-52')} data-testid="searching">
-      <input autoFocus value={words} placeholder={label} aria-label={label} autoComplete="off" data-testid="search-box" className={inputClasses('min-h-8 w-full !pr-8')}
+      <input autoFocus value={words} placeholder={label} aria-label={label} autoComplete="off" data-testid="search-box" data-finish-button="" className={inputClasses('min-h-8 w-full !pr-8')}
         onChange={(e) => onChange(e.target.value)} onKeyDown={(e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); onChange(null) } }} onBlur={() => { if (!words.trim()) onChange(null) }} />
       <button type="button" aria-label="Clear the search" title="Clear the search" data-testid="search-clear" onClick={() => onChange(null)} className="absolute inset-y-0 right-1 my-auto flex size-6 cursor-pointer items-center justify-center rounded-control border-0 bg-transparent text-ink-subtle hover:!text-ink focus-visible:outline-2 focus-visible:outline-focus"><X size={14} aria-hidden /></button>
     </span>
