@@ -1,0 +1,50 @@
+// Writes that arrive together never wait on each other for ever. A write holds a connection for its transaction, and asks
+// some of its questions on another one (who may do this, is it shared with them). With every connection held that way, none
+// could finish, and the server answered nobody again until it was restarted.
+import { expect } from 'vitest'
+import { _getRootSql, sql } from '../src/db'
+import { committedTest } from './pg-test-shared'
+
+const TABLE = 'Storm Job'
+/** More than the server has connections (ten). */
+const AT_ONCE = 30
+
+/** `work` for all of them at the same moment. One that never comes back fails the test instead of holding it for ever:
+ *  the server's connections are closed, as only a restart does on a real one. Whatever runs after it in this file then fails too. */
+async function together<T>(work: (i: number) => Promise<T>): Promise<T[]> {
+  const all = Promise.all(Array.from({ length: AT_ONCE }, (_, i) => work(i)))
+  all.catch(() => {})
+  let timer!: ReturnType<typeof setTimeout>
+  const stuck = new Promise<'stuck'>((done) => { timer = setTimeout(() => done('stuck'), 8_000) })
+  const first = await Promise.race([all, stuck])
+  clearTimeout(timer)
+  if (first !== 'stuck') return first
+  await _getRootSql().end({ timeout: 0 })
+  throw new Error(`${AT_ONCE} at once never finished: each held a connection and waited for another`)
+}
+
+committedTest('more saves, changes, tags and deletes at once than there are connections all go through', async ({ admin }) => {
+  await admin.post('/api/table_def', { name: TABLE, id_pattern: 'JOB-.###', columns: [{ column_name: 'title', column_type: 'Data' }] })
+  const send = async <T,>(method: string, path: string, body?: unknown): Promise<T> => {
+    const answer = await admin.fetch(path, { method, ...(body ? { body: JSON.stringify(body) } : {}) })
+    expect(answer.ok, `${method} ${path}: ${answer.status}`).toBe(true)
+    return await answer.json() as T
+  }
+  const save = (row: Record<string, unknown>) => send<{ row_id: string }>('POST', '/api/save_row', { table: TABLE, row })
+  // Twice: a server that has only just started still opens its connections one by one, which hides it.
+  for (const storm of ['first', 'second']) {
+    const made = await together((i) => save({ title: `${storm} ${i}` }))
+    expect(new Set(made.map((row) => row.row_id)).size).toBe(AT_ONCE)
+    await together((i) => save({ ...made[i], title: 'changed' }))
+    await together((i) => send('POST', '/api/tags', { table: TABLE, row_id: made[i]!.row_id, tag: 'urgent' }))
+    await together((i) => send('DELETE', `/api/table/${encodeURIComponent(TABLE)}/${made[i]!.row_id}`))
+  }
+}, 90_000)
+
+committedTest('a transaction opened inside another, by all of them at once, still finds a connection', async () => {
+  const done = await together((i) => sql.begin(async () => sql.begin(async () => {
+    const [row] = await sql`select ${i}::int as i`
+    return row!.i as number
+  })))
+  expect(done).toEqual(Array.from({ length: AT_ONCE }, (_, i) => i))
+}, 30_000)
