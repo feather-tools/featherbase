@@ -250,7 +250,7 @@ export function Conversation({ comments, changes, follow, mayComment, people = {
       {said && <Notice tone="positive">{said}</Notice>}
     </div>
   )
-  // The room at its edges is for the blue line round the writing box, which a page that scrolls would cut off.
+  // The room at its edges is for the line round a button reached with the keyboard, which a page that scrolls would cut off.
   return (
     <section ref={section} aria-labelledby={title} data-testid="activity-timeline" className="flex max-w-4xl flex-col gap-3 px-1 pb-1">
       <div className="flex flex-wrap items-center justify-between gap-2">

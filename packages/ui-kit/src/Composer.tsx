@@ -92,7 +92,7 @@ function Box({ onComment, findPeople, findMentions, unsent, onStart, start, focu
   }
   return (
     <div ref={box} onKeyDown={keys.onKeyDown}
-      className={cx('rounded-control bg-surface outline-offset-1 outline-focus has-[textarea:focus-visible]:outline-2', KIND_LOOK[kind].box)}>
+      className={cx('rounded-control border border-border-control bg-surface transition-colors motion-reduce:transition-none', KIND_LOOK[kind].box)}>
       <KindTabs value={kind} onChange={setKind} disabled={busy} />
       <div className="flex flex-col gap-2 px-3.5 pt-1 pb-2.5">
         <MentionArea bare autoFocus={focus} className={kind === 'Decision' ? 'font-medium' : undefined} aria-label={placeholder} placeholder={placeholder} required readOnly={busy}

@@ -11,15 +11,17 @@ interface KindLook {
   ink: string
   /** What is drawn round it, with the room inside. */
   frame: string
-  /** The same round the box it is written in, which always has a line, as a field does. */
+  /** Its tab, while it is what is being written. */
+  tab: string
+  /** The one line round the box it is written in, while somebody writes there: a field's blue, or the kind's own colour. */
   box: string
 }
 
 export const KIND_LOOK: Record<CommentKind, KindLook> = {
-  Comment: { Icon: MessageCircle, ink: 'text-ink', frame: 'px-4', box: 'border border-border-control' },
-  Question: { Icon: CircleHelp, ink: 'text-chip-violet-ink', frame: 'border-l-3 border-chip-violet-ink py-0.5 pr-4 pl-[13px]', box: 'border border-l-3 border-border-control border-l-chip-violet-ink' },
-  Note: { Icon: StickyNote, ink: 'text-chip-teal-ink', frame: 'rounded-control border-[1.5px] border-dotted border-chip-teal-ink py-2 pr-4 pl-3.5', box: 'border-[1.5px] border-dotted border-chip-teal-ink' },
-  Decision: { Icon: Gavel, ink: 'text-chip-blue-ink', frame: 'rounded-control border border-l-4 border-chip-blue-ink py-2 pr-4 pl-3', box: 'border border-l-4 border-chip-blue-ink' },
+  Comment: { Icon: MessageCircle, ink: 'text-ink', frame: 'px-4', tab: 'bg-action-tint text-ink', box: 'has-[textarea:focus-visible]:border-focus' },
+  Question: { Icon: CircleHelp, ink: 'text-chip-violet-ink', frame: 'border-l-3 border-chip-violet-ink py-0.5 pr-4 pl-[13px]', tab: 'bg-chip-violet text-chip-violet-ink', box: 'has-[textarea:focus-visible]:border-chip-violet-ink' },
+  Note: { Icon: StickyNote, ink: 'text-chip-teal-ink', frame: 'rounded-control border-[1.5px] border-dotted border-chip-teal-ink py-2 pr-4 pl-3.5', tab: 'bg-chip-teal text-chip-teal-ink', box: 'has-[textarea:focus-visible]:border-chip-teal-ink' },
+  Decision: { Icon: Gavel, ink: 'text-chip-blue-ink', frame: 'rounded-control border border-l-4 border-chip-blue-ink py-2 pr-4 pl-3', tab: 'bg-chip-blue text-chip-blue-ink', box: 'has-[textarea:focus-visible]:border-chip-blue-ink' },
 }
 
 /** A comment's kind, as a word in its colour with its icon. */
