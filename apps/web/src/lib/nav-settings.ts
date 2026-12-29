@@ -32,6 +32,8 @@ interface Stored {
 export const SIDEBAR_VIEWS_KEY = ['saved-views', '__sidebar'] as const
 
 const KEY = ['user-settings', NAVIGATION_SETTINGS]
+/** `read`: the server has answered. A choice made before that is shown at once, and is not all there is. */
+interface Kept { read: boolean; settings: Stored | null }
 
 // Saves carry whole snapshots (every recent walk), and every pane and path
 // bar holds this hook, so one chain for them all keeps the writes in
@@ -47,16 +49,18 @@ export function useNavigationSettings() {
   const queryClient = useQueryClient()
   const stored = useQuery({
     queryKey: KEY,
-    queryFn: async () => {
+    queryFn: async (): Promise<Kept> => {
       const kept = await api.get<{ settings: Stored | null }>(`/api/user_settings/${NAVIGATION_SETTINGS}`)
-      return chosen.by === getToken() ? { settings: { ...kept.settings, ...chosen.settings } } : kept
+      return { read: true, settings: { ...kept.settings, ...(chosen.by === getToken() && chosen.settings) } }
     },
     retry: false,
     staleTime: Infinity,
   })
   const settings = stored.data?.settings ?? {}
+  // Also when it could not be read: what is chosen then is kept for this visit.
+  const ready = stored.data?.read === true || stored.isError
   const save = (next: Stored) => {
-    queryClient.setQueryData(KEY, { settings: { ...settings, ...next } })
+    queryClient.setQueryData<Kept>(KEY, { read: ready, settings: { ...settings, ...next } })
     // A save merges into the person's record; one that fails keeps the
     // choice for this visit only.
     const token = getToken()
@@ -85,7 +89,7 @@ export function useNavigationSettings() {
     setRecentsFolded: (recentsFolded: boolean) => save({ recentsFolded }),
     questionsOpen: settings.questionsOpen === true,
     setQuestionsOpen: (questionsOpen: boolean) => save({ questionsOpen }),
-    ready: !stored.isPending,
+    ready,
     panePlace: PLACES.includes(settings.panePlace as PanePlaceValue) ? settings.panePlace! : 'auto',
     setPanePlace: (panePlace: PanePlaceValue) => save({ panePlace }),
     recent,

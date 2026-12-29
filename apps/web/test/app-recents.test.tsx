@@ -17,6 +17,7 @@ import { FeatherbaseSidebar } from '../src/bar/sidebar'
 import { test, expect, renderApp } from './pg-test'
 import { clearSession } from '../src/lib/api'
 import { pageLoad } from '../src/lib/page-load'
+import { useNavigationSettings } from '../src/lib/nav-settings'
 import { appPageAction, useAppVisits } from '../src/lib/app-visits'
 import { setSidebarRows } from '@featherbase/ui-kit/sidebar'
 
@@ -366,4 +367,24 @@ test("until the server has answered, the recent places have their room kept, so 
   answer()
   await inside.findByTestId('sidebar-recents', {}, WAIT)
   expect(inside.queryByTestId('sidebar-recents-coming')).toBeNull()
+})
+
+test('This App chosen before the settings have come keeps the walks remembered in them', async ({ admin }) => {
+  await admin.put('/api/user_settings/__navigation', { recentPaths: ['kept-walk'], recentPathTimes: { 'kept-walk': 1 } })
+  localStorage.setItem(`fc-recents:${admin.user}`, JSON.stringify([{ ...page('barproof', 'One', 'Bar proof', 0), visits: [Date.now()] }]))
+  const real = globalThis.fetch
+  let answer!: () => void
+  const held = new Promise<void>((done) => { answer = done })
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => { if (String(input).includes('user_settings/__navigation') && (init?.method ?? 'GET') === 'GET') await held; return real(input, init) })
+  setSession(admin.token!, { row_id: admin.user!, email: null, full_name: null })
+  const client = new QueryClient()
+  const { result } = renderHook(() => useNavigationSettings(), { wrapper: ({ children }) => <QueryClientProvider client={client}>{children}</QueryClientProvider> })
+  act(() => result.current.setRecallIn('app'))
+  await waitFor(() => expect(result.current.recallIn).toBe('app'))
+  // Nothing that adds to what is remembered may go by this yet.
+  expect(result.current.ready).toBe(false)
+  answer()
+  await waitFor(() => expect(result.current.ready).toBe(true), WAIT)
+  expect(result.current.recallIn).toBe('app')
+  await waitFor(async () => expect((await admin.get<{ settings: object }>('/api/user_settings/__navigation')).settings).toMatchObject({ recallIn: 'app', recentPaths: ['kept-walk'] }), WAIT)
 })
