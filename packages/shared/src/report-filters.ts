@@ -3,7 +3,7 @@
 // can't express a reach, the answer is a refusal, never a wider view. Nothing here knows an engine
 // or an app: the app names its scope keys and the report's keys. This file and report-engines import nothing else, so an
 // app's tests can stand it in for the helper the platform hands a read.
-import { REPORT_ENGINES, type ReportOpenAsk, type ReportOpened } from './report-engines'
+import { REPORT_ENGINES, type ReportEngineIo, type ReportOpenAsk, type ReportOpened } from './report-engines'
 
 /** Which of a place's scope keys narrow a report: where (outer) and, sometimes, which part of it (inner). */
 export interface ReportReach {
@@ -159,7 +159,7 @@ function filtersOf(places: readonly ReportPlace[], spec: ReportFilterSpec, openi
 }
 
 /** What a read holds besides the reader's places: its secrets, and how it reaches an engine (the tests give their own). */
-export interface ReportsIo { readonly secrets?: Readonly<Record<string, string>>; readonly fetch?: typeof fetch }
+export interface ReportsIo { readonly secrets?: Readonly<Record<string, string>>; readonly fetch?: typeof fetch; readonly opener?: ReportEngineIo['opener'] }
 
 /** The reports helper of one reader: every answer is worked out from these places and no others. */
 export function reportsFor(places: readonly ReportPlace[] = [], io: ReportsIo = {}): ReportsHelper {
@@ -167,7 +167,7 @@ export function reportsFor(places: readonly ReportPlace[] = [], io: ReportsIo = 
     async open(ask: ReportOpenAsk): Promise<ReportOpened> {
       const engine = REPORT_ENGINES[ask.engine]
       if (!engine) return { failed: `no report engine "${ask.engine}"`, tooLarge: false, bytes: 0 }
-      return engine.open(ask, { fetch: io.fetch ?? fetch, secrets: io.secrets ?? {} })
+      return engine.open(ask, { fetch: io.fetch ?? fetch, secrets: io.secrets ?? {}, opener: io.opener })
     },
     filters: (spec: ReportFilterSpec, opening: ReportOpening) => filtersOf(places, spec, opening),
     reached: (reach: ReportReach) => sorted(reachOf(places, reach).keys()),
