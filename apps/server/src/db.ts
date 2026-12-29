@@ -93,7 +93,13 @@ async function ownedTransaction<T>(client: TxSql, fn: (tx: TxSql) => T | Promise
 // for another, none could end, and the server would answer nobody again. So fewer may be open at once than there are
 // connections, at each depth: the first number for those opened on their own, the next for those opened inside one of them.
 // What is left over is always free to answer. The others wait their turn, holding nothing.
+//
+// So a slow write holds its place for as long as it runs, and five of them hold up every other write; reads go on. And a
+// transaction must not hold a row that others want while it opens another one inside: those others may fill the inner
+// places, waiting for that row. Nothing does so today. Give inner work the connection it is on (usingTransaction) instead.
 const OPEN_AT_ONCE = [CONNECTIONS - 5, 2, 1]
+/** Longer than this is said in the log: slow writes are holding the others up. */
+const LONG_WAIT_MS = 2_000
 const turns = OPEN_AT_ONCE.map((free) => ({ free, waiting: [] as (() => void)[] }))
 
 async function rootTransaction<T>(fn: (tx: TxSql) => T | Promise<T>): Promise<T> {
@@ -102,7 +108,12 @@ async function rootTransaction<T>(fn: (tx: TxSql) => T | Promise<T>): Promise<T>
   // Deeper than that there is one at most, inside the last.
   const turn = turns[depth]
   if (turn && turn.free > 0) turn.free--
-  else if (turn) await new Promise<void>((next) => turn.waiting.push(next))
+  else if (turn) {
+    const since = performance.now()
+    await new Promise<void>((next) => turn.waiting.push(next))
+    const waited = Math.round(performance.now() - since)
+    if (waited > LONG_WAIT_MS) console.warn(`[db] a write waited ${waited} ms for its turn; ${turn.waiting.length} more are waiting`)
+  }
   try { return await root.begin((tx) => ownedTransaction(tx, fn, {}, depth)) as T }
   finally {
     const next = turn?.waiting.shift()

@@ -50,3 +50,10 @@ committedTest('a transaction opened inside another, by all of them at once, stil
   })))
   expect(done).toEqual(Array.from({ length: AT_ONCE }, (_, i) => i))
 }, 30_000)
+
+committedTest('one that fails gives its place back', async () => {
+  const failed = await together((i) => sql.begin(async () => { throw new Error(`no ${i}`) }).then(() => 'made', () => 'refused'))
+  expect(new Set(failed)).toEqual(new Set(['refused']))
+  // More than there are places: were any lost, some of these would wait for ever.
+  expect(await together(() => sql.begin(async () => 'made'))).toHaveLength(AT_ONCE)
+}, 30_000)
