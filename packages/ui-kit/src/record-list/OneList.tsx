@@ -14,6 +14,7 @@ import { RecordPanel } from './RecordPanel'
 import { CardRows, TableRows } from './Rows'
 import { noGroups } from './groupings'
 import { NO_GROUPS, TWO_CLICKS, nextToOpen, offeredLayouts, saysAll, sortRows, stepFrom } from './rules'
+import { sortables } from './SortMenu'
 import type { ListAt, ListPlace, ListRoom, RecordAt, RecordGrouping, RecordListPieces, RecordRow } from './types'
 
 const PLAIN = noGroups<never>()
@@ -74,7 +75,7 @@ export function OneList<R extends RecordRow>({ list: given }: { list: RecordList
   const share = cards ? opening.now.cardsWidth : opening.now.width
   return (
     <div ref={box} className="flex min-h-0 min-w-0 flex-1" onClickCapture={second}>
-      {!(list.aside && row) && <ListPane opens={Boolean(draw)} {...{ list, opening, place, row, move, memory, phone, words, setWords, keepBeside, onClose: at.close }} style={cards && beside && share ? { width: `${100 - share}%` } : undefined} />}
+      {!(list.aside && row) && <ListPane opens={Boolean(draw)} {...{ list, all, opening, place, row, move, memory, phone, words, setWords, keepBeside, onClose: at.close }} style={cards && beside && share ? { width: `${100 - share}%` } : undefined} />}
       {beside && !(list.aside && row) && <Divider label={cards ? 'Width of the cards' : 'Width of the open record'} now={share} within={cards ? [40, 82] : [28, 70]}
         onChange={cards ? opening.setCardsWidth : opening.setWidth} />}
       {beside && <Beside cards={cards} label={list.recordLabel} style={share && !cards ? { width: `${share}%` } : undefined}><div key={list.instead ? '' : place.open} className="contents">{beside}</div></Beside>}
@@ -125,18 +126,19 @@ function Divider({ label, now, within: [least, most], onChange }: { label: strin
 
 interface PaneProps<R extends RecordRow> {
   list: RecordListPieces<R> & { groupings: RecordGrouping<R>[]; layouts: readonly RecordLayout[] }
+  /** Its rows, before any search. */ all: R[]
   /** Whether a row opens its record. */ opens: boolean
   opening: Opening; place: ListPlace; /** The open record, while it is here. */ row?: R; move: (to: Partial<ListPlace>, replace?: boolean) => void
   memory: { current: Memory }; phone: boolean; words: string | null; setWords: (words: string | null) => void; onClose: () => void; keepBeside: (on: boolean) => void; style?: { width: string }
 }
-function ListPane<R extends RecordRow>({ list, opens, opening, place, row, move, memory, phone, words, setWords, onClose, keepBeside, style }: PaneProps<R>) {
+function ListPane<R extends RecordRow>({ list, all, opens, opening, place, row, move, memory, phone, words, setWords, onClose, keepBeside, style }: PaneProps<R>) {
   const { groupings, layouts, instead } = list, { layout, group, sort } = opening.now, { open } = place
   const area = useRef<HTMLElement>(null), width = useWidth(area)
   const seeking = (words ?? '').trim()
 
   const board = layout === 'board' && !phone, cards = layout === 'cards', beside = !phone && Boolean(open || instead)
   const grouping = groupings.find((g) => g.name === group) ?? groupings[0]!
-  const sorts = list.columns.find((c) => c.name === sort?.field)?.sort
+  const by = sortables(list.columns, all), sorts = by.find((each) => each.name === sort?.field)?.sort
   const sorted = (rows: R[]) => (sort && sorts ? sortRows(rows, sort.dir, sorts) : rows)
   const groupsOf = (rows: R[]) => grouping.groups(rows, { board })
   const rowsNow = typeof list.rows === 'function' ? list.rows(Boolean(seeking)) : list.rows
@@ -211,7 +213,7 @@ function ListPane<R extends RecordRow>({ list, opens, opening, place, row, move,
   return (
     <section ref={area} tabIndex={closes ? -1 : undefined} aria-label={list.label} data-testid={list.testid ?? 'record-list'} style={style}
       className={cx('flex min-h-0 flex-col bg-surface', closes && 'outline-none', narrow ? cx('shrink-0 border-r border-border', !style && 'w-80') : 'min-w-0 flex-1')}>
-      <Header list={list} at={at} groupings={groupings.filter((g) => !board || g.name !== NO_GROUPS)} group={group} words={words} onWords={setWords}
+      <Header list={list} at={at} groupings={groupings.filter((g) => !board || g.name !== NO_GROUPS)} group={group} words={words} onWords={setWords} sorting={{ by, rows: all, sort, onSort: opening.setSort }}
         onLayout={(to) => reshape({ layout: to })} onGroup={(to) => reshape({ group: to })} />
       {board && !(seeking && !ids.length) ? <Lanes {...drawn} grouping={grouping} />
         : phone || narrow ? <CardRows {...drawn} {...inHand} searching={Boolean(seeking)} />

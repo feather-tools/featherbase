@@ -6,6 +6,7 @@ import { inputClasses } from '../Field'
 import { ChevronDown, LayoutDashboard, PanelLeft, Rows3, Search, X, type LucideIcon } from '../icons'
 import { IconButton, Named, smallButtonClasses } from './parts'
 import { ChoiceMenu, anchorOf } from './PickMenu'
+import { SortMenu } from './SortMenu'
 import type { Anchor, ListAt, RecordGrouping, RecordListPieces, RecordRow } from './types'
 
 const LAYOUTS: Record<RecordLayout, { label: string; icon: LucideIcon }> = {
@@ -18,10 +19,12 @@ const LayoutIcon = ({ of }: { of: RecordLayout }) => {
 
 // An app's stylesheet stands above this one: its plain `flex-1` would win over a class for small screens here, so what
 // differs on a phone is chosen, not overridden. For the same reason a hover's colour is `!` important.
-export function Header<R extends RecordRow>({ list, at, groupings, group, words, onWords, onLayout, onGroup }: {
+export function Header<R extends RecordRow>({ list, at, groupings, group, words, sorting, onWords, onLayout, onGroup }: {
   list: RecordListPieces<R>; at: ListAt; groupings: RecordGrouping<R>[]; group: string
   /** What is searched for; null while nobody searches. */
   words: string | null; onWords: (words: string | null) => void
+  /** What the list can be sorted by, its rows, and how it is sorted now. */
+  sorting: Pick<Parameters<typeof SortMenu<R>>[0], 'by' | 'rows' | 'sort' | 'onSort'>
   onLayout: (layout: RecordLayout) => void; onGroup: (group: string) => void
 }) {
   const { short, thin, room } = at, { phone } = room, layouts = list.layouts ?? []
@@ -29,7 +32,7 @@ export function Header<R extends RecordRow>({ list, at, groupings, group, words,
   const [menu, setMenu] = useState<Anchor | null>(null)
   const grouped = groupings.find((g) => g.name === group), H = list.inner ? 'h2' : 'h1'
   // A line with nothing but a name and a box to add to stays one line on any page.
-  const full = Boolean(list.search || parts.controls || groupings.length > 1 || layouts.length > 1)
+  const full = Boolean(list.search || parts.controls || groupings.length > 1 || layouts.length > 1 || sorting.by.length)
   return (
     <>
       <header className={cx('flex min-h-[3.25rem] shrink-0 items-center px-3.5 py-2', ((full && phone) || thin) && 'flex-wrap', short ? 'gap-2' : 'gap-3')} data-testid="head">
@@ -41,7 +44,8 @@ export function Header<R extends RecordRow>({ list, at, groupings, group, words,
         {list.search && <SearchBox label={list.searchLabel ?? 'Search this list'} words={words} short={short} phone={phone} onChange={onWords} />}
         {layouts.length > 1 && !room.phone && <LayoutSwitch layouts={layouts} layout={room.layout} short={short} onChange={onLayout} />}
         {parts.controls}
-        {groupings.length > 1 && grouped && <button type="button" className={smallButtonClasses(cx('shrink-0 gap-1.5 !px-2.5', phone && 'ml-auto', thin && 'order-1'))} aria-haspopup="menu" aria-label={`Group by ${grouped.label}`} data-testid="group-by" onClick={(e) => setMenu(anchorOf(e.currentTarget))}>
+        <SortMenu {...sorting} room={room} short={short} className={cx(phone && 'ml-auto', thin && 'order-1')} />
+        {groupings.length > 1 && grouped && <button type="button" className={smallButtonClasses(cx('shrink-0 gap-1.5 !px-2.5', phone && !sorting.by.length && 'ml-auto', thin && 'order-1'))} aria-haspopup="menu" aria-label={`Group by ${grouped.label}`} data-testid="group-by" onClick={(e) => setMenu(anchorOf(e.currentTarget))}>
           {!short && <span className="text-ink-subtle">Group:</span>}{grouped.icon}{(!thin || !grouped.icon) && grouped.label}<ChevronDown size={14} aria-hidden /></button>}
         {parts.more}
       </header>

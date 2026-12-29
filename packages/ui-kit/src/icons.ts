@@ -4,6 +4,7 @@
 export {
   ArrowDown,
   ArrowUp,
+  ArrowUpDown,
   Bell,
   BookOpen,
   Bookmark,

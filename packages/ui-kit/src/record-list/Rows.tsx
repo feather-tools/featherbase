@@ -1,17 +1,15 @@
 // #1819: the list as lines: a table with its groups as bands, a column of cards beside the open record, or a phone's
 // list of cards.
-import { useState, type MouseEvent, type ReactNode } from 'react'
+import type { MouseEvent, ReactNode } from 'react'
 import { cx } from '../cx'
 import { EmptyState } from '../EmptyState'
 import { SelectAllRows } from '../BulkBar'
-import { ChevronDown } from '../icons'
 import type { ListSort } from '../list-columns'
 import { TABLE_CLASSES, cellClasses, headCellClasses, isNumberKind } from '../TableLook'
-import { Named, smallButtonClasses, type RangeSelection } from './parts'
+import { Named, type RangeSelection } from './parts'
 import { PickedBar, useMoreMenu } from './PickedBar'
-import { ChoiceMenu, anchorOf } from './PickMenu'
 import { nextListSort } from './rules'
-import type { Anchor, ListRoom, RecordColumn, RecordGroup, RecordListPieces, RecordRow } from './types'
+import type { ListRoom, RecordColumn, RecordGroup, RecordListPieces, RecordRow } from './types'
 
 /** What a group is, and how many are in it. */
 export function GroupTitle<R>({ group }: { group: RecordGroup<R> }) {
@@ -50,12 +48,12 @@ const PickBox = ({ id, name, selection }: { id: string; name: string; selection:
 const PickAll = ({ selection }: { selection: RangeSelection }) =>
   <span className="flex [&_input]:m-0 [&_input]:block [&_input]:size-4 [&_input]:cursor-pointer [&_input]:accent-[var(--color-action)]"><SelectAllRows ids={selection.ids} selected={selection.selected} onSelect={selection.select} /></span>
 
-/** Cards one under the other: narrow beside the open record, or a phone's lines, which are neither picked nor sorted. */
+/** Cards one under the other: narrow beside the open record, or a phone's lines, which are not picked. */
 export function CardRows<R extends RecordRow>({ list, room, groups, open, onOpen, searching, ...inHand }: DrawnList<R> & { searching: boolean } & RowsInHand) {
   const narrow = room.layout === 'cards' && !room.phone, picks = narrow && Boolean(list.picked), { selection } = inHand, none = saysNothing(groups, searching)
   return (
     <div className={cx('min-h-0 flex-1 overflow-auto', !narrow && 'pb-6')} data-testid="cards">
-      {none ? nothing(list, searching) : narrow && <CardsLine {...{ list, room, groups, ...inHand }} />}
+      {none ? nothing(list, searching) : narrow && <CardsLine {...{ list, groups, selection }} />}
       {groups.map((g) => (
         <section key={g.key} data-testid={g.testid ?? 'group'} aria-label={g.title || list.label}>
           {g.title && <div className="flex h-9 items-center bg-subtle px-3.5"><GroupTitle group={g} /></div>}
@@ -77,30 +75,18 @@ export function CardRows<R extends RecordRow>({ list, room, groups, open, onOpen
   )
 }
 
-/** What the table's headings do, for cards: every row's box and what they are sorted by, or what can be done to the
- *  picked ones in the same place, so the cards stay still. Without either there is no line. */
-function CardsLine<R extends RecordRow>({ list, room, groups, sort, onSort, selection }: Pick<DrawnList<R>, 'list' | 'room' | 'groups'> & RowsInHand) {
-  const [menu, setMenu] = useState<Anchor | null>(null), more = useMoreMenu()
-  const picks = Boolean(list.picked), picked = picks && selection.selected.size > 0
-  // Those the table has where it has the whole page. In a group every row says the same in its column.
-  const whole: ListRoom = { ...room, layout: 'table', beside: false, width: 1600 }
-  const sorts = list.columns.filter((c) => c.sort && c.name !== room.group && (c.shows?.(whole) ?? true)), by = list.columns.find((c) => c.sort && c.name === sort?.field)
-  if (!picks && !sorts.length) return null
-  const ways = [
-    ...sorts.map((c) => ({ label: c.label, icon: c.icon, on: c === by, to: c === by ? sort : nextListSort(null, c.name, c.newestFirst) })),
-    ...(sort && by ? [{ label: 'Reverse The Order', to: { ...sort, dir: sort.dir === 'asc' ? 'desc' as const : 'asc' as const } }, { label: 'The List\u2019s Own Order', to: null }] : []),
-  ]
+/** What the table's headings do, for cards on a page that picks rows: every row's box, or what can be done to the picked
+ *  ones in the same place, so the cards stay still. */
+function CardsLine<R extends RecordRow>({ list, groups, selection }: Pick<DrawnList<R>, 'list' | 'groups'> & Pick<RowsInHand, 'selection'>) {
+  const more = useMoreMenu()
+  if (!list.picked) return null
   // The menu is beside the line, not in it: what sticks is under the divider, and the menu has to be over that.
   return (<>
     <div className="sticky top-0 z-10 flex h-9 items-center gap-2.5 bg-surface px-4 text-[13px] text-ink-muted" data-testid="cards-line">
-      {picks && <PickAll selection={selection} />}
-      {picked ? <PickedBar list={list} groups={groups} selection={selection} onMore={more.onMore} />
-        : sorts.length > 0 && <button type="button" className={smallButtonClasses('ml-auto max-w-full min-w-0 gap-1.5 !min-h-7 !px-2 !text-[13px]', 'quiet')} aria-haspopup="menu" data-testid="sort-by"
-          aria-label={sort && by ? `Sorted by ${by.label}, ${sort.dir === 'asc' ? 'ascending' : 'descending'}` : 'Sort'} onClick={(e) => setMenu(anchorOf(e.currentTarget))}>
-          {sort && by ? <><span className="truncate">{by.label}</span><span aria-hidden>{sort.dir === 'asc' ? '\u2191' : '\u2193'}</span></> : 'Sort'}<ChevronDown size={14} aria-hidden /></button>}
+      <PickAll selection={selection} />
+      {selection.selected.size > 0 && <PickedBar list={list} groups={groups} selection={selection} onMore={more.onMore} />}
     </div>
     {more.menu}
-    {menu && <ChoiceMenu anchor={menu} label="Sort by" width={208} options={ways} onClose={() => setMenu(null)} onPick={(_, i) => { setMenu(null); onSort(ways[i]!.to) }} />}
   </>)
 }
 

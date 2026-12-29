@@ -6,6 +6,8 @@ import { useState } from 'react'
 import { afterEach, beforeEach, vi } from 'vitest'
 import type { CreateUserFn, TestClient } from 'feather-testing-postgres'
 import { Button, RecordList, ToastProvider, type TablePieces } from '@featherbase/ui-kit'
+import { sql } from 'server/src/db'
+import { tableRelation } from 'server/src/table-engine'
 import { grantRole } from 'server/test/fixtures'
 import { scenarioFor } from 'server/test/scenario'
 import { test, expect } from '../pg-test'
@@ -315,6 +317,24 @@ scenario('Pick and sort the Jobs as cards', async ({ admin, createUser }, step) 
     await waitFor(async () => expect((await asha.get<{ choices: object }>('/api/app_choices/planner')).choices).toHaveProperty('list\\.sort'), LONG)
     await open(asha, list, true)
     await waitFor(() => expect(rows()).toEqual(['Four', 'One', 'Three', 'Two']), LONG)
+  })
+})
+
+scenario('Asha finds the Job she added last', async ({ admin, createUser }, step) => {
+  let asha: TestClient
+  await step('Jobs added in the order "One", "Two" and "Three", in a list that shows no date', async () => {
+    await jobs(admin, ['One'], ['Two'], ['Three'])
+    // One test's rows share a moment.
+    for (const [i, id] of ['JOB-1', 'JOB-2', 'JOB-3'].entries()) await sql`update ${sql(await tableRelation('planner.job'))} set created_at = now() - ${`${10 - i} minutes`}::interval where row_id = ${id}`
+    asha = await planner(createUser)
+    await open(asha)
+  })
+  await step('Asha sorts the list by "Created"', async () => { await click(screen.getByRole('button', { name: 'Sort' })); await choose('Created') })
+  await step('"Three" is first, and the list is sorted the same the next time', async () => {
+    expect(rows()).toEqual(['Three', 'Two', 'One'])
+    await waitFor(async () => expect((await asha.get<{ choices: object }>('/api/app_choices/planner')).choices).toHaveProperty('list\\.sort'), LONG)
+    await open(asha, {}, true)
+    await waitFor(() => expect(rows()).toEqual(['Three', 'Two', 'One']), LONG)
   })
 })
 

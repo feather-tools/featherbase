@@ -54,7 +54,8 @@ function Listed({ meta, columnsFrom, table, where, onDrop, ...own }: TablePieces
     .map((c) => ({ ...c, label: c.label ?? c.column_name, reference_base: c.reference_base ?? null }))
   const every = [...shown, ...groupable.filter((g) => !shown.some((c) => c.column_name === g.column_name))]
   const read = usePlatformRead<ViewRows>(viewRowsPath(table, meta, {
-    fields: listFields(every), changing: groupable.map((c) => c.column_name), filters: where && [...where], orderBy: listOrder(meta, null, columnsFrom.sort).orderBy ?? 'row_id asc', limit: MOST,
+    // Its own time too, so that it can be sorted by it, shown or not.
+    fields: [...listFields(every), ...(meta.data_source ? [] : ['created_at'])], changing: groupable.map((c) => c.column_name), filters: where && [...where], orderBy: listOrder(meta, null, columnsFrom.sort).orderBy ?? 'row_id asc', limit: MOST,
   }), { topics: [tablePath(table)], live: { table } })
   // Asked anew (another condition, other columns), the last answer stays until the next one: the open record is not lost.
   const last = useRef(read.data)
