@@ -14,7 +14,7 @@ import { assertNotView, storedTable } from './views'
 import { AppError, errorResponse } from './errors'
 import { addressRoutes, servesAppRoot } from './unavailable-address'
 import { conversationRoutes } from './conversation-routes'
-import { PAGE_HEADER, REQUEST_TRAIL_PATH, STARTED_BY_HEADER, STARTED_FROM_HEADER, STARTED_LABEL_HEADER, unavailableHref } from 'shared'
+import { APP_VIEW_PATH, PAGE_HEADER, REQUEST_TRAIL_PATH, STARTED_BY_HEADER, STARTED_FROM_HEADER, STARTED_LABEL_HEADER, unavailableHref } from 'shared'
 import { runInSession } from './session-context'
 import { NOT_WHILE_ACTING, VIEW_AS_ENDED, VIEW_AS_READ_ONLY, viewAsStillHolds, activeViewAs, endViewAs, endViewAsSession, searchViewAs, sweepExpiredViewAs, startViewAs, viewAsRoute, viewAsState } from './view-as'
 import { actingAs, runViewingAs } from './view-as-context'
@@ -123,6 +123,7 @@ import { loadScriptReports, runScriptReport, scriptReportMeta } from './script-r
 import { readGlossary, takeAppWording } from './glossary'
 import { viewerOf, who, type Env } from './route-context'
 import { recordPageClicks, requestLog } from './request-log'
+import { recordAppView } from './app-views'
 import { noteCaller, noteTarget } from './request-context'
 import { OAUTH_STATE_COOKIE, OAUTH_VERIFIER_COOKIE, authCredential, clearLoginChallengeCookies, externalOrigin, oauthRedirectUri, setLoginChallengeCookies, setSidCookie } from './session-cookies'
 import { assertMayOpenFile, recordOfFile } from './file-access'
@@ -1085,6 +1086,10 @@ app.post('/api/events', async (c) => {
 // #1468: the clicks the page reports (a button, a link, a tab), for the Request Log. Named by the session.
 app.post(REQUEST_TRAIL_PATH, async (c) =>
   c.json({ recorded: await recordPageClicks(c.get('user'), await c.req.json().catch(() => null)) }))
+
+// #1891: one opening of a view in an app, as its page reports it. Named by the session.
+app.post(APP_VIEW_PATH, async (c) =>
+  c.json({ recorded: await recordAppView(c.get('user'), await c.req.json().catch(() => null)) }))
 
 app.get('/api/events/summary', async (c) => {
   return c.json({ entries: await eventSummary(who(c)) })
