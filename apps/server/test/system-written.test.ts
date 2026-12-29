@@ -437,6 +437,7 @@ describe('#432: every write entry point is covered', () => {
     'POST /api/questions/:id/pass_on': 'who a question is with, by the person it is with',
     'POST /api/tags': 'tags live beside the row; the row is not changed',
     'DELETE /api/tags/:table/:name/:tag': 'tags live beside the row; the row is not changed',
+    'PUT /api/notices/read': 'internal writer: read or unread, on the caller\'s own notices alone (#1669)',
     'PUT /api/stars': 'a person\'s own star lives beside the row; the row is not changed (#1650)',
     'DELETE /api/stars/:table/:row_id': 'a person\'s own star lives beside the row; the row is not changed (#1650)',
     'POST /api/stars/move': 'the order of a person\'s own stars (#1650)',
