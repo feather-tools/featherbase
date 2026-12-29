@@ -6,6 +6,7 @@ import { cx } from '../cx'
 import { EmptyState } from '../EmptyState'
 import { X } from '../icons'
 import { useMediaQuery } from '../useMediaQuery'
+import { AddingToList } from './AddBox'
 import { Header } from './Header'
 import { Lanes } from './Lanes'
 import { useOpening, type Opening } from './opening'
@@ -15,6 +16,7 @@ import { CardRows, TableRows } from './Rows'
 import { noGroups } from './groupings'
 import { NO_GROUPS, TWO_CLICKS, nextToOpen, offeredLayouts, saysAll, sortRows, stepFrom } from './rules'
 import { sortables } from './SortMenu'
+import { useAdded } from './added'
 import type { ListAt, ListPlace, ListRoom, RecordAt, RecordGrouping, RecordListPieces, RecordRow } from './types'
 
 const PLAIN = noGroups<never>()
@@ -134,6 +136,7 @@ interface PaneProps<R extends RecordRow> {
 function ListPane<R extends RecordRow>({ list, all, opens, opening, place, row, move, memory, phone, words, setWords, onClose, keepBeside, style }: PaneProps<R>) {
   const { groupings, layouts, instead } = list, { layout, group, sort } = opening.now, { open } = place
   const area = useRef<HTMLElement>(null), width = useWidth(area)
+  const added = useAdded(all.map((r) => r.row_id), open)
   const seeking = (words ?? '').trim()
 
   const board = layout === 'board' && !phone, cards = layout === 'cards', beside = !phone && Boolean(open || instead)
@@ -170,6 +173,15 @@ function ListPane<R extends RecordRow>({ list, all, opens, opening, place, row, 
     if (!open && document.activeElement === document.body) area.current?.focus({ preventScroll: true })
   }, [open])
 
+  // What was just added is brought into sight, and opened where this list opens its records beside it. The keyboard stays in
+  // the box, ready for the next one; and a record being written in stays open.
+  useEffect(() => {
+    if (!added.id || !ids.includes(added.id)) return
+    if (opens && !phone && !instead && (open || (opening.now.beside && !board)) && open !== added.id && !(row && list.writing?.())) move({ open: added.id, full: false }, Boolean(open))
+    const id = added.id
+    requestAnimationFrame(() => area.current?.querySelector(`[data-row="${CSS.escape(id)}"]`)?.scrollIntoView?.({ block: 'nearest' }))
+  }, [added.id, ids.includes(added.id ?? '')])
+
   useListKeys((pressed) => {
     if (pressed === '/' && list.search) {
       setWords(words ?? '')
@@ -198,8 +210,9 @@ function ListPane<R extends RecordRow>({ list, all, opens, opening, place, row, 
 
   // `short`: the open record leaves the list little room, so words that have an icon go. `thin`: what a list is for, its
   // names, keeps the room, and the box that adds a row gets a line of its own.
+  const addedNow = (id?: string) => { setWords(null); added.now(id) }
   const busy = Boolean(list.search || groupings.length > 1 || layouts.length > 1), room: ListRoom = { width, beside, phone, layout, group }
-  const at: ListAt = { room, short: busy && width < (list.back ? 760 : 660) + (by.length ? 110 : 0), thin: busy && !phone && width < 440, endSearch: () => setWords(null), toDefault: opening.chosen ? opening.toDefault : undefined }
+  const at: ListAt = { room, short: busy && width < (list.back ? 760 : 660) + (by.length ? 110 : 0), thin: busy && !phone && width < 440, added: addedNow, endSearch: () => addedNow(), toDefault: opening.chosen ? opening.toDefault : undefined }
   /** Keeps the choice for this person. The address says only what is out of the ordinary, so that a link to it shows the same. */
   function reshape(to: { layout?: RecordLayout; group?: string }) {
     if (to.layout) opening.setLayout(to.layout)
@@ -209,12 +222,12 @@ function ListPane<R extends RecordRow>({ list, all, opens, opening, place, row, 
     const first = to.layout === 'cards' && !open && ids[0] ? { open: ids[0] } : {}
     move({ layout: next.layout === ordinary.layout ? null : next.layout, group: next.group === ordinary.chosenGroup ? null : next.group, ...first }, true)
   }
-  const drawn = { list, room, groups, open: instead ? null : open, onOpen: opens ? onOpen : undefined }, inHand = { sort, onSort: opening.setSort, selection }, narrow = cards && beside
+  const drawn = { list, room, groups, open: instead ? null : open, added: added.id, onOpen: opens ? onOpen : undefined }, inHand = { sort, onSort: opening.setSort, selection }, narrow = cards && beside
   return (
     <section ref={area} tabIndex={closes ? -1 : undefined} aria-label={list.label} data-testid={list.testid ?? 'record-list'} style={style}
       className={cx('flex min-h-0 flex-col bg-surface', closes && 'outline-none', narrow ? cx('shrink-0 border-r border-border', !style && 'w-80') : 'min-w-0 flex-1')}>
-      <Header list={list} at={at} groupings={groupings.filter((g) => !board || g.name !== NO_GROUPS)} group={group} words={words} onWords={setWords} sorting={{ by, rows: all, sort, onSort: opening.setSort }}
-        onLayout={(to) => reshape({ layout: to })} onGroup={(to) => reshape({ group: to })} />
+      <AddingToList value={{ added: addedNow, ...(list.search && { search: (typed) => setWords(typed) }) }}><Header list={list} at={at} groupings={groupings.filter((g) => !board || g.name !== NO_GROUPS)} group={group} words={words} onWords={setWords} sorting={{ by, rows: all, sort, onSort: opening.setSort }} onEntered={added.expect}
+        onLayout={(to) => reshape({ layout: to })} onGroup={(to) => reshape({ group: to })} /></AddingToList>
       {board && !(seeking && !ids.length) ? <Lanes {...drawn} grouping={grouping} />
         : phone || narrow ? <CardRows {...drawn} {...inHand} searching={Boolean(seeking)} />
           : <TableRows {...drawn} {...inHand} searching={Boolean(seeking)} />}

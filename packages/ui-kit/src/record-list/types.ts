@@ -90,7 +90,10 @@ export interface ListAt {
   short: boolean
   /** Shorter still: what does not fit goes on a second line. */
   thin: boolean
-  /** Ends a search, so that what was just added is seen. */
+  /** Something was just added: a search ends, so that it is seen, and its row is marked, scrolled to and opened where
+   *  records open beside the list. Its id, or the row that comes in next. An AddBox says so by itself. */
+  added: (id?: string) => void
+  /** The same, as it was first called. */
   endSearch: () => void
   /** Lets go of this person's choices here, so that the list opens as the site's default has it. None while they have
    *  chosen nothing. */
@@ -121,6 +124,9 @@ export interface TablePieces extends Partial<Omit<RecordListPieces<PlainRow>, 't
   table: string
   /** Conditions the list always keeps. */
   where?: readonly ListFilter[]
+  /** The box at the top that adds a row: there for whoever may add one, where the Table numbers its rows itself. False:
+   *  none. `fields`: the further fields it offers, in place of the list's first few. */
+  adds?: false | { fields?: readonly string[] }
   /** What a card dropped on another group does, in place of saving. `save` is the ordinary save: call it at once, or once
    *  the person has answered. Nothing has changed until then. */
   onDrop?: (drop: { row: PlainRow; grouping: string; value: unknown; at: Anchor; save: () => Promise<boolean> }) => void

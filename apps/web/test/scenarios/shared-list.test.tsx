@@ -2,6 +2,7 @@
 // in-process server, as a person with the app's roles. How it is drawn next to the record is for a real browser: jsdom
 // has no layout.
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
 import { afterEach, beforeEach, vi } from 'vitest'
 import type { CreateUserFn, TestClient } from 'feather-testing-postgres'
@@ -336,6 +337,41 @@ scenario('Asha finds the Job she added last', async ({ admin, createUser }, step
     await open(asha, {}, true)
     await waitFor(() => expect(rows()).toEqual(['Three', 'Two', 'One']), LONG)
   })
+})
+
+scenario('Asha adds an item and sees where it landed', async ({ admin }, step) => {
+  const box = () => screen.getByRole('combobox', { name: 'Add Item' })
+  await step('a list of Items that a page only names the Table of', async () => {
+    await installApps(admin, 'pantry')
+    await admin.post('/api/save_row', { table: 'pantry.item', row: { item_name: 'Rice' } })
+    openPage('pantry', admin, { page: <ToastProvider><RecordList table="pantry.item" /></ToastProvider> })
+    await screen.findByTestId('record-list', {}, LONG)
+  })
+  await step('Asha types "Tamarind" in the box at its top', () => userEvent.type(box(), 'Tamarind'))
+  await step('a line under it says that Enter adds the Item "Tamarind", and the next that it can search instead', () =>
+    expect(screen.getAllByRole('option').map((option) => option.textContent)).toEqual(['Add Item “Tamarind”Enter', 'Search for “Tamarind”', 'Add With More Details']))
+  await step('she presses Enter', () => userEvent.keyboard('{Enter}'))
+  await step('"Tamarind" is in the list, marked as just added, and open beside it', async () => {
+    await waitFor(() => expect(document.querySelector('tr[data-added]')).toHaveTextContent('Tamarind'), LONG)
+    await opened('beside', 'Tamarind')
+    expect(box()).toHaveFocus()
+  })
+})
+
+scenario('Asha adds an item with its shelf', async ({ admin }, step) => {
+  await step('Asha has typed "Tamarind" in the box at the top of a list of Items', async () => {
+    await installApps(admin, 'pantry')
+    openPage('pantry', admin, { page: <ToastProvider><RecordList table="pantry.item" /></ToastProvider> })
+    await screen.findByTestId('record-list', {}, LONG)
+    await userEvent.type(screen.getByRole('combobox', { name: 'Add Item' }), 'Tamarind')
+  })
+  await step('she opens more details, chooses the shelf "Top" and adds it', async () => {
+    await click(screen.getByRole('option', { name: 'Add With More Details' }))
+    await userEvent.selectOptions(await within(await screen.findByRole('group', { name: 'More about this item' })).findByLabelText('Shelf', {}, LONG), 'Top')
+    await click(screen.getByRole('button', { name: 'Add Item' }))
+  })
+  await step('the Item "Tamarind" is on the shelf "Top"', () => waitFor(async () =>
+    expect((await admin.get<{ data: object[] }>(`/api/table/pantry.item?fields=${encodeURIComponent('["item_name","shelf"]')}`)).data).toMatchObject([{ item_name: 'Tamarind', shelf: 'Top' }]), LONG))
 })
 
 scenario('Rows that open nothing', async ({ admin, createUser }, step) => {

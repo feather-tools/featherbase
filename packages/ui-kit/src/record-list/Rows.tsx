@@ -11,6 +11,11 @@ import { PickedBar, useMoreMenu } from './PickedBar'
 import { nextListSort } from './rules'
 import type { ListRoom, RecordColumn, RecordGroup, RecordListPieces, RecordRow } from './types'
 
+/** How a row that was just added stands out: a green edge, and green while it is not the open one. Whoever listens hears it
+ *  said. */
+export const addedClasses = (here: boolean) => cx('shadow-[inset_3px_0_0_var(--color-positive)]', !here && '!bg-positive-tint')
+export const JustAdded = () => <span className="sr-only">Just added</span>
+
 /** What a group is, and how many are in it. */
 export function GroupTitle<R>({ group }: { group: RecordGroup<R> }) {
   return (
@@ -26,6 +31,8 @@ export interface DrawnList<R extends RecordRow> {
   room: ListRoom
   groups: RecordGroup<R>[]
   open: string | null
+  /** The row just added, which stands out until the person goes on to another. */
+  added?: string | null
   /** Unsaid where a row opens nothing: it is then no more than its words and links. */
   onOpen?: (e: MouseEvent, id: string) => void
 }
@@ -49,7 +56,7 @@ const PickAll = ({ selection }: { selection: RangeSelection }) =>
   <span className="flex [&_input]:m-0 [&_input]:block [&_input]:size-4 [&_input]:cursor-pointer [&_input]:accent-[var(--color-action)]"><SelectAllRows ids={selection.ids} selected={selection.selected} onSelect={selection.select} /></span>
 
 /** Cards one under the other: narrow beside the open record, or a phone's lines, which are not picked. */
-export function CardRows<R extends RecordRow>({ list, room, groups, open, onOpen, searching, ...inHand }: DrawnList<R> & { searching: boolean } & RowsInHand) {
+export function CardRows<R extends RecordRow>({ list, room, groups, open, added, onOpen, searching, ...inHand }: DrawnList<R> & { searching: boolean } & RowsInHand) {
   const narrow = room.layout === 'cards' && !room.phone, picks = narrow && Boolean(list.picked), { selection } = inHand, none = saysNothing(groups, searching)
   return (
     <div className={cx('min-h-0 flex-1 overflow-auto', !narrow && 'pb-6')} data-testid="cards">
@@ -61,10 +68,10 @@ export function CardRows<R extends RecordRow>({ list, room, groups, open, onOpen
           {g.rows.map((row) => {
             const id = row.row_id, here = open === id
             return (
-              <div key={id} data-testid={list.rowTestid ?? 'row'} data-row={id} aria-current={here || undefined} onClick={onOpen && ((e) => onOpen(e, id))}
-                className={room.layout === 'cards' ? cx('mx-1.5 flex min-h-[3.25rem] cursor-pointer gap-3 rounded-lg px-2.5 py-2 text-sm select-none', here || (picks && selection.selected.has(id)) ? 'bg-action-tint' : 'hover:bg-hover')
-                  : cx('flex min-h-14 gap-3 border-b border-border px-3.5 py-2.5 text-[15px]', onOpen && 'cursor-pointer')}>
-                {picks && <span className="shrink-0 pt-0.5"><PickBox id={id} name={list.nameOf(row)} selection={selection} /></span>}
+              <div key={id} data-testid={list.rowTestid ?? 'row'} data-row={id} aria-current={here || undefined} data-added={added === id || undefined} onClick={onOpen && ((e) => onOpen(e, id))}
+                className={cx(added === id && addedClasses(here), room.layout === 'cards' ? cx('mx-1.5 flex min-h-[3.25rem] cursor-pointer gap-3 rounded-lg px-2.5 py-2 text-sm select-none', here || (picks && selection.selected.has(id)) ? 'bg-action-tint' : 'hover:bg-hover')
+                  : cx('flex min-h-14 gap-3 border-b border-border px-3.5 py-2.5 text-[15px]', onOpen && 'cursor-pointer'))}>
+                {added === id && <JustAdded />}{picks && <span className="shrink-0 pt-0.5"><PickBox id={id} name={list.nameOf(row)} selection={selection} /></span>}
                 {list.card(row, room)}
               </div>
             )
@@ -95,7 +102,7 @@ const cell = (className?: string, kind?: RecordColumn<never>['kind']) =>
   cellClasses({ density: 'compact', kind, className: cx('h-[2.375rem] !align-middle !py-0 text-sm group-even:bg-transparent', className) })
 const head = (className?: string, kind?: RecordColumn<never>['kind']) => headCellClasses({ kind, className: cx('h-9 !py-0 !align-middle', className) })
 
-export function TableRows<R extends RecordRow>({ list, room, groups, open, onOpen, searching, sort, onSort, selection }: DrawnList<R> & { searching: boolean } & RowsInHand) {
+export function TableRows<R extends RecordRow>({ list, room, groups, open, added, onOpen, searching, sort, onSort, selection }: DrawnList<R> & { searching: boolean } & RowsInHand) {
   const columns = list.columns.filter((c) => c.shows?.(room) ?? true), picks = Boolean(list.picked)
   const across = columns.length + (picks ? 1 : 0), empty = saysNothing(groups, searching)
   const picked = picks && selection.selected.size > 0, more = useMoreMenu()
@@ -126,9 +133,9 @@ export function TableRows<R extends RecordRow>({ list, room, groups, open, onOpe
             {g.rows.map((row) => {
               const id = row.row_id, on = selection.selected.has(id), here = open === id
               return (
-                <tr key={id} className={cx('group', onOpen && 'cursor-pointer select-none', here || on ? 'bg-action-tint' : onOpen && 'hover:bg-hover')} data-testid={list.rowTestid ?? 'row'} data-row={id} aria-current={here || undefined} onClick={onOpen && ((e) => onOpen(e, id))}>
+                <tr key={id} className={cx('group', onOpen && 'cursor-pointer select-none', here || on ? 'bg-action-tint' : onOpen && 'hover:bg-hover', added === id && addedClasses(here))} data-added={added === id || undefined} data-testid={list.rowTestid ?? 'row'} data-row={id} aria-current={here || undefined} onClick={onOpen && ((e) => onOpen(e, id))}>
                   {picks && <td className={cell('!pr-0 !pl-3.5')}><PickBox id={id} name={list.nameOf(row)} selection={selection} /></td>}
-                  {columns.map((c, i) => <td key={c.name} className={cell(cx(c.bare ? '!px-0' : 'max-w-0', edge(i)), c.kind)}>{c.bare ? <span className="flex justify-center">{c.cell(row, room)}</span> : c.cell(row, room)}</td>)}
+                  {columns.map((c, i) => <td key={c.name} className={cell(cx(c.bare ? '!px-0' : 'max-w-0', edge(i)), c.kind)}>{c.bare ? <span className="flex justify-center">{c.cell(row, room)}</span> : c.cell(row, room)}{added === id && i === columns.length - 1 && <JustAdded />}</td>)}
                 </tr>
               )
             })}

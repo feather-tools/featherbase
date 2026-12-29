@@ -19,12 +19,14 @@ const LayoutIcon = ({ of }: { of: RecordLayout }) => {
 
 // An app's stylesheet stands above this one: its plain `flex-1` would win over a class for small screens here, so what
 // differs on a phone is chosen, not overridden. For the same reason a hover's colour is `!` important.
-export function Header<R extends RecordRow>({ list, at, groupings, group, words, sorting, onWords, onLayout, onGroup }: {
+export function Header<R extends RecordRow>({ list, at, groupings, group, words, sorting, onEntered, onWords, onLayout, onGroup }: {
   list: RecordListPieces<R>; at: ListAt; groupings: RecordGrouping<R>[]; group: string
   /** What is searched for; null while nobody searches. */
   words: string | null; onWords: (words: string | null) => void
   /** What the list can be sorted by, its rows, and how it is sorted now. */
   sorting: Pick<Parameters<typeof SortMenu<R>>[0], 'by' | 'rows' | 'sort' | 'onSort'>
+  /** Enter was pressed in the page's own box that adds a row. */
+  onEntered: () => void
   onLayout: (layout: RecordLayout) => void; onGroup: (group: string) => void
 }) {
   const { short, thin, room } = at, { phone } = room, layouts = list.layouts ?? []
@@ -40,7 +42,7 @@ export function Header<R extends RecordRow>({ list, at, groupings, group, words,
         {parts.heading ?? <H className={cx('m-0 min-w-0 text-base font-semibold text-ink', thin && 'flex-1')}><Named icon={list.icon} className="!flex !gap-2">{list.label}</Named></H>}
         {parts.note}
         {thin && <span className="order-1 h-0 basis-full" />}
-        <div className={cx('flex min-w-0', full && phone ? 'order-last grow basis-full' : 'flex-1', thin && 'order-1')}>{parts.entry}</div>
+        <div className={cx('flex min-w-0', full && phone ? 'order-last grow basis-full' : 'flex-1', thin && 'order-1')} onKeyDownCapture={(e) => { if (e.key === 'Enter') onEntered() }}>{parts.entry}</div>
         {list.search && <SearchBox label={list.searchLabel ?? 'Search this list'} words={words} short={short} phone={phone} onChange={onWords} />}
         {layouts.length > 1 && !room.phone && <LayoutSwitch layouts={layouts} layout={room.layout} short={short} onChange={onLayout} />}
         {parts.controls}
