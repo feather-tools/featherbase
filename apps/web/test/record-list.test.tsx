@@ -317,3 +317,11 @@ test('unless a list says so, the next record opens and nothing takes the focus',
   expect(document.body).toHaveFocus()
   expect(screen.getByTestId('record-list')).not.toHaveAttribute('tabindex')
 })
+
+test('Cmd+Enter in the search of a list presses nothing of the record open beside it', async () => {
+  const done = vi.fn()
+  await draw(<RecordList {...pieces({ record: (job) => <><h2>{job.title}</h2><button className="primary" onClick={done}>Mark Done</button></> })} />)
+  await press('/')
+  await act(async () => { fireEvent.keyDown(screen.getByTestId('search-box'), { key: 'Enter', metaKey: true }) })
+  expect(done).not.toHaveBeenCalled()
+})
