@@ -87,11 +87,23 @@ describe('one opening of a view', () => {
     expect(last()).toMatchObject({ visible: 1000 })
   })
 
-  it('the first ready counts, and nothing is heard once it is over', () => {
+  it("the view's own word replaces its frame's load, and otherwise the first ready counts", () => {
     const view = start()
+    wait(1)
     view.ready('loaded')
+    expect(last()).toMatchObject({ ready: 1000, ready_by: 'loaded' })
+    wait(3)
     view.ready()
-    expect(last()).toMatchObject({ report: 2, ready_by: 'loaded' })
+    expect(last()).toMatchObject({ ready: 4000, ready_by: 'said_ready' })
+    wait(1)
+    view.ready()
+    view.ready('loaded')
+    expect(reports()).toHaveLength(3)
+  })
+
+  it('nothing is heard once it is over', () => {
+    const view = start()
+    view.ready()
     view.end()
     view.end()
     view.ready()

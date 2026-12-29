@@ -12,7 +12,7 @@ The page sends everything it knows each time, numbered. The server keeps the hig
 
 ### Times are the server's
 
-The page sends milliseconds since the opening. A phone with a wrong clock still gives right times.
+The page sends milliseconds since the opening, so a phone with a wrong clock still gives right times. A report puts the opening a little late, by the time it took to arrive, so the earliest one is kept, and every other time is so long after it.
 
 ### `fetch` with `keepalive`, not `sendBeacon`
 

@@ -7,7 +7,8 @@ import { viewingAs } from './app-client'
 export interface OpenView {
   /** This opening's own id, for tying other records to it (a report engine's session, say). */
   readonly id: string
-  /** The view finished loading. `loaded` when only its frame's load says so. Heard once: the first counts. */
+  /** The view finished loading. `loaded` when only its frame's load says so, which the view's own word later replaces.
+   *  Otherwise the first counts. */
   ready(by?: 'said_ready' | 'loaded'): void
   /** The person opened something else in the same page. Leaving the page is heard without this. */
   end(): void
@@ -78,7 +79,7 @@ export function openView(app: string, view: string, headers: () => Record<string
   return {
     id,
     ready(by = 'said_ready') {
-      if (over || told.ready !== undefined) return
+      if (over || (told.ready !== undefined && !(told.ready_by === 'loaded' && by === 'said_ready'))) return
       told.ready = age()
       told.ready_by = by
       send()

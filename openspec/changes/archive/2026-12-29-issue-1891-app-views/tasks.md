@@ -7,4 +7,4 @@
 ## 2. Check
 
 - [x] 2.1 Scenarios on the server and the page's own tests
-- [ ] 2.2 An independent code review
+- [x] 2.2 An independent code review

@@ -33,10 +33,7 @@ describe('app-views', () => {
       expect(rows).toEqual([expect.objectContaining({ row_id: ID, person: people.leader.user, person_name: 'Made-up Team Leader', app: 'barproof', view: 'daily-sales' })])
     })
     await step('it says ready 2 seconds after opening, ended 60 seconds after opening, and 60 seconds on screen', async () => {
-      // The reports arrive at once here, so what they say of the opening is measured from the last one's own age.
-      const [row] = rows as { ready_at: Date; ended_at: Date; visible_seconds: number; ready_by: string; ended_by: string }[]
-      expect(row.ended_at.getTime() - row.ready_at.getTime()).toBe(58_000)
-      expect(row).toMatchObject({ visible_seconds: 60, ready_by: 'said_ready', ended_by: 'left' })
+      expect(rows).toEqual([expect.objectContaining({ ready_after: 2, ended_after: 60, visible_seconds: 60, ready_by: 'said_ready', ended_by: 'left' })])
     })
   })
 
@@ -91,6 +88,16 @@ describe('app-views', () => {
       expect(answer.status).toBe(204)
     })
     await step('there is no record of it for either of them', async () => expect(await kept()).toEqual([]))
+  })
+
+  test('a first report slow to arrive does not shorten how long the view took to load', async ({ admin, createUser }) => {
+    const { leader } = await installed(admin, createUser)
+    // Sent at the opening, it took 3 seconds to arrive; the ready one, sent 2 seconds after the opening, took none.
+    await sql`insert into app_view ${sql({ row_id: ID, opened_at: new Date(Date.now() + 1000), person: leader.user!, app: 'barproof', view: 'daily-sales', reports: 1 })}`
+    await tell(leader, { report: 2, age: 2000, visible: 2000, ready: 2000 })
+    const [row] = await kept()
+    expect(row).toMatchObject({ ready_after: 2 })
+    expect(Math.abs(Date.now() - 2000 - (row.opened_at as Date).getTime())).toBeLessThan(1000)
   })
 
   test('a report the server cannot read, or for an app that is not running, is refused', async ({ admin }) => {

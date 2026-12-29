@@ -54,13 +54,15 @@ export async function recordAppView(caller: { row_id: string; full_name?: string
     ended_by: told.ended === undefined ? null : told.ended_by ?? 'left',
     reports: told.report,
   }
-  // The first report's opening time stands: a later one that took longer to arrive must not move it.
+  // Each report puts the opening a little late, by however long it took to arrive, so the earliest is the nearest. Every
+  // other time is kept as so long after that one opening: how long it took to load must not depend on the network.
+  const opened = sql`least(kept.opened_at, excluded.opened_at)`
+  const after = (time: 'ready_at' | 'hidden_at' | 'returned_at' | 'ended_at') => sql`${opened} + (excluded.${sql(time)} - excluded.opened_at)`
   const kept = await sql`
     insert into app_view as kept ${sql(row)}
     on conflict (row_id) do update set
-      ready_at = excluded.ready_at, ready_by = excluded.ready_by, visible_seconds = excluded.visible_seconds,
-      hidden_at = excluded.hidden_at, returned_at = excluded.returned_at,
-      ended_at = excluded.ended_at, ended_by = excluded.ended_by, reports = excluded.reports, updated_at = now()
+      opened_at = ${opened}, ready_at = ${after('ready_at')}, hidden_at = ${after('hidden_at')}, returned_at = ${after('returned_at')}, ended_at = ${after('ended_at')},
+      ready_by = excluded.ready_by, visible_seconds = excluded.visible_seconds, ended_by = excluded.ended_by, reports = excluded.reports, updated_at = now()
     where kept.person = excluded.person and kept.app = excluded.app and kept.view = excluded.view and kept.reports < excluded.reports
     returning row_id`
   // Retention rides the write path, once per opening, as User Event's does.
