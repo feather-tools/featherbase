@@ -37,7 +37,9 @@ committedTest('more saves, changes, tags and deletes at once than there are conn
     expect(new Set(made.map((row) => row.row_id)).size).toBe(AT_ONCE)
     await together((i) => save({ ...made[i], title: 'changed' }))
     await together((i) => send('POST', '/api/tags', { table: TABLE, row_id: made[i]!.row_id, tag: 'urgent' }))
-    await together((i) => send('DELETE', `/api/table/${encodeURIComponent(TABLE)}/${made[i]!.row_id}`))
+    // Fresh ones: a row that was changed has a history, which holds it back.
+    const fresh = await together((i) => save({ title: `${storm} fresh ${i}` }))
+    await together((i) => send('DELETE', `/api/table/${encodeURIComponent(TABLE)}/${fresh[i]!.row_id}`))
   }
 }, 90_000)
 

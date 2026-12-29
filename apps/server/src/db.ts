@@ -25,8 +25,12 @@ export const BIGINT_AS_NUMBER = {
   },
 }
 
+/** Connections to the database, for everything but the app locks (app-lifecycle.ts). */
+const CONNECTIONS = 10
+
 // The custom type widens the client's generic; the app's Sql type stays the plain one.
 const root = postgres(config.databaseUrl, {
+  max: CONNECTIONS,
   onnotice: ignoreNotice,
   types: { bigint: BIGINT_AS_NUMBER },
   // META-004: schema sync ALTERs tables at runtime. Cached prepared
@@ -52,13 +56,15 @@ interface TransactionScope {
   client: TxSql
   session: object
   open: boolean
+  /** How many transactions on connections of their own this one was opened inside of. */
+  depth: number
   child?: Promise<unknown>
 }
 const scopes = new WeakMap<object, TransactionScope>()
 const owners = new AsyncLocalStorage<TransactionScope>()
 
-async function ownedTransaction<T>(client: TxSql, fn: (tx: TxSql) => T | Promise<T>, session: object = {}): Promise<T> {
-  const scope: TransactionScope = { client, session, open: true }
+async function ownedTransaction<T>(client: TxSql, fn: (tx: TxSql) => T | Promise<T>, session: object, depth: number): Promise<T> {
+  const scope: TransactionScope = { client, session, open: true, depth }
   scopes.set(client, scope)
   return owners.run(scope, async () => {
     let failed = false
@@ -80,6 +86,29 @@ async function ownedTransaction<T>(client: TxSql, fn: (tx: TxSql) => T | Promise
     if (failed) throw original
     return result as T
   })
+}
+
+// A transaction holds a connection until it ends, and much of what it runs asks on another one: `sql` inside a
+// `sql.begin` is not part of it, nor is a transaction opened there. Were every connection held by a transaction that waits
+// for another, none could end, and the server would answer nobody again. So fewer may be open at once than there are
+// connections, at each depth: the first number for those opened on their own, the next for those opened inside one of them.
+// What is left over is always free to answer. The others wait their turn, holding nothing.
+const OPEN_AT_ONCE = [CONNECTIONS - 5, 2, 1]
+const turns = OPEN_AT_ONCE.map((free) => ({ free, waiting: [] as (() => void)[] }))
+
+async function rootTransaction<T>(fn: (tx: TxSql) => T | Promise<T>): Promise<T> {
+  const owner = owners.getStore()
+  const depth = owner?.open ? owner.depth + 1 : 0
+  // Deeper than that there is one at most, inside the last.
+  const turn = turns[depth]
+  if (turn && turn.free > 0) turn.free--
+  else if (turn) await new Promise<void>((next) => turn.waiting.push(next))
+  try { return await root.begin((tx) => ownedTransaction(tx, fn, {}, depth)) as T }
+  finally {
+    const next = turn?.waiting.shift()
+    if (next) next()
+    else if (turn) turn.free++
+  }
 }
 
 // #448: work to run once the outermost app transaction has ended, committed
@@ -110,14 +139,14 @@ async function endingTransaction<T>(begin: () => Promise<T>): Promise<T> {
 async function releasedSavepoint<T>(current: TxSql, fn: (tx: TxSql) => T | Promise<T>): Promise<T> {
   let bound = scopes.get(current)
   if (!bound) {
-    bound = { client: current, session: {}, open: true }
+    bound = { client: current, session: {}, open: true, depth: 0 }
     scopes.set(current, bound)
   }
   const owner = owners.getStore()
   const parent = owner?.session === bound.session ? owner : bound
   if (!bound.open || !parent.open || parent.child)
     throw new Error('Nested transaction helpers must be awaited sequentially inside their transaction')
-  const work = savepoint(parent.client, tx => ownedTransaction(tx, fn, parent.session))
+  const work = savepoint(parent.client, tx => ownedTransaction(tx, fn, parent.session, parent.depth))
   parent.child = work
   try { return await work }
   finally { parent.child = undefined }
@@ -151,7 +180,7 @@ async function savepoint<T>(current: TxSql, fn: (tx: TxSql) => Promise<T>): Prom
 export async function withTransaction<T>(fn: () => Promise<T>): Promise<T> {
   const current = transactions.getStore() ?? delegate
   const run = (tx: TxSql) => transactions.run(tx as unknown as Sql, fn)
-  return endingTransaction(() => (current !== root ? releasedSavepoint(current as unknown as TxSql, run) : root.begin(tx => ownedTransaction(tx, run))) as Promise<T>)
+  return endingTransaction(() => (current !== root ? releasedSavepoint(current as unknown as TxSql, run) : rootTransaction(run)) as Promise<T>)
 }
 
 /** `look` in no more than `ms` of the database's time in all; undefined when that ran out. `inTime`, called before a
@@ -267,7 +296,7 @@ export const sql: Sql = new Proxy(root, {
       return (fn: (s: TxSql) => unknown) => {
         const run = (tx: TxSql) => fn(qualifiedClient(tx as unknown as Sql) as unknown as TxSql)
         if (current !== root) return endingTransaction(() => releasedSavepoint(current as unknown as TxSql, run))
-        return endingTransaction(() => root.begin(tx => ownedTransaction(tx, run)))
+        return endingTransaction(() => rootTransaction(run))
       }
     }
     if (current !== root && prop === 'end') return async () => {}
