@@ -4,7 +4,7 @@ import { Segmented } from './Segmented'
 
 // #1793: the one menu for how a record's history is read, so the panel's header stays quiet.
 
-const SHOWS = ['Everything', 'Questions', 'Notes', 'Decisions', 'Changes'] as const
+const SHOWS = ['Everything', 'Questions', 'Notes', 'Decisions', 'Files', 'Changes'] as const
 export type Shown = (typeof SHOWS)[number]
 export const ORDERS = ['Newest first', 'Oldest first'] as const
 export const DAYS = ['Open', 'Folded'] as const

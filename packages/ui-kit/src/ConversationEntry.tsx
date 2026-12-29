@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Button, textButtonClasses } from './Button'
 import { Chip, statusHue } from './Chip'
 import { KIND_LOOK, KindWord } from './CommentKind'
@@ -251,8 +251,10 @@ function EntryForm({ kind, comment, actions, draft, onDraft, onDone, onCancel }:
   )
 }
 
-export function ConversationEntry({ comment, replies, people, actions, hidden = false, time, page, draft, onDraft, unsent, onSaid }: {
+export function ConversationEntry({ comment, replies, people, actions, hidden = false, time, page, draft, onDraft, unsent, onSaid, files }: {
   comment: ConversationComment
+  /** The files it is about, as the panel draws them. */
+  files?: ReactNode
   replies: ConversationComment[]
   people: ConversationPeople
   actions: Actions
@@ -331,6 +333,7 @@ export function ConversationEntry({ comment, replies, people, actions, hidden = 
         {/* Its first line leaves room for what shows at its end. */}
         <Head comment={comment} people={people} timed={!!time} className={form ? undefined : replyFloats ? 'pointer-fine:pr-22' : 'pointer-fine:pr-8'} />
         {question ? <div className="text-[13px]"><LongValue lines={2} className=""><Words comment={comment} /></LongValue></div> : <Words comment={comment} strong={comment.kind === 'Decision'} />}
+        {files && <div className="py-1">{files}</div>}
         {question && <QuestionLines question={question} people={people} />}
         {answers.length > 0 && <Replies replies={answers} people={people} />}
         {comment.became?.map((record) => (

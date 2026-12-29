@@ -171,3 +171,32 @@ describe("a record's files", () => {
     await expectStatus(await admin.fetch(file_url), 200)
   })
 })
+
+// #1896: a comment names files on its record; the record's history lists the files with who put them there.
+describe('files a comment is about', () => {
+  const activityOf = async (who: TestClient, row: string) => who.get<{ comments: { content: string; files?: string[] }[]; files: { row_id: string; file_name: string; author_name: string }[] }>(`/api/activity/${encodeURIComponent(TABLE)}/${row}`)
+  const comment = (who: TestClient, row: string, files: unknown, more = {}) => who.fetch('/api/save_row', { method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ table: 'Comment', row: { ref_table: TABLE, ref_name: row, content: 'The quote', files, ...more } }) })
+
+  test('are kept with it and listed in the history', async ({ admin }) => {
+    await orders(admin)
+    await order(admin, 'O-1')
+    await attach(admin, 'O-1', 'quote.txt')
+    const [quote] = await filesOf(admin, 'O-1')
+    await expectStatus(await comment(admin, 'O-1', [quote!.row_id]), 201)
+    const { comments, files } = await activityOf(admin, 'O-1')
+    expect(comments).toMatchObject([{ content: 'The quote', files: [quote!.row_id] }])
+    expect(files).toMatchObject([{ row_id: quote!.row_id, file_name: 'quote.txt', author_name: expect.any(String) }])
+  })
+
+  test('must be on the same record, and stay as written', async ({ admin }) => {
+    await orders(admin)
+    await order(admin, 'O-1')
+    await order(admin, 'O-2')
+    await attach(admin, 'O-2', 'other.txt')
+    const [other] = await filesOf(admin, 'O-2')
+    for (const files of [[other!.row_id], ['none'], 'other.txt', [7]]) await expectStatus(await comment(admin, 'O-1', files), 417)
+    const saved = await (await comment(admin, 'O-2', [])).json() as { row_id: string; updated_at: string }
+    await expectStatus(await comment(admin, 'O-2', [other!.row_id], { row_id: saved.row_id, updated_at: saved.updated_at }), 417)
+  })
+})

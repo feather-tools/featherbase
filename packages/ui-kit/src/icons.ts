@@ -50,6 +50,7 @@ export {
   Menu,
   Monitor,
   Moon,
+  Paperclip,
   PanelLeft,
   PanelLeftClose,
   PanelLeftOpen,

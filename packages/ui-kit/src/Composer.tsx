@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { AttachButton, AttachedFiles, type Attaching } from './AttachFiles'
 import { Button } from './Button'
 import { KIND_LOOK } from './CommentKind'
 import type { CommentKind, ConversationProps } from './Conversation'
@@ -23,27 +24,30 @@ const KINDS: Record<CommentKind, { placeholder: string; button: string }> = {
 const NEW = 'new'
 interface NewComment { kind: CommentKind; text: string; person: FoundPerson | null; neededBy: string }
 
-type ComposerProps = Pick<ConversationProps, 'onComment' | 'findPeople' | 'findMentions' | 'unsent'> & { onStart: () => void }
+type ComposerProps = Pick<ConversationProps, 'onComment' | 'findPeople' | 'findMentions' | 'unsent'> & { onStart: () => void; attaching: Attaching }
 
 export function Composer(props: ComposerProps) {
   /** `back`: as it was left, so nobody's keyboard is taken to it. */
   const [writing, setWriting] = useState<(NewComment & { back?: boolean }) | null>(() => {
     const left = props.unsent?.of<NewComment>(NEW)
-    return left ? { ...left, back: true } : null
+    return left ? { ...left, back: true } : props.attaching.ids.length ? { kind: 'Comment', text: '', person: null, neededBy: '', back: true } : null
   })
   const [shut, setShut] = useState(false)
   const open = (kind: CommentKind) => setWriting({ kind, text: '', person: null, neededBy: '' })
+  // A file just added opens the box, to say something about it.
+  const adding = props.attaching.ids.length > 0 || props.attaching.uploading > 0
+  useEffect(() => { if (adding) setWriting((was) => was ?? { kind: 'Comment', text: '', person: null, neededBy: '' }) }, [adding])
   return (
     <section aria-label="Write">
       {writing
         ? <Box {...props} start={writing} focus={!writing.back} onShut={() => { setWriting(null); setShut(true) }} />
-        : <Line onOpen={open} focus={shut} />}
+        : <Line onOpen={open} focus={shut} onAttach={props.attaching.may ? props.attaching.pick : undefined} />}
     </section>
   )
 }
 
 /** Nobody is writing: one line, and a way straight to each kind. */
-function Line({ onOpen, focus }: { onOpen: (kind: CommentKind) => void; focus: boolean }) {
+function Line({ onOpen, focus, onAttach }: { onOpen: (kind: CommentKind) => void; focus: boolean; onAttach?: () => void }) {
   const press = 'rounded-control text-control focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus pointer-coarse:min-h-control'
   return (
     <div className="flex flex-wrap items-center gap-x-1 rounded-control border border-border-control bg-surface pr-1.5 hover:border-ink-muted">
@@ -58,11 +62,12 @@ function Line({ onOpen, focus }: { onOpen: (kind: CommentKind) => void; focus: b
           )
         })}
       </div>
+      {onAttach && <AttachButton small onPress={onAttach} />}
     </div>
   )
 }
 
-function Box({ onComment, findPeople, findMentions, unsent, onStart, start, focus, onShut }: ComposerProps & { start: NewComment; focus: boolean; onShut: () => void }) {
+function Box({ onComment, findPeople, findMentions, unsent, onStart, attaching, start, focus, onShut }: ComposerProps & { start: NewComment; focus: boolean; onShut: () => void }) {
   const box = useRef<HTMLDivElement>(null)
   const { busy, refusal, run } = useCall()
   const keys = useSendKeys()
@@ -78,24 +83,28 @@ function Box({ onComment, findPeople, findMentions, unsent, onStart, start, focu
   function shut() {
     // said here too: the person may have left the page while it was on its way
     unsent?.keep(NEW, null)
+    attaching.clear()
     onShut()
   }
+  // Files need no words: they are on the record, and its history says who put them there.
+  const alone = attaching.ids.length > 0 && kind === 'Comment' && !text.trim()
   async function post() {
+    if (alone) return shut()
     const content = text.trim()
     if (!filledIn(box.current) || !content) return
     onStart()
     const sent = await run(() => onComment({
-      kind, content,
+      kind, content, ...(attaching.ids.length && { files: attaching.ids }),
       ...(kind === 'Question' && { asked_of: person!.row_id, ...(neededBy && { needed_by: neededBy }) }),
     }))
     if (sent) shut()
   }
   return (
-    <div ref={box} onKeyDown={keys.onKeyDown}
+    <div ref={box} onKeyDown={keys.onKeyDown} onPaste={attaching.paste}
       className={cx('rounded-control border border-border-control bg-surface transition-colors motion-reduce:transition-none', KIND_LOOK[kind].box)}>
       <KindTabs value={kind} onChange={setKind} disabled={busy} />
       <div className="flex flex-col gap-2 px-3.5 pt-1 pb-2.5">
-        <MentionArea bare autoFocus={focus} className={kind === 'Decision' ? 'font-medium' : undefined} aria-label={placeholder} placeholder={placeholder} required readOnly={busy}
+        <MentionArea bare autoFocus={focus} className={kind === 'Decision' ? 'font-medium' : undefined} aria-label={placeholder} placeholder={placeholder} required={!alone} readOnly={busy}
           data-testid="comment-input" value={text} onText={setText} findMentions={findMentions} />
         {kind === 'Question' && (
           <>
@@ -112,11 +121,13 @@ function Box({ onComment, findPeople, findMentions, unsent, onStart, start, focu
             </p>
           </>
         )}
+        <AttachedFiles attaching={attaching} alone={alone} />
         {refusal && <Notice tone="negative">{refusal}</Notice>}
         <div className="flex flex-wrap items-center justify-end gap-2">
-          <SendHint />
-          <Button variant="quiet" disabled={busy} onClick={shut}>Cancel</Button>
-          <Button {...keys.button} variant="primary" loading={busy} data-testid="comment-submit" onClick={post}>{button}</Button>
+          {attaching.may && <span className="mr-auto -ml-2"><AttachButton onPress={attaching.pick} disabled={busy} /></span>}
+          {!alone && <SendHint />}
+          {!alone && <Button variant="quiet" disabled={busy} onClick={shut}>Cancel</Button>}
+          <Button {...keys.button} variant="primary" loading={busy} disabled={attaching.uploading > 0} data-testid="comment-submit" onClick={post}>{alone ? 'Done' : button}</Button>
         </div>
       </div>
     </div>

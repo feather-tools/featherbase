@@ -12,6 +12,7 @@ import { personLabels } from './person-labels'
 import { COMMENT_COLUMNS, followOf, peopleIn, shapeComments } from './conversation'
 import { countingShares } from './permissions'
 import { isBeside } from './record-history'
+import { recordFiles } from './record-files'
 import { readsRow } from './runtime-mail'
 import type { ActingMark } from './view-as-context'
 import type { SharingEntry, TagEntry } from 'shared'
@@ -156,10 +157,12 @@ export async function documentActivity(table: string, name: string, user: string
   const isSharing = (version: Record<string, unknown>) => Boolean((version.data as { sharing?: unknown } | null)?.sharing)
   const versions = everyVersion.some(isSharing) && !(await countingShares('app', () => readsRow(user, stored, name)))
     ? everyVersion.filter((version) => !isSharing(version)) : everyVersion
+  // #1896: the files put on the record are part of its history. One chosen for a column is there as that column's change.
+  const files = (await recordFiles(table, name, user)).filter((file) => !file.in_column)
   // Only authors of this already-authorized row's activity are resolved.
   // This does not grant the caller access to the Person directory or emails.
   // #829: the row's own creator is resolved too. A source-bound row has none.
-  const ids = [...new Set([...versions, visibleDoc].map(entry => entry.created_by).filter(id => id != null).map(String))]
+  const ids = [...new Set([...versions, ...files, visibleDoc].map(entry => entry.created_by).filter(id => id != null).map(String))]
   // #1224: one helper names people, service accounts and system steps alike.
   const names = await actorNames(ids)
   const withAuthor = (entry: Record<string, unknown>) => ({
@@ -211,6 +214,6 @@ export async function documentActivity(table: string, name: string, user: string
   ])
   return {
     created, versions: visibleVersions, follow: await followOf({ table, row_id: name }, user), people,
-    comments: shaped,
+    comments: shaped, files: files.map(withAuthor),
   }
 }

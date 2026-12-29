@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import type { PersonLabel } from 'shared'
+import { DropHere, FileChips, filesAsChanges, useAttaching, type RecordFiles } from './AttachFiles'
 import { Button } from './Button'
 import { Composer } from './Composer'
 import { ActingMark, ConversationEntry, PersonLink, When, besideTimeClasses, commentAnchor, type TimeSide } from './ConversationEntry'
@@ -51,6 +52,8 @@ export interface ConversationComment {
   /** What the viewer may do with it: the server's word, and the only thing that decides the buttons. `answer`: their
    *  reply would be the question's answer (#1794). */
   may: ('reply' | 'answer' | 'pass_on' | 'close' | 'close_unanswered' | 'ask_again' | 'edit' | 'make_ticket')[]
+  /** #1896: the files it is about, by their ids among the record's. */
+  files?: string[]
   /** The tickets made from it, where the page knows them. */
   became?: { table: string; row_id: string; name: string; status?: string }[]
 }
@@ -79,7 +82,9 @@ export interface ConversationProps {
   /** The server's word on whether the viewer may write here; without it there is no box to write in. */
   mayComment: boolean
   people?: ConversationPeople
-  onComment: (comment: { kind: CommentKind; content: string; asked_of?: string; needed_by?: string }) => Promise<unknown>
+  onComment: (comment: { kind: CommentKind; content: string; asked_of?: string; needed_by?: string; files?: string[] }) => Promise<unknown>
+  /** #1896: the record's files, shown in its history and added where people comment. */
+  files?: RecordFiles
   /** Resolves to the reply as saved: only the server knows whether it was the answer. */
   onReply: (commentId: string, reply: { content: string; reply_as?: 'Ask Again' }) => Promise<{ reply_as?: string | null } | void>
   onPassOn: (commentId: string, pass: { to: string; words: string }) => Promise<unknown>
@@ -104,7 +109,7 @@ const FOLLOW: { mode: FollowMode; button: string; hint: string }[] = [
 
 /** The entries under one day. */
 interface Day { key: string; date: Date; entries: Entry[] }
-type Entry = { key: string; at: string } & ({ kind: CommentKind; comment: ConversationComment; change: null } | { kind: 'Change'; comment: null; change: ConversationChange })
+type Entry = { key: string; at: string } & ({ kind: CommentKind; comment: ConversationComment; change: null } | { kind: 'Change' | 'File'; comment: null; change: ConversationChange })
 
 /** The entries by day, days and entries both in the order given. */
 function daysOf(entries: Entry[]): Day[] {
@@ -124,7 +129,7 @@ const counted = (n: number, word: string) => (n ? [`${n} ${word}${n === 1 ? '' :
 function DaySummary({ entries }: { entries: Entry[] }) {
   const waiting = entries.filter((e) => e.comment?.question?.state === 'Open').length
   const of = (kind: Entry['kind']) => entries.filter((e) => e.kind === kind).length
-  const did = [...counted(of('Change'), 'change'), ...counted(of('Comment'), 'comment'), ...counted(of('Question') - waiting, 'question'), ...counted(of('Note'), 'note'), ...counted(of('Decision'), 'decision')]
+  const did = [...counted(of('Change'), 'change'), ...counted(of('Comment'), 'comment'), ...counted(of('Question') - waiting, 'question'), ...counted(of('Note'), 'note'), ...counted(of('Decision'), 'decision'), ...counted(of('File'), 'attachment')]
   return (
     <span className="text-xs font-normal text-ink-subtle">
       {did.join(', ')}{did.length > 0 && waiting > 0 && ', '}{waiting > 0 && <span className="font-medium text-caution">{counted(waiting, 'question')[0]} waiting</span>}
@@ -135,7 +140,7 @@ function DaySummary({ entries }: { entries: Entry[] }) {
 /** One change. `named`: whether to say who made it, which the change before it may have said already. */
 function Change({ change, named, people, side }: { change: ConversationChange; named: boolean; people: ConversationPeople; side: TimeSide }) {
   return (
-    <div data-testid={change.key === 'created' ? 'activity-created' : 'activity-version'} className={besideTimeClasses(side)}>
+    <div data-testid={change.key === 'created' ? 'activity-created' : change.key.startsWith('file-') ? 'activity-file' : 'activity-version'} className={besideTimeClasses(side)}>
       <div className="flex min-w-0 flex-col gap-0.5 px-4 text-xs text-ink-muted">
         {(named || change.did) && (
           <p>
@@ -153,9 +158,11 @@ function Change({ change, named, people, side }: { change: ConversationChange; n
 /** Whether a change's maker is the one the change above it named. */
 const sameMaker = (a: ConversationChange, b: ConversationChange) => a.by.row_id === b.by.row_id && a.acting?.tester === b.acting?.tester && a.agent === b.agent
 
-const SHOWN: Record<Shown, Entry['kind'] | null> = { Everything: null, Questions: 'Question', Notes: 'Note', Decisions: 'Decision', Changes: 'Change' }
+const SHOWN: Record<Shown, Entry['kind'] | null> = { Everything: null, Questions: 'Question', Notes: 'Note', Decisions: 'Decision', Files: 'File', Changes: 'Change' }
+/** A comment about files is among the files too. */
+const shows = (show: Shown, { kind, comment }: Entry) => !SHOWN[show] || SHOWN[show] === kind || (show === 'Files' && Boolean(comment?.files?.length))
 
-export function Conversation({ comments, changes, follow, mayComment, people = {}, onComment, onFollow, findPeople, findMentions, unsent, ...actions }: ConversationProps) {
+export function Conversation({ comments, changes, follow, mayComment, people = {}, onComment, onFollow, findPeople, findMentions, unsent, files, ...actions }: ConversationProps) {
   const title = useId()
   const section = useRef<HTMLElement>(null)
   const [show, setShow] = useState<Shown>('Everything')
@@ -166,12 +173,17 @@ export function Conversation({ comments, changes, follow, mayComment, people = {
   const [own, setOwn] = useState<Record<string, boolean>>({})
   const [said, setSaid] = useState<string | null>(null)
   const following = useCall()
+  const attaching = useAttaching(files, mayComment, unsent)
+  const filesOf = (comment: ConversationComment) => (files?.files ?? []).filter((file) => comment.files?.includes(file.row_id))
+  const spokenOf = new Set([...attaching.ids, ...comments.flatMap((c) => (c.reply_to ? [] : c.files ?? []))])
+  const attached = filesAsChanges((files?.files ?? []).filter((file) => !spokenOf.has(file.row_id)), attaching.open)
 
   const newestFirst = order === 'Newest first'
-  const inView = ({ kind }: Entry) => !SHOWN[show] || SHOWN[show] === kind
+  const inView = (entry: Entry) => shows(show, entry)
   const entries = [
     ...comments.filter((c) => !c.reply_to).map((comment): Entry => ({ key: comment.row_id, at: comment.created_at, kind: comment.kind, comment, change: null })),
     ...changes.map((change): Entry => ({ key: `change-${change.key}`, at: change.at, kind: 'Change', comment: null, change })),
+    ...attached.map((change): Entry => ({ key: change.key, at: change.at, kind: 'File', comment: null, change })),
   ].sort((a, b) => Date.parse(a.at) - Date.parse(b.at))
   const latest = entries.filter(inView).at(-1)
   const days = daysOf(newestFirst ? entries.reverse() : entries)
@@ -235,7 +247,8 @@ export function Conversation({ comments, changes, follow, mayComment, people = {
             </h3>
             <div hidden={!open} className="flex flex-col gap-3">
               {day.entries.map((entry) => entry.comment
-                ? <ConversationEntry key={entry.key} comment={entry.comment} replies={replies(entry.comment.row_id)} people={people} actions={{ ...actions, findPeople, findMentions }} hidden={!inView(entry)} time={side} unsent={unsent} onSaid={setSaid} />
+                ? <ConversationEntry key={entry.key} comment={entry.comment} replies={replies(entry.comment.row_id)} people={people} actions={{ ...actions, findPeople, findMentions }} hidden={!inView(entry)} time={side} unsent={unsent} onSaid={setSaid}
+                  files={filesOf(entry.comment).length > 0 && <FileChips files={filesOf(entry.comment)} onOpen={attaching.open} />} />
                 : inView(entry) && <Change key={entry.key} change={entry.change} named={named.includes(entry)} people={people} side={side} />)}
             </div>
           </section>
@@ -246,13 +259,17 @@ export function Conversation({ comments, changes, follow, mayComment, people = {
   )
   const write = (
     <div key="write" className="flex flex-col gap-3">
-      {mayComment && <Writes><Composer onComment={post} findPeople={findPeople} findMentions={findMentions} unsent={unsent} onStart={() => setSaid(null)} /></Writes>}
+      {mayComment && <Writes><Composer onComment={post} findPeople={findPeople} findMentions={findMentions} unsent={unsent} attaching={attaching} onStart={() => setSaid(null)} /></Writes>}
+      {attaching.problem && <Notice tone="negative">{attaching.problem}</Notice>}
+      {!mayComment && attaching.uploading > 0 && <p role="status" className="text-xs text-ink-muted">Uploading…</p>}
+      {attaching.input}
       {said && <Notice tone="positive">{said}</Notice>}
     </div>
   )
   // The room at its edges is for the line round a button reached with the keyboard, which a page that scrolls would cut off.
   return (
-    <section ref={section} aria-labelledby={title} data-testid="activity-timeline" className="flex max-w-4xl flex-col gap-3 px-1 pb-1">
+    <section ref={section} aria-labelledby={title} data-testid="activity-timeline" {...attaching.drop} className="relative flex max-w-4xl flex-col gap-3 px-1 pb-1">
+      {attaching.over && <DropHere />}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 id={title} className="text-base font-semibold text-ink">Comments And History</h2>
         <div className="flex items-center gap-2">
