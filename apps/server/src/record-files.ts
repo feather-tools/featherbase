@@ -2,7 +2,7 @@ import { sql } from './db'
 import { rowCapabilities } from './document'
 import { orWhenRefused } from './errors'
 import { filesSeenOn } from './file-columns'
-import { shownInPlace } from './file-serving'
+import { shownInPlace } from './file-types'
 import { storedTable } from './views'
 
 /** The files on a record its caller has already opened, oldest first: those this person may see, and which of them they
