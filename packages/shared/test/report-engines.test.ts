@@ -1,7 +1,7 @@
 // #1555: the report engines, beyond the spec's scenarios (apps/server/test/scenarios/embedded-reports.test.ts):
 // each way a Dive can fail to open, and what is kept of the engine's answer. Made-up ids and tokens.
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { REPORT_ANSWER_CHARS, REPORT_ENGINES, REPORT_OPEN_TIMEOUT_MS, reportsFor } from '../src/index'
+import { REPORT_ANSWER_CHARS, REPORT_ENGINES, REPORT_OPEN_TIMEOUT_MS, reportsFor, sessionName } from '../src/index'
 
 const ASK = { engine: 'motherduck_dive', id: 'made up/dive', account: 'svc-made-up', token: 'token-made-up', state: {} }
 const answering = (respond: () => Response | Promise<Response>) => reportsFor([], { fetch: async () => respond() })
@@ -18,6 +18,27 @@ describe('opening a report through its engine', () => {
     vi.stubGlobal('fetch', async (url: string) => { asked.push(url); return new Response(JSON.stringify({ session: 's' })) })
     expect(await reportsFor().open(ASK)).toMatchObject({ frame: 'https://embed-motherduck.com/sandbox/#session=s' })
     expect(asked).toEqual(['https://api.motherduck.com/v1/dives/made%20up%2Fdive/embed-session'])
+  })
+
+  it("puts the app, the person, the opening and the report in the session's name, and nothing without an opening (#1891)", async () => {
+    const sent: unknown[] = []
+    const helper = reportsFor([], { opener: { app: 'orders', person: 'psn_madeupmadeupmadeup' }, fetch: async (_url, init) => { sent.push(JSON.parse(String(init!.body))); return new Response('{}') } })
+    await helper.open({ ...ASK, opening: 'opening00001', report: 'daily-sales' })
+    await helper.open(ASK)
+    expect(sent).toEqual([
+      { username: 'svc-made-up', initial_state: {}, context: { name: 'orders.psn_madeupmadeupmadeup.opening00001.daily-sales' } },
+      { username: 'svc-made-up', initial_state: {} },
+    ])
+  })
+
+  it("a session's name keeps the opening whole, cuts the report to fit, and takes no other characters", () => {
+    const opener = { app: 'orders', person: 'psn_madeupmadeupmadeupmade' }
+    const long = sessionName({ opening: 'opening00001', report: `sales & stock ${'x'.repeat(80)}` }, opener)!
+    expect(long).toHaveLength(64)
+    expect(long).toMatch(/^orders\.psn_madeupmadeupmadeupmade\.opening00001\.sales---stock-x+$/)
+    expect(sessionName({ opening: 'opening00001' }, opener)).toBe('orders.psn_madeupmadeupmadeupmade.opening00001')
+    expect(sessionName({ opening: 'not an id' }, opener)).toBeUndefined()
+    expect(sessionName({ opening: 'opening00001' }, undefined)).toBeUndefined()
   })
 
   it('says an ask was too large when the engine answers 413', async () => {

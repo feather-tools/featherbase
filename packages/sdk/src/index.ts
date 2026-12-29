@@ -8,6 +8,8 @@
 
 // The API client: the app's reads, actions and Tables, at the version its page was built at.
 export { ApiError, VIEWING_AS_ATTRIBUTE, VIEWING_ONLY, appClient, myPlaces, runningApp, startViewAs, viewAsOffer, viewingAs, type AppClient, type AppTable, type RowFilter, type RowPeople } from './app-client'
+// #1891: one opening of a view in the app: `appClient(…).openView(name)`.
+export type { OpenView } from './open-view'
 
 // How an app's page opens: sign in again, no access, nothing loaded, or the screen.
 export { AppStart } from './AppStart'

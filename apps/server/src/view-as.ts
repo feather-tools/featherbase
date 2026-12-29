@@ -26,7 +26,7 @@ const closeSockets = async (session: string) => (await import('./realtime')).clo
 import { activeApps } from './app-lifecycle'
 import type { SessionUser } from './auth'
 import { NOT_WHILE_ACTING, type ViewingAs } from './view-as-context'
-import type { PersonLabel } from 'shared'
+import { APP_VIEW_PATH, type PersonLabel } from 'shared'
 import { knownBy } from './people-directory'
 import { personLabels } from './person-labels'
 
@@ -402,7 +402,7 @@ export function viewAsRoute(method: string, path: string, tester?: string, actin
   if (method === 'GET' || method === 'HEAD' || method === 'OPTIONS') return 'read'
   // #1340: an app's facts about rows of its Table are a read sent as POST, answered as the person viewed.
   if (method === 'POST' && (/^\/api\/app_reads\/[^/]+\/[^/]+$/.test(path) || /^\/api\/records\/[^/]+\/describe$/.test(path) || READ_POSTS.has(path))) return 'read'
-  if (method === 'POST' && path === '/api/events') return 'drop'
+  if (method === 'POST' && (path === '/api/events' || path === APP_VIEW_PATH)) return 'drop'
   if (OWN_PREFERENCE.test(path)) return 'tester'
   if (acting && ACTING_CHANGE.test(path)) return 'person'
   return 'refuse'
