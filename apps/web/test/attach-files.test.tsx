@@ -10,7 +10,7 @@ afterEach(() => sessionStorage.clear())
 const AT = '2026-12-21T09:00:00Z'
 interface Made { row_id: string; file_name: string; created_at: string; by?: string }
 
-function shown({ files = [], discuss = true, attachments = false, refuse = '', mayRemove = true }: { files?: Made[]; discuss?: boolean; attachments?: boolean; refuse?: string; mayRemove?: boolean } = {}) {
+function shown({ files = [], discuss = true, attachments = false, refuse = '', mayRemove = true, wait }: { files?: Made[]; discuss?: boolean; attachments?: boolean; refuse?: string; mayRemove?: boolean; wait?: Promise<void> } = {}) {
   let now = files
   const listed = () => now.map(({ by = 'psn_a', ...file }) => ({ ...file, file_url: `/private/files/${file.file_name}`, thumbnail_url: null, may_remove: mayRemove, shown_in_place: false, created_by: by, author_name: by === 'psn_a' ? 'Asha Rao' : 'Ravi Nair' }))
   const get = async (path: string) => {
@@ -19,6 +19,7 @@ function shown({ files = [], discuss = true, attachments = false, refuse = '', m
     return { enable_discussion: discuss, enable_files: attachments, columns: [] }
   }
   const upload = vi.fn(async ({ file }: { file: File }) => {
+    await wait
     if (file.name === refuse) throw new PlatformRefusal('This file is too big', 417, 'ValidationError')
     now = [...now, { row_id: `F-${file.name}`, file_name: file.name, created_at: AT }]
     return { row_id: `F-${file.name}` }
@@ -104,4 +105,18 @@ test('a Table that offers neither comments nor files takes none here', async () 
   expect(await screen.findByRole('link', { name: 'old.pdf' })).toBeVisible()
   expect(screen.queryByTestId('comment-file-input')).toBeNull()
   expect(fireEvent.dragOver(screen.getByTestId('activity-timeline'), { dataTransfer: { types: ['Files'], files: [] } })).toBe(true)
+})
+
+test('a file still on its way when the box is closed is in the history, and not with the next comment', async () => {
+  let arrive!: () => void
+  const { post } = shown({ wait: new Promise<void>((done) => { arrive = done }) })
+  await pick('big.pdf')
+  await write().findByText('Uploading a file…')
+  await userEvent.click(write().getByRole('button', { name: 'Cancel' }))
+  arrive()
+  expect(within(await screen.findByTestId('activity-file')).getByRole('link', { name: 'big.pdf' })).toBeVisible()
+  await userEvent.click(screen.getByRole('button', { name: 'Write a comment' }))
+  await userEvent.type(write().getByTestId('comment-input'), 'Something else')
+  await userEvent.click(write().getByRole('button', { name: 'Post Comment' }))
+  expect(post).toHaveBeenCalledWith('/api/save_row', { table: 'Comment', row: expect.not.objectContaining({ files: expect.anything() }) })
 })
