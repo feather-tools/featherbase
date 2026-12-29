@@ -61,6 +61,7 @@ export function SidebarAside({ testid, user, app, children, foot: footEntry }: {
   const railRef = useRef(collapsed)
   railRef.current = collapsed
   const sections = useRef<HTMLDivElement>(null)
+  const personal = useRef<HTMLDivElement>(null)
   useLayoutEffect(() => {
     if (!app) return
     // An app's rows are the platform's own, drawn in the element's shadow root: their tooltips are worked on the
@@ -82,7 +83,7 @@ export function SidebarAside({ testid, user, app, children, foot: footEntry }: {
     else app.host.removeAttribute('aria-hidden')
   })
   // Offered before the first paint, so the page never shows a top bar first.
-  useLayoutEffect(() => offerSidebarSlots({ top: top.current!, foot: foot.current!, ...(app ? { sections: sections.current!, defaults: defaults.current! } : {}) }), []) // eslint-disable-line react-hooks/exhaustive-deps -- as above
+  useLayoutEffect(() => offerSidebarSlots({ top: top.current!, foot: foot.current!, ...(app ? { personal: personal.current!, sections: sections.current!, defaults: defaults.current! } : {}) }), []) // eslint-disable-line react-hooks/exhaustive-deps -- as above
   const words = collapsed ? 'Expand sidebar' : 'Collapse sidebar'
   const Frame = app ? 'div' : 'aside'
   const edge = (
@@ -125,8 +126,10 @@ export function SidebarAside({ testid, user, app, children, foot: footEntry }: {
         <div ref={top} className="shrink-0" data-testid="sidebar-slot-top" />
         <div className={`min-h-0 flex-1 overflow-y-auto${collapsed ? ' md:overflow-x-hidden' : ''}${app ? ' flex flex-col px-2' : ''}`} data-testid="sidebar-links">
           {children}
-          {/* #1385 (slice 4): in an app, the app's declared sections, drawn by the shared bar (TopBar); then
+          {/* #1906: in an app, the person's own places first, drawn by the shared bar (TopBar) as all of these are; then
+              (#1385, slice 4) the app's declared sections; then
               (slice 2) the platform's defaults. */}
+          {app && <div ref={personal} className="-mx-2 shrink-0" data-testid="sidebar-slot-personal" />}
           {app && <div ref={sections} className="-mx-2 shrink-0" data-testid="sidebar-slot-sections" />}
           {app && <div ref={defaults} className="sidebar-defaults -mx-2 shrink-0" data-testid="sidebar-slot-defaults" />}
         </div>

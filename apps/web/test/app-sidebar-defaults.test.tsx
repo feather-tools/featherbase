@@ -1,6 +1,6 @@
 // #1385 (slice 2): the platform's sidebar defaults on every page. An app's page
 // (Dash, Tasker, Tickets) shows the notification bell at the top of its sidebar,
-// and Recently Opened, Frequent and Saved Views below the app's own rows, drawn
+// Recently Opened and Frequent above the app's own rows (#1906) and Saved Views below them, drawn
 // by the platform, not by the app. They list Admin destinations, so someone who
 // cannot use the Admin gets none of them, and the page asks for none of them.
 // Mounted the way an app's served document mounts the bar and its sidebar
@@ -105,17 +105,17 @@ test("an @mention shows the unread count on an app page's bell with no reload", 
 /** What the Admin records when someone opens a Table's list (lib/recents). */
 const openedTable = (table: string, at = Date.now()) => ({ kind: 'list', key: `list:${table}?`, label: table, path: tableHref(table), at })
 
-test("an app's sidebar lists a Table the person opened under Recently Opened, below the app's own rows", async ({ admin }) => {
+test("an app's sidebar lists a Table the person opened under Recently Opened, above the app's own rows", async ({ admin }) => {
   await installBarProof(admin)
   await admin.post('/api/events', { events: [openedTable('Person')] })
   const { inside } = openAppPage(admin)
   const recents = await inside.findByTestId('sidebar-recents', {}, WAIT)
   expect(within(recents).getByTestId('sidebar-recents-heading')).toHaveTextContent('Recently Opened')
   expect(await within(recents).findByRole('link', { name: /Person/ }, WAIT)).toHaveAttribute('href', tableHref('Person'))
-  // The platform's groups follow the app's own rows.
+  // #1906: the top is the person's, the same in every app; the app's own rows follow.
   const rows = await inside.findByRole('link', { name: 'Notes' }, WAIT)
   expect(rows).toHaveAttribute('aria-current', 'page')
-  expect(rows.compareDocumentPosition(recents) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  expect(recents.compareDocumentPosition(rows) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
 })
 
 test('a Recently Opened Table on an app page opens with a full page load', async ({ admin }) => {
@@ -292,7 +292,7 @@ test("the Admin's sidebar keeps its groups once each, in their order", async ({ 
   await within(aside).findByTestId('sidebar-saved-views', {}, WAIT)
   const groups = [...aside.querySelectorAll('[data-testid="home-page-nav"], [data-testid^="sidebar-recents"], [data-testid="sidebar-saved-views"], [data-testid^="sidebar-group-"]')]
     .map((el) => el.getAttribute('data-testid')).filter((id) => id !== 'sidebar-recents-heading' && id !== 'sidebar-group-heading')
-  expect(groups).toEqual(['home-page-nav', 'sidebar-recents', 'sidebar-saved-views', 'sidebar-group-data', 'sidebar-group-settings'])
+  expect(groups).toEqual(['sidebar-recents', 'home-page-nav', 'sidebar-saved-views', 'sidebar-group-data', 'sidebar-group-settings'])
 })
 
 test("#1650: an app's sidebar has the Starred row for someone without the Admin, and it leads to the Starred page", async ({ admin, createUser }) => {

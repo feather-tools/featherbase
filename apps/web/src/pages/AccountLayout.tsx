@@ -3,9 +3,8 @@ import { PagePickerSlot, TopBar, useOnAppAddress } from '../components/TopBar'
 import { AccountSidebarGroup, AdminShell, PAGE_PANEL } from './AdminLayout'
 import { SidebarAside } from '../components/SidebarAside'
 import { getSessionUser } from '../lib/api'
-import { useCapabilities, useShellKind } from '../lib/session'
-import { SidebarRecall } from '../components/SidebarDefaults'
-import { SidebarStarred } from '../components/SidebarStarred'
+import { useShellKind } from '../lib/session'
+import { SidebarPersonal } from '../components/SidebarPersonal'
 import { SidebarQuestions } from '../components/SidebarQuestions'
 import { ThemeChoiceProvider } from '../lib/theme-choice'
 
@@ -28,7 +27,6 @@ export function AccountLayout() {
 export function PersonFrame({ account = false }: { account?: boolean }) {
   const kind = useShellKind()
   const onAppAddress = useOnAppAddress()
-  const caps = useCapabilities()
   if (kind === 'admin' && onAppAddress === false) return <AdminShell fillHeight={false} account={account} />
   // The page waits for the frame: swapping frames under it would remount it.
   const deciding = kind === 'loading' || onAppAddress === undefined
@@ -41,11 +39,8 @@ export function PersonFrame({ account = false }: { account?: boolean }) {
       <div className="relative flex min-h-0 flex-1">
         <SidebarAside testid="account-sidebar" user={getSessionUser()?.row_id}>
           {account && <AccountSidebarGroup />}
-          <SidebarStarred />
+          <SidebarPersonal />
           <SidebarQuestions />
-          {/* #1385 (settled): the account pages show Recently Opened too. It lists Admin
-              destinations, so only for someone who can use the Admin, as everywhere. */}
-          {caps?.admin && <SidebarRecall />}
         </SidebarAside>
         <main className={PAGE_PANEL} data-testid="page-panel">
           <PagePickerSlot />

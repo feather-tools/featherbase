@@ -535,6 +535,12 @@ export function sharedNames(entries: Parameters<typeof displayEntry>[0][]): Set<
   return twice
 }
 
+/** #1906: whether a remembered place is one of this app's: a page under its address, or a record of one of its own Tables,
+ *  wherever it was opened. The Admin's are under "featherbase". */
+export function isPlaceOf(app: string, { key, path }: Pick<RecentEntry, 'key' | 'path'>): boolean {
+  return path.split(/[/?#]/)[1] === app || key.startsWith(`row:${app}.`)
+}
+
 /** Compact relative age for recents rows: "now", "5m", "3h", "2d". */
 export function ago(ts: number, now = Date.now()): string {
   const d = Math.max(0, now - ts)

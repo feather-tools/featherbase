@@ -281,3 +281,89 @@ test('nothing is recorded on a page nobody is signed in to', () => {
   expect(Object.keys(localStorage).filter((key) => key.startsWith('fc-recents'))).toEqual([])
   unmount()
 })
+
+// ---- #1906: the top of the sidebar is the person's, from every app or only the one they are in ----
+
+const PANTRY = resolve('../..', 'test-apps/pantry')
+async function twoApps(admin: TestClient) {
+  expect(await discoverPackages([BAR_PROOF, PANTRY])).toEqual([])
+  for (const name of ['barproof', 'pantry']) await admin.post('/api/install_app', { name })
+}
+const page = (app: string, label: string, title: string, at: number) => openedAt(`page:/${app}/|${label}`, 'page', label, `/${app}/#${label.toLowerCase()}`, at, title)
+const shownIn = (recents: HTMLElement) => within(recents).queryAllByTestId('sidebar-recent').map((entry) => entry.getAttribute('href'))
+
+test('A page of another app', async ({ admin }) => {
+  await twoApps(admin)
+  await admin.post('/api/events', { events: [page('pantry', 'Shelves', 'Pantry', Date.now() - 60_000)] })
+  const { inside } = openAppPage(admin)
+  const recents = await inside.findByTestId('sidebar-recents', {}, WAIT)
+  const entry = await within(recents).findByRole('link', { name: /Shelves/ }, WAIT)
+  expect(within(entry).getByTestId('recent-app')).toHaveTextContent('Pantry')
+  // Its own page needs no such word.
+  expect(within(within(recents).getByRole('link', { name: /Notes/ })).queryByTestId('recent-app')).toBeNull()
+})
+
+test('Only this app', async ({ admin }) => {
+  await twoApps(admin)
+  const now = Date.now()
+  // A busy day in the other app, and one page of this one before it.
+  await admin.post('/api/events', { events: [page('barproof', 'Archive', 'Bar proof', now - 90_000_000), ...Array.from({ length: 24 }, (_, i) => page('pantry', `Shelf ${i}`, 'Pantry', now - 60_000 * (i + 1)))] })
+  await admin.post('/api/save_row', { table: 'barproof.note', row: { row_id: 'n-1', body: 'Call' } })
+  for (const star of [{ table: 'barproof.note', row_id: 'n-1' }, { table: 'Person', row_id: 'Administrator' }]) await admin.put('/api/stars', star)
+  const { inside } = openAppPage(admin)
+  const top = within(await inside.findByTestId('sidebar-personal', {}, WAIT))
+  await waitFor(() => expect(shownIn(top.getByTestId('sidebar-recents'))).toHaveLength(5), WAIT)
+  expect(shownIn(top.getByTestId('sidebar-recents'))).not.toContain('/barproof/#archive')
+  await waitFor(() => expect(top.getByTestId('sidebar-starred')).toHaveTextContent('2'), WAIT)
+  fireEvent.click(top.getByRole('button', { name: 'This App' }))
+  await waitFor(() => expect(shownIn(top.getByTestId('sidebar-recents'))).toEqual(['/barproof/', '/barproof/#archive']), WAIT)
+  expect(top.getByTestId('sidebar-starred')).toHaveTextContent('1')
+  // The same on the next page, in another part of Featherbase: there only the Admin's own.
+  await waitFor(async () => expect((await admin.get<{ settings: { recallIn?: string } | null }>('/api/user_settings/__navigation')).settings?.recallIn).toBe('app'), WAIT)
+  act(() => mounted!.unmount())
+  mounted = undefined
+  document.body.replaceChildren()
+  await renderApp('/featherbase/admin/people', admin)
+  const inAdmin = within(await screen.findByTestId('sidebar-personal', {}, WAIT))
+  await waitFor(() => expect(inAdmin.getByRole('button', { name: 'This App' })).toHaveAttribute('aria-pressed', 'true'), WAIT)
+  await waitFor(() => expect(inAdmin.getByTestId('sidebar-starred')).toHaveTextContent('1'), WAIT)
+  expect(inAdmin.queryByRole('link', { name: /Shelf/ })).toBeNull()
+  expect(inAdmin.queryByRole('link', { name: /Archive/ })).toBeNull()
+})
+
+test('an app nothing was opened in says so, and the way back to every app stays', async ({ admin }) => {
+  await twoApps(admin)
+  await admin.post('/api/events', { events: [page('pantry', 'Shelves', 'Pantry', Date.now() - 60_000)] })
+  await admin.put('/api/user_settings/__navigation', { recallIn: 'app' })
+  const { inside } = openAppPage(admin, { at: '/barproof/?view=other', row: '/barproof/' })
+  expect((await inside.findByTestId('sidebar-recents-none', {}, WAIT)).textContent).toBe('Nothing opened in this app yet')
+  fireEvent.click(await inside.findByRole('button', { name: 'All Apps' }, WAIT))
+  expect((await inside.findByRole('link', { name: /Shelves/ }, WAIT)).getAttribute('href')).toBe('/pantry/#shelves')
+})
+
+test('Fold what was opened lately', async ({ admin }) => {
+  await installBarProof(admin)
+  const { inside } = openAppPage(admin)
+  const recents = await inside.findByTestId('sidebar-recents', {}, WAIT)
+  await within(recents).findByTestId('sidebar-recent', {}, WAIT)
+  fireEvent.click(within(recents).getByRole('button', { name: 'Recently Opened' }))
+  await waitFor(() => expect(within(recents).queryByTestId('sidebar-recent')).toBeNull())
+  await waitFor(async () => expect((await admin.get<{ settings: { recentsFolded?: boolean } | null }>('/api/user_settings/__navigation')).settings?.recentsFolded).toBe(true), WAIT)
+  fireEvent.click(within(recents).getByRole('button', { name: 'Recently Opened' }))
+  expect(await within(recents).findByTestId('sidebar-recent')).toBeInTheDocument()
+})
+
+test("until the server has answered, the recent places have their room kept, so the app's own rows stay where they are", async ({ admin }) => {
+  await installBarProof(admin)
+  localStorage.setItem(`fc-recents:${admin.user}`, JSON.stringify(['One', 'Two'].map((label) => ({ ...page('barproof', label, 'Bar proof', 0), visits: [Date.now() - 60_000] }))))
+  const real = globalThis.fetch
+  let answer!: () => void
+  const held = new Promise<void>((done) => { answer = done })
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => { if (String(input).includes('/api/events/summary')) await held; return real(input, init) })
+  const { inside } = openAppPage(admin)
+  const room = await inside.findByTestId('sidebar-recents-coming', {}, WAIT)
+  expect(parseFloat(room.style.height)).toBeGreaterThan(5)
+  answer()
+  await inside.findByTestId('sidebar-recents', {}, WAIT)
+  expect(inside.queryByTestId('sidebar-recents-coming')).toBeNull()
+})

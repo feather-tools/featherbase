@@ -19,6 +19,10 @@ interface Stored {
   recentPathTimes?: Record<string, unknown>
   /** #1650: whether the starred records are unfolded in the sidebar. */
   starredOpen?: boolean
+  /** #1906: whether the sidebar's starred and recent places are those of every app, or of the one the person is in. */
+  recallIn?: 'all' | 'app'
+  /** #1906: whether Recently Opened is folded away. */
+  recentsFolded?: boolean
   /** #1654: whether the questions waiting for this person are unfolded in the sidebar. */
   questionsOpen?: boolean
 }
@@ -34,6 +38,8 @@ const KEY = ['user-settings', NAVIGATION_SETTINGS]
 // interaction order, as ListView's persist does: a slower earlier save
 // cannot land after a newer one and bring back an older walk.
 let settingsWrite: Promise<unknown> = Promise.resolve()
+/** What this sign-in chose on this page. An answer that was on its way when they chose does not take it back. */
+let chosen: { by: string | null; settings: Stored } = { by: null, settings: {} }
 const PLACES: PanePlaceValue[] = ['auto', 'right', 'bottom']
 const MINUTE = 60_000
 
@@ -41,7 +47,10 @@ export function useNavigationSettings() {
   const queryClient = useQueryClient()
   const stored = useQuery({
     queryKey: KEY,
-    queryFn: () => api.get<{ settings: Stored | null }>(`/api/user_settings/${NAVIGATION_SETTINGS}`),
+    queryFn: async () => {
+      const kept = await api.get<{ settings: Stored | null }>(`/api/user_settings/${NAVIGATION_SETTINGS}`)
+      return chosen.by === getToken() ? { settings: { ...kept.settings, ...chosen.settings } } : kept
+    },
     retry: false,
     staleTime: Infinity,
   })
@@ -51,6 +60,7 @@ export function useNavigationSettings() {
     // A save merges into the person's record; one that fails keeps the
     // choice for this visit only.
     const token = getToken()
+    chosen = { by: token, settings: { ...(chosen.by === token && chosen.settings), ...next } }
     settingsWrite = settingsWrite
       .then(() => {
         // A queued save belongs to the sign-in that made it.
@@ -69,6 +79,10 @@ export function useNavigationSettings() {
   return {
     starredOpen: settings.starredOpen === true,
     setStarredOpen: (starredOpen: boolean) => save({ starredOpen }),
+    recallIn: settings.recallIn === 'app' ? 'app' as const : 'all' as const,
+    setRecallIn: (recallIn: 'all' | 'app') => save({ recallIn }),
+    recentsFolded: settings.recentsFolded === true,
+    setRecentsFolded: (recentsFolded: boolean) => save({ recentsFolded }),
     questionsOpen: settings.questionsOpen === true,
     setQuestionsOpen: (questionsOpen: boolean) => save({ questionsOpen }),
     ready: !stored.isPending,
