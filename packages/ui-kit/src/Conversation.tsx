@@ -5,7 +5,7 @@ import { Button } from './Button'
 import { Composer } from './Composer'
 import { ActingMark, ConversationEntry, PersonLink, When, besideTimeClasses, commentAnchor, type TimeSide } from './ConversationEntry'
 import { MenuButton, useCall, type FoundMention, type FoundPerson } from './ConversationParts'
-import { ConversationView, DAYS, ORDERS, SIDES, type Shown } from './ConversationView'
+import { ConversationView, DAYS, EVERYONE, ORDERS, SIDES, type Shown } from './ConversationView'
 import { fmtDayHeading, timelineDayKey } from './format'
 import { ChevronDown, ChevronRight } from './icons'
 import { Writes } from './LookOnly'
@@ -85,6 +85,8 @@ export interface ConversationProps {
   onComment: (comment: { kind: CommentKind; content: string; asked_of?: string; needed_by?: string; files?: string[] }) => Promise<unknown>
   /** #1896: the record's files, shown in its history and added where people comment. */
   files?: RecordFiles
+  /** #1897: the person reading, who can look at what they did themselves. */
+  me?: string
   /** Resolves to the reply as saved: only the server knows whether it was the answer. */
   onReply: (commentId: string, reply: { content: string; reply_as?: 'Ask Again' }) => Promise<{ reply_as?: string | null } | void>
   onPassOn: (commentId: string, pass: { to: string; words: string }) => Promise<unknown>
@@ -159,13 +161,32 @@ function Change({ change, named, people, side }: { change: ConversationChange; n
 const sameMaker = (a: ConversationChange, b: ConversationChange) => a.by.row_id === b.by.row_id && a.acting?.tester === b.acting?.tester && a.agent === b.agent
 
 const SHOWN: Record<Shown, Entry['kind'] | null> = { Everything: null, Questions: 'Question', Notes: 'Note', Decisions: 'Decision', Files: 'File', Changes: 'Change' }
+/** What is shown, in words: "questions", "what you did", "changes by Ravi Nair". */
+const onlyWhat = (show: Shown, by: string | null) => (show === 'Everything' ? `what ${by} did` : `${show.toLowerCase()}${by ? ` by ${by}` : ''}`)
 /** A comment about files is among the files too. */
 const shows = (show: Shown, { kind, comment }: Entry) => !SHOWN[show] || SHOWN[show] === kind || (show === 'Files' && Boolean(comment?.files?.length))
 
-export function Conversation({ comments, changes, follow, mayComment, people = {}, onComment, onFollow, findPeople, findMentions, unsent, files, ...actions }: ConversationProps) {
+/** Everyone who had a hand in an entry: who wrote, changed or attached, who replied under it, and a tester who did it in
+ *  another's name. */
+function handsIn({ comment, change }: Entry, replies: (id: string) => ConversationComment[]): ConversationPerson[] {
+  const tester = (acting: ConversationComment['acting']) => (acting ? [{ row_id: acting.tester, name: acting.tester_name ?? 'Unknown person' }] : [])
+  return comment ? [comment, ...replies(comment.row_id)].flatMap((c) => [{ row_id: c.created_by, name: c.author_name }, ...tester(c.acting)]) : [change.by, ...tester(change.acting)]
+}
+
+/** The people of these entries to choose from: the one reading first, then by name. Two of one name say who they are. */
+function peopleOf(entries: Entry[], replies: (id: string) => ConversationComment[], people: ConversationPeople, me?: string) {
+  const names = new Map(entries.flatMap((entry) => handsIn(entry, replies)).map(({ row_id, name }) => [row_id, name]))
+  const shared = (name: string) => [...names.values()].filter((other) => other === name).length > 1
+  const known = (id: string) => people[id]?.label?.code ?? people[id]?.label?.email
+  return [...names].sort(([a, x], [b, y]) => Number(b === me) - Number(a === me) || x.localeCompare(y))
+    .map(([value, name]) => ({ value, label: value === me ? 'Me' : shared(name) && known(value) ? `${name} (${known(value)})` : name }))
+}
+
+export function Conversation({ comments, changes, follow, mayComment, people = {}, onComment, onFollow, findPeople, findMentions, unsent, files, me, ...actions }: ConversationProps) {
   const title = useId()
   const section = useRef<HTMLElement>(null)
   const [show, setShow] = useState<Shown>('Everything')
+  const [person, setPerson] = useState(EVERYONE)
   const [order, setOrder] = useSavedChoice('comments.order', 'Newest first', { valid: ORDERS })
   const [folding, setFolding] = useSavedChoice('comments.days', 'Open', { valid: DAYS })
   const [side, setSide] = useSavedChoice('comments.time', 'Left', { valid: SIDES })
@@ -179,23 +200,26 @@ export function Conversation({ comments, changes, follow, mayComment, people = {
   const attached = filesAsChanges((files?.files ?? []).filter((file) => !spokenOf.has(file.row_id)), attaching.open)
 
   const newestFirst = order === 'Newest first'
-  const inView = (entry: Entry) => shows(show, entry)
+  const replies = (id: string) => comments.filter((c) => c.reply_to === id).sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at))
+  const inView = (entry: Entry) => shows(show, entry) && (person === EVERYONE || handsIn(entry, replies).some((by) => by.row_id === person))
   const entries = [
     ...comments.filter((c) => !c.reply_to).map((comment): Entry => ({ key: comment.row_id, at: comment.created_at, kind: comment.kind, comment, change: null })),
     ...changes.map((change): Entry => ({ key: `change-${change.key}`, at: change.at, kind: 'Change', comment: null, change })),
     ...attached.map((change): Entry => ({ key: change.key, at: change.at, kind: 'File', comment: null, change })),
   ].sort((a, b) => Date.parse(a.at) - Date.parse(b.at))
+  const choices = peopleOf(entries, replies, people, me), whose = choices.find((choice) => choice.value === person)?.label ?? ''
   const latest = entries.filter(inView).at(-1)
   const days = daysOf(newestFirst ? entries.reverse() : entries)
   const isOpen = (day: Day) => own[day.key] ?? (folding === 'Open' || day.entries.includes(latest!))
-  /** Shows an entry of this kind, on this day, whatever hides it: another kind being shown, or its day being folded. */
-  const reveal = (kind: Entry['kind'], on: Date) => {
+  /** Shows an entry of this kind by this person, on this day, whatever hides it: another kind or person being shown, or its
+   *  day being folded. */
+  const reveal = (kind: Entry['kind'], on: Date, by: string | undefined) => {
+    setPerson((was) => (was === by ? was : EVERYONE))
     setShow((was) => (SHOWN[was] && SHOWN[was] !== kind ? 'Everything' : was))
     setOwn((was) => ({ ...was, [timelineDayKey(on)]: true }))
   }
   // A comment just posted is seen where it lands: hidden, it would look lost.
-  const post: typeof onComment = async (comment) => { await onComment(comment); reveal(comment.kind, new Date()) }
-  const replies = (id: string) => comments.filter((c) => c.reply_to === id).sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at))
+  const post: typeof onComment = async (comment) => { await onComment(comment); reveal(comment.kind, new Date(), me) }
 
   // A copied link opens at its comment, which arrives after the page does. Once for each link followed, so a later refresh doesn't move the page.
   const followed = useRef('')
@@ -212,7 +236,7 @@ export function Conversation({ comments, changes, follow, mayComment, people = {
     const comment = named?.reply_to ? comments.find((c) => c.row_id === named.reply_to) : named
     if (!comment) return
     followed.current = hash
-    reveal(comment.kind, new Date(comment.created_at))
+    reveal(comment.kind, new Date(comment.created_at), comment.created_by)
     setTarget(comment.row_id)
   }, [comments, presses])
   useEffect(() => {
@@ -247,14 +271,14 @@ export function Conversation({ comments, changes, follow, mayComment, people = {
             </h3>
             <div hidden={!open} className="flex flex-col gap-3">
               {day.entries.map((entry) => entry.comment
-                ? <ConversationEntry key={entry.key} comment={entry.comment} replies={replies(entry.comment.row_id)} people={people} actions={{ ...actions, findPeople, findMentions }} hidden={!inView(entry)} time={side} unsent={unsent} onSaid={setSaid}
+                ? <ConversationEntry key={entry.key} comment={entry.comment} replies={replies(entry.comment.row_id)} people={people} actions={{ ...actions, findPeople, findMentions }} hidden={!inView(entry)} time={side} unsent={unsent} onSaid={setSaid} repliesBy={person === EVERYONE ? undefined : person}
                   files={filesOf(entry.comment).length > 0 && <FileChips files={filesOf(entry.comment)} onOpen={attaching.open} />} />
                 : inView(entry) && <Change key={entry.key} change={entry.change} named={named.includes(entry)} people={people} side={side} />)}
             </div>
           </section>
         )
       })}
-      {!latest && <p className="text-sm text-ink-muted">Nothing of this kind here yet.</p>}
+      {!latest && <p className="text-sm text-ink-muted">{person === EVERYONE ? 'Nothing of this kind here yet.' : 'Nothing like this here.'}</p>}
     </div>
   )
   const write = (
@@ -273,15 +297,15 @@ export function Conversation({ comments, changes, follow, mayComment, people = {
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 id={title} className="text-base font-semibold text-ink">Comments And History</h2>
         <div className="flex items-center gap-2">
-          <ConversationView show={show} onShow={setShow} order={order} onOrder={setOrder} days={folding} onDays={(next) => { setOwn({}); setFolding(next) }} side={side} onSide={setSide} />
+          <ConversationView show={show} onShow={setShow} person={person} people={choices} onPerson={setPerson} order={order} onOrder={setOrder} days={folding} onDays={(next) => { setOwn({}); setFolding(next) }} side={side} onSide={setSide} />
           <Writes><MenuButton align="right" busy={following.busy} label={FOLLOW.find((f) => f.mode === follow)!.button} icon={<ChevronDown aria-hidden data-chevron size={16} />}
             items={FOLLOW.map(({ mode, hint }) => ({ label: mode, hint, checked: mode === follow, onPick: () => void following.run(() => onFollow(mode)) }))} /></Writes>
         </div>
       </div>
       {following.refusal && <Notice tone="negative">{following.refusal}</Notice>}
-      {show !== 'Everything' && (
+      {(show !== 'Everything' || person !== EVERYONE) && (
         <p className="flex flex-wrap items-center gap-x-1 text-sm text-ink-muted">
-          <span>Showing only {show.toLowerCase()}</span><Button variant="quiet" onClick={() => setShow('Everything')}>Show everything</Button>
+          <span>Showing only {onlyWhat(show, person === EVERYONE ? null : person === me ? 'you' : whose)}</span><Button variant="quiet" onClick={() => { setShow('Everything'); setPerson(EVERYONE) }}>Show everything</Button>
         </p>
       )}
       {newestFirst ? [write, history] : [history, write]}

@@ -251,10 +251,12 @@ function EntryForm({ kind, comment, actions, draft, onDraft, onDone, onCancel }:
   )
 }
 
-export function ConversationEntry({ comment, replies, people, actions, hidden = false, time, page, draft, onDraft, unsent, onSaid, files }: {
+export function ConversationEntry({ comment, replies, people, actions, hidden = false, time, page, draft, onDraft, unsent, onSaid, files, repliesBy }: {
   comment: ConversationComment
   /** The files it is about, as the panel draws them. */
   files?: ReactNode
+  /** Only this person's entries are shown, so a reply of theirs is not left folded away (#1897). */
+  repliesBy?: string
   replies: ConversationComment[]
   people: ConversationPeople
   actions: Actions
@@ -282,6 +284,7 @@ export function ConversationEntry({ comment, replies, people, actions, hidden = 
   // An answer, and what was still missing from it, are the question's own; anything else said is folded.
   const answers = replies.filter((r) => r.reply_as)
   const rest = replies.filter((r) => !r.reply_as)
+  useEffect(() => { if (repliesBy && rest.some((r) => r.created_by === repliesBy || r.acting?.tester === repliesBy)) setThreadOpen(true) }, [repliesBy]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const start = (kind: FormKind) => { onSaid(null); setForm(kind) }
   const leave = () => { setForm(null); onDraft?.(null); unsent?.keep(comment.row_id, null) }

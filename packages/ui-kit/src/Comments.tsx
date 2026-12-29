@@ -107,7 +107,7 @@ export function Comments({ table, row, changedAt, words: own, format }: { table:
     <Conversation key={`${viewer}/${table}/${row}`} unsent={unsent}
       comments={open ? comments : comments.map((comment) => ({ ...comment, may: [] }))}
       changes={changesOf(versions, created, words, people)} follow={follow} people={people}
-      mayComment={open && may.data?.comment === true}
+      mayComment={open && may.data?.comment === true} me={viewer?.slice(viewer.indexOf(':') + 1)}
       files={{ files, open: openFile, ...(takesFiles && { attach, remove }) }}
       onComment={onComment} {...actions}
     />

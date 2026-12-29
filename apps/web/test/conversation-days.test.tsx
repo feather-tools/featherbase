@@ -200,3 +200,54 @@ test('two long changes in one save each have their old and new words, and Show m
   await userEvent.click(under('Terms').getByRole('button', { name: 'Show less' }))
   expect(folds()).toEqual(['Show more', 'Show more', 'Show more'])
 })
+
+// #1897: one person's entries alone.
+const by = () => { const group = screen.queryByRole('group', { name: 'By' }); return group && within(group).getAllByRole('button').map((choice) => choice.textContent) }
+
+test('one person’s entries: what they wrote, changed, or replied under, together with the kind shown', async () => {
+  draw({
+    me: MEENA.row_id,
+    comments: [said('C', '2026-12-24T08:00:00', 'It jams.'), said('R', '2026-12-24T08:10:00', 'Ring the shop.', { reply_to: 'C', created_by: MEENA.row_id, author_name: MEENA.name }), question('Q', '2026-12-24T08:20:00', 'Since when?')],
+    changes: [changed('a', '2026-12-24T08:30:00'), changed('b', '2026-12-24T08:40:00', { by: RAVI })],
+  })
+  await press('View')
+  expect(by()).toEqual(['Everyone', 'Me', 'Ravi Nair'])
+  await press('View')
+  await view('By', 'Me')
+  expect(screen.getByText('Showing only what you did')).toBeInTheDocument()
+  // Meena only replied under Ravi's comment: her reply is unfolded.
+  expect(screen.getByText('Ring the shop.')).toBeVisible()
+  expect(screen.getByText('row a')).toBeVisible()
+  expect(screen.queryByText('row b')).toBeNull()
+  expect(screen.getByText('Since when?')).not.toBeVisible()
+  await view('Show', 'Changes')
+  await view('By', 'Ravi Nair')
+  expect(screen.getByText('Showing only changes by Ravi Nair')).toBeInTheDocument()
+  expect(screen.getByText('row b')).toBeVisible()
+  expect(screen.queryByText('row a')).toBeNull()
+  await view('Show', 'Notes')
+  expect(screen.getByText('Nothing like this here.')).toBeInTheDocument()
+  await press('Show everything')
+  expect(screen.queryByText(/Showing only/)).toBeNull()
+  expect(screen.getByText('row a')).toBeVisible()
+})
+
+test('nobody is offered where one person did everything; two of one name say who they are, and a tester counts as themselves', async () => {
+  const { rerender } = draw({ changes: [changed('a', '2026-12-24T08:30:00')] })
+  await press('View')
+  expect(by()).toBeNull()
+  rerender(<Conversation {...props({
+    changes: [changed('a', '2026-12-24T08:30:00'), changed('b', '2026-12-24T08:31:00', { by: { row_id: 'psn_2', name: MEENA.name } }),
+      changed('c', '2026-12-24T08:32:00', { by: RAVI, acting: { tester: 'psn_t', tester_name: 'Tara', person: RAVI.row_id } })],
+    people: { [MEENA.row_id]: { label: { code: 'RR-1' } }, psn_2: { label: { email: 'm@example.test' } } },
+  })} />)
+  expect(by()).toEqual(['Everyone', 'Meena Joseph (RR-1)', 'Meena Joseph (m@example.test)', 'Ravi Nair', 'Tara'])
+})
+
+test('what is posted while another person’s entries are shown is seen', async () => {
+  draw({ me: MEENA.row_id, comments: [said('C', '2026-12-24T09:00:00', 'It jams.')], changes: [changed('a', '2026-12-24T08:30:00')] })
+  await view('By', 'Ravi Nair')
+  await userEvent.type(await commentBox(), 'It came.')
+  await press('Post Comment')
+  expect(screen.queryByText(/Showing only/)).toBeNull()
+})

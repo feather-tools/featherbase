@@ -155,3 +155,22 @@ scenario('A link into a folded day', async ({ admin, createUser }, step) => {
     expect(screen.getByRole('button', { name: /^Tuesday, 30-Dec-2025/ })).toHaveAttribute('aria-expanded', 'true')
   })
 }, 90_000)
+
+scenario('Meena looks at what she did', async ({ admin, createUser }, step) => {
+  let store!: Saved, as!: TestClient
+  await step('Ravi changed the city of the store "Lakeside", and Meena commented "It jams" on it', async () => {
+    const { meena, ravi } = await world(admin, createUser)
+    as = meena
+    store = await raise(admin)
+    await change(ravi, store, { city: 'Kollam' })
+    await say(meena, store, 'It jams')
+  })
+  await step('Meena looks at what she did there', async () => { await open(as, store); await view('By', 'Me') })
+  await step('the history says it shows only what she did, with "It jams" and without the change', () => {
+    expect(screen.getByText('Showing only what you did')).toBeVisible()
+    expect(screen.getByText('It jams')).toBeVisible()
+    expect(screen.queryByText('Kollam', { selector: '[data-testid=activity-diff] *' })).toBeNull()
+  })
+  await step('she shows everything again', () => userEvent.click(screen.getByRole('button', { name: 'Show everything' })))
+  await step('the change is there too', () => expect(screen.getByText('Kollam', { selector: '[data-testid=activity-diff] *' })).toBeVisible())
+}, 60_000)
