@@ -199,7 +199,7 @@ function ListPane<R extends RecordRow>({ list, all, opens, opening, place, row, 
   // `short`: the open record leaves the list little room, so words that have an icon go. `thin`: what a list is for, its
   // names, keeps the room, and the box that adds a row gets a line of its own.
   const busy = Boolean(list.search || groupings.length > 1 || layouts.length > 1), room: ListRoom = { width, beside, phone, layout, group }
-  const at: ListAt = { room, short: busy && width < (list.back ? 760 : 660), thin: busy && !phone && width < 440, endSearch: () => setWords(null), toDefault: opening.chosen ? opening.toDefault : undefined }
+  const at: ListAt = { room, short: busy && width < (list.back ? 760 : 660) + (by.length ? 110 : 0), thin: busy && !phone && width < 440, endSearch: () => setWords(null), toDefault: opening.chosen ? opening.toDefault : undefined }
   /** Keeps the choice for this person. The address says only what is out of the ordinary, so that a link to it shows the same. */
   function reshape(to: { layout?: RecordLayout; group?: string }) {
     if (to.layout) opening.setLayout(to.layout)
