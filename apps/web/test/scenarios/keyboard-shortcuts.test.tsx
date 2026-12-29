@@ -11,6 +11,7 @@ import { afterEach, beforeEach, describe, vi } from 'vitest'
 import { DAY_MS, SHORTCUT_SETTINGS } from 'shared'
 import { fmtDay } from '@featherbase/ui-kit'
 import { scenarioFor } from 'server/test/scenario'
+import { startFinishKey } from '../../src/lib/finish-key'
 import { test, expect, renderApp } from '../pg-test'
 
 type Admin = Parameters<typeof renderApp>[1]
@@ -123,5 +124,27 @@ describe('keyboard-shortcuts', () => {
       list = await openList()
     })
     await step('collapsing the sidebar shows as in use', () => waitFor(() => expect(sidebarRow(list)).toHaveTextContent('In Use · 1×')))
+  })
+
+  // #1894: the listener is the page entries' (src/main.tsx, src/bar/main.tsx); test/setup.ts puts it on as they do.
+  scenario('Meena saves a record without the mouse', async ({ admin }, step) => {
+    let row!: { row_id: string }
+    await step('Meena is writing in a long text of a record', async () => {
+      await admin.post('/api/table_def', { name: 'Finish Key Task', columns: [{ column_name: 'title', column_type: 'Data', label: 'Title' }, { column_name: 'details', column_type: 'Text', label: 'Details' }] })
+      row = await admin.post('/api/save_row', { table: 'Finish Key Task', row: { title: 'Racks', details: 'Two' } })
+      await renderApp(`/featherbase/admin/table/finish-key-task/row/${row.row_id}`, admin)
+      const box = await waitFor(() => { const found = document.querySelector('textarea[data-field=details]'); expect(found).toHaveValue('Two'); return found! }, WAIT)
+      await userEvent.type(box, ' racks')
+    })
+    await step('Meena presses Ctrl+Enter', () => userEvent.keyboard('{Control>}{Enter}{/Control}'))
+    await step('the record is saved', () => waitFor(async () =>
+      expect((await admin.get<{ details: string }>(`/api/table/${encodeURIComponent('Finish Key Task')}/${row.row_id}`)).details).toBe('Two racks'), WAIT))
+  })
+
+  scenario('Asha looks up how to send', async ({ admin }, step) => {
+    let list!: HTMLElement
+    await step('Asha opens the list of keyboard shortcuts', async () => { startFinishKey(); await openAdmin(admin); list = await openList() })
+    await step('it says which keys save or send what she is writing', () =>
+      expect(within(list).getByText('Save Or Send What You Are Writing').closest('[data-shortcut-row]')).toHaveTextContent(/Ctrl\+Enter|⌘ Enter/))
   })
 })

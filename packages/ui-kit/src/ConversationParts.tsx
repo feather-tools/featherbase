@@ -46,15 +46,15 @@ const withCommand = (event: KeyboardEvent) => event.metaKey || event.ctrlKey
 
 /**
  * Sending from the keyboard (#1783): `onKeyDown` goes on what holds the boxes, `button` on the button that sends them.
- * The keys press that button, so whatever stops a press (busy, disabled, viewing as someone) stops them too.
- * `oneLine`: there are no lines to make, so Enter alone sends.
+ * Cmd+Enter is the whole page's (finish-key.ts), and finds the button by itself. `oneLine`: there are no lines to make,
+ * so Enter alone sends too; it presses the button, so whatever stops a press stops it.
  */
 export function useSendKeys({ oneLine = false } = {}) {
   const button = useRef<HTMLButtonElement>(null)
   function onKeyDown(event: KeyboardEvent) {
     // A list of people open under the box has already used the key; an input method uses Enter to finish a word.
-    if (event.key !== 'Enter' || event.defaultPrevented || event.nativeEvent.isComposing) return
-    if (!(withCommand(event) || oneLine) || !(event.target as Element).matches('input, textarea')) return
+    if (!oneLine || withCommand(event) || event.key !== 'Enter' || event.defaultPrevented || event.nativeEvent.isComposing) return
+    if (!(event.target as Element).matches('input, textarea')) return
     event.preventDefault()
     // Enter held a moment too long after opening a form is not a second press.
     if (!event.repeat) button.current?.click()

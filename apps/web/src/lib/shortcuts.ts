@@ -48,6 +48,14 @@ export const COMMAND_SHORTCUT_DEF: Shortcut = {
   tip: `Press ${mod('K')} to search or run a command from anywhere.`,
 }
 
+/** Works in every text box of every page (the kit's finish-key.ts), so it is always on the list. */
+export const FINISH_SHORTCUT_DEF: Shortcut = {
+  id: 'finish',
+  keys: IS_MAC ? '⌘ Enter' : 'Ctrl+Enter',
+  label: 'Save Or Send What You Are Writing',
+  tip: `Press ${IS_MAC ? '⌘ Enter' : 'Ctrl+Enter'} to save or send what you are writing.`,
+}
+
 /** The Admin's leader keys, listed so the panel shows them (they were in
  *  #1253's Help list); their mouse equivalents are many, so they get no tips. */
 export const ADMIN_HOME_SHORTCUT_DEF: Shortcut = {

@@ -118,6 +118,7 @@ export function TargetPicker({
             onKeyDown={(e) => {
               if (e.key === 'Escape') setOpen(false)
               if (e.key === 'Enter') {
+                e.preventDefault()
                 const first = bestMatches[0]?.t.name ?? rest[0]?.name
                 if (first) pick(first)
               }

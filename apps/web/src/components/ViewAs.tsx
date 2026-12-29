@@ -170,7 +170,7 @@ export function ViewAsPicker({ state, autoFocus = false }: {
           autoFocus={autoFocus}
           value={typed}
           onChange={(e) => setTyped(e.target.value)}
-          onKeyDown={(e) => { if (e.key === 'Enter' && found.data?.[0]) pick(found.data[0]) }}
+          onKeyDown={(e) => { if (e.key === 'Enter' && found.data?.[0]) { e.preventDefault(); pick(found.data[0]) } }}
           placeholder={byEmail ? 'Name or email' : 'Name, code, or job and store'}
           data-testid="view-as-search"
           className={inputClasses('w-full pl-8')}
