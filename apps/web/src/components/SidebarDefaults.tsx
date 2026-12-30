@@ -1,6 +1,6 @@
 import { useEffect } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { tableHref } from 'shared'
+import { appOfPlace, tableHref } from 'shared'
 import { Route } from 'lucide-react'
 import { Bell, Bookmark, ChevronDown, ChevronRight, Clock, RecordLink, SAVED_VIEWS_TOPIC, onPlatformChange, touchRowClasses } from '@featherbase/ui-kit'
 import { GROUP_TONE, RailFold, RailMenuItem, SIDEBAR_HEADING, TableTile, useSidebarRail } from './SidebarRail'
@@ -9,7 +9,7 @@ import { useSidebarWalkLabels } from './NavPathBar'
 import { useGoTo } from './go-to'
 import { useRecentHref } from './OpenInApp'
 import { api, getSessionUser } from '../lib/api'
-import { ago, displayEntry, frequentActions, isPlaceOf, recentActions, sharedNames, uniqueByDisplay, type RecentEntry } from '../lib/recents'
+import { ago, displayEntry, frequentActions, recentActions, sharedNames, uniqueByDisplay, type RecentEntry } from '../lib/recents'
 import { SIDEBAR_VIEWS_KEY, useNavigationSettings } from '../lib/nav-settings'
 import { pathHref } from '../lib/navigation'
 import { encodePath, type NavPath } from '../lib/nav-path'
@@ -83,7 +83,7 @@ export function SidebarRecall({ here, only }: { here: string; only?: string }) {
   // #898: the command bar and the sidebar offer only rows that still exist.
   // Those of one app are looked for in all that is remembered: a day in another app does not push them out.
   const mine = (all: (user: string, limit: number) => RecentEntry[], limit: number) =>
-    (historyReady && user ? all(user.row_id, only ? Infinity : limit).filter((e) => e.kind !== 'search' && (!only || isPlaceOf(only, e))).slice(0, limit) : [])
+    (historyReady && user ? all(user.row_id, only ? Infinity : limit).filter((e) => e.kind !== 'search' && (!only || appOfPlace(e) === only)).slice(0, limit) : [])
   const latest = mine(recentActions, 20), often = mine(frequentActions, 12)
   const remembered = [...latest, ...often]
   const live = useLiveDestinations(remembered)
@@ -113,7 +113,7 @@ export function SidebarRecall({ here, only }: { here: string; only?: string }) {
   if (sidebarRecent.length === 0 && sidebarFrequent.length === 0) {
     if (rail || !user) return null
     // Until the server has answered, the room its places will take: the app's own rows below never move under a click.
-    const coming = !historyReady || !live ? Math.min(SIDEBAR_RECENT_CAP, recentActions(user.row_id, SIDEBAR_RECENT_CAP).filter((e) => !only || isPlaceOf(only, e)).length) : 0
+    const coming = !historyReady || !live ? Math.min(SIDEBAR_RECENT_CAP, recentActions(user.row_id, SIDEBAR_RECENT_CAP).filter((e) => !only || appOfPlace(e) === only).length) : 0
     if (coming && !navSettings.recentsFolded) return <div aria-hidden className="px-2 pt-3" data-testid="sidebar-recents-coming" style={{ height: `${coming * 1.875 + 2.25}rem` }} />
     return only && historyReady ? <p className="px-4 pt-3 text-xs text-ink-subtle" data-testid="sidebar-recents-none">Nothing opened in this app yet</p> : null
   }
@@ -306,7 +306,7 @@ function SidebarRecentRow({
   const last = entry.visits[entry.visits.length - 1] ?? 0
   const when = ago(last)
   const recentHref = useRecentHref()
-  const elsewhere = entry.key.startsWith('page:/') && !isPlaceOf(here, entry) ? shown.sub : undefined
+  const elsewhere = entry.key.startsWith('page:/') && appOfPlace(entry) !== here ? shown.sub : undefined
   const meta = frequent ? `${entry.visits.length}×` : when
   const title = frequent
     ? `${what} · opened ${entry.visits.length} times`
