@@ -89,13 +89,14 @@ test('a linked MotherDuck account shows who its person is, the name a link to th
   await sql`insert into motherduck_account (row_id, username, account_status, service_account, person) values ('md-1', 'arun', 'Active', false, null), ('md-2', 'arun_p', 'Active', false, ${arun})`
   await renderApp('/featherbase/admin/link-motherduck-accounts', admin)
   const page = await screen.findByTestId('link-motherduck-accounts', {}, LONG)
-  await userEvent.click(await within(page).findByTestId('md-suggestion', {}, LONG))
-  const linked = await within(page).findByTestId('md-linked-now', {}, LONG)
-  expect(linked).toHaveTextContent(`arun → ${LINE}`)
-  await userEvent.click(within(page).getByRole('button', { name: /Linked · 2/ }))
-  const lines = await within(page).findAllByTestId('md-person')
-  expect(lines.map((l) => l.textContent)).toEqual([`Person: ${LINE}`, `Person: ${LINE}`])
-  expect(within(lines[0]!).getByRole('link')).toHaveAttribute('href', rowHref('Person', arun))
+  const offered = async () => within((await within(page).findAllByTestId('md-candidate', {}, LONG))[0]!).findByTestId('person-label', {}, LONG)
+  await waitFor(async () => { const label = await offered(), meta = within(label).getByTestId('person-meta').textContent!; expect(`${label.textContent!.replace(meta, '')} · ${meta}`).toBe(LINE) }, LONG)
+  await userEvent.click(within(page).getByRole('button', { name: 'Pick Arun Prakash' }))
+  await userEvent.type(within(page).getByRole('textbox', { name: 'Reason' }), 'He says so')
+  await userEvent.click(within(page).getByRole('button', { name: 'Link to Arun Prakash' }))
+  await userEvent.click(await within(page).findByRole('button', { name: /Linked · 2/ }, LONG))
+  await waitFor(async () => { const label = await offered(), meta = within(label).getByTestId('person-meta').textContent!; expect(`${label.textContent!.replace(meta, '')} · ${meta}`).toBe(LINE) }, LONG)
+  expect(within(await offered()).getByRole('link')).toHaveAttribute('href', rowHref('Person', arun))
 })
 
 scenario("The line under a record's title", async ({ admin, createUser }, step) => {

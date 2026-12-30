@@ -31,14 +31,16 @@ async function addLabelSetter(admin: TestClient) {
 }
 
 describe('CUST-002: metadata overrides', () => {
-  test('#800 existing and new Tables offer tags, and assigning, files and discussion only once switched on (#1656)', async ({ admin }) => {
+  test('#800 existing and new Tables offer tags, and assigning, files and discussion only once switched on (#1656), but for a login\'s discussion (#1922)', async ({ admin }) => {
     await makeDT(admin)
     const tables = await sql<{ name: string }[]>`select name from table_def order by name`
     for (const { name } of tables) {
       expect(await admin.get(tableRef(name).metaUrl)).toMatchObject({
-        enable_assignments: false, enable_tags: true, enable_files: false, enable_discussion: false,
+        enable_assignments: false, enable_tags: true, enable_files: false, enable_discussion: name === 'MotherDuck Account',
       })
     }
+    await admin.post('/api/save_row', { table: 'Metadata Override', row: { table_name: 'MotherDuck Account', property: 'enable_discussion', value: 'false' } })
+    expect(await admin.get(tableRef('MotherDuck Account').metaUrl)).toMatchObject({ enable_discussion: false })
   })
 
   test('#800 a mistyped enablement value is refused rather than silently disabling the feature', async ({ admin }) => {
