@@ -3,7 +3,7 @@
 // why pretend server: one case needs the stars to come late
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, expect, test } from 'vitest'
-import { PlatformProvider, RecordList, ToastProvider, groupedBy, noGroups, useStarredFirst, type PlatformCalls, type RecordListPieces } from '@featherbase/ui-kit'
+import { PlatformProvider, RecordList, ToastProvider, groupedBy, noGroups, useStarredFirst, type ListAt, type PlatformCalls, type RecordListPieces } from '@featherbase/ui-kit'
 
 type Yard = { row_id: string; title: string; town: string }
 const YARDS: Yard[] = [['Y-1', 'Canal Yard', 'Leiden'], ['Y-2', 'North Yard', 'Delft'], ['Y-3', 'Pine Yard', 'Leiden']].map(([row_id, title, town]) => ({ row_id, title, town }) as Yard)
@@ -83,4 +83,25 @@ test('the same records listed elsewhere on the page follow what was chosen on th
   expect(screen.getByRole('navigation')).toHaveTextContent('Canal Yard, North Yard, Pine Yard')
   await choose('Starred First')
   expect(screen.getByRole('navigation')).toHaveTextContent('Pine Yard, Canal Yard, North Yard')
+})
+
+test('Back to the default lets go of Starred First too', async () => {
+  mine = ['Y-3']
+  const back = (at: ListAt) => ({ more: at.toDefault && <button onClick={at.toDefault}>Back to the default</button> })
+  await draw(<RecordList {...pieces({ header: back })} />)
+  await choose('Starred First')
+  expect(rows()).toEqual(['Pine Yard', 'Canal Yard', 'North Yard'])
+  await click(screen.getByRole('button', { name: 'Back to the default' }))
+  expect(rows()).toEqual(['Canal Yard', 'North Yard', 'Pine Yard'])
+  expect(screen.queryByRole('button', { name: 'Back to the default' })).toBeNull()
+})
+
+test('on a phone each card has it', async () => {
+  const wide = window.matchMedia
+  window.matchMedia = ((query: string) => ({ matches: query === '(width < 48rem)', media: query, addEventListener() {}, removeEventListener() {} })) as unknown as typeof window.matchMedia
+  await draw(<RecordList {...pieces()} />)
+  await click(star('North Yard'))
+  expect(mine).toEqual(['Y-2'])
+  expect(screen.queryByTestId('beside')).toBeNull()
+  window.matchMedia = wide
 })
