@@ -288,4 +288,4 @@ export const REACH: Readonly<Record<string, Reach>> = {
 }
 
 /** Tools that reach no route: they answer from the server's own text or work on what the agent sent. */
-export const TOOLS_WITHOUT_A_ROUTE: readonly string[] = ['page_guide', 'suggest_table']
+export const TOOLS_WITHOUT_A_ROUTE: readonly string[] = ['about_this_site', 'page_guide', 'suggest_table']

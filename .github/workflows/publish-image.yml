@@ -96,6 +96,8 @@ jobs:
           REPO_URL: ${{ github.server_url }}/${{ github.repository }}
         run: |
           versions=$(node tools/platform-versions.mjs)
+          # The form build-info.ts gives a checkout (#1927).
+          echo "version=$(git log -1 --date=format:%Y-%m-%d --abbrev=9 --format=%cd-%h)" >> "$GITHUB_OUTPUT"
           {
             echo "labels<<EOF"
             echo "org.opencontainers.image.source=$REPO_URL"
@@ -126,6 +128,8 @@ jobs:
           push: true
           tags: ${{ env.IMAGE }}:${{ env.SHA }}
           labels: ${{ steps.meta.outputs.labels }}
+          build-args: |
+            FEATHERBASE_VERSION=${{ steps.meta.outputs.version }}
           cache-from: type=gha,scope=platform-image
           cache-to: type=gha,scope=platform-image,mode=max
 
