@@ -1,5 +1,5 @@
 import { test, expect, adminAuth } from '../e2e/fixtures'
-import { PAGE_STARTER } from 'shared'
+import { PAGE_STARTER, rowHref } from 'shared'
 
 // #1410: what only a real browser can witness: the frame loads the platform's
 // modules, draws the page an agent starts from, and a changed page shows in
@@ -39,6 +39,35 @@ test('the page to start from works in its frame, and a change to it shows withou
 
   await send('patch', '/api/table/Page/to-do', { draft_html: PAGE_STARTER.replace('Due This Week', 'Due In Seven Days'), updated_at: saved.updated_at })
   await expect(drawn.getByText('Due In Seven Days')).toBeVisible()
+})
+
+// #1933: the frame is a document of its own, so only a browser shows where its links really lead.
+test('a record link on a page opens the record, by a click and in a new tab', async ({ page, context, request, session }) => {
+  const headers = await adminAuth(request)
+  const send = async (path: string, data: unknown) => {
+    const answer = await request.post(path, { headers, data })
+    expect(answer.ok(), await answer.text()).toBe(true)
+    return answer.json()
+  }
+  await send('/api/table_def', { name: 'Shop Holiday', module: 'To Do', title_column: 'title', columns: [{ column_name: 'title', label: 'Title', column_type: 'Data', reqd: true }] })
+  const { row_id } = await send('/api/table/Shop Holiday', { title: 'Stock Day' })
+  await send('/api/table/Page', { row_id: 'shop-holidays', title: 'Shop Holidays', module: 'To Do',
+    html: `<fb-list table="Shop Holiday"></fb-list><p>Next: <fb-record table="Shop Holiday" row="${row_id}">the stock day</fb-record></p>` })
+  const record = rowHref('Shop Holiday', row_id)
+  const drawn = page.frameLocator('[data-testid="page-frame"]')
+
+  for (const name of ['Stock Day', 'the stock day']) {
+    await session.visit('/featherbase/admin/page/shop-holidays')
+    const link = drawn.getByRole('link', { name, exact: true })
+    await expect(link).toHaveAttribute('href', record)
+    const [tab] = await Promise.all([context.waitForEvent('page'), link.click({ modifiers: ['ControlOrMeta'] })])
+    await expect(tab.getByRole('heading', { name: 'Stock Day' })).toBeVisible()
+    expect(new URL(tab.url()).pathname).toBe(record)
+    await tab.close()
+    await link.click()
+    await expect(page.getByRole('heading', { name: 'Stock Day' })).toBeVisible()
+    expect(new URL(page.url()).pathname).toBe(record)
+  }
 })
 
 // A page made while trying an attendance screen: some browsers never say that a script written in the page has run.
