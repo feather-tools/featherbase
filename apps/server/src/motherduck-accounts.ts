@@ -130,7 +130,7 @@ export async function syncMotherDuckAccounts(): Promise<MotherDuckSyncResult> {
       const fields: Record<string, unknown> = {
         username: u.username, email: u.email?.trim() || null, full_name: nameOf(u),
         roles: (u.roles ?? []).join(', ') || null, service_account: Boolean(u.is_service_account),
-        account_status: statusOf(u), removed_on: null, last_listed_on: on,
+        account_status: statusOf(u), removed_on: null,
       }
       if (!row) {
         // Each account with its change, or neither: a run that stops between them would never find the change again.
@@ -141,8 +141,8 @@ export async function syncMotherDuckAccounts(): Promise<MotherDuckSyncResult> {
         result.added++
         continue
       }
-      const changed = Object.entries(fields).some(([k, v]) => k === 'last_listed_on' ? day(row[k]) !== on
-        : k === 'removed_on' ? row[k] != null : String(row[k] ?? '') !== String(v ?? ''))
+      // Nothing is written for an account that is as it was, so its Last Updated and history tell of real changes only.
+      const changed = Object.entries(fields).some(([k, v]) => k === 'removed_on' ? row[k] != null : String(row[k] ?? '') !== String(v ?? ''))
       if (changed) {
         await actionTransaction(async () => {
           await saveDoc(MOTHERDUCK_ACCOUNT_TABLE, { row_id: u.id, updated_at: row.updated_at }, actor, 'upsert', { managedValues: fields })

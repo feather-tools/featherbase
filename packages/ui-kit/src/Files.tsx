@@ -97,7 +97,7 @@ export function FileLink({ file, onOpen, className }: { file: RecordFile; onOpen
 
 /** One record's files: open one, attach one (private: it opens only for someone who can open the record), remove one
  *  with its ×. `readOnly`: the Table does not offer files (a setting of the Table, not of the person); a record with
- *  none then shows nothing. */
+ *  none then shows nothing, nor does it to someone who may not attach one. While there is none it is one line. */
 export function Files({ table, row, readOnly = false }: { table: string; row: string; readOnly?: boolean }) {
   const does = useFileCalls(table, row)
   const files = usePlatformRead<{ files: RecordFile[] }>(filesPath(table, row))
@@ -124,12 +124,12 @@ export function Files({ table, row, readOnly = false }: { table: string; row: st
     if (input.current) input.current.value = ''
   }
 
-  const listed = files.data?.files
-  if (readOnly && !listed?.length && !files.error) return null
+  const listed = files.data?.files, some = Boolean(listed?.length || files.error || error)
+  if (!some && (readOnly || may.data?.upload !== true)) return null
 
   return (
-    <div className={cardClasses('min-w-0 p-4 [overflow-wrap:anywhere]')} data-testid="attachments-panel">
-      <div className="mb-2 flex items-center justify-between">
+    <div className={cardClasses(`min-w-0 px-4 [overflow-wrap:anywhere] ${some ? 'py-4' : 'py-2'}`)} data-testid="attachments-panel">
+      <div className={`flex items-center justify-between ${some ? 'mb-2' : ''}`}>
         <span className="text-xs font-semibold text-ink-subtle">
           Attachments
         </span>
@@ -161,11 +161,8 @@ export function Files({ table, row, readOnly = false }: { table: string; row: st
           {error}
         </p>
       )}
-      {listed?.length === 0 && (
-        <p className="text-xs text-ink-subtle">No attachments</p>
-      )}
-      <ul className="space-y-1">
-        {listed?.map((file) => (
+      {Boolean(listed?.length) && <ul className="space-y-1">
+        {listed!.map((file) => (
           <li
             key={file.row_id}
             className="flex items-center justify-between gap-2 text-sm"
@@ -183,7 +180,7 @@ export function Files({ table, row, readOnly = false }: { table: string; row: st
             </Writes>}
           </li>
         ))}
-      </ul>
+      </ul>}
     </div>
   )
 }

@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { sql } from './db'
+import { whileLocked, sql } from './db'
 import { enqueue, type JobTrigger } from './jobs'
 import { errorMessage } from './errors'
 
@@ -190,15 +190,9 @@ export async function buildSnapshot(dataset: string, opts: BuildOpts = {}): Prom
   // once, and without this an older, slower fetch finishing after a newer,
   // faster one could publish stale rows over fresh ones (review, 19-Sep-2026)
   // — the unique-active-per-dataset index stops two rows being active at
-  // once, not a stale one winning the race to be the one. The advisory lock
-  // is held for the WHOLE build — fetch, load, validate, activate — via the
-  // same idiom release.ts uses for "N instances racing": the transaction
-  // exists only to hold the lock, hashed per dataset name rather than
-  // globally, while the actual work below still runs its own statements on
-  // the pool exactly as it did before this lock existed.
-  return sql.begin(async (tx) => {
-    await tx`select pg_advisory_xact_lock(hashtext('dataset-snapshot:' || ${dataset}))`
-
+  // once, not a stale one winning the race to be the one. The lock is held for
+  // the WHOLE build: fetch, load, validate, activate.
+  return whileLocked(`dataset-snapshot:${dataset}`, async () => {
     const previous = await activeSnapshot(dataset)
     const snapshotId = randomUUID()
     const triggeredBy = opts.trigger ?? null

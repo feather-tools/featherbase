@@ -274,6 +274,20 @@ describe('a page\'s own buttons and columns', () => {
     expect(await within(await drawn()).findByRole('link', { name: 'the pens' })).toHaveAttribute('href', rowHref('Reorder Line', ids['Gel Pen']!))
   })
 
+  test('a row of a page\'s list links to its record in the Admin, and a click opens it there', async ({ admin }) => {
+    const ids = await reorderLines(admin)
+    await savePage(admin, '<fb-list table="Reorder Line" columns="item"></fb-list>')
+    const { router } = await open(admin, `${pageHref(PAGE)}?month=January`)
+    const pens = await within(await drawn()).findByRole('link', { name: 'Gel Pen' })
+    const record = rowHref('Reorder Line', ids['Gel Pen']!)
+    expect(pens).toHaveAttribute('href', record)
+    const opened = vi.spyOn(window, 'open').mockReturnValue(null)
+    fireEvent.click(pens, { metaKey: true })
+    await waitFor(() => expect(opened).toHaveBeenCalledWith(location.origin + record, '_blank', 'noopener'))
+    fireEvent.click(pens)
+    await waitFor(() => expect((router as { state: { location: { pathname: string } } }).state.location.pathname).toBe(record))
+  })
+
   test('a button the page marks is drawn in the header and pressed there', async ({ admin }) => {
     await savePage(admin, `<button data-header>Plan All</button><p id="done"></p>
       <script>document.querySelector('[data-header]').onclick = () => { document.getElementById('done').textContent = 'All planned' }</script>`)

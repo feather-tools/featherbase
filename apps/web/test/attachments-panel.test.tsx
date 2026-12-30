@@ -26,7 +26,7 @@ test('FILE-002: two attached files are listed and served, and removing one delet
   await renderApp(`/featherbase/admin/table/${encodeURIComponent(tableSlug(DT))}/row/${row_id}`, admin)
   await userEvent.click(await screen.findByRole('tab', { name: 'Activity' }))
   const panel = await screen.findByTestId('attachments-panel')
-  await waitFor(() => expect(panel).toHaveTextContent('No attachments'))
+  await waitFor(() => expect(within(panel).queryByTestId('attachment-row')).not.toBeInTheDocument())
 
   await useNodeMultipart()
   const input = await within(panel).findByTestId('attach-file-input')
@@ -82,9 +82,9 @@ function dropNetwork(lost: (url: string, init?: RequestInit) => boolean) {
 test('closing the file picker without a file attaches nothing', async ({ admin }) => {
   const { open } = await openNote(admin)
   const panel = await open()
-  await waitFor(() => expect(panel).toHaveTextContent('No attachments'))
+  await waitFor(() => expect(within(panel).queryByTestId('attachment-row')).not.toBeInTheDocument())
   fireEvent.change(await within(panel).findByTestId('attach-file-input'), { target: { files: [] } })
-  expect(panel).toHaveTextContent('No attachments')
+  expect(within(panel).queryByTestId('attachment-row')).not.toBeInTheDocument()
   expect(within(panel).queryByTestId('attach-error')).not.toBeInTheDocument()
 })
 

@@ -1,5 +1,5 @@
 import { conditionFilters, pageHref, rowHref, type ListFilter, type PageFacts } from 'shared'
-import { dataColumns, metaPath, pageCalls, platformChanged, signPageCallsAs, type ListTableMeta } from '@featherbase/ui-kit'
+import { dataColumns, metaPath, pageCalls, platformChanged, signPageCallsAs, thisPageIsTheAdmin, type ListTableMeta } from '@featherbase/ui-kit'
 import { definePageTags, drawAgain, givePageParts } from './elements'
 import type { FromFrame, FromShell, PageOpening } from './protocol'
 
@@ -115,6 +115,9 @@ async function runScripts(root: HTMLElement, own: Window, problem: (message: str
 export function startPage(port: MessagePort, root: HTMLElement): () => void {
   // As the Admin around it signs in.
   signPageCallsAs({ storedSignIn: true })
+  // A page is part of the Admin, but the frame is a document of its own, so it says so again (#1933). Without it a record
+  // link is built on the frame's own address, where nothing is drawn.
+  thisPageIsTheAdmin()
   const stop: (() => void)[] = []
   const say = (message: FromFrame) => port.postMessage(message)
   /** The window the page's scripts run in. */
