@@ -25,6 +25,10 @@ generated per Table. Only an access token opens the endpoint, a Person's or a Se
 and it acts as its owner; a browser session never does. History keeps the owner as the actor and
 marks each change made this way as made through an agent, with the token's label.
 
+**30-Dec-2026 (#1927):** the endpoint speaks revision 2026-07-28 of the protocol and those before it, at one address.
+The newest revision has no session, as this endpoint never had. No stream is offered that tells an agent of new tools:
+the list says that it may be kept for a day instead.
+
 ### Consequences
 
 - Good: a new check on a route applies to agents the day it lands; there is nothing to keep in step.

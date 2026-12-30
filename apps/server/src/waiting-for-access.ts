@@ -7,6 +7,7 @@
 import { sql, withTransaction } from './db'
 import { nameIn } from './person-name'
 import { logActivity } from './audit'
+import { acceptIntroduction } from './introductions'
 import { queueEmail, type MailMessage } from './email'
 import { recordUndeliveredNotice, systemManagerEmails } from './system-notice'
 import { config } from './config'
@@ -71,9 +72,13 @@ export async function settleAccessRequests(): Promise<void> {
       coalesce(p.enabled and p.replaced_by is null, false) as live
     from access_request r left join person p on p.row_id = r.person`
   const settled: string[] = []
-  for (const row of rows)
-    if (!row.live || (await notWaiting(String(row.person), { name: String(row.app_name), title: String(row.app) })))
-      settled.push(String(row.row_id))
+  for (const row of rows) {
+    const answer = row.live ? await notWaiting(String(row.person), { name: String(row.app_name), title: String(row.app) }) : null
+    if (row.live && !answer) continue
+    settled.push(String(row.row_id))
+    // Given on their Person, or by the app itself: somebody has let them in, as an approval does.
+    if (answer?.state === 'open') await acceptIntroduction(String(row.person), 'Administrator')
+  }
   if (settled.length) await sql`delete from access_request where row_id in ${sql(settled)}`
 }
 

@@ -20,6 +20,7 @@ const PLATFORM_RELATIONS = new Set([
   // #1336: a person's password hash, in a table of its own that no Table names.
   'person_credential',
   // #1346: users of the MotherDuck warehouse, kept in step daily.
+  'introduction',
   'motherduck_account', 'motherduck_account_change',
   // #1922: the email domains that count as the group's own.
   'group_email_domain',

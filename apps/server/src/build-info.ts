@@ -16,13 +16,16 @@ export interface BuildInfo {
 }
 
 const startedAt = new Date().toISOString()
-const fromGit = new Map<string, { commit: string | null; message: string | null; repository: string | null }>()
+const fromGit = new Map<string, { commit: string | null; message: string | null; repository: string | null; version: string | null }>()
 
 function git(args: string[], cwd: string): string | null {
   try {
     return execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 5000 }).trim() || null
   } catch { return null }
 }
+
+/** The version's form; publish-image.yml writes the image's the same way. */
+const VERSION = ['log', '-1', '--date=format:%Y-%m-%d', '--abbrev=9', '--format=%cd-%h']
 
 /** owner/name from a GitHub remote URL (https or ssh), or null. */
 function githubRepository(remote: string | null): string | null {
@@ -35,11 +38,24 @@ function checkout(cwd: string) {
   if (!known) {
     const commit = git(['rev-parse', 'HEAD'], cwd)
     known = commit
-      ? { commit, message: git(['log', '-1', '--format=%B'], cwd), repository: githubRepository(git(['remote', 'get-url', 'origin'], cwd)) }
-      : { commit: null, message: null, repository: null }
+      ? { commit, message: git(['log', '-1', '--format=%B'], cwd), repository: githubRepository(git(['remote', 'get-url', 'origin'], cwd)), version: git(VERSION, cwd) }
+      : { commit: null, message: null, repository: null, version: null }
     fromGit.set(cwd, known)
   }
   return known
+}
+
+/**
+ * #1927: the platform's own version, its commit's date and short id: "2026-12-30-5d8fd0d9a". The published image carries
+ * it (apps/server/Dockerfile). On a client's site the host's commit is the client's, so without the image's word it is
+ * not known, and null says so. A checkout asks git.
+ */
+export function platformVersion(cwd = process.cwd()): string | null {
+  const baked = readVariable('FEATHERBASE_VERSION')?.trim()
+  if (baked) return baked
+  if (readVariable('FEATHERBASE_INSTANCE')?.trim()) return null
+  const sha = readVariable('RAILWAY_GIT_COMMIT_SHA')?.trim()
+  return sha ? sha.slice(0, 9) : checkout(cwd).version
 }
 
 export function buildInfo(cwd = process.cwd()): BuildInfo {

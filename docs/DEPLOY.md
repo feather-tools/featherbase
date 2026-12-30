@@ -98,6 +98,7 @@ only a source using `MOTHERDUCK_URL` or marked as holding a read-scaling token.
 | `PREAUTH_PASSWORD_MAX` | no | no | `5` | per provider, username and source |
 | `PREAUTH_OAUTH_LOGIN_MAX` | no | no | `30` | OAuth initiations per source and window |
 | `PREAUTH_OAUTH_CALLBACK_MAX` | no | no | `30` | OAuth callbacks per source and window |
+| `PREAUTH_LOOKUP_MAX` | no | no | `300` | searches for a colleague or a company by someone new, while their first sign-in waits (#1213), per source and window |
 | `PREAUTH_SIGNUP_MAX` | no | no | `10` | sign-ups per source and window |
 | `PREAUTH_HANDOFF_MAX` | no | no | `200` | steps of the hand-off between instance addresses per source and window; each hand-off takes two, apart from the Google buckets |
 | `PREAUTH_AGENT_REGISTER_MAX` | no | no | `30` | agent registrations (connecting an agent) per source and window |
@@ -118,6 +119,7 @@ only a source using `MOTHERDUCK_URL` or marked as holding a read-scaling token.
 | `RAILWAY_GIT_COMMIT_MESSAGE` | no | no |  | set by Railway: that commit's message, shown with it |
 | `RAILWAY_GIT_REPO_OWNER` | no | no |  | set by Railway: the GitHub owner, for links to the commit and its issues |
 | `RAILWAY_GIT_REPO_NAME` | no | no |  | set by Railway: the GitHub repository, for the same links |
+| `FEATHERBASE_VERSION` | no | no |  | the platform's version, its commit's date and short id, which assistants are told (#1927). The published image sets it; don't set it by hand. Unset, a checkout reads it from git |
 | `FEATHERBASE_INSTANCE` | no | no |  | the client site this image was built for (`<client>/<site>`, its file `sites/<site>.json`), as a build argument and a variable. Set, the pre-deploy step installs or upgrades its apps and applies its settings. See [A client site](#a-client-site) |
 | `JOB_POLL_MS` | no | no | `500` | background worker poll interval |
 | `SERVER_URL` | no | no | `http://localhost:8000` | the server `pnpm smoke` probes |

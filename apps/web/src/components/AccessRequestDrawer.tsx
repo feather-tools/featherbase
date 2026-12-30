@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Button, Chip, ChoiceChip, DrillPane, Notice, PaneSection, SearchInput, cx, fmtInstantIST, TextArea } from '@featherbase/ui-kit'
+import { Button, Chip, ChoiceChip, DrillPane, Notice, PaneSection, SearchInput, cx, fmtInstantIST, PersonLabel, TextArea } from '@featherbase/ui-kit'
+import type { NamedPerson } from 'shared'
 import { api } from '../lib/api'
 
 // #1173: one waiting request in a drawer beside the Waiting for access list.
@@ -24,6 +25,8 @@ export interface RequestDetails {
   asked_at: string
   declined: { at: string; by: string; by_name: string | null; reason: string } | null
   person: { id: string; full_name: string | null; email: string | null }
+  /** What they said of themselves at their first sign-in (#1213): their own word. */
+  introduction?: { they_are: string; what_they_do: string; company: string | null; place: string | null; told: NamedPerson[] } | null
   sign_ins: { method: string; sign_in_name: string }[]
   roles_held: string[]
   /** Roles System Settings gives everyone who signs in. */
@@ -226,6 +229,7 @@ export function AccessRequestDrawer({ id, onClose, onDone, wide = false }: {
 
 /** Who asked, for what and when, and what the apps say about them (job, site). */
 function Who({ data }: { data: RequestDetails }) {
+  const said = data.introduction
   const facts = [
     ...(data.person.email ? [{ label: 'Email', value: data.person.email }] : []),
     ...data.sign_ins.map((s) => ({ label: 'Signs in with', value: `${s.method} · ${s.sign_in_name}` })),
@@ -236,6 +240,12 @@ function Who({ data }: { data: RequestDetails }) {
       <p className="text-sm" data-testid="request-asked">
         Asked for <strong>{data.app}</strong> on {day(data.asked_at)}
       </p>
+      {said && <div className="text-sm" data-testid="request-introduction">
+        <p className="text-ink-subtle">In their own words, at their first sign-in</p>
+        <p className="font-medium">{said.they_are}: {said.what_they_do}{said.company && ` at ${said.company}`}</p>
+        {said.place && <p>Works with {said.place}</p>}
+        {said.told.length > 0 && <p className="flex flex-wrap items-center gap-x-2">Named {said.told.map((one) => <PersonLabel key={one.id} rowId={one.id} name={one.name} label={one.label} canOpen={one.can_open} layout="inline" />)}</p>}
+      </div>}
       {facts.length > 0 && (
         <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm" data-testid="request-who">
           {facts.map((fact, i) => (
