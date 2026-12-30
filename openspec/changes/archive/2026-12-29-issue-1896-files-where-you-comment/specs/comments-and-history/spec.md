@@ -11,6 +11,7 @@ Given Asha has the order "Racks" open
 When she drops "quote.txt" on its comments and history, and posts "The price is final"
 Then "quote.txt" is one of the files of "Racks"
 And "The price is final" shows "quote.txt" under it
+And looking at the files alone still shows it
 ```
 
 ### Requirement: Files are part of the history

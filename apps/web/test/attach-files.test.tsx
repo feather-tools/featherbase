@@ -1,21 +1,22 @@
 // #1896: attaching files where people comment, the parts the server has no say in: what a paste is, several files at once, a
 // refused one, and a file taken out again. The whole of it, with the server, is scenarios/files-where-you-comment.test.tsx.
+// why pretend server: an upload that is slow or refused, and answers that come in another order, at one exact moment
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
-import { Comments, PlatformProvider, PlatformRefusal, activityPath, rowCapabilitiesPath, type PlatformCalls } from '@featherbase/ui-kit'
+import { Comments, PlatformProvider, PlatformRefusal, activityPath, forgetPlatformReads, rowCapabilitiesPath, type PlatformCalls } from '@featherbase/ui-kit'
 
 beforeEach(() => sessionStorage.clear())
 afterEach(() => sessionStorage.clear())
 const AT = '2026-12-21T09:00:00Z'
 interface Made { row_id: string; file_name: string; created_at: string; by?: string }
 
-function shown({ files = [], discuss = true, attachments = false, refuse = '', mayRemove = true, wait }: { files?: Made[]; discuss?: boolean; attachments?: boolean; refuse?: string; mayRemove?: boolean; wait?: Promise<void> } = {}) {
+function shown({ files = [], discuss = true, attachments = false, refuse = '', mayRemove = true, mayUpload = true, wait, rights }: { files?: Made[]; discuss?: boolean; attachments?: boolean; refuse?: string; mayRemove?: boolean; mayUpload?: boolean; wait?: Promise<void>; /** When what this person may do is answered. */ rights?: () => Promise<void> | undefined } = {}) {
   let now = files
   const listed = () => now.map(({ by = 'psn_a', ...file }) => ({ ...file, file_url: `/private/files/${file.file_name}`, thumbnail_url: null, may_remove: mayRemove, shown_in_place: false, created_by: by, author_name: by === 'psn_a' ? 'Asha Rao' : 'Ravi Nair' }))
   const get = async (path: string) => {
     if (path === activityPath('Order', 'O-1')) return { viewer: 'psn_a', comments: [], versions: [], follow: 'Muted', people: {}, files: listed() }
-    if (path === rowCapabilitiesPath('Order', 'O-1')) return { comment: true, upload: true }
+    if (path === rowCapabilitiesPath('Order', 'O-1')) { await rights?.(); return { comment: true, upload: mayUpload } }
     return { enable_discussion: discuss, enable_files: attachments, columns: [] }
   }
   const upload = vi.fn(async ({ file }: { file: File }) => {
@@ -83,6 +84,43 @@ test('files not commented on yet are still with the box after the page is left',
   unmount()
   draw()
   await waitFor(() => expect(write().getByRole('link', { name: 'a.pdf' })).toBeVisible())
+})
+
+test('they are there too when what the person may do is answered after the history', async () => {
+  let late: Promise<void> | undefined, answer!: () => void
+  const { unmount, draw, post } = shown({ rights: () => late })
+  await pick('a.pdf')
+  await write().findByRole('link', { name: 'a.pdf' })
+  await userEvent.type(write().getByTestId('comment-input'), 'The quote')
+  unmount()
+  // Another page, which has no answers yet.
+  forgetPlatformReads()
+  late = new Promise((done) => { answer = done })
+  draw()
+  await screen.findByTestId('activity-timeline')
+  answer()
+  await waitFor(() => expect(write().getByRole('link', { name: 'a.pdf' })).toBeVisible())
+  await userEvent.click(write().getByRole('button', { name: 'Post Comment' }))
+  expect(post).toHaveBeenCalledWith('/api/save_row', { table: 'Comment', row: expect.objectContaining({ content: 'The quote', files: ['F-a.pdf'] }) })
+})
+
+test('nothing is offered to someone who may not add a file to the record', async () => {
+  const { upload } = shown({ mayUpload: false })
+  await screen.findByRole('button', { name: 'Write a comment' })
+  expect(screen.queryByRole('button', { name: 'Attach Files' })).toBeNull()
+  expect(fireEvent.drop(screen.getByTestId('activity-timeline'), { dataTransfer: { types: ['Files'], files: [file('a.pdf')] } })).toBe(true)
+  expect(upload).not.toHaveBeenCalled()
+})
+
+test('a comment waits for the files it is about', async () => {
+  let arrive!: () => void
+  const { post } = shown({ wait: new Promise<void>((done) => { arrive = done }) })
+  await pick('big.pdf')
+  await userEvent.type(await waitFor(() => write().getByTestId('comment-input')), 'The film{Control>}{Enter}{/Control}')
+  expect(write().getByRole('button', { name: 'Post Comment' })).toBeDisabled()
+  expect(post).not.toHaveBeenCalled()
+  arrive()
+  await waitFor(() => expect(write().getByRole('button', { name: 'Post Comment' })).toBeEnabled())
 })
 
 test('where nobody may comment a file still goes on the record, and into its history', async () => {
