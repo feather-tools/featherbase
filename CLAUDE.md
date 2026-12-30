@@ -151,10 +151,14 @@ Use these principles when you design or change anything here:
 1. **Make the common case easy.** Intelligent defaults, so the usual case needs
    nothing said, with a clean override for the exception. The override lives
    where the default lives.
-2. **Easy to change.** Protect by showing, not by refusing: declare, count,
+2. **On by default** (owner, 30-Dec-2026). A platform feature, such as comments,
+   files, stars or the Board, is there on every Table and in every app without
+   asking. Leave one off only where it makes no sense, such as comments on a log,
+   say why there, and let a site switch it on.
+3. **Easy to change.** Protect by showing, not by refusing: declare, count,
    preview and record what a change does, and let it happen. Refuse only what
    can't be undone. Pre-release, easy to change wins over protection.
-3. **Deep modules, not shallow.** A small interface hiding a lot of work beats a
+4. **Deep modules, not shallow.** A small interface hiding a lot of work beats a
    wide interface over little.
 
 ### Landing a change: the merge queue (#1596)

@@ -208,7 +208,8 @@ describe('record-workspace', () => {
   scenario('Existing collaboration remains readable when disabled', async ({ admin }, step) => {
     await step('Tenkasi has an assignment, a tag, a file and a discussion', () => collaborate(admin))
     await step('the user opens Tenkasi with collaboration disabled', async () => {
-      await admin.post('/api/save_row', { table: 'Metadata Override', row: { table_name: 'Plant', property: 'enable_tags', value: 'false' } })
+      for (const property of ['enable_assignments', 'enable_tags', 'enable_files', 'enable_discussion'])
+        await admin.post('/api/save_row', { table: 'Metadata Override', row: { table_name: 'Plant', property, value: 'false' } })
       await openRow(admin)
     })
     await step('the existing collaboration is readable without collaboration mutation controls', async () => {
@@ -229,15 +230,14 @@ describe('record-workspace', () => {
     })
   })
 
-  scenario('Only explicitly enabled collaboration can be added', async ({ admin }, step) => {
+  scenario('A new Table offers everything', async ({ admin }, step) => {
     await step('a Plant Table with nothing switched on or off', () => plant(admin))
-    await step('the user labels Tenkasi with a tag', () => tagPlant(admin))
-    await step('the tag is saved and the other empty collaboration features stay absent', async () => {
-      expect(await admin.get('/api/tags/Plant/9154')).toEqual({ tags: ['priority'] })
-      for (const id of ['assignments-panel', 'attachments-panel']) expect(screen.queryByTestId(id)).not.toBeInTheDocument()
+    await step('the user opens Tenkasi, which has nothing on it yet', () => openRow(admin))
+    await step('the user can label it with a tag, comment, attach a file and assign somebody', async () => {
+      await tagPlant(admin)
       await onScreen().clickButton('Activity')
-      await screen.findByTestId('activity-timeline')
-      expect(screen.queryByRole('region', { name: 'Write' })).not.toBeInTheDocument()
+      for (const id of ['assign-to', 'attach-file']) await screen.findByTestId(id)
+      expect(await screen.findByRole('region', { name: 'Write' })).toBeInTheDocument()
     })
   })
 

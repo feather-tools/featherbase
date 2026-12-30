@@ -1180,7 +1180,7 @@ export function FormView({
           {/* #1273: what the Collaboration tab held, as a section of Activity. */}
           <section aria-labelledby="people-files" data-testid="activity-collaboration" className="space-y-3">
             <h3 id="people-files" className="text-[15px] font-semibold text-ink">People And Files</h3>
-            <p className="text-sm text-ink-muted">People and files for this record. Disabled features show existing content read-only.</p>
+            <p className="text-sm text-ink-muted">People and files for this record.</p>
             <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-2">
               <Assignments table={table} name={name} readOnly={!m.enable_assignments || !access.data?.assign} />
               <Attachments table={m.view_of ?? table} name={name} readOnly={!m.enable_files} />

@@ -49,22 +49,20 @@ export function Assignments({ table, row, readOnly = false }: { table: string; r
   if (!offered && !assignees?.length && !read.error) return null
 
   return (
-    <div className={cardClasses('p-4')} data-testid="assignments-panel">
-      <div className="mb-2 text-xs font-semibold text-ink-subtle">
+    // While nobody is assigned it is one line: the words and the box.
+    <div className={cardClasses(assignees?.length || read.error || error ? 'p-4' : 'grid grid-cols-[auto_minmax(0,1fr)] items-center gap-3 px-4 py-2')} data-testid="assignments-panel">
+      <div className={`text-xs font-semibold text-ink-subtle ${assignees?.length ? 'mb-2' : ''}`}>
         Assigned to
       </div>
       {read.error && <p role="alert" className="text-sm text-negative">Assignments could not be read.</p>}
-      <ul className="mb-2 space-y-1">
-        {assignees?.length === 0 && (
-          <li className="text-xs text-ink-subtle">No one assigned</li>
-        )}
-        {assignees?.map((person, i) => (
+      {Boolean(assignees?.length) && <ul className="mb-2 space-y-1">
+        {assignees!.map((person, i) => (
           // The same person can be assigned twice: each is a to-do of its own.
           <li key={i} className="text-sm text-ink" data-testid="assignee">
             <PersonLabel rowId={person.id} name={person.name} label={person.label} canOpen={person.can_open} />
           </li>
         ))}
-      </ul>
+      </ul>}
       {offered && <Writes><div className="flex items-center gap-1">
         <div className="min-w-0 flex-1">
           <PersonPicker name="assign-to" label="Assign to" value={assignTo?.id ?? null} valueLabel={assignTo?.label} floating pickOnly
