@@ -15,7 +15,7 @@ import { namedPeople, offered } from './people-directory'
 import { personLabels } from './person-labels'
 import { nameIn } from './person-name'
 import { DESCRIBE_MS, peopleDescriberState } from './person-standing'
-import { publishUserEvent } from './realtime'
+import { writeNotices } from './notices'
 import { runAsSystemActor } from './system-actor'
 
 export const THEY_ARE = ['Consultant', 'Vendor', 'New Joiner'] as const
@@ -81,13 +81,9 @@ export async function introduce(person: string, said: Said): Promise<void> {
   const made = await sql`insert into introduction ${sql({ row_id: randomBytes(5).toString('hex'), created_by: person, updated_by: person, person, they_are: said.they_are,
     what_they_do: said.what_they_do, company, place: said.place || null })} on conflict (person) do nothing returning row_id`
   if (!made.length || !told.length) return
-  const [who] = await sql`select full_name, display_name, email from person where row_id = ${person}`
-  const subject = `Named you when asking for an account: ${oneLine(nameIn(who) || String(who?.email ?? 'someone')).slice(0, 60)} · ${said.they_are}, ${said.what_they_do}${company ? ` at ${company}` : ''}`.slice(0, 140)
-  for (const one of told) {
-    await sql`insert into notification_log ${sql({ row_id: randomBytes(5).toString('hex'), created_by: person, updated_by: person, for_user: one, subject,
-      ref_table: 'Person', ref_name: person, read: false })}`
-    publishUserEvent(one, 'notification', { subject })
-  }
+  // Not about her Person as a record: few of those told may open it, and what they may not open says nothing more.
+  const more = `${said.they_are}, ${said.what_they_do}${company ? ` at ${company}` : ''}`
+  await writeNotices(told.map((to) => ({ kind: 'Named', to, by: person, more })))
 }
 
 export interface Introduction { they_are: string; what_they_do: string; company: string | null; place: string | null; told: NamedPerson[] }
@@ -97,7 +93,7 @@ export async function introductionOf(person: string, viewer: string): Promise<In
   const [row] = await sql`select they_are, what_they_do, company, place from introduction where person = ${person}`
   if (!row) return null
   // Who was told is in the notices themselves (introduce).
-  const told = (await sql`select for_user from notification_log where created_by = ${person} and ref_table = 'Person' and ref_name = ${person} order by created_at, row_id`).map((r) => String(r.for_user))
+  const told = (await sql`select for_user from notification_log where created_by = ${person} and kind = 'Named' order by created_at, row_id`).map((r) => String(r.for_user))
   const named = await namedPeople(told, viewer)
   return { they_are: String(row.they_are), what_they_do: String(row.what_they_do), company: row.company as string | null, place: row.place as string | null, told: told.flatMap((id) => named[id] ?? []) }
 }

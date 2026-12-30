@@ -29,6 +29,7 @@ export const WORDS = {
   'Access Given': 'You can now open {link}.',
   'Access Declined': 'Your request to open {app} was declined.',
   Explain: 'Say who asked and why: {link}',
+  Named: 'Named you when asking for an account',
 } as const
 export type NoticeKind = keyof typeof WORDS
 /** An app's own words, which stand as it wrote them. */
