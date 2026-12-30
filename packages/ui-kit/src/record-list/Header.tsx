@@ -38,7 +38,7 @@ export function Header<R extends RecordRow>({ list, at, groupings, group, words,
   const full = Boolean(list.search || parts.controls || groupings.length > 1 || layouts.length > 1 || sorts)
   return (
     <>
-      <header className={cx('flex min-h-[3.25rem] shrink-0 items-center px-3.5 py-2', ((full && phone) || thin || parts.entry) && 'flex-wrap', short ? 'gap-2' : 'gap-3')} data-testid="head">
+      <header className={cx('flex min-h-[3.25rem] shrink-0 items-center px-3.5 py-2', ((full && phone) || thin || Boolean(parts.entry)) && 'flex-wrap', short ? 'gap-2' : 'gap-3')} data-testid="head">
         {list.back && <button type="button" className={smallButtonClasses('!px-1.5 shrink-0', 'quiet')} data-testid="back" onClick={list.back.go}>‹ {list.back.label}</button>}
         {parts.heading ?? <H className={cx('m-0 min-w-0 text-base font-semibold text-ink', thin && 'flex-1')}><Named icon={list.icon} className="!flex !gap-2">{list.label}</Named></H>}
         {parts.note}
