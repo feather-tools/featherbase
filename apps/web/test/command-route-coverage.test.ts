@@ -16,6 +16,7 @@ const COVERAGE: Record<string, string> = {
   '/featherbase/starred': 'own page, from the sidebar and page catalogue (#1650)',
   '/featherbase/unavailable': 'reached by a redirect for an address with nothing there (#1328)',
   '/featherbase/oauth-callback': 'one-time authentication callback',
+  '/featherbase/first-sign-in': 'asked once, during a first Google or Microsoft sign-in (#1213)',
   '/featherbase/account': 'account layout',
   '/featherbase/account/sign-in-methods': 'own account page',
   '/featherbase/account/connected-apps': 'own account page, from the account menu and sidebar (#1207)',
