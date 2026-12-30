@@ -4,13 +4,10 @@ import { forgetPlatformReads } from '@featherbase/ui-kit'
 import { act, cleanup, configure } from '@testing-library/react'
 import { unmountPages } from './page-roots'
 import { thisPageIsTheAdmin } from '@featherbase/ui-kit'
-import { installFinishKey } from '../../../packages/ui-kit/src/finish-key'
 
 // #1703: these tests draw the Admin's screens, as its entry (src/main.tsx) does: a record link opens in the Admin its
 // viewer is using. A test of a package's page says otherwise for itself (tickets-page.ts, say).
 thisPageIsTheAdmin()
-// #1894: the keys, as every page entry has them. Showing them looks at the layout, which jsdom has none of: finish-hint.test.tsx.
-installFinishKey(document)
 
 // Records every root a page makes for itself (test/page-roots.ts).
 vi.mock('react-dom/client', async (importOriginal) => {

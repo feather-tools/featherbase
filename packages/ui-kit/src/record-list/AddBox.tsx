@@ -162,7 +162,9 @@ export function AddBox({ noun, verb = 'Add', placeholder, marks = [], table, col
         <input ref={box} value={words} readOnly={busy} autoComplete="off" placeholder={placeholder ?? `${verb} ${/^[aeio]/i.test(noun) ? 'an' : 'a'} ${noun.toLowerCase()}`} aria-label={`${verb} ${noun}`} data-testid={`${testid}-box`}
           role="combobox" aria-expanded={shown} aria-controls={id} aria-autocomplete="list" aria-activedescendant={shown ? `${id}-${at}` : undefined} aria-invalid={problems?.fields[column ?? ''] ? true : undefined}
           className={inputClasses('min-h-8 min-w-0 flex-1 pl-8')} onFocus={() => setOpen(true)}
-          onChange={(e) => { setWords(e.target.value); setOpen(true); setAt(0); setProblems(null) }} onKeyDown={onKeyDown} />
+          onChange={(e) => { setWords(e.target.value); setOpen(true); setAt(0); setProblems(null) }} onKeyDown={onKeyDown}
+          // It adds by itself, so the keys press no other button, nor is one shown for them.
+          data-finish-button="" />
       </span>
       {Object.entries(picked).map(([name, { label }]) => (
         <button key={name} type="button" className={smallButtonClasses('shrink-0 gap-1')} aria-label={`Remove ${label}`} data-testid={`${testid}-chosen`}

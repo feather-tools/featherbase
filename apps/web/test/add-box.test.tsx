@@ -4,7 +4,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
 import { afterEach, describe, expect, test, vi } from 'vitest'
-import { AddBox, PlatformProvider, PlatformRefusal, RecordList, ToastProvider, groupedBy, type AddBoxProps, type AddMark, type ListAt, type PlatformCalls, type RecordListPieces } from '@featherbase/ui-kit'
+import { AddBox, PlatformProvider, PlatformRefusal, RecordList, ToastProvider, groupedBy, installFinishKeys, type AddBoxProps, type AddMark, type ListAt, type PlatformCalls, type RecordListPieces } from '@featherbase/ui-kit'
 
 afterEach(() => { cleanup(); vi.useRealTimers() })
 const META = { columns: [{ column_name: 'title', label: 'Title', column_type: 'Data' }, { column_name: 'about', label: 'About', column_type: 'Long Text' }, { column_name: 'due', label: 'Due', column_type: 'Date' }], creatable_columns: ['title', 'about', 'due'] }
@@ -40,6 +40,19 @@ describe('the box says what it will do', () => {
   test('it names what it adds, with the right article', () => {
     drawn({ noun: 'Errand' })
     expect(screen.getByRole('combobox', { name: 'Add Errand' })).toHaveAttribute('placeholder', 'Add an errand')
+  })
+
+  test('the keys that finish a text add too, and press no other button', async () => {
+    installFinishKeys(document)
+    const onAdd = drawn(), other = vi.fn(), next = document.createElement('button')
+    next.className = 'primary'; next.textContent = 'New Project'; next.onclick = other
+    box().closest('[data-testid]')!.parentElement!.parentElement!.append(next)
+    await userEvent.type(box(), 'Racks')
+    expect(next).not.toHaveAttribute('aria-keyshortcuts')
+    await userEvent.keyboard('{Control>}{Enter}{/Control}')
+    expect(onAdd).toHaveBeenCalledOnce()
+    expect(other).not.toHaveBeenCalled()
+    next.remove()
   })
 
   test('an app has its own word for adding, and a press on the line adds too', async () => {
