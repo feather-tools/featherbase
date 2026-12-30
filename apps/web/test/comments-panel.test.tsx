@@ -4,6 +4,10 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { Comments, PlatformProvider, PlatformRefusal, type PlatformCalls } from '@featherbase/ui-kit'
 import { commentBox, nothingWritten } from './comment-box'
+import { startFinishKey } from '../src/lib/finish-key'
+
+// The page's entry puts the keys on; a part drawn by itself has none.
+startFinishKey()
 
 const DEV = 'psn_dev'
 function page() {

@@ -165,7 +165,8 @@ test('a link to a comment opens the day it is folded in, or shows it where its k
 })
 
 test('a link to a comment of a person who is not shown brings everyone back', async () => {
-  Element.prototype.scrollIntoView = () => {}
+  const scroll = vi.fn()
+  Element.prototype.scrollIntoView = scroll
   draw({ me: MEENA.row_id, comments: [said('C', '2026-12-24T09:00:00', 'It jams.')], changes: [changed('a', '2026-12-24T08:30:00')] })
   await view('By', 'Me')
   expect(screen.getByText('It jams.')).not.toBeVisible()
@@ -173,6 +174,8 @@ test('a link to a comment of a person who is not shown brings everyone back', as
   window.dispatchEvent(new HashChangeEvent('hashchange'))
   await waitFor(() => expect(screen.getByText('It jams.')).toBeVisible())
   expect(screen.queryByText(/Showing only/)).toBeNull()
+  // The page scrolls just after the comment is drawn.
+  await waitFor(() => expect(scroll).toHaveBeenCalledOnce())
   Reflect.deleteProperty(Element.prototype, 'scrollIntoView')
 })
 
