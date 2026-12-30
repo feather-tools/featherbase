@@ -44,7 +44,7 @@ const UNASKED = [
   'GET /files/:stored', 'GET /privacy', 'GET /privacy/', 'GET /private/files/:stored', 'POST /api/access_request',
   'POST /api/access_request/:id/:decision', 'POST /api/access_tokens', 'POST /api/app_actions/:app/:action', 'POST /api/app_reads/:app/:read',
   'POST /api/conversation/:table/:name/follow', 'POST /api/copy_load', 'POST /api/events', 'POST /api/app_views',
-  'POST /api/glossary/take_app_wording', 'POST /api/pages/:name/problem', 'POST /api/pin_chart_to_dashboard',
+  'POST /api/glossary/take_app_wording', 'POST /api/my_details/corrections', 'POST /api/pages/:name/problem', 'POST /api/pin_chart_to_dashboard',
   'POST /api/questions/:id/pass_on', 'POST /api/request_trail', 'POST /api/reset_password_request', 'POST /api/run_script_report',
   'POST /api/saved_views', 'POST /api/saved_views/:name/share', 'POST /api/server_script/:method', 'POST /api/set_language', 'POST /api/set_theme',
   'POST /api/shares', 'POST /api/stars/move', 'POST /api/table/:table/:name', 'POST /api/tags', 'POST /api/upload_file',

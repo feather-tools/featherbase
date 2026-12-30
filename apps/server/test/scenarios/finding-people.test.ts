@@ -216,3 +216,10 @@ describe('finding-people', () => {
     await step('each finds "Tuli (Ashalatha Menon)"', () => expect(answer).toEqual([[NAME], [NAME], [NAME], [NAME], [NAME]]))
   })
 })
+
+test('an id made of chance letters finds nobody by a part of it, only whole', async ({ admin }) => {
+  await sql`insert into person (row_id, full_name, email) values ('psn_abtuliabcdefghjkmnpq', 'Meena Das', 'meena-id@example.test')`
+  const people = async (q: string) => ((await searchLines(admin, q)).find((l) => (l as { table?: string }).table === 'Person') as { hits: { title: string }[] } | undefined)?.hits.map((h) => h.title) ?? []
+  expect(await people('tuli')).toEqual([])
+  expect(await people('psn_abtuliabcdefghjkmnpq')).toEqual(['Meena Das'])
+})

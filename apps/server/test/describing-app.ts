@@ -13,8 +13,8 @@ export const said = () => {
   return ((globalThis as unknown as { __people1345?: { answer?: (persons: string[]) => unknown; delay?: number } }).__people1345 ??= {})
 }
 
-/** bar-proof that says who people are: its read answers what the test sets, after its delay. Its folder, for the test to remove. */
-export async function describingApp(admin: TestClient): Promise<string> {
+/** bar-proof that says who people are: its read answers what the test sets, after its delay. Its folder, for the test to remove. `beside`: the folders of apps found with it, not installed. */
+export async function describingApp(admin: TestClient, beside: string[] = []): Promise<string> {
   const directory = await mkdtemp(resolve('test/.describing-app-'))
   await cp(BAR_PROOF, directory, { recursive: true })
   const file = resolve(directory, 'featherbase.json')
@@ -29,7 +29,7 @@ reads.describe = async ({ payload }) => {
   return told.answer ? told.answer(payload.persons) : payload.persons.map((person) => ({ person, status: 'none' }))
 }
 `)
-  expect(await discoverPackages([directory])).toEqual([])
+  expect(await discoverPackages([directory, ...beside])).toEqual([])
   await admin.post('/api/install_app', { name: 'barproof' })
   return directory
 }

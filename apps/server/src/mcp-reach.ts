@@ -224,6 +224,10 @@ export const REACH: Readonly<Record<string, Reach>> = {
   'GET /api/first_sign_in': out('signIn'),
   'POST /api/first_sign_in/staff': out('signIn'),
   'POST /api/first_sign_in/not_staff': out('signIn'),
+  'GET /api/first_sign_in/people': out('signIn'),
+  'GET /api/first_sign_in/companies': out('signIn'),
+  'GET /api/my_details': out('personal', 'find_people says who a person is.'),
+  'POST /api/my_details/corrections': out('personal', 'run_app_action raises a ticket through the app that has them.'),
   'GET /api/view_as': out('actAs'),
   'GET /api/view_as/people': out('actAs'),
   'POST /api/view_as/start': out('actAs'),
@@ -284,4 +288,4 @@ export const REACH: Readonly<Record<string, Reach>> = {
 }
 
 /** Tools that reach no route: they answer from the server's own text or work on what the agent sent. */
-export const TOOLS_WITHOUT_A_ROUTE: readonly string[] = ['page_guide', 'suggest_table']
+export const TOOLS_WITHOUT_A_ROUTE: readonly string[] = ['about_this_site', 'page_guide', 'suggest_table']

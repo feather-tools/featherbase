@@ -48,7 +48,7 @@ const SYSTEM_WRITTEN = [
   'Email Sink',
   'Import Conflict',
   'Import Log',
-  'Import Source',
+  'Import Source', 'Introduction',
   'Job Execution',
   'Leaver Sign In',
   'Notification Log',
@@ -343,6 +343,7 @@ describe('#432: every write entry point is covered', () => {
     // #1213
     'POST /api/first_sign_in/staff': 'internal writer: records the sign-in and its link',
     'POST /api/first_sign_in/not_staff': 'internal writer: records the sign-in and what was said',
+    'POST /api/my_details/corrections': 'internal writer: raises a ticket through the Tickets app\'s own action',
     'POST /api/signup': 'creates a person',
     'POST /api/logout': 'internal writer: records the sign-out',
     'POST /api/accounts': 'internal writer: the browser\'s accounts; a newly seen one is logged beside the others (#1255)',
