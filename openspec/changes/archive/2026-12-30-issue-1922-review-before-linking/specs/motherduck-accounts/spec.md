@@ -2,7 +2,7 @@
 
 ### Requirement: A System Manager links accounts to people from one screen
 
-The Admin SHALL have a screen, for System Managers only, that lists the MotherDuck Accounts used by people and not yet reviewed, and shows one beside the list: its username, name, email, roles, the days it was first and last listed, and its ticket. With it SHALL be the people it may belong to, by email, by the same name and by a near one, each with their role, code, place, whether they are on the staff, and email; and anyone else can be looked for. Picking SHALL change nothing until it is saved, and what was saved can be changed or taken back. The screen SHALL also queue the sync on request, so the tickets of reviewed accounts close without waiting for the daily run.
+The Admin SHALL have a screen, for System Managers only, that lists the MotherDuck Accounts not yet reviewed and shows one beside the list: what MotherDuck says of it, and the people it may belong to by email or name, told apart by role, code, place, standing and email. Anyone else can be looked for. Picking SHALL change nothing until it is saved, and what was saved can be taken back. The screen SHALL also queue the sync on request, so that tickets close without waiting for the daily run.
 
 #### Scenario: Linking a suggested person
 
@@ -18,7 +18,7 @@ The Admin SHALL have a screen, for System Managers only, that lists the MotherDu
 
 ### Requirement: The review says what speaks against a pick
 
-Each person offered SHALL come with checks in plain words. That the login's email is at none of the group's domains SHALL speak against an employee. That only the name matches, how many others read like it, that there is no email to compare or another one, that they have left, and that an outside login has a role meant for staff SHALL be said as doubts. The same email, or the same name on a group domain where nobody else reads like it and no other email is known, SHALL need no check. A pick with a check against it SHALL be saved only with a reason.
+Each person offered SHALL come with checks in plain words. An email outside the group's domains SHALL speak against an employee. A match by name only, others who read alike, no email to compare or a different one, having left, and a staff role on an outside login SHALL be said as doubts. The same email needs no check, nor does a name nobody else reads like on a group domain. A pick with a check against it SHALL be saved only with a reason.
 
 #### Scenario: A consultant whose name reads like an employee's
 
