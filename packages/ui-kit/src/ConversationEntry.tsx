@@ -351,7 +351,7 @@ export function ConversationEntry({ comment, replies, people, actions, hidden = 
               {links}
               {/* Under a mouse these sit at the top right, and show when the comment is pointed at or holds the keyboard. */}
               <div ref={tools} className={cx('flex items-center gap-0.5 rounded-control bg-surface', !links.length && 'pointer-coarse:-ml-2',
-                'pointer-fine:absolute pointer-fine:top-0.5 pointer-fine:right-1.5 pointer-fine:opacity-0 pointer-fine:group-focus-within/entry:opacity-100 pointer-fine:group-hover/entry:opacity-100')}>
+                'pointer-fine:absolute pointer-fine:top-(--tools) pointer-fine:right-1.5 pointer-fine:opacity-0 pointer-fine:group-focus-within/entry:opacity-100 pointer-fine:group-hover/entry:opacity-100')}>
                 {replyFloats && <button type="button" {...writes} disabled={closing.busy} onClick={() => start('reply')} className={textButtonClasses({ quiet: true })}>Reply</button>}
                 <MenuButton label="More" small align="right" icon={<Ellipsis aria-hidden size={16} />} items={more} busy={closing.busy} />
               </div>
