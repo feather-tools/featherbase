@@ -164,6 +164,18 @@ test('a link to a comment opens the day it is folded in, or shows it where its k
   Reflect.deleteProperty(Element.prototype, 'scrollIntoView')
 })
 
+test('a link to a comment of a person who is not shown brings everyone back', async () => {
+  Element.prototype.scrollIntoView = () => {}
+  draw({ me: MEENA.row_id, comments: [said('C', '2026-12-24T09:00:00', 'It jams.')], changes: [changed('a', '2026-12-24T08:30:00')] })
+  await view('By', 'Me')
+  expect(screen.getByText('It jams.')).not.toBeVisible()
+  history.replaceState(null, '', '#comment-C')
+  window.dispatchEvent(new HashChangeEvent('hashchange'))
+  await waitFor(() => expect(screen.getByText('It jams.')).toBeVisible())
+  expect(screen.queryByText(/Showing only/)).toBeNull()
+  Reflect.deleteProperty(Element.prototype, 'scrollIntoView')
+})
+
 test('the order, the days and the side are kept for the next record; what is shown is not', async () => {
   const { unmount } = draw({ comments: [said('C', '2026-12-21T09:00:00', 'It jams.'), said('D', '2026-12-24T09:00:00', 'Again.')] })
   await view('Order', 'Oldest first')
