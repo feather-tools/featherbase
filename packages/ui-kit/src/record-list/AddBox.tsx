@@ -159,7 +159,7 @@ export function AddBox({ noun, verb = 'Add', placeholder, marks = [], table, col
       onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setOpen(false) }}>
       <span className="relative flex min-w-0 flex-1">
         <Plus aria-hidden size={16} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-action" />
-        <input ref={box} value={words} readOnly={busy} autoComplete="off" placeholder={placeholder ?? `${verb} a ${noun.toLowerCase()}`} aria-label={`${verb} ${noun}`} data-testid={`${testid}-box`}
+        <input ref={box} value={words} readOnly={busy} autoComplete="off" placeholder={placeholder ?? `${verb} ${/^[aeio]/i.test(noun) ? 'an' : 'a'} ${noun.toLowerCase()}`} aria-label={`${verb} ${noun}`} data-testid={`${testid}-box`}
           role="combobox" aria-expanded={shown} aria-controls={id} aria-autocomplete="list" aria-activedescendant={shown ? `${id}-${at}` : undefined} aria-invalid={problems?.fields[column ?? ''] ? true : undefined}
           className={inputClasses('min-h-8 min-w-0 flex-1 pl-8')} onFocus={() => setOpen(true)}
           onChange={(e) => { setWords(e.target.value); setOpen(true); setAt(0); setProblems(null) }} onKeyDown={onKeyDown} />

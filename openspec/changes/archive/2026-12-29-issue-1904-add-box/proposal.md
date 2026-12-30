@@ -19,5 +19,5 @@ The box at the top of a list that adds to it stands where a search usually does,
 
 ## Impact
 
-- The UI kit: `AddBox`, and the shared list. A page that adds in its own way tells the list with `added(id)`; `endSearch()`, as Projects calls it now, means the same.
+- The UI kit: `AddBox`, and the shared list. A page that adds in its own way tells the list with `added(id)`, which took the place of `endSearch()`.
 - Projects and Tickets keep their own boxes until they take `AddBox`, a change in their own repository.

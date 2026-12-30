@@ -26,8 +26,10 @@ Then the Item "Tamarind" is on the shelf "Top"
 
 A row the user just added from the top of a list SHALL be scrolled to and stand out, in every layout, until they go on to another. Where the list opens its records beside it, it SHALL open there, unless something in the open record is written and not saved. The keyboard SHALL stay in the box, ready for the next one. A row somebody else adds SHALL NOT be marked.
 
-#### Scenario: Three tasks one after another
+#### Scenario: Two items one after another
 
-- **GIVEN** Meena adds "Order the racks" at the top of a list of tasks
-- **WHEN** she goes on to type and add "Agree the lease"
-- **THEN** "Agree the lease" stands out and is open, and "Order the racks" no longer stands out
+```gherkin
+Given Asha has added "Tamarind" from the top of a list of Items
+When she goes on to type and add "Jaggery"
+Then "Jaggery" stands out and is open, and "Tamarind" no longer stands out
+```
