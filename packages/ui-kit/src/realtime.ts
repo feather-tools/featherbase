@@ -76,11 +76,12 @@ export class RealtimeClient {
       this.mirrorLiveChannels()
       // #1672: the server turned the page away as signed out: knocking again every second changes nothing.
       if (ev?.code === 4001) return
-      // Reconnect while still signed in.
-      if (this.signedIn() && !this.reconnectTimer)
+      // Reconnect while still signed in, for whoever is watching. With nobody left, the next one to watch connects.
+      if (this.signedIn() && this.channels.size && !this.reconnectTimer)
         this.reconnectTimer = setTimeout(() => {
           this.reconnectTimer = null
-          this.connect()
+          // Meanwhile somebody new may have connected already, or the last one may have left.
+          if (this.channels.size) this.ensure()
         }, 1000)
     }
     socket.onerror = () => socket.close()
