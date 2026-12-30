@@ -83,6 +83,15 @@ tour('Asha goes through her errands', async ({ story, request }) => {
       await s.session.reload()
       await listed('Pay the electricity bill', 'Agree the lease', 'Order the racks', 'Fix the gate')
     })
+    await s.step('In a smaller window, the box that adds leaves her the search', async () => {
+      const size = s.page.viewportSize()!
+      // An open errand beside the list leaves it the least room. The click is only tried: it fails where something lies over it.
+      for (const width of [1000, 1100, 1200, 1300]) {
+        await s.page.setViewportSize({ ...size, width })
+        await s.page.getByTestId('search').click({ trial: true, timeout: 3000 })
+      }
+      await s.page.setViewportSize(size)
+    })
     await s.step("Ravi's list is as it was", async () => {
       s.show(await s.as(RAVI))
       await s.session.visit(ERRANDS)
