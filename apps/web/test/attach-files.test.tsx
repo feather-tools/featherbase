@@ -5,6 +5,9 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { Comments, PlatformProvider, PlatformRefusal, activityPath, forgetPlatformReads, rowCapabilitiesPath, type PlatformCalls } from '@featherbase/ui-kit'
+import { startFinishKey } from '../src/lib/finish-key'
+
+startFinishKey()
 
 beforeEach(() => sessionStorage.clear())
 afterEach(() => sessionStorage.clear())
