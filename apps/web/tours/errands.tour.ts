@@ -6,7 +6,7 @@
 // shown in finish-hint.test.tsx, the box in add-box.test.tsx, files in attach-files.test.tsx and the server's
 // record-files.test.ts, the list in record-list.test.tsx, scenarios/shared-list.test.tsx, starred-first.test.tsx and list-stars.test.tsx, the sidebar in app-recents.test.tsx.
 import { fileURLToPath } from 'node:url'
-import { ensureApp, ensurePerson, expect, tour, type Person } from './tour'
+import { ADMIN, ensureApp, ensurePerson, expect, tour, type Person } from './tour'
 
 const ASHA: Person = { user: 'asha@errands.example', password: 'tour-asha-pw', fullName: 'Asha Menon' }
 const RAVI: Person = { user: 'ravi@errands.example', password: 'tour-ravi-pw', fullName: 'Ravi Nair' }
@@ -45,6 +45,11 @@ tour('Asha goes through her errands', async ({ story, request }) => {
     const send = () => s.page.getByTestId('comment-input').press('Control+Enter')
     await s.step('She writes what she knows, drops the draft on it, and sends it with the keys', async () => {
       await say('The landlord sent this')
+      // One thin line round the box: no second one inside it, and no ring.
+      await s.page.mouse.move(0, 0)
+      const lines = await s.page.locator('section[aria-label=Write]').evaluate((section) => [...section.querySelectorAll<HTMLElement>('div:has(textarea), textarea')]
+        .map((part) => getComputedStyle(part)).filter((look) => parseFloat(look.borderTopWidth) > 0 || (look.outlineStyle !== 'none' && parseFloat(look.outlineWidth) > 0) || /[1-9]px/.test(look.boxShadow)).map((look) => look.borderTopWidth))
+      expect(lines).toEqual(['1px'])
       await s.session.dropFile('[data-testid=activity-timeline]', DRAFT).assertText('lease-draft.txt')
       await send()
       await s.session.refuteHas('[data-testid=comment-input]').assertText('The landlord sent this').assertText('lease-draft.txt')
@@ -107,6 +112,19 @@ tour('Asha goes through her errands', async ({ story, request }) => {
       await expect(top.getByTestId('sidebar-starred')).toContainText('1')
       await top.getByTestId('sidebar-recents').getByRole('link', { name: /Agree the lease/ }).click()
       await s.session.assertText('The landlord sent this')
+    })
+  })
+
+  await s.chapter('The administrator adds what the notes should say', 15_000, async () => {
+    await s.step('In the Admin the same keys save the record, and its bar says so', async () => {
+      await s.as({ ...ADMIN, fullName: 'Administrator' })
+      await s.session.visit('/featherbase/admin/table/errands.errand/row/ERR-001')
+      const notes = s.page.locator('textarea[data-field=notes]')
+      await notes.fill('Due on the tenth')
+      await s.session.assertHas('[data-testid=form-unsaved-bar]', { text: 'Enter to save' })
+      await notes.press('Control+Enter')
+      await s.session.refuteHas('[data-testid=form-unsaved-bar]').reload()
+      await expect(notes).toHaveValue('Due on the tenth')
     })
   })
 })
