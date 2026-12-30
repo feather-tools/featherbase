@@ -25,7 +25,7 @@ export const BIGINT_AS_NUMBER = {
   },
 }
 
-/** Connections to the database, for everything but the app locks (app-lifecycle.ts). */
+/** Connections to the database, for everything but the app locks (app-lifecycle.ts) and `whileLocked`'s. */
 const CONNECTIONS = 10
 
 // The custom type widens the client's generic; the app's Sql type stays the plain one.
@@ -120,6 +120,23 @@ async function rootTransaction<T>(fn: (tx: TxSql) => T | Promise<T>): Promise<T>
     if (next) next()
     else if (turn) turn.free++
   }
+}
+
+// Connections that only hold a lock; none is open while no lock is held.
+const lockHolders = postgres(config.databaseUrl, { max: CONNECTIONS, onnotice: ignoreNotice, prepare: false, idle_timeout: 1 })
+
+/**
+ * Runs `work` while no other server or call runs work under the same `name`; they wait. `work` is in no transaction, so it
+ * may take minutes (reading a source) and commits as it goes. The lock is held on a connection of its own, not in a
+ * `sql.begin`: that would take one of the few places above, and five such copies would stop every save until one ends, or
+ * for ever while an app is installed, since each then waits for the app lock held by a request that waits for a place.
+ */
+export async function whileLocked<T>(name: string, work: () => Promise<T>): Promise<T> {
+  const holder = (transactions.getStore() ?? delegate) === root ? lockHolders : sql
+  return await holder.begin(async (lock) => {
+    await lock`select pg_advisory_xact_lock(hashtext(${name}))`
+    return work()
+  }) as T
 }
 
 // #448: work to run once the outermost app transaction has ended, committed

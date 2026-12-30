@@ -11,7 +11,7 @@ import { AppError } from '../errors'
 import { importRows, writeImportLog } from '../actions/collection-import'
 import { actionTransaction } from '../action-transaction'
 import { appOperation, assertStillServing, servingIdentity } from '../app-lifecycle'
-import { sql } from '../db'
+import { whileLocked, sql } from '../db'
 import { getMeta, type TableMeta } from '../meta'
 import { createTable, tableRelation } from '../table-engine'
 import type { SessionUser } from '../auth'
@@ -141,8 +141,8 @@ export async function copyInfo(target: string) {
 }
 
 /** Stage one bounded source observation, then apply one undoable transaction.
- * The lock-only transaction follows dataset-snapshot's idiom: source I/O is
- * outside the app transaction, while manual and scheduled callers serialize.
+ * Source I/O is outside the app transaction, while manual and scheduled
+ * callers wait for each other (whileLocked).
  * #971: the read holds no lifecycle lock, however long it takes (both callers
  * reach here outside one: the request middleware and the job runner let them).
  * The apply takes it, after this table's own lock, so nothing holding the
@@ -150,8 +150,7 @@ export async function copyInfo(target: string) {
  * read is checked under it: applyCopy's mapping check, the source's settings
  * and the owning app. */
 export async function copyAgain(user: SessionUser, target: string): Promise<CopyResult> {
-  return sql.begin(async lock => {
-    await lock`select pg_advisory_xact_lock(hashtext('table-copy:' || ${target}))`
+  return whileLocked(`table-copy:${target}`, async () => {
     const copy = await copyInfo(target)
     if (!copy) throw new AppError('NotFoundError', `${target} was not copied from a data source`)
     // Recorded before the metadata the read relies on: an upgrade after this is caught.

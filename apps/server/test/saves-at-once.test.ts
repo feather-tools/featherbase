@@ -1,8 +1,8 @@
 // Writes that arrive together never wait on each other for ever. A write holds a connection for its transaction, and asks
 // some of its questions on another one (who may do this, is it shared with them). With every connection held that way, none
 // could finish, and the server answered nobody again until it was restarted.
-import { expect } from 'vitest'
-import { _getRootSql, sql } from '../src/db'
+import { expect, vi } from 'vitest'
+import { _getRootSql, sql, whileLocked } from '../src/db'
 import { committedTest } from './pg-test-shared'
 
 const TABLE = 'Storm Job'
@@ -45,10 +45,30 @@ committedTest('more saves, changes, tags and deletes at once than there are conn
 
 committedTest('a transaction opened inside another, by all of them at once, still finds a connection', async () => {
   const done = await together((i) => sql.begin(async () => sql.begin(async () => {
+    // Long enough for every place inside to be taken: were there too many, no connection would be left to ask on.
+    await new Promise((later) => setTimeout(later, 20))
     const [row] = await sql`select ${i}::int as i`
     return row!.i as number
   })))
   expect(done).toEqual(Array.from({ length: AT_ONCE }, (_, i) => i))
+}, 30_000)
+
+committedTest('a save goes through while more copies than there are places hold their locks, and one lock has one holder', async () => {
+  let finish!: () => void
+  const read = new Promise<void>((done) => { finish = done })
+  let holding = 0
+  const copies = Array.from({ length: 6 }, (_, i) => whileLocked(`storm-copy-${i}`, async () => { holding++; await read; await sql.begin(async (tx) => tx`select 1`) }))
+  let second = false
+  let waits = Promise.resolve()
+  try {
+    await vi.waitFor(() => expect(holding, 'copies that hold their lock').toBe(copies.length), { timeout: 5_000 })
+    expect(await together(() => sql.begin(async () => 'made'))).toHaveLength(AT_ONCE)
+    waits = whileLocked('storm-copy-0', async () => { second = true })
+    await new Promise((later) => setTimeout(later, 100))
+    expect(second).toBe(false)
+  } finally { finish() }
+  await Promise.all([...copies, waits])
+  expect(second).toBe(true)
 }, 30_000)
 
 committedTest('one that fails gives its place back', async () => {
