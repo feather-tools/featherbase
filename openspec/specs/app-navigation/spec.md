@@ -161,18 +161,28 @@ The Admin's sidebar, the account pages' and every app's SHALL carry the platform
 
 #### Scenario: Recently Opened on an app's page
 
-- **WHEN** someone who can use the Admin opens a Table, then an app's page
-- **THEN** the app's sidebar lists that Table under Recently Opened, and choosing it loads the Table's page
+```gherkin
+Given someone who can use the Admin has opened a Table
+When they open an app's page
+Then its sidebar lists that Table under Recently Opened, above the app's own rows
+And choosing it loads the Table's page
+```
 
 #### Scenario: No defaults without the Admin
 
-- **WHEN** someone who can open only an app opens its page
-- **THEN** its sidebar has no bell and no Saved Views, and the page asks for neither
+```gherkin
+Given someone who can open only an app
+When they open its page
+Then its sidebar has no bell and no Saved Views, and the page asks for neither
+```
 
 #### Scenario: Recently Opened without the Admin
 
-- **WHEN** someone who can open only an app opens one of its pages that a sidebar row names
-- **THEN** the app's sidebar lists that page under Recently Opened
+```gherkin
+Given someone who can open only an app
+When they open one of its pages that a sidebar row names
+Then the app's sidebar lists that page under Recently Opened
+```
 
 ### Requirement: An app gives its sidebar rows as data
 
@@ -530,16 +540,25 @@ At its top every sidebar SHALL show what the user starred, opened lately and ope
 
 #### Scenario: A page of another app
 
-- **WHEN** someone opens a page of one app, then a page of another
-- **THEN** the sidebar of the second lists the first under Recently Opened, with the name of its app
+```gherkin
+Given Asha has opened the page "Shelves" of the app Pantry
+When she opens a page of another app
+Then its sidebar lists "Shelves" under Recently Opened, with the name Pantry
+```
 
 #### Scenario: Only this app
 
-- **WHEN** someone who has opened many pages elsewhere since chooses This App
-- **THEN** Recently Opened lists the pages of the app they are in, and Starred counts its records alone
-- **AND** the next page they open, in any app or the Admin, does the same for where it is
+```gherkin
+Given Asha has starred a record in each of two places, and has opened many pages of Pantry since the last one in this app
+When she chooses "This App"
+Then Recently Opened lists this app's pages, and Starred counts its records alone
+And the next page she opens, in the Admin, does the same for the Admin
+```
 
 #### Scenario: Fold what was opened lately
 
-- **WHEN** someone folds Recently Opened
-- **THEN** it is one line, and still is on the next page
+```gherkin
+Given Recently Opened lists a page
+When Asha folds it
+Then it is one line, and still is on the next page
+```

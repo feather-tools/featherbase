@@ -92,10 +92,11 @@ Cmd+Enter SHALL press only a button that belongs to the box being written in. Wh
 
 #### Scenario: A half-written comment under the text being changed
 
-- **GIVEN** a comment is half written under a task's description
-- **WHEN** Meena changes the description and presses Cmd+Enter
-- **THEN** the description is saved and the comment is not sent
-
+```gherkin
+Given a comment is half written under a description that is saved when it is left
+When Meena changes the description and presses Ctrl+Enter
+Then the description is saved and the comment is not sent
+```
 ### Requirement: The keys that finish a text are shown
 
 While the user is in a text box whose keys would press a button, the keys SHALL be shown beside that button with what it does, on every page, with nothing to set up. They SHALL be drawn only where there is empty room, and never cover or move anything; without room the button's tooltip SHALL say them. They SHALL NOT be shown while the button is greyed out, where Enter alone does the same, or on a touch screen.
