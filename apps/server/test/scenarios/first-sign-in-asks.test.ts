@@ -35,6 +35,8 @@ const asked = (res: Response) => ({ to: res.headers.get('location'), waits: cook
 const YES = { to: '/featherbase/first-sign-in', waits: true }
 const answer = (api: TestClient, carried: string, path: string, body: object = {}) =>
   api.fetch(`/api/first_sign_in/${path}`, { method: 'POST', headers: { 'content-type': 'application/json', cookie: carried }, body: JSON.stringify(body) })
+/** What someone new says of themselves, which the page asks for. */
+const NEW = { they_are: 'New Joiner', what_they_do: 'Cashier' }
 const staff = (api: TestClient, carried: string, pwd = PASSWORD) => answer(api, carried, 'staff', { usr: ID, pwd, method: 'stylehr' })
 const people = async () => (await sql`select full_name, email from person where not built_in order by full_name`).map((p) => ({ ...p }))
 const links = async () => (await sql`select method, person_id from sign_in_identity where ended_at is null and subject is not null order by method`).map((l) => ({ ...l }))
@@ -68,7 +70,7 @@ scenario('Someone who is not on the staff', async ({ admin, api }, step) => {
   let first!: Response, id!: string
   await step(/^a visitor signs in with Google/, async () => { await instance(admin); first = await googleSignIn(api, 'visitor@example.com', { subject: 'g-v', name: 'Vis Itor' }) })
   await step(/^they say that they don't have/, async () => {
-    const res = await answer(api, cookie(first), 'not_staff')
+    const res = await answer(api, cookie(first), 'not_staff', NEW)
     expect(res.status).toBe(200)
     id = (await res.json()).user.row_id
   })
@@ -87,7 +89,7 @@ scenario("Somebody else's ID", async ({ admin, api }, step) => {
     expect([refused.status, (await refused.json()).error.message, refused.headers.getSetCookie().filter((c) => c.startsWith('sid='))]).toEqual([401, 'Invalid login credentials', []])
     expect(await links()).toEqual([])
   })
-  await step(/^they can still say/, async () => expect((await answer(api, cookie(first), 'not_staff')).status).toBe(200))
+  await step(/^they can still say/, async () => expect((await answer(api, cookie(first), 'not_staff', NEW)).status).toBe(200))
 })
 
 scenario('Another browser', async ({ admin, api }, step) => {
@@ -98,7 +100,7 @@ scenario('Another browser', async ({ admin, api }, step) => {
     const changed = Buffer.from(Buffer.from(body!, 'base64url').toString().replace('g-v', 'g-w')).toString('base64url')
     const elsewhere = packSigned({ first_sign_in: { provider: 'google', verified: { status: 'verified', subject: 'g-v' }, host: 'other.example' } })
     const otherToken = packSigned({ provider: 'google', verified: { status: 'verified', subject: 'g-v' }, host: 'localhost' })
-    answers = await Promise.all(['', `first_sign_in=${changed}.${sig}`, `first_sign_in=${elsewhere}`, `first_sign_in=${otherToken}`].flatMap((carried) => [staff(api, carried), answer(api, carried, 'not_staff')]))
+    answers = await Promise.all(['', `first_sign_in=${changed}.${sig}`, `first_sign_in=${elsewhere}`, `first_sign_in=${otherToken}`].flatMap((carried) => [staff(api, carried), answer(api, carried, 'not_staff', NEW)]))
   })
   await step(/^it is told to sign in again/, async () => {
     for (const res of answers) expect([res.status, (await res.json()).error.message]).toEqual([401, 'This sign-in took too long. Please sign in again.'])
@@ -120,7 +122,7 @@ test('where nobody new is let in, staff can still connect, and "no" is refused a
   await instance(admin, 'refuse')
   const first = await googleSignIn(api, 'meena@example.com', { subject: 'g-meena' })
   expect(asked(first)).toEqual(YES)
-  expect((await answer(api, cookie(first), 'not_staff')).status).toBe(401)
+  expect((await answer(api, cookie(first), 'not_staff', NEW)).status).toBe(401)
   expect((await staff(api, cookie(first))).status).toBe(200)
 })
 
@@ -158,7 +160,7 @@ test('an answer given twice says nothing false of somebody on the staff', async 
   await instance(admin)
   const carried = cookie(await googleSignIn(api, 'meena@example.com', { subject: 'g-meena' }))
   const { user } = await (await staff(api, carried)).json()
-  const again = await answer(api, carried, 'not_staff')
+  const again = await answer(api, carried, 'not_staff', NEW)
   expect([again.status, (await again.json()).user.row_id]).toEqual([200, user.row_id])
   expect(await sql`select 1 from activity_log where operation like 'said they are not on the staff list%'`).toEqual([])
 })
