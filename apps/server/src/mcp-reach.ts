@@ -11,7 +11,7 @@ export const LEFT_OUT = {
   signIn: 'Signing in and out, and the pages around it. An agent comes with an access token and has no session to start or end.',
   credentials: 'Access tokens, agent connections, service accounts, passwords and sign-in methods. An agent that could make or change a way in could outlast or outgrow the token its person gave it.',
   actAs: 'Viewing or acting as another person. An agent acts as its token\'s owner and as no one else.',
-  access: 'Who holds which role, what a role may do, and who a person is to the organisation. No tool is made for it. Where these are kept as rows (a Person\'s roles, a Permission), a System Manager\'s agent can change them as rows, as it could before.',
+  access: 'Who holds which role, what a role may do, and who a person is to the organisation. No tool is made for it, and where these are kept as rows (a Person\'s roles, a Permission) an agent\'s change is refused (security-tables.ts, PEOPLE_ONLY).',
   operator: 'Running the instance: installing, upgrading and removing apps, instance settings, jobs, mail and customizations. Each is done with a preview and a confirmation on the screen or the command line.',
   screen: 'What the browser needs to draw a screen: who is signed in, names and titles for what is shown, counts, words and the brand. It holds nothing an agent does not get from its own tools.',
   personal: 'The person\'s own screen: theme, language, saved views, stars, how a list is laid out, the choices an app remembers. They change what the person sees, not the data.',
@@ -148,6 +148,7 @@ export const REACH: Readonly<Record<string, Reach>> = {
   'GET /api/events/summary': out('browser'),
   'POST /api/access_log': out('browser'),
   'POST /api/request_trail': out('browser'),
+  'POST /api/app_views': out('browser'),
   'POST /api/acting_marks': out('browser'),
 
   // Charts and reports.
@@ -219,6 +220,10 @@ export const REACH: Readonly<Record<string, Reach>> = {
   'POST /api/people/:id/password_invite': out('credentials'),
 
   // Acting as someone else.
+  // Asked at a first sign-in (#1213).
+  'GET /api/first_sign_in': out('signIn'),
+  'POST /api/first_sign_in/staff': out('signIn'),
+  'POST /api/first_sign_in/not_staff': out('signIn'),
   'GET /api/view_as': out('actAs'),
   'GET /api/view_as/people': out('actAs'),
   'POST /api/view_as/start': out('actAs'),
@@ -263,6 +268,9 @@ export const REACH: Readonly<Record<string, Reach>> = {
   'GET /api/instance-settings/managed/:table/:name': out('operator'),
   'GET /api/motherduck_accounts/linking': out('operator'),
   'POST /api/motherduck_accounts/sync': out('operator'),
+  // #1922: a login is linked to a person on the screen, where the checks are read first.
+  'GET /api/motherduck_accounts/:id/check': out('access'),
+  'POST /api/motherduck_accounts/:id/decide': out('access'),
   'POST /api/copy_load': out('operator'),
   'POST /api/enqueue_job': out('operator'),
   'POST /api/retry_job': out('operator'),

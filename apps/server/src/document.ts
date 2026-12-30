@@ -39,7 +39,7 @@ import { agentMark } from './agent-context'
 import { isBeside } from './record-history'
 import { noteTarget } from './request-context'
 import { assertManagedUnchanged, assertNoManagedReference, assertRowNotManaged, holdManagedSet, managedFieldsOf } from './managed-settings'
-import { assertSecurityWriter, directWriteRestriction, isSecurityTable, securityRefusal } from './security-tables'
+import { assertNotAnAgent, assertSecurityWriter, directWriteRestriction, isSecurityTable, securityRefusal } from './security-tables'
 import {
   assertDocPermission,
   assertPermission,
@@ -745,6 +745,7 @@ async function assertAccessColumnsUnchanged(
     }
   }
   if (!changed.length) return
+  if (meta.name === 'Person') assertNotAnAgent(`a Person's ${changed.join(' or ')}`)
   if (!trusted && (await isPrivileged(user))) return
   throw securityRefusal(`a ${meta.name}'s ${changed.join(' or ')}`)
 }
@@ -2547,6 +2548,7 @@ async function saveSingleImpl(
     if (table === 'System Settings' && EVERYONE_ROLES_FIELD in clean) await settleEveryoneRoles(stx, clean, before, user)
     for (const [field, value] of Object.entries(clean)) {
       const text = value == null ? null : typeof value === 'boolean' ? (value ? '1' : '0') : typeof value === 'object' && !(value instanceof Date) ? JSON.stringify(value) : String(value)
+      if (table === 'System Settings' && field === EVERYONE_ROLES_FIELD && (text ?? '') !== (before[field] ?? '')) assertNotAnAgent('the roles everyone has')
       await stx`
         insert into single_value ${stx({ table_name: table, field, value: text })}
         on conflict (table_name, field) do update set value = excluded.value`

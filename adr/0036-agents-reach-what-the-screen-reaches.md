@@ -1,6 +1,6 @@
 # ADR 0036: An agent reaches what the screen reaches, through generic tools, and every API route is decided
 
-**Status:** Proposed · **Date:** 2026-12-24 · **Issue:** [#1806](https://github.com/feather-tools/featherbase/issues/1806) · **Change:** `openspec/changes/archive/2026-12-24-issue-1806-mcp-parity`
+**Status:** Accepted · **Date:** 2026-12-24 · **Issue:** [#1806](https://github.com/feather-tools/featherbase/issues/1806) · **Change:** `openspec/changes/archive/2026-12-24-issue-1806-mcp-parity`
 
 ## Context and Problem Statement
 
@@ -14,7 +14,7 @@
 
 ## Decision Outcome
 
-Chosen: **generic tools, and a decision for every API route.** An agent finds what it may run with a list tool and runs it with one tool per kind (an app's action, an app's read, a row or Table action). An app says what each action does, takes and destroys in its declaration; the platform passes that on and the app's handler still decides. An agent that starts from a Table is told which app changes its rows, and the server says so when the agent connects: without that, a real assistant used the generic tool, was refused and gave up. Every `/api` route is named in one list, with the tool that reaches it or the reason it stays with the person, and a test fails when a route has no entry. Signing in, credentials, acting as someone else and installing apps stay with the person. Roles and grants get no tool, though a System Manager's agent can still change them as rows, as before.
+Chosen: **generic tools, and a decision for every API route.** An agent finds what it may run with a list tool and runs it with one tool per kind (an app's action, an app's read, a row or Table action). An app says what each action does, takes and destroys in its declaration; the platform passes that on and the app's handler still decides. An agent that starts from a Table is told which app changes its rows, and the server says so when the agent connects: without that, a real assistant used the generic tool, was refused and gave up. Every `/api` route is named in one list, with the tool that reaches it or the reason it stays with the person, and a test fails when a route has no entry. Signing in, credentials, acting as someone else and installing apps stay with the person. Roles, grants and sign-in methods get no tool, and a change to their rows is refused to an agent, whoever it acts for (30-Dec-2026, #1925: before that a System Manager's agent could change them as rows, so words hidden in a file it read could have become a grant).
 
 ### Consequences
 
