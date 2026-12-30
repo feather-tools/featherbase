@@ -5,14 +5,16 @@
 //
 // What only a real browser can witness (where the tip lands, that it covers no
 // header button) is the e2e test's.
-import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, vi } from 'vitest'
 import { DAY_MS, SHORTCUT_SETTINGS } from 'shared'
-import { fmtDay } from '@featherbase/ui-kit'
+import { Comments, PlatformProvider, fmtDay, pageCalls, signPageCallsAs } from '@featherbase/ui-kit'
+import { ORDER, conversationWorld, one } from 'server/test/conversation-world'
 import { scenarioFor } from 'server/test/scenario'
+import { clearSession, setSession } from '../../src/lib/api'
 import { startFinishKey } from '../../src/lib/finish-key'
-import { test, expect, renderApp } from '../pg-test'
+import { test, expect, onScreen, renderApp } from '../pg-test'
 
 type Admin = Parameters<typeof renderApp>[1]
 const scenario = scenarioFor(test, 'keyboard-shortcuts')
@@ -139,6 +141,28 @@ describe('keyboard-shortcuts', () => {
     await step('Meena presses Ctrl+Enter', () => userEvent.keyboard('{Control>}{Enter}{/Control}'))
     await step('the record is saved', () => waitFor(async () =>
       expect((await admin.get<{ details: string }>(`/api/table/${encodeURIComponent('Finish Key Task')}/${row.row_id}`)).details).toBe('Two racks'), WAIT))
+  })
+
+  scenario('A half-written comment under the text being changed', async ({ admin, createUser }, step) => {
+    const w = await conversationWorld(admin, createUser), saved: string[] = []
+    await step(/^a comment is half written under a description/, async () => {
+      await admin.post('/api/save_row', { table: 'Metadata Override', row: { table_name: ORDER, property: 'enable_discussion', value: 'true' } })
+      startFinishKey()
+      setSession(w.asha.token!, { row_id: w.asha.user!, email: null, full_name: null })
+      signPageCallsAs({ storedSignIn: true })
+      render(<PlatformProvider calls={pageCalls}>
+        <div><textarea aria-label="Description" onBlur={(e) => saved.push(e.target.value)} /></div>
+        <Comments table={w.racks.table} row={w.racks.row_id} />
+      </PlatformProvider>)
+      await onScreen().clickButton('Write a comment').fillIn('Write a comment. Use @ to name someone.', 'Not ready yet')
+    })
+    await step(/^Meena changes the description/, () => userEvent.type(screen.getByRole('textbox', { name: 'Description' }), 'Two racks{Control>}{Enter}{/Control}'))
+    await step('the description is saved and the comment is not sent', async () => {
+      expect(saved).toEqual(['Two racks'])
+      expect(screen.getByRole('textbox', { name: /^Write a comment/ })).toHaveValue('Not ready yet')
+      expect(await one(w.asha, w.racks, 'Not ready yet')).toBeUndefined()
+    })
+    cleanup(); clearSession(); signPageCallsAs({})
   })
 
   scenario('Asha looks up how to send', async ({ admin }, step) => {
