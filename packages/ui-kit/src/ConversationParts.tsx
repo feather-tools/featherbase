@@ -3,6 +3,7 @@ import { Button, textButtonClasses } from './Button'
 import { cx } from './cx'
 import { pickList } from './Dropdown'
 import { Field, TextArea, inputClasses } from './Field'
+import { FINISH_HINT, FINISH_KEYS } from './finish-hint'
 import { WRITE_ATTRIBUTE } from './LookOnly'
 import { X } from './icons'
 import { menuClasses, menuItemClasses } from './Menu'
@@ -41,7 +42,6 @@ export function filledIn(form: HTMLElement | null): boolean {
   return [...form!.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('input, textarea')].every((field) => field.reportValidity())
 }
 
-const MAC = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform)
 const withCommand = (event: KeyboardEvent) => event.metaKey || event.ctrlKey
 
 /**
@@ -64,7 +64,7 @@ export function useSendKeys({ oneLine = false } = {}) {
 
 /** The keys that send, beside the button they press; a touch screen has none. */
 export function SendHint({ oneLine = false, verb = 'send' }: { oneLine?: boolean; verb?: 'send' | 'save' | 'close' }) {
-  return <span className="text-xs whitespace-nowrap text-ink-subtle pointer-coarse:hidden">{oneLine ? 'Enter' : MAC ? '⌘ Enter' : 'Ctrl+Enter'} to {verb}</span>
+  return <span {...{ [FINISH_HINT]: '' }} className="text-xs whitespace-nowrap text-ink-subtle pointer-coarse:hidden">{oneLine ? 'Enter' : FINISH_KEYS} to {verb}</span>
 }
 
 /** A person to name with an @: `mention` goes after the @. `sharing`: how many have
