@@ -319,10 +319,10 @@ describe('#1396: linking accounts to people from one screen', () => {
       row_id: 'md-priya', full_name: 'Priya R', email: 'priya@elsewhere.example', account_status: 'Active', service_account: false, person: null,
     })
     expect(typeof by.priya.updated_at).toBe('string')
-    expect((by.priya.suggestions as { label: string }[]).map((s) => s.label)).toEqual(['Priya Raman', 'Priyanka S'])
-    expect((by.priya.suggestions as { person: string }[])[0].person).toBe(priya)
+    expect((by.priya.candidates as { name: string }[]).map((s) => s.name)).toEqual(['Priya Raman', 'Priyanka S'])
+    expect((by.priya.candidates as { person: string }[])[0].person).toBe(priya)
     expect(by.linked_one.person).toEqual({ id: linked, name: 'Linked Already', label: { email: 'linked@elsewhere.example' } })
-    expect(by.loader_bot).toMatchObject({ service_account: true, suggestions: [] })
+    expect(by.loader_bot).toMatchObject({ service_account: true, candidates: [] })
 
     expect((await admin.fetch('/api/motherduck_accounts/sync', { method: 'POST' })).status).toBe(202)
     expect(await sql`select 1 from background_job where method = 'sync_motherduck_accounts' and job_status = 'queued'`).not.toHaveLength(0)
@@ -330,6 +330,8 @@ describe('#1396: linking accounts to people from one screen', () => {
     const plain = await createUser({ email: 'plain.1396@example.test' })
     expect((await plain.fetch('/api/motherduck_accounts/linking')).status).toBe(403)
     expect((await plain.fetch('/api/motherduck_accounts/sync', { method: 'POST' })).status).toBe(403)
+    expect((await plain.fetch(`/api/motherduck_accounts/md-priya/check?person=${priya}`)).status).toBe(403)
+    expect((await plain.fetch('/api/motherduck_accounts/md-priya/decide', { method: 'POST', body: '{}' })).status).toBe(403)
   })
 })
 
@@ -383,6 +385,9 @@ describe('#1919: who may explain a change', () => {
     const refused = await say(admin, { reason: 'Other', details: '  ' })
     expect([refused.status, (await refused.json()).error.fields]).toEqual([417, { details: 'Say what the reason is' }])
     expect((await say(admin, { reason: 'Other', details: 'Made twice', change_kind: 'Added', account: 'md-other' })).status).not.toBe(500)
+    // What was said is told on the account too, beside what happened to it.
+    const { versions } = await admin.get<{ versions: { data: { reason?: object } }[] }>('/api/activity/MotherDuck%20Account/md-gone')
+    expect(versions.flatMap((v) => v.data.reason ?? [])).toEqual([{ about: 'Removed', why: 'Other. Made twice' }])
     expect((await sql`select reason, details, change_kind, account from motherduck_account_change where row_id = 'mdc-1'`)[0]).toMatchObject({ change_kind: 'Removed', account: 'md-gone' })
   })
 })

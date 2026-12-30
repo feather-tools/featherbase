@@ -52,7 +52,7 @@ describe('person-line', () => {
   scenario('The same line while choosing, once linked and in search', async ({ admin, createUser }, step) => {
     const line = 'Arun Prakash · KL-RR-0001 · Staff at Lakeside'
     let arun!: string, manager!: TestClient, answer: unknown
-    type Linking = { username: string; person: { name: string; label?: PersonLabel } | null; suggestions: { label: string }[] }
+    type Linking = { username: string; person: { name: string; label?: PersonLabel } | null; candidates: { name: string; label?: PersonLabel }[] }
     let accounts!: Record<string, Linking>
     await step('Arun Prakash, code KL-RR-0001 on the staff list, who is Staff at Lakeside', async () => {
       arun = await arunPrakash()
@@ -70,7 +70,7 @@ describe('person-line', () => {
     await step('they open Link MotherDuck Accounts', async () => {
       accounts = Object.fromEntries((await manager.get<{ accounts: Linking[] }>('/api/motherduck_accounts/linking')).accounts.map((a) => [a.username, a]))
     })
-    await step('"arun" suggests "Arun Prakash · KL-RR-0001 · Staff at Lakeside"', () => expect(accounts.arun!.suggestions.map((s) => s.label)).toEqual([line]))
+    await step('"arun" suggests "Arun Prakash · KL-RR-0001 · Staff at Lakeside"', () => expect(accounts.arun!.candidates.map((s) => personLine(s.name, s.label))).toEqual([line]))
     await step('"arun_p" is linked to "Arun Prakash · KL-RR-0001 · Staff at Lakeside"', () =>
       expect(personLine(accounts.arun_p!.person!.name, accounts.arun_p!.person!.label)).toBe(line))
     await step('they search for "arun"', async () => {

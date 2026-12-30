@@ -68,7 +68,8 @@ const EXPLICIT: Record<string, Record<string, ColumnSpec>> = {
   service_account: { row_id: id, label: text, display_name: text },
   person_id_map: { '*': code },
   // #1346: a MotherDuck user; only `person` names a principal.
-  motherduck_account: { person: id, username: code, email: code, full_name: text, roles: code, account_status: code, review_ticket: code },
+  motherduck_account: { person: id, username: code, email: code, full_name: text, roles: code, account_status: code, review_ticket: code, outside_kind: code },
+  group_email_domain: { domain: code, legal_company: text, description: text },
   // #1919: who asked for a change to one. `account` names no principal.
   motherduck_account_change: { asked_by: id, account: code, summary: text, change_kind: code, reason: code, details: text, ticket: code },
   // #1336: the person's own password, as the person row's column was: a merge

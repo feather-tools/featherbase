@@ -1,5 +1,6 @@
 import { Hono } from 'hono'
 import { sql } from './db'
+import { z } from 'zod'
 import { AppError } from './errors'
 import { getDoc } from './document'
 import { assertCanChangeAccess, assertFreshForLinking, getAccessToken, issueAccessToken, listAccessTokens, renameAccessToken, revokeAccessToken } from './auth'
@@ -17,7 +18,8 @@ import { requestHost } from './instance-addresses'
 import { getIdentity, inviteGoogle, linkIdentity, listIdentities, listSignInMethods, methodOfKind, removeOwnPassword, unlinkIdentity, updateIdentity } from './identities'
 import { standingFor } from './person-standing'
 import { LEAVER_SIGN_IN_JOB, leaverSignInStatus } from './leaver-sign-in'
-import { MOTHERDUCK_ACCOUNT_JOB, linkingAccounts, unexplainedChanges } from './motherduck-accounts'
+import { MOTHERDUCK_ACCOUNT_JOB, unexplainedChanges } from './motherduck-accounts'
+import { OUTSIDE_KINDS, checkedPick, decideAccount, reviewedAccounts, type Decision } from './motherduck-review'
 import { enqueue } from './jobs'
 import { assertSystemManager, getRoles } from './permissions'
 import { mailTransport } from './email'
@@ -76,7 +78,19 @@ peopleRoutes.post('/api/leaver_sign_in/refresh', async (c) => {
 // tickets now, which queues the sync that closes a linked account's ticket.
 peopleRoutes.get('/api/motherduck_accounts/linking', async (c) => {
   await assertSystemManager(who(c))
-  return c.json({ accounts: await linkingAccounts(who(c)), changes: await unexplainedChanges() })
+  return c.json({ accounts: await reviewedAccounts(who(c)), changes: await unexplainedChanges() })
+})
+// #1922: one person against one login, and what was decided about it.
+peopleRoutes.get('/api/motherduck_accounts/:id/check', async (c) => {
+  await assertSystemManager(who(c))
+  return c.json(await checkedPick(who(c), c.req.param('id'), c.req.query('person') ?? ''))
+})
+peopleRoutes.post('/api/motherduck_accounts/:id/decide', async (c) => {
+  await assertSystemManager(who(c))
+  const said = z.object({ person: z.string().nullish(), outside_kind: z.enum(OUTSIDE_KINDS).nullish(), why: z.string().max(2000).optional(),
+    asked_by: z.string().nullish(), ticket: z.string().max(500).optional(), updated_at: z.string() }).safeParse(await c.req.json().catch(() => null))
+  if (!said.success) throw new AppError('ValidationError', 'That is not a decision about a MotherDuck account')
+  return c.json(await decideAccount(who(c), c.req.param('id'), said.data satisfies Decision))
 })
 peopleRoutes.post('/api/motherduck_accounts/sync', async (c) => {
   await assertSystemManager(who(c))
