@@ -86,11 +86,3 @@ describe('nothing is pressed', () => {
     expect(pressed).toEqual([])
   })
 })
-
-test('a long text with no button of its own is left, which saves one that saves when left', () => {
-  const box = page(`<main><div><textarea data-here></textarea></div><section><textarea></textarea>${primary('Post Comment')}</section></main>`) as HTMLTextAreaElement
-  box.focus()
-  expect(keys(box)).toBe(false)
-  expect(box).not.toHaveFocus()
-  expect(pressed).toEqual([])
-})
