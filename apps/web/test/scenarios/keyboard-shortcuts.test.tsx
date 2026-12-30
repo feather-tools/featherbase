@@ -132,6 +132,7 @@ describe('keyboard-shortcuts', () => {
   scenario('Meena saves a record without the mouse', async ({ admin }, step) => {
     let row!: { row_id: string }
     await step('Meena is writing in a long text of a record', async () => {
+      startFinishKey()
       await admin.post('/api/table_def', { name: 'Finish Key Task', columns: [{ column_name: 'title', column_type: 'Data', label: 'Title' }, { column_name: 'details', column_type: 'Text', label: 'Details' }] })
       row = await admin.post('/api/save_row', { table: 'Finish Key Task', row: { title: 'Racks', details: 'Two' } })
       await renderApp(`/featherbase/admin/table/finish-key-task/row/${row.row_id}`, admin)
@@ -171,4 +172,12 @@ describe('keyboard-shortcuts', () => {
     await step('it says which keys save or send what she is writing', () =>
       expect(within(list).getByText('Save Or Send What You Are Writing').closest('[data-shortcut-row]')).toHaveTextContent(/Ctrl\+Enter|⌘ Enter/))
   })
+})
+
+test('a new record is saved from its long text', async ({ admin }) => {
+  startFinishKey()
+  await admin.post('/api/table_def', { name: 'Finish Key New', id_pattern: 'FK-.###', columns: [{ column_name: 'title', column_type: 'Data', label: 'Title' }, { column_name: 'details', column_type: 'Text', label: 'Details' }] })
+  await renderApp('/featherbase/admin/table/finish-key-new/new', admin)
+  await userEvent.type(await waitFor(() => { const found = document.querySelector('textarea[data-field=details]'); expect(found).not.toBeNull(); return found! }, WAIT), 'Two racks{Control>}{Enter}{/Control}')
+  await waitFor(async () => expect((await admin.get<{ data: { details: string }[] }>('/api/table/Finish%20Key%20New?fields=%5B%22details%22%5D')).data).toEqual([{ details: 'Two racks' }]), WAIT)
 })
