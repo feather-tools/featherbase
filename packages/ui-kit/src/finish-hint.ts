@@ -1,4 +1,4 @@
-import { TEXT_BOX, finishButton } from './finish-key'
+import { TEXT_BOX, finishButton, installFinishKey } from './finish-key'
 
 // #1908: says that Cmd+Enter works, and what it will press. While somebody is in a box, the keys stand beside the very
 // button they would press, found as the press finds it (finish-key.ts), so the two cannot differ. Like the keys, it is put
@@ -72,8 +72,16 @@ export function hintWords(button: Element): string {
 
 interface Shown { button: HTMLElement; title: boolean; keys: boolean }
 
-/** Shows the keys on a whole page. Answers the way to stop. */
-export function installFinishHint(page: Document): () => void {
+const ready = new WeakMap<Document, () => void>()
+/** Cmd+Enter on a whole page: it presses, and shows, the button that finishes what is being written. The one line each of
+ *  the platform's page entries calls; asked again it changes nothing. Answers the way to stop showing it. */
+export function installFinishKeys(page: Document): () => void {
+  installFinishKey(page)
+  if (!ready.has(page)) ready.set(page, showFinishKeys(page))
+  return () => { ready.get(page)?.(); ready.delete(page) }
+}
+
+function showFinishKeys(page: Document): () => void {
   const window = page.defaultView!
   if (window.matchMedia?.('(pointer: coarse)').matches) return () => {}
   let box: Element | null = null, shown: Shown | null = null, timer: ReturnType<typeof setInterval> | undefined

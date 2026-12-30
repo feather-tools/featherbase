@@ -93,8 +93,6 @@ export interface ListAt {
   /** Something was just added: a search ends, so that it is seen, and its row is marked, scrolled to and opened where
    *  records open beside the list. Its id, or the row that comes in next. An AddBox says so by itself. */
   added: (id?: string) => void
-  /** The same, as it was first called. */
-  endSearch: () => void
   /** Lets go of this person's choices here, so that the list opens as the site's default has it. None while they have
    *  chosen nothing. */
   toDefault?: () => void

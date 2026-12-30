@@ -1,4 +1,6 @@
-// #1910: the star on every row of the shared list, and the starred rows first for whoever chose that.
+// #1910: what the shared list itself decides about stars, on made-up rows. That a star is saved, that the choice is kept and
+// is each person's own, and that it goes with a sort, are the scenarios' (scenarios/starred-first.test.tsx), on the real server.
+// why pretend server: one case needs the stars to come late
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, expect, test } from 'vitest'
 import { PlatformProvider, RecordList, ToastProvider, groupedBy, noGroups, useStarredFirst, type PlatformCalls, type RecordListPieces } from '@featherbase/ui-kit'
@@ -27,28 +29,17 @@ const rows = () => screen.getAllByTestId('row').map((row) => row.textContent)
 const star = (name: string) => screen.getByRole('button', { name: `Star: ${name}` })
 const choose = async (what: string) => { await click(screen.getByTestId('sort-by')); await click(screen.getByRole('menuitem', { name: what })) }
 
-test('every row has its star, which opens nothing and moves nothing', async () => {
-  await draw(<RecordList {...pieces()} />)
-  await click(star('Pine Yard'))
-  expect(star('Pine Yard')).toHaveAttribute('aria-pressed', 'true')
-  expect(mine).toEqual(['Y-3'])
-  expect(rows()).toEqual(['Canal Yard', 'North Yard', 'Pine Yard'])
-  expect(screen.queryByTestId('beside')).toBeNull()
-})
-
-test('Starred First puts the starred rows before the others, each in the sort, and a row starred then moves up', async () => {
-  mine = ['Y-1', 'Y-3']
+test('a row starred while Starred First is on moves up at once, and turned off all go back', async () => {
+  mine = ['Y-1']
   await draw(<RecordList {...pieces()} />)
   await choose('Starred First')
-  expect(rows()).toEqual(['Canal Yard', 'Pine Yard', 'North Yard'])
   await choose('Yard')
   await choose('Z To A')
-  expect(rows()).toEqual(['Pine Yard', 'Canal Yard', 'North Yard'])
   expect(screen.getByTestId('sort-by')).toHaveAccessibleName('Starred first. Sorted by Yard, descending')
   await click(star('North Yard'))
-  expect(rows()).toEqual(['Pine Yard', 'North Yard', 'Canal Yard'])
+  expect(rows()).toEqual(['North Yard', 'Canal Yard', 'Pine Yard'])
   await choose('Starred First')
-  await choose('The List’s Own Order')
+  await choose('The List\u2019s Own Order')
   expect(rows()).toEqual(['Canal Yard', 'North Yard', 'Pine Yard'])
 })
 

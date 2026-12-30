@@ -56,7 +56,8 @@ export function finishButton(box: Element): HTMLButtonElement | HTMLInputElement
 const submitOf = (form: HTMLFormElement) =>
   [...form.elements].find((e): e is HTMLButtonElement | HTMLInputElement => (e instanceof HTMLButtonElement || e instanceof HTMLInputElement) && (e.type === 'submit' || e.type === 'image')) ?? null
 
-/** Listens on a whole page, once however often it is asked. */
+/** Listens on a whole page, once however often it is asked. A page entry calls installFinishKeys (finish-hint.ts), which
+ *  shows the keys too. */
 export function installFinishKey(page: Document): void {
   // The same function each time, so a second listener is the first.
   page.addEventListener('keydown', onKeyDown)
