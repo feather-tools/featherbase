@@ -57,9 +57,9 @@ But the reader can still label Tenkasi with a tag
 And selecting Tenkasi offers no unavailable bulk mutations
 ```
 
-### Requirement: Enable collaboration deliberately without hiding existing content
+### Requirement: Collaboration is offered on every Table unless switched off
 
-Tags SHALL be on for every Table, existing and new, until an administrator switches them off for one. A settings Table, which is a single record, offers none. Assignments, files and discussion SHALL each need explicit Table-level UI enablement, off by default for existing and new Tables. Disabled features SHALL offer no add, edit or remove controls, but their existing content SHALL remain readable under the original access protections; enablement SHALL grant no server permission.
+Comments, files, assigning and tags SHALL be offered on every Table, existing and new, until an administrator switches one off for a Table. A Table only the server writes, a sub-table, a view, and comments and files themselves SHALL offer tags alone, and a settings Table none, unless switched on. Switched off, a feature SHALL offer no controls and keep what is there readable. A switch grants no permission. While a record has no files or nobody assigned, each SHALL take one line.
 
 #### Scenario: Existing collaboration remains readable when disabled
 
@@ -70,12 +70,12 @@ Then the existing collaboration is readable without collaboration mutation contr
 And the user can still consult its audit history
 ```
 
-#### Scenario: Only explicitly enabled collaboration can be added
+#### Scenario: A new Table offers everything
 
 ```gherkin
 Given a Plant Table with nothing switched on or off
-When the user labels Tenkasi with a tag
-Then the tag is saved and the other empty collaboration features stay absent
+When the user opens Tenkasi, which has nothing on it yet
+Then the user can label it with a tag, comment, attach a file and assign somebody
 ```
 
 ### Requirement: Read discussion once alongside its history
