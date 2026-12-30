@@ -67,6 +67,8 @@ export interface ListOpening {
   /** The grouping chosen, where a board had to take another because it always has columns. */
   chosenGroup: string
   sort: ListSort | null
+  /** Whether the person's starred rows come before the others, each in that sort. */
+  starredFirst: boolean
   /** Whether the first row opens beside the list. */
   beside: boolean
   width?: number
@@ -86,5 +88,5 @@ export function openingOf({ link, person, site, app }: Partial<Record<'link' | '
   const layout = first('layout', (x) => may.layouts.includes(x)) ?? (may.layouts.includes('table') ? 'table' : may.layouts[0] ?? 'table')
   const chosenGroup = first('group', (x) => may.groups.includes(x)) ?? may.groups[0] ?? NO_GROUPS
   const group = layout === 'board' && chosenGroup === NO_GROUPS ? may.groups.find((x) => x !== NO_GROUPS) ?? NO_GROUPS : chosenGroup
-  return { layout, group, chosenGroup, sort: first('sort') ?? null, beside: first('beside') ?? true, width: first('width'), cardsWidth: first('cardsWidth') }
+  return { layout, group, chosenGroup, sort: first('sort') ?? null, starredFirst: first('starredFirst') ?? false, beside: first('beside') ?? true, width: first('width'), cardsWidth: first('cardsWidth') }
 }

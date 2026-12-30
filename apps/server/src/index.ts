@@ -29,15 +29,16 @@ import { columnsReadOnRecords, rowForCaller } from './row-readers'
 import { countDocs, getList, groupCount } from './query'
 import { hasMandatoryRowAccess, mandatoryReferencesWhere } from './mandatory-access'
 import { loadControllers } from './controllers'
-import { assertCanChangeAccess, assertFreshForLinking, resolveToken, setUserPassword, issueSession, revokeSession, sessionToRevoke, type SessionOptions, type SessionUser } from './auth'
-import { GOOGLE_OFF, LINK_DOMAIN_NOT_ALLOWED, MICROSOFT_OFF, completeSignIn, linkVerifiedToSelf, passwordSignIn, signInRefusal, type VerifiedIdentity } from './sign-in'
+import { assertCanChangeAccess, assertFreshForLinking, resolveToken, setUserPassword, issueSession, revokeSession, sessionToRevoke, type IssuedSession, type SessionOptions, type SessionUser } from './auth'
+import { GOOGLE_OFF, LINK_DOMAIN_NOT_ALLOWED, MICROSOFT_OFF, MayBeOnStaff, completeSignIn, linkVerifiedToSelf, passwordSignIn, signInRefusal, type VerifiedIdentity } from './sign-in'
 import { MICROSOFT_CALLBACK_PATH, assertTenantAdmits, exchangeMicrosoftCode, microsoftAuthorizeUrl, microsoftAvailable, mockMicrosoftApproveRedirect, mockMicrosoftConsentHtml } from './microsoft'
 import { announcePreviewLogin, previewKeyMatches, previewLogin } from './preview'
 import { resolvePreviewPerson } from './preview-person'
 import { personByEmail } from './people-directory'
 import { countWaitingForAccess, noAccessYetPage, peekAccess, requestAccess } from './waiting-for-access'
-import { announceDelegatedTestMode, checkWithProvider, delegatedLoginConfig, delegatedMethods, delegatedTestMode, linkedUser, noLinkCarries, recordToName } from './delegated-login'
+import { announceDelegatedTestMode, checkWithProvider, delegatedLoginConfig, delegatedMethods, delegatedTestMode, linkedUser, noLinkCarries, recordToName, type DelegatedLoginConfig } from './delegated-login'
 import { hold, rosterFirstSignIn } from './roster-first-sign-in'
+import { FIRST_SIGN_IN_PATH, keepWaitingSignIn, linkToStaff, staffServices, waitingSignIn, type WaitingSignIn } from './first-sign-in'
 import { claimedPurpose, googleAuthorizeUrl, mockConsentHtml, mockApproveRedirect, exchangeCode, googleAvailable, newLoginChallenge, codeChallengeFor, verifyState, oauthClientId, assertSignInAvailable, assertMockProviderAllowed, OAUTH_CALLBACK_PATH, mintHandoffCode, redeemHandoffCode, bindHandoffTicket, newHandoffNonce, nonceHash, ticketForTarget } from './oauth'
 import { ADMIN, addressRedirect, linkAddress, matchAddress, requestHost, adminLinkOrigin } from './instance-addresses'
 import { USERNAME_RE, methodOfKind, type SignInMethod } from './identities'
@@ -88,7 +89,7 @@ import { queueEmail, sendTestEmail } from './email'
 import { getSystemSettings } from './settings'
 import { MIN_PASSWORD_LENGTH, requestPasswordReset, resetPassword } from './password-reset'
 import { checkPasswordInvite, signInWithPasswordInvite } from './password-invite'
-import { logAccess } from './audit'
+import { logAccess, logActivity } from './audit'
 import { recordAppAccessRefusal } from './app-access'
 import { eventSummary, listKeyHasFilter, whoLabels, recordEvents, routineSuggestion, validateEventBatch } from './events'
 import { rowTitles, validateRowTitleRequest } from './row-titles'
@@ -125,9 +126,10 @@ import { viewerOf, who, type Env } from './route-context'
 import { recordPageClicks, requestLog } from './request-log'
 import { recordAppView } from './app-views'
 import { noteCaller, noteTarget } from './request-context'
-import { OAUTH_STATE_COOKIE, OAUTH_VERIFIER_COOKIE, authCredential, clearLoginChallengeCookies, externalOrigin, oauthRedirectUri, setLoginChallengeCookies, setSidCookie } from './session-cookies'
+import { OAUTH_STATE_COOKIE, OAUTH_VERIFIER_COOKIE, authCredential, clearLoginChallengeCookies, clearWaitingSignIn, externalOrigin, oauthRedirectUri, setLoginChallengeCookies, setSidCookie } from './session-cookies'
 import { assertMayOpenFile, recordOfFile } from './file-access'
-import { mimeEssence, serveFile } from './file-serving'
+import { serveFile } from './file-serving'
+import { mimeEssence } from './file-types'
 import { peopleRoutes } from './people-routes'
 import { tableDefRoutes } from './table-def-routes'
 import { pageRoutes } from './page-routes'
@@ -281,6 +283,15 @@ app.post('/api/login/delegated', publicLimit('LOGIN'), async (c) => {
     throw new AppError('ValidationError', 'Expected { usr, pwd, method }')
   const cfg = await delegatedLoginConfig(method)
   if (!cfg) return c.notFound()
+  const issued = await delegatedSignIn(c, cfg, usr, pwd)
+  if (issued instanceof Response) return issued
+  const session = { token: issued.token, user: issued.user }
+  setSidCookie(c, session.token, issued.maxAgeSeconds)
+  return c.json(await withLanding(c, session))
+})
+
+/** One attempt with a connected service: the session it gives, or the answer that refuses to try. */
+async function delegatedSignIn(c: Context, cfg: DelegatedLoginConfig, usr: string, pwd: string): Promise<IssuedSession | Response> {
   const attempt = await passwordAttempt(c, usr, 'delegated')
   if (attempt.refusal) return attempt.refusal
   // Before the provider call: never forward a password that cannot be bound.
@@ -298,11 +309,44 @@ app.post('/api/login/delegated', publicLimit('LOGIN'), async (c) => {
     if (status === 'another_record') await hold(cfg.key, String(account.identity), 'service_named_another_record')
     issued = await completeSignIn(cfg.method, { status: status === 'another_record' ? 'rejected' : status }, account, { testMode: delegatedTestMode(), ipAddress: clientAddress(c) })
   }
-  const session = { token: issued.token, user: issued.user }
   await forgive(attempt.ticket)
-  setSidCookie(c, session.token, issued.maxAgeSeconds)
-  return c.json(await withLanding(c, session))
+  return issued
+}
+
+// #1213: a first sign-in with Google or Microsoft by someone the instance doesn't know. They are asked whether they are on
+// the staff list before a second person is made (first-sign-in.ts). What the provider proved waits in this browser's own
+// signed cookie; only the staff service's yes to a password links it, never a name or an address.
+app.get('/api/first_sign_in', publicLimit('LOGIN'), async (c) => {
+  const waiting = waitingSignIn(c)
+  return c.json({ email: waiting.verified.email, services: await staffServices() })
 })
+app.post('/api/first_sign_in/staff', publicLimit('LOGIN'), async (c) => {
+  const waiting = waitingSignIn(c)
+  const { usr, pwd, method } = (await c.req.json().catch(() => ({}))) as { usr?: string; pwd?: string; method?: string }
+  if (typeof method !== 'string' || typeof usr !== 'string' || typeof pwd !== 'string' || !usr.trim() || !pwd)
+    throw new AppError('ValidationError', 'Expected { usr, pwd, method }')
+  const cfg = (await staffServices()).some((service) => service.key === method) ? await delegatedLoginConfig(method) : null
+  if (!cfg) return c.notFound()
+  const issued = await delegatedSignIn(c, cfg, usr, pwd)
+  if (issued instanceof Response) return issued
+  assertFreshForLinking(await resolveToken(`Bearer ${issued.token}`))
+  await linkToStaff(await waitingMethod(waiting), issued.user.row_id, waiting.verified)
+  setSidCookie(c, issued.token, issued.maxAgeSeconds)
+  return c.json(await withLanding(c, { token: issued.token, user: issued.user }))
+})
+app.post('/api/first_sign_in/not_staff', publicLimit('LOGIN'), async (c) => {
+  const waiting = waitingSignIn(c)
+  const method = await waitingMethod(waiting)
+  // Answered already, in another tab say: this only signs them in again.
+  const [known] = await sql`select 1 from sign_in_identity where method = ${method.key} and subject = ${waiting.verified.subject ?? ''} and ended_at is null`
+  const issued = await completeSignIn(method, waiting.verified, null, { ipAddress: clientAddress(c) })
+  if (!known) await logActivity(issued.user.row_id, `said they are not on the staff list, at their first ${method.key} sign-in`)
+  setSidCookie(c, issued.token, issued.maxAgeSeconds)
+  return c.json(await withLanding(c, { token: issued.token, user: issued.user }))
+})
+
+/** The method as it is now, which the answer is judged by, as the callback was. */
+const waitingMethod = (waiting: WaitingSignIn) => currentMethod(waiting.provider === 'microsoft' ? MICROSOFT : GOOGLE, waiting.verified)
 
 // person-identities D10: direct sign-up with a username and password, open
 // only when the password method's rule for unknown people is `create`. No
@@ -355,6 +399,7 @@ app.route(ACCOUNTS_PATH, accountRoutes(withLanding))
 // but the caller must not be told the session ended when it did not.
 app.post('/api/logout', async (c) => {
   const sid = getCookie(c, 'sid')
+  clearWaitingSignIn(c)
   deleteCookie(c, 'sid', { path: '/', secure: externalOrigin(c).protocol === 'https:' })
   let incomplete = false
   for (const credential of new Set([c.req.header('authorization'), sid ? `Bearer ${sid}` : undefined])) {
@@ -635,7 +680,14 @@ async function redirectCallback(c: Context, provider: RedirectProvider) {
     }
   }
   const verified = await provider.exchange(c, method, redirectUri, verifier, rawState!)
-  const issued = await completeSignIn(await currentMethod(provider, verified), verified, null, { ipAddress: clientAddress(c) })
+  let issued
+  try {
+    issued = await completeSignIn(await currentMethod(provider, verified), verified, null, { ipAddress: clientAddress(c), askStaff: async () => (await staffServices()).length > 0 })
+  } catch (err) {
+    if (!(err instanceof MayBeOnStaff)) throw err
+    keepWaitingSignIn(c, { provider: provider.kind, verified })
+    return c.redirect(FIRST_SIGN_IN_PATH)
+  }
   const session = { token: issued.token, user: issued.user }
   // The cookie matters here too: beacons (e.g. the unload-time event batch,
   // #101) cannot carry a bearer token, so an OAuth session without the sid
@@ -1852,7 +1904,7 @@ app.post('/api/table_view_default/:table/undo', async (c) =>
 app.get('/api/activity/:table/:name', async (c) => {
   const table = c.req.param('table')
   const name = c.req.param('name')
-  return c.json({ ...(await documentActivity(table, name, who(c))), viewer: viewerOf(c) })
+  return c.json({ ...(await documentActivity(table, name, who(c))), viewer: viewerOf(c), me: who(c) })
 })
 
 // EML-006 / UI-017: assign a document to a user. Creates a ToDo in their

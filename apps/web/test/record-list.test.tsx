@@ -3,7 +3,7 @@
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { useState } from 'react'
 import { afterEach, expect, test, vi } from 'vitest'
-import { PlatformProvider, RecordList, ToastProvider, groupedBy, noGroups, type ListPlace, type PlatformCalls, type RecordListPieces } from '@featherbase/ui-kit'
+import { PlatformProvider, RecordList, ToastProvider, groupedBy, installFinishKeys, noGroups, type ListPlace, type PlatformCalls, type RecordListPieces } from '@featherbase/ui-kit'
 
 type Job = { row_id: string; title: string; stage: string }
 const JOBS: Job[] = [['J-1', 'Paint the fence', 'Open'], ['J-2', 'Fix the gate', 'Done'], ['J-3', 'Sweep the yard', 'Open']].map(([row_id, title, stage]) => ({ row_id, title, stage }) as Job)
@@ -139,16 +139,18 @@ test('a form in place of the open record: no row is marked, a click on one opens
 })
 
 const chosen = () => screen.getAllByTestId('pick').map((box) => (box as HTMLInputElement).checked)
-test('cards offer the columns to sort by, their direction, and the list\'s own order, as the headings do', async () => {
+test('the Sort button offers the columns to sort by, both ways round, and the list\'s own order, as the headings do', async () => {
   await draw(<RecordList {...pieces({ start: { layout: 'cards' }, columns: [{ name: 'title', label: 'Job', sort: (job) => job.title, cell: (job) => job.title }, { name: 'stage', label: 'Stage', cell: (job) => job.stage },
     { name: 'number', label: 'Number', sort: (job) => job.row_id, newestFirst: true, shows: (room) => room.width > 900, cell: (job) => job.row_id }, { name: 'never', label: 'Never Here', sort: () => 0, shows: () => false, cell: () => null }] })} />)
   const by = async (name: string) => { await click(screen.getByRole('button', { name: /^Sort/ })); await click(screen.getByRole('menuitem', { name })) }
   await click(screen.getByRole('button', { name: 'Sort' }))
-  expect(screen.getAllByRole('menuitem').map((x) => x.textContent)).toEqual(['Job', 'Number'])
+  expect(screen.getAllByRole('menuitem').map((x) => x.textContent)).toEqual(['Starred First', 'Job', 'Number'])
   await click(screen.getByRole('menuitem', { name: 'Job' }))
   expect(titles()).toEqual(['Fix the gate', 'Paint the fence', 'Sweep the yard'])
   expect(screen.getByRole('button', { name: 'Sorted by Job, ascending' })).toBeInTheDocument()
-  await by('Reverse The Order')
+  await click(screen.getByRole('button', { name: /^Sort/ }))
+  expect(screen.getAllByRole('menuitem').map((x) => x.textContent)).toEqual(['Starred First', 'Job', 'Number', 'A To Z', 'Z To A', 'The List’s Own Order'])
+  await click(screen.getByRole('menuitem', { name: 'Z To A' }))
   expect(titles()).toEqual(['Sweep the yard', 'Paint the fence', 'Fix the gate'])
   // Closed, the same choice stands over the table's headings.
   await click(screen.getByRole('button', { name: 'Close it' }))
@@ -160,7 +162,49 @@ test('cards offer the columns to sort by, their direction, and the list\'s own o
   expect(titles()).toEqual(['Sweep the yard', 'Fix the gate', 'Paint the fence'])
 })
 
-test('cards with nothing to sort or pick have no line for it', async () => {
+// #1902: one Sort button for every layout.
+type Dated = Job & { created_at: string; size: number }
+const dated: Dated[] = [['2026-12-01T09:00:00Z', 3], ['2026-12-03T09:00:00Z', 1], ['2026-12-02T09:00:00Z', 2]].map(([created_at, size], i) => ({ ...JOBS[i]!, created_at, size }) as Dated)
+const datedPieces = (more = {}) => ({ ...pieces(), rows: dated, columns: [{ name: 'title', label: 'Job', sort: (job: Dated) => job.title, cell: (job: Dated) => job.title }, { name: 'size', label: 'Size', kind: 'count', sort: (job: Dated) => job.size, cell: () => null }], ...more }) as unknown as RecordListPieces<Job>
+const sortBy = async (...names: string[]) => { for (const name of names) { await click(screen.getByRole('button', { name: /^Sort/ })); await click(screen.getByRole('menuitem', { name })) } }
+const NEWEST = ['Fix the gate', 'Sweep the yard', 'Paint the fence']
+
+test.each([['table', false], ['cards', false], ['table', true]] as const)('the newest is first by the created date, no column of the list: as %s, on a phone: %s', async (layout, onPhone) => {
+  phone(onPhone)
+  await draw(<RecordList {...datedPieces({ start: { layout } })} />)
+  await sortBy('Created')
+  expect(titles()).toEqual(NEWEST)
+  await sortBy('Oldest First')
+  expect(titles()).toEqual([...NEWEST].reverse())
+})
+
+test('groups stay, each sorted inside, also as a board; the grouping itself is not offered to sort by', async () => {
+  const stage = { name: 'stage', label: 'Stage', sort: (job: Dated) => job.stage, cell: () => null }
+  await draw(<RecordList {...datedPieces({ start: { layout: 'board', group: 'stage' }, columns: [...(datedPieces().columns), stage], groupings: [noGroups(), groupedBy<Job>({ name: 'stage', label: 'Stage', by: (job) => job.stage, order: ['Open', 'Done'] })] })} />)
+  await click(screen.getByRole('button', { name: 'Sort' }))
+  expect(screen.getAllByRole('menuitem').map((x) => x.textContent)).toEqual(['Starred First', 'Job', 'Size', 'Created'])
+  await click(screen.getByRole('menuitem', { name: 'Created' }))
+  const inOpen = screen.getAllByText(/Paint the fence|Sweep the yard/).map((x) => x.textContent)
+  expect(inOpen).toEqual(['Sweep the yard', 'Paint the fence'])
+  await sortBy('Size', 'Largest First')
+  expect(screen.getAllByText(/Paint the fence|Sweep the yard/).map((x) => x.textContent)).toEqual(['Paint the fence', 'Sweep the yard'])
+})
+
+test('a list that sorts by nothing and has nothing to star keeps its own order, and has no button for it', async () => {
+  await draw(<RecordList {...datedPieces({ table: undefined, columns: [{ name: 'title', label: 'Job', cell: (job: Dated) => job.title }] })} />)
+  expect(screen.queryByRole('button', { name: /^Sort/ })).toBeNull()
+})
+
+test('the arrow keys go through the sort menu, past its headings', async () => {
+  await draw(<RecordList {...datedPieces()} />)
+  await sortBy('Job')
+  await click(screen.getByRole('button', { name: /^Sort/ }))
+  const menu = screen.getByRole('menu')
+  for (let i = 0; i < 4; i++) await act(async () => { fireEvent.keyDown(menu, { key: 'ArrowDown' }) })
+  expect(screen.getByRole('menuitem', { name: 'A To Z' })).toHaveFocus()
+})
+
+test('cards with nothing to pick have no line for it', async () => {
   await draw(<RecordList {...pieces({ start: { layout: 'cards' }, columns: [{ name: 'title', label: 'Job', cell: (job) => job.title }] })} />)
   expect(screen.queryByTestId('cards-line')).toBeNull()
   expect(screen.queryByTestId('pick')).toBeNull()
@@ -316,4 +360,13 @@ test('unless a list says so, the next record opens and nothing takes the focus',
   expect(within(screen.getByTestId('beside')).getByRole('heading')).toHaveTextContent('Fix the gate')
   expect(document.body).toHaveFocus()
   expect(screen.getByTestId('record-list')).not.toHaveAttribute('tabindex')
+})
+
+test('Cmd+Enter in the search of a list presses nothing of the record open beside it', async () => {
+  installFinishKeys(document)
+  const done = vi.fn()
+  await draw(<RecordList {...pieces({ record: (job) => <><h2>{job.title}</h2><button className="primary" onClick={done}>Mark Done</button></> })} />)
+  await press('/')
+  await act(async () => { fireEvent.keyDown(screen.getByTestId('search-box'), { key: 'Enter', metaKey: true }) })
+  expect(done).not.toHaveBeenCalled()
 })

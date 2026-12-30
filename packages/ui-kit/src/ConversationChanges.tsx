@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import type { SharingEntry, TagEntry } from 'shared'
+import type { ReasonEntry, SharingEntry, TagEntry } from 'shared'
 import { fmtDate, fmtInstant } from './format'
 import type { ConversationChange, ConversationPeople } from './Conversation'
 import { LongValue } from './LongValue'
@@ -23,6 +23,7 @@ export interface RecordVersion {
     retirement?: { action: 'retired' | 'reactivated'; reason?: string }
     sharing?: SharingEntry & { person_name: string }
     tag?: TagEntry
+    reason?: ReasonEntry & { ticket_opens?: boolean }
     agent?: { token_id: string; token_label: string }
     acting?: ActingAs
     undo?: { session: string; by: string; restored: boolean }
@@ -99,11 +100,26 @@ function SharingWords({ sharing, people }: { sharing: SharingEntry & { person_na
   return sharing.action === 'shared' ? <>shared this with {person}, {what}</> : <>changed the share with {person}: {what}</>
 }
 
+/** #1922: "gave the reason for Linked: Works on the store reports · asked by Suresh · ticket FT-00012". */
+function ReasonWords({ reason, people }: { reason: ReasonEntry & { ticket_opens?: boolean }; people: ConversationPeople }) {
+  const asker = reason.asked_by ? people[reason.asked_by] : undefined
+  const ticket = reason.ticket
+  return (
+    <>
+      gave the reason for {reason.about}{reason.why && <>: <span className="whitespace-pre-wrap wrap-anywhere text-ink">{reason.why}</span></>}
+      {reason.asked_by && <> · asked by <RecordLink table="Person" rowId={reason.asked_by} name={asker?.name ?? 'Unknown person'} canOpen={asker?.can_open ?? false} /></>}
+      {ticket && <> · ticket {/^https?:\/\//.test(ticket) ? <a href={ticket} target="_blank" rel="noreferrer" className="text-action wrap-anywhere hover:underline">{ticket}</a>
+        : <RecordLink table="tickets.ticket" rowId={ticket} name={ticket} canOpen={reason.ticket_opens ?? false} />}</>}
+    </>
+  )
+}
+
 /** What was done beside the record's own values, after the name of who did it; null for any other change. The Admin's
  *  ActivityTimeline says it in these words too. */
 export function besideWords(data: RecordVersion['data'], people: ConversationPeople): ReactNode {
   if (data?.sharing) return <SharingWords sharing={data.sharing} people={people} />
   if (data?.tag) return <>{data.tag.action} the tag <span className="font-medium wrap-anywhere text-ink">{data.tag.tag}</span></>
+  if (data?.reason) return <ReasonWords reason={data.reason} people={people} />
   return null
 }
 

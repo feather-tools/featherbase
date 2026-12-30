@@ -162,6 +162,7 @@ const SERVED_EVERYWHERE = [
   // #1257: a password invite's link, which goes to the address marked for emails.
   '/featherbase/set-password',
   '/featherbase/oauth-callback',
+  '/featherbase/first-sign-in',
   // #1207: an agent connecting by this address signs in and allows it here.
   '/featherbase/connect',
   ACCOUNT_ROOT,

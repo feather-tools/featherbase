@@ -16,6 +16,7 @@ import './index.css'
 import { paintSavedTheme } from './lib/theme'
 import { installDeployWait } from './lib/deploy-wait'
 import { installRequestTrail } from './lib/request-trail'
+import { startFinishKey } from './lib/finish-key'
 import { thisPageIsTheAdmin } from '@featherbase/ui-kit'
 
 // #1260: a deploy's few seconds without a server are waited out, with a
@@ -23,6 +24,8 @@ import { thisPageIsTheAdmin } from '@featherbase/ui-kit'
 installDeployWait(window, document)
 // #1468: every call says which click it started from, for the Request Log.
 installRequestTrail(window, document)
+// #1894: Cmd+Enter saves or sends from every text box.
+startFinishKey()
 // #1703: a record link here opens in the Admin this person is using; the bar on an app's page asks who they are.
 thisPageIsTheAdmin()
 

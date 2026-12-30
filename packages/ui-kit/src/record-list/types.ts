@@ -90,8 +90,9 @@ export interface ListAt {
   short: boolean
   /** Shorter still: what does not fit goes on a second line. */
   thin: boolean
-  /** Ends a search, so that what was just added is seen. */
-  endSearch: () => void
+  /** Something was just added: a search ends, so that it is seen, and its row is marked, scrolled to and opened where
+   *  records open beside the list. Its id, or the row that comes in next. An AddBox says so by itself. */
+  added: (id?: string) => void
   /** Lets go of this person's choices here, so that the list opens as the site's default has it. None while they have
    *  chosen nothing. */
   toDefault?: () => void
@@ -121,6 +122,9 @@ export interface TablePieces extends Partial<Omit<RecordListPieces<PlainRow>, 't
   table: string
   /** Conditions the list always keeps. */
   where?: readonly ListFilter[]
+  /** The box at the top that adds a row: there for whoever may add one, where the Table numbers its rows itself. False:
+   *  none. `fields`: the further fields it offers, in place of the list's first few. */
+  adds?: false | { fields?: readonly string[] }
   /** What a card dropped on another group does, in place of saving. `save` is the ordinary save: call it at once, or once
    *  the person has answered. Nothing has changed until then. */
   onDrop?: (drop: { row: PlainRow; grouping: string; value: unknown; at: Anchor; save: () => Promise<boolean> }) => void
@@ -135,6 +139,8 @@ export interface RecordListPieces<R extends RecordRow> {
   /** The Table its rows are of. Unsaid (with `record={false}`), the list asks the server nothing about it: for rows the
    *  viewer may see here but may not read as records. */
   table?: string
+  /** The Table its rows are starred in, where that is another: a view's own Table. */
+  starTable?: string
   /** The list's name on the page. */
   label: string
   icon?: ReactNode
@@ -153,6 +159,8 @@ export interface RecordListPieces<R extends RecordRow> {
   /** The first is what the list starts with, unless `start` says. */
   groupings?: RecordGrouping<R>[]
   layouts?: readonly RecordLayout[]
+  /** Its groups keep an order of their own, such as what happened last: nothing sorts it. */
+  fixedOrder?: boolean
   /** How the list opens for whoever has chosen nothing, where the site has no default for this page. */
   start?: PageViewSettings
   /** Whether it may open its first row by itself. */

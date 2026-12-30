@@ -91,8 +91,9 @@ export default defineConfig({
           // The apps an instance offers to install (built by `pnpm apps:prepare`).
           // Offered, not installed: a tour installs what its story needs.
           FEATHERBASE_APP_PATHS: JSON.stringify(
-            // Visits: a made-up app with a page of its own, for what any app's page can do.
-            ['example-apps/tickets', 'test-apps/visits'].map((app) => fileURLToPath(new URL(`../../${app}`, import.meta.url)))),
+            // Visits: a made-up app with a page of its own, for what any app's page can do. Errands: one whose page only
+            // names its Table, for what the platform brings by itself.
+            ['example-apps/tickets', 'test-apps/visits', 'test-apps/errands'].map((app) => fileURLToPath(new URL(`../../${app}`, import.meta.url)))),
         },
       },
 })

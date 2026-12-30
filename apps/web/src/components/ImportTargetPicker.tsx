@@ -115,6 +115,7 @@ export function TargetPicker({
             autoFocus
             value={filter}
             onChange={(e) => setFilter(e.target.value)}
+            data-finish-button=""
             onKeyDown={(e) => {
               if (e.key === 'Escape') setOpen(false)
               if (e.key === 'Enter') {

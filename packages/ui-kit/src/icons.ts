@@ -4,6 +4,7 @@
 export {
   ArrowDown,
   ArrowUp,
+  ArrowUpDown,
   Bell,
   BookOpen,
   Bookmark,
@@ -50,6 +51,7 @@ export {
   Menu,
   Monitor,
   Moon,
+  Paperclip,
   PanelLeft,
   PanelLeftClose,
   PanelLeftOpen,

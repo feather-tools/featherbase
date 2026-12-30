@@ -26,3 +26,12 @@ export function menuAlign(button: Span, menuWidth: number, visible: Span): MenuA
   if (button.left + menuWidth <= visible.right) return 'start'
   return visible.right - button.left > button.right - visible.left ? 'start' : 'end'
 }
+
+/** Between a menu and the window's edge, in pixels. */
+const EDGE = 8
+
+/** Where a fixed menu goes: on that edge of its button, moved in as far as it must to be whole in the window. */
+export function menuEdge(side: MenuAlign, button: Span, menuWidth: number, windowWidth: number): { left: number } | { right: number } {
+  const most = windowWidth - menuWidth - EDGE
+  return side === 'end' ? { right: Math.max(EDGE, Math.min(windowWidth - button.right, most)) } : { left: Math.max(EDGE, Math.min(button.left, most)) }
+}
