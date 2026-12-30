@@ -161,7 +161,8 @@ test('?account= naming no account opens the screen as usual', async ({ admin }) 
   expect((await within(page).findAllByTestId('md-account'))[0]).toHaveAttribute('data-current', 'true')
 })
 
-scenarioFor(test, 'motherduck-accounts')('A shared login is removed', async ({ admin }, step) => {
+const scenario = scenarioFor(test, 'motherduck-accounts')
+scenario('A shared login is removed', async ({ admin }, step) => {
   const change = async () => (await sql`select reason, asked_by, our_team, ticket from motherduck_account_change where row_id = 'mdc-1'`)[0]
   let bala!: string
   await step(/^the account "store_shared" was found Removed/, async () => {
