@@ -13,8 +13,8 @@ import { useCapabilities, useShellKind } from '../lib/session'
 import { ThemeChoiceProvider } from '../lib/theme-choice'
 import { ActionDisclosure } from '@featherbase/ui-kit'
 import { TopBar } from '../components/TopBar'
-import { SidebarRecall, SidebarSavedViews } from '../components/SidebarDefaults'
-import { SidebarStarred } from '../components/SidebarStarred'
+import { SidebarSavedViews } from '../components/SidebarDefaults'
+import { SidebarPersonal } from '../components/SidebarPersonal'
 import { SidebarQuestions } from '../components/SidebarQuestions'
 import { metaQuery, type TableMeta } from '../lib/meta'
 import { useI18n } from '../lib/i18n'
@@ -248,6 +248,8 @@ export function AdminShell({ fillHeight, account = false }: { fillHeight: boolea
         <SidebarAside testid="admin-sidebar" user={user?.row_id} foot={<SidebarSections links="router" sections={[settings]} />}>
           {/* #1235 item 7: on the account pages, the Account group leads the sidebar. */}
           {account && <AccountSidebarGroup />}
+          {/* #1906: the top is the person's, as in every app: starred (#1650), recent and frequent (#101). */}
+          <SidebarPersonal />
           {/* #80: the sidebar is Home Pages only. Every
               table stays reachable through the All tables entry below —
               grouping and curation moved there, nothing is hidden. */}
@@ -258,12 +260,7 @@ export function AdminShell({ fillHeight, account = false }: { fillHeight: boolea
             <SidebarSections links="router" sections={[modules]} />
             {homePages.isLoading && <p className="px-4 py-1 text-xs text-ink-subtle">Loading…</p>}
           </nav>
-          {/* #1650: the person's starred records, one step away. */}
-          <SidebarStarred />
           <SidebarQuestions />
-          {/* #101 Phase 2: recall without a keystroke — the same per-user
-              buffer the command bar reads. */}
-          <SidebarRecall />
           {/* #1229: the person's saved views, own and starred, one click each. */}
           <SidebarSavedViews />
           {/* #1385 (slice 4): Data is the Admin's declared section too. */}

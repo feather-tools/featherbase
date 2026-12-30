@@ -2,7 +2,7 @@ import { useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { buttonClasses } from './Button'
 import { ChevronDown } from './icons'
 import { menuClasses } from './Menu'
-import { menuAlign, visibleSpan, type MenuAlign } from './menu-placement'
+import { menuAlign, menuEdge, visibleSpan, type MenuAlign } from './menu-placement'
 
 /** Ordinary links/buttons keep their native keyboard behavior inside the disclosure. */
 export function ActionDisclosure({ label, ariaLabel, compact = false, children, open: controlledOpen, onOpenChange }: {
@@ -33,10 +33,10 @@ export function ActionDisclosure({ label, ariaLabel, compact = false, children, 
     const measure = () => {
       // Both are there while it is open: the listeners leave with the menu.
       const box = root.current!.getBoundingClientRect()
-      const side = menuAlign(box, menu.current!.getBoundingClientRect().width, visibleSpan(root.current!))
+      const { width } = menu.current!.getBoundingClientRect(), side = menuAlign(box, width, visibleSpan(root.current!))
       setAlign(side)
       const top = box.bottom + 4
-      setPlace({ top, maxHeight: Math.max(160, window.innerHeight - top - 8), ...(side === 'end' ? { right: window.innerWidth - box.right } : { left: box.left }) })
+      setPlace({ top, maxHeight: Math.max(160, window.innerHeight - top - 8), ...menuEdge(side, box, width, window.innerWidth) })
     }
     measure()
     window.addEventListener('resize', measure)
@@ -82,7 +82,7 @@ export function ActionDisclosure({ label, ariaLabel, compact = false, children, 
           role="group"
           aria-label={ariaLabel ?? label}
           data-align={align}
-          style={place ? { position: 'fixed', top: place.top, left: place.left, right: place.right, maxHeight: place.maxHeight } : undefined}
+          style={place ? { position: 'fixed', top: place.top, left: place.left, right: place.right, maxHeight: place.maxHeight, maxWidth: 'calc(100vw - 1rem)' } : undefined}
           className={menuClasses(`${place ? '' : `absolute ${align === 'end' ? 'right-0' : 'left-0'} mt-1 `}z-40 overflow-y-auto`)}
         >
           {children}

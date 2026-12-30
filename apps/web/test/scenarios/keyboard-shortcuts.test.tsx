@@ -5,13 +5,16 @@
 //
 // What only a real browser can witness (where the tip lands, that it covers no
 // header button) is the e2e test's.
-import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, vi } from 'vitest'
 import { DAY_MS, SHORTCUT_SETTINGS } from 'shared'
-import { fmtDay } from '@featherbase/ui-kit'
+import { Comments, PlatformProvider, fmtDay, pageCalls, signPageCallsAs } from '@featherbase/ui-kit'
+import { ORDER, conversationWorld, one } from 'server/test/conversation-world'
 import { scenarioFor } from 'server/test/scenario'
-import { test, expect, renderApp } from '../pg-test'
+import { clearSession, setSession } from '../../src/lib/api'
+import { startFinishKey } from '../../src/lib/finish-key'
+import { test, expect, onScreen, renderApp } from '../pg-test'
 
 type Admin = Parameters<typeof renderApp>[1]
 const scenario = scenarioFor(test, 'keyboard-shortcuts')
@@ -124,4 +127,57 @@ describe('keyboard-shortcuts', () => {
     })
     await step('collapsing the sidebar shows as in use', () => waitFor(() => expect(sidebarRow(list)).toHaveTextContent('In Use · 1×')))
   })
+
+  // #1894: the listener is the page entries' (src/main.tsx, src/bar/main.tsx); test/setup.ts puts it on as they do.
+  scenario('Meena saves a record without the mouse', async ({ admin }, step) => {
+    let row!: { row_id: string }
+    await step('Meena is writing in a long text of a record', async () => {
+      startFinishKey()
+      await admin.post('/api/table_def', { name: 'Finish Key Task', columns: [{ column_name: 'title', column_type: 'Data', label: 'Title' }, { column_name: 'details', column_type: 'Text', label: 'Details' }] })
+      row = await admin.post('/api/save_row', { table: 'Finish Key Task', row: { title: 'Racks', details: 'Two' } })
+      await renderApp(`/featherbase/admin/table/finish-key-task/row/${row.row_id}`, admin)
+      const box = await waitFor(() => { const found = document.querySelector('textarea[data-field=details]'); expect(found).toHaveValue('Two'); return found! }, WAIT)
+      await userEvent.type(box, ' racks')
+    })
+    await step('Meena presses Ctrl+Enter', () => userEvent.keyboard('{Control>}{Enter}{/Control}'))
+    await step('the record is saved', () => waitFor(async () =>
+      expect((await admin.get<{ details: string }>(`/api/table/${encodeURIComponent('Finish Key Task')}/${row.row_id}`)).details).toBe('Two racks'), WAIT))
+  })
+
+  scenario('A half-written comment under the text being changed', async ({ admin, createUser }, step) => {
+    const w = await conversationWorld(admin, createUser), saved: string[] = []
+    await step(/^a comment is half written under a description/, async () => {
+      await admin.post('/api/save_row', { table: 'Metadata Override', row: { table_name: ORDER, property: 'enable_discussion', value: 'true' } })
+      startFinishKey()
+      setSession(w.asha.token!, { row_id: w.asha.user!, email: null, full_name: null })
+      signPageCallsAs({ storedSignIn: true })
+      render(<PlatformProvider calls={pageCalls}>
+        <div><textarea aria-label="Description" onBlur={(e) => saved.push(e.target.value)} /></div>
+        <Comments table={w.racks.table} row={w.racks.row_id} />
+      </PlatformProvider>)
+      await onScreen().clickButton('Write a comment').fillIn('Write a comment. Use @ to name someone.', 'Not ready yet')
+    })
+    await step(/^Meena changes the description/, () => userEvent.type(screen.getByRole('textbox', { name: 'Description' }), 'Two racks{Control>}{Enter}{/Control}'))
+    await step('the description is saved and the comment is not sent', async () => {
+      expect(saved).toEqual(['Two racks'])
+      expect(screen.getByRole('textbox', { name: /^Write a comment/ })).toHaveValue('Not ready yet')
+      expect(await one(w.asha, w.racks, 'Not ready yet')).toBeUndefined()
+    })
+    cleanup(); clearSession(); signPageCallsAs({})
+  })
+
+  scenario('Asha looks up how to send', async ({ admin }, step) => {
+    let list!: HTMLElement
+    await step('Asha opens the list of keyboard shortcuts', async () => { startFinishKey(); await openAdmin(admin); list = await openList() })
+    await step('it says which keys save or send what she is writing', () =>
+      expect(within(list).getByText('Save Or Send What You Are Writing').closest('[data-shortcut-row]')).toHaveTextContent(/Ctrl\+Enter|⌘ Enter/))
+  })
+})
+
+test('a new record is saved from its long text', async ({ admin }) => {
+  startFinishKey()
+  await admin.post('/api/table_def', { name: 'Finish Key New', id_pattern: 'FK-.###', columns: [{ column_name: 'title', column_type: 'Data', label: 'Title' }, { column_name: 'details', column_type: 'Text', label: 'Details' }] })
+  await renderApp('/featherbase/admin/table/finish-key-new/new', admin)
+  await userEvent.type(await waitFor(() => { const found = document.querySelector('textarea[data-field=details]'); expect(found).not.toBeNull(); return found! }, WAIT), 'Two racks{Control>}{Enter}{/Control}')
+  await waitFor(async () => expect((await admin.get<{ data: { details: string }[] }>('/api/table/Finish%20Key%20New?fields=%5B%22details%22%5D')).data).toEqual([{ details: 'Two racks' }]), WAIT)
 })

@@ -12,6 +12,8 @@ import { linkAddress, requestHost } from './instance-addresses'
 // whenever the instance is reached over https, off on a plain-http local
 // origin, where a browser would silently drop a Secure cookie.
 export function setSidCookie(c: Context, token: string, maxAgeSeconds: number) {
+  // Whoever signs in now is not answering what the one before them was asked (#1213).
+  clearWaitingSignIn(c)
   setCookie(c, 'sid', token, {
     httpOnly: true,
     sameSite: 'Lax',
@@ -20,6 +22,11 @@ export function setSidCookie(c: Context, token: string, maxAgeSeconds: number) {
     secure: externalOrigin(c).protocol === 'https:',
   })
 }
+
+/** #1213: where a first sign-in waits for its answer (first-sign-in.ts). It goes with any sign-in or sign-out in this browser:
+ *  on a shared computer the next person must not answer for the one who left it. */
+export const FIRST_SIGN_IN_COOKIE = 'first_sign_in'
+export const clearWaitingSignIn = (c: Context) => { deleteCookie(c, FIRST_SIGN_IN_COOKIE, { path: '/' }) }
 
 // The Authorization header wins; an sid cookie is the fallback credential.
 export function authCredential(c: Context): string | undefined {
@@ -71,7 +78,7 @@ export const OAUTH_VERIFIER_COOKIE = 'oauth_verifier'
 // terminating edge the container sees http, and a `secure` cookie on a
 // plain-http dev origin is silently dropped by the browser. Same origin the
 // redirect_uri comes from, so the two can never disagree.
-function oauthCookieOptions(c: Context) {
+export function oauthCookieOptions(c: Context) {
   return {
     httpOnly: true,
     sameSite: 'Lax' as const,

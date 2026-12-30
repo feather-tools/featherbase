@@ -1,6 +1,6 @@
 // #1819: a small menu opened from a row, a card or a button: a short list of choices, or a person to find. It stays
 // where it was opened, also when the row it came from has gone.
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { Fragment, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { raisedClasses } from '../Card'
 import { cx } from '../cx'
 import { Check } from '../icons'
@@ -71,8 +71,9 @@ export function PickMenu({ anchor, label, width = 320, held = false, scrolls = f
   )
 }
 
-/** One line of a short menu. `on`: it is the one in force. `bad`: it takes something away. */
-export interface PickOption { label: string; icon?: ReactNode; on?: boolean; bad?: boolean; disabled?: boolean }
+/** One line of a short menu. `on`: it is the one in force. `bad`: it takes something away. `under`: it starts a part of the
+ *  menu, under a line and this heading. */
+export interface PickOption { label: string; under?: string; icon?: ReactNode; on?: boolean; bad?: boolean; disabled?: boolean }
 /** A short list, such as the statuses. The arrow keys move through it. */
 export function ChoiceMenu({ anchor, label, options, width = 192, onPick, onClose }: { anchor: Anchor; label: string; options: PickOption[]; width?: number; onPick: (label: string, at: number) => void; onClose: () => void }) {
   const [at, setAt] = useState(0)
@@ -86,12 +87,13 @@ export function ChoiceMenu({ anchor, label, options, width = 192, onPick, onClos
           e.preventDefault()
           const next = (at + (e.key === 'ArrowDown' ? 1 : -1) + options.length) % options.length
           setAt(next)
-          ;(e.currentTarget.children[next] as HTMLElement | undefined)?.focus()
+          ;e.currentTarget.querySelectorAll<HTMLElement>('[role=menuitem]')[next]?.focus()
         }}>
-        {options.map(({ label: words, icon, on, bad, disabled }, i) => (
-          <button key={words} ref={i === 0 ? first : undefined} type="button" role="menuitem" aria-disabled={disabled || undefined} aria-current={on || undefined} className={cx(menuItemClasses(), 'gap-2', disabled && 'opacity-50')}
+        {options.map(({ label: words, under, icon, on, bad, disabled }, i) => (<Fragment key={words}>
+          {under && <div role="presentation" className="mt-1 border-t border-border px-3 pt-2 pb-1 text-xs text-ink-subtle">{under}</div>}
+          <button ref={i === 0 ? first : undefined} type="button" role="menuitem" aria-disabled={disabled || undefined} aria-current={on || undefined} className={cx(menuItemClasses(), 'gap-2', disabled && 'opacity-50')}
             onClick={() => { if (!disabled) onPick(words, i) }}>{icon}<span className={cx('flex-1 text-left', bad && 'text-negative')}>{words}</span>{on && <Check size={15} aria-hidden />}</button>
-        ))}
+        </Fragment>))}
       </div>
     </PickMenu>
   )

@@ -157,3 +157,36 @@ test('a socket the server refuses as signed out is not reopened', () => {
     vi.useRealTimers()
   }
 })
+
+test('somebody who starts to watch while a dropped connection waits to be tried again gets the only one', () => {
+  vi.useFakeTimers()
+  const client = new RealtimeClient()
+  client.subscribe(['list:Item'], () => {})
+  const [dropped] = RecordingSocket.all
+  dropped!.open()
+  dropped!.close()
+  dropped!.onclose?.()
+  client.subscribe(['row:Item:IT-1'], () => {})
+  expect(RecordingSocket.all).toHaveLength(2)
+  RecordingSocket.all[1]!.open()
+  vi.advanceTimersByTime(5000)
+  expect(RecordingSocket.all).toHaveLength(2)
+  vi.useRealTimers()
+})
+
+test('a connection dropped with nobody watching is not tried again, until somebody is', () => {
+  vi.useFakeTimers()
+  const client = new RealtimeClient()
+  const stop = client.subscribe(['list:Item'], () => {})
+  const [dropped] = RecordingSocket.all
+  dropped!.open()
+  stop()
+  dropped!.close()
+  dropped!.onclose?.()
+  vi.advanceTimersByTime(5000)
+  expect(RecordingSocket.all).toHaveLength(1)
+  client.subscribe(['list:Item'], () => {})
+  RecordingSocket.all[1]!.open()
+  expect(subscribed(RecordingSocket.all[1]!.sent)).toEqual(['list:Item'])
+  vi.useRealTimers()
+})

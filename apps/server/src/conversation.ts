@@ -16,6 +16,7 @@ import { assertPermission, hasPermission } from './permissions'
 import { publishDocEvent, publishUserEvent } from './realtime'
 import { readsRow } from './runtime-mail'
 import { NOT_WHILE_ACTING, actingAs, viewingAs } from './view-as-context'
+import { storedTable } from './views'
 
 type Row = Record<string, unknown>
 type Db = typeof sql
@@ -49,6 +50,7 @@ async function assertCanBeAsked(person: string, record: Record_, column: string)
 export async function checkNewComment({ row, user, tx }: HookContext): Promise<void> {
   row.kind = given(row.kind) ? row.kind : 'Comment'
   row.question_state = null
+  row.files = await filesNamed(row, tx)
   if (given(row.reply_to)) await checkReply(row, user, tx)
   else if (given(row.reply_as)) throw wrong('Asking again names the question', 'reply_to')
   if (row.kind !== 'Question') {
@@ -63,6 +65,20 @@ export async function checkNewComment({ row, user, tx }: HookContext): Promise<v
     if (day!.passed) throw wrong('That day has passed. Choose today or a later day.', 'needed_by')
   }
   row.question_state = 'Open'
+}
+
+const MOST_FILES = 50
+/** #1896: the files a comment is about, by their ids: only files put on the same record, and not one in a column of it,
+ *  which has readers of its own. Whether a reader sees them is asked each time they are listed (record-files.ts). */
+async function filesNamed(row: Row, tx: Db): Promise<string[] | null> {
+  if (!given(row.files)) return null
+  const ids = [...new Set(Array.isArray(row.files) ? row.files : [null])]
+  if (!ids.length) return null
+  if (ids.length > MOST_FILES || !ids.every((id) => typeof id === 'string')) throw wrong(`Name at most ${MOST_FILES} files by their ids`, 'files')
+  const [found] = await tx`select count(*)::int as n from file where row_id = any(${ids as string[]}) and ref_column is null
+    and ref_table = ${await storedTable(String(row.ref_table))} and ref_name = ${String(row.ref_name)}`
+  if (found!.n !== ids.length) throw wrong('A file this comment names is not on this record', 'files')
+  return ids as string[]
 }
 
 /** Whether a reply from this person would answer this comment. */
@@ -97,6 +113,7 @@ export async function checkEditedComment({ row, old, user, tx }: HookContext): P
   const was = old!
   for (const column of SETTLED)
     if (plain(row[column]) !== plain(was[column])) throw wrong('This can\'t be changed once the comment is written', column)
+  if (JSON.stringify(row.files ?? null) !== JSON.stringify(was.files ?? null)) throw wrong('This can\'t be changed once the comment is written', 'files')
   if (row.kind !== was.kind) {
     if (String(was.created_by) !== user) throw new AppError('PermissionError', 'Only its writer changes what a comment is')
     if (was.kind === 'Question' || row.kind === 'Question') throw wrong('A question stays a question, and nothing becomes one later', 'kind')
@@ -260,7 +277,7 @@ export async function peopleToMention(record: Record_, q: string, user: string) 
 
 /** The columns shapeComments needs, whatever else a query adds. */
 export const COMMENT_COLUMNS = () => sql`comment.row_id, comment.content, comment.created_by, comment.created_at, comment.updated_at, comment.kind, comment.reply_to, comment.reply_as,
-  comment.asked_of, comment.needed_by::text as needed_by, comment.question_state, comment.no_longer_needed, ${overdue()} as overdue`
+  comment.asked_of, comment.needed_by::text as needed_by, comment.question_state, comment.no_longer_needed, comment.files, ${overdue()} as overdue`
 
 export const TICKETS_APP = 'tickets'
 const TICKET = 'tickets.ticket'
@@ -329,6 +346,7 @@ export async function shapeComments(rows: readonly Row[], user: string) {
     author_name: person(row.created_by).name,
     mentions: mentions(String(row.content)),
     kind: row.kind, reply_to: row.reply_to, reply_as: row.reply_as,
+    ...(Array.isArray(row.files) ? { files: row.files as string[] } : {}),
     question: row.kind !== 'Question' ? null : {
       state: row.question_state, with: person(row.asked_of), needed_by: row.needed_by, overdue: row.overdue,
       no_longer_needed: row.no_longer_needed == null ? null : { words: row.no_longer_needed || null },

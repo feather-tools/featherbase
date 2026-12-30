@@ -31,7 +31,7 @@
  * carries it inside (bundleDependencies) and lists what it needs.
  */
 import { execFileSync } from 'node:child_process'
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -304,7 +304,8 @@ export function pack(output) {
       const [{ filename }] = JSON.parse(execFileSync('npm', ['pack', '--json', '--ignore-scripts', '--pack-destination', staging], {
         cwd: stage, encoding: 'utf8', env: npmEnvironment(), shell: process.platform === 'win32',
       }))
-      renameSync(path.join(staging, filename), path.join(output, tarball))
+      // Copied, not renamed: the temp folder may be on another filesystem, often tmpfs (#1884). The staging folder goes below.
+      copyFileSync(path.join(staging, filename), path.join(output, tarball))
       packed.push({ name: pkg.name, tarball })
     }
   } finally {

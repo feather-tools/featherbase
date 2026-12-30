@@ -53,7 +53,7 @@ describe('the managed scope (D2)', () => {
     expect(scope.map((s) => [s.table, s.shape, s.fields])).toEqual([
       ['System Settings', 'settings', [
         'app_name', 'time_zone', 'date_format', 'session_hours', 'allow_signup', 'currency',
-        'currency_precision', 'float_precision', 'people_review', 'privacy_notice', 'invitation_email_intro',
+        'currency_precision', 'float_precision', 'people_review', 'privacy_notice', 'invitation_email_intro', 'motherduck_staff_roles',
       ]],
       ['Sign In Method', 'rows', [
         'kind', 'label', 'enabled', 'new_person', 'allowed_email_domains', 'self_link', 'client_id',

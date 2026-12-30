@@ -3,5 +3,9 @@ import type { SharingEntry } from './shares'
 /** What a record's history says of a tag. */
 export interface TagEntry { action: 'added' | 'removed'; tag: string }
 
+/** #1922: why something was done to a record, said beside the change itself: what was done ("Linked"), the reason, who
+ *  asked for it, and the ticket, by its number or as a link. */
+export interface ReasonEntry { about: string; why?: string; asked_by?: string; ticket?: string }
+
 /** What a record's history says besides changes to its own values. The keys name each kind in `version.data`. */
-export type BesideEntry = { sharing: SharingEntry } | { tag: TagEntry }
+export type BesideEntry = { sharing: SharingEntry } | { tag: TagEntry } | { reason: ReasonEntry }

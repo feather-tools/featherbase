@@ -43,6 +43,7 @@ export const pageViewSettingsSchema = z.object({
   layout: z.enum(RECORD_LAYOUTS).optional(),
   group: columnName.optional(),
   sort: z.object({ field: columnName, dir: z.enum(['asc', 'desc']) }).strict().nullable().optional(),
+  starredFirst: z.boolean().optional(),
   beside: z.boolean().optional(),
   width: share.optional(),
   cardsWidth: share.optional(),

@@ -7,6 +7,10 @@ import { ORDER, ask, conversationWorld, one } from 'server/test/conversation-wor
 import { scenarioFor } from 'server/test/scenario'
 import { clearSession, setSession } from '../../src/lib/api'
 import { test, expect } from '../pg-test'
+import { startFinishKey } from '../../src/lib/finish-key'
+
+// The page's entry puts the keys on; a part drawn by itself has none.
+startFinishKey()
 
 const scenario = scenarioFor(test, 'comments-and-history')
 const LONG = { timeout: 15_000 }

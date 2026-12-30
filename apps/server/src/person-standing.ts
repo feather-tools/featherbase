@@ -27,7 +27,7 @@ export interface Standing {
   code: string | null
   /** Each job held today, with its store where the viewer may open it, and (#1345) the business role it
    *  gives where the viewer may open that. */
-  jobs: { job: string; site?: { table: string; id: string; name: string }; business_role?: { table: string; id: string; name: string } }[]
+  jobs: { job: string; site?: { table: string; id: string; name: string; code_column?: string; town_column?: string }; business_role?: { table: string; id: string; name: string } }[]
   /** #1271: for someone who has left, the day they left, when the app knows it. */
   left_on?: string | null
   /** #1345: the field the day comes from; a viewer is told the day only where they may read it. */
@@ -50,7 +50,8 @@ const answerSchema = z.array(z.object({
   left_on_from: z.object({ table: z.string(), id: z.string(), column: z.string() }).optional(),
   jobs: z.array(z.object({
     job: z.string(),
-    site: z.object({ table: z.string(), id: z.string(), name: z.string() }).optional(),
+    // #1918: which of its columns hold the short code people call it by, and its town. Featherbase reads them itself.
+    site: z.object({ table: z.string(), id: z.string(), name: z.string(), code_column: z.string().optional(), town_column: z.string().optional() }).optional(),
     // #1345: the business role the job gives (#1218), for the Person Label.
     business_role: z.object({ table: z.string(), id: z.string(), name: z.string() }).optional(),
   })).optional(),
