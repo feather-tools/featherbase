@@ -3,13 +3,14 @@
 // gets seven generic tools; each call is served by the existing HTTP API,
 // in-process, with that same token (D3), so permissions, Data Scope,
 // sensitive columns, the trigger chain, realtime and the rate budget apply
-// unchanged. Stateless Streamable HTTP: a fresh server per request (D1).
+// unchanged. A fresh server per request, and no session (D1), which is also how the protocol works since its
+// revision 2026-07-28. The revisions before it are answered at the same address (#1927).
 import type { Context } from 'hono'
 import * as z from 'zod'
-import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
-import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js'
+import { createMcpHandler, isLegacyRequest, McpServer, WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/server'
 import { resolveAccessTokenCaller, type AccessTokenCaller } from './auth'
 import { runAsAgent } from './agent-context'
+import { buildInfo, platformVersion } from './build-info'
 import { mcpChallenge } from './agent-auth-routes'
 import { config } from './config'
 import { AppError } from './errors'
@@ -25,6 +26,10 @@ import { ADDS, ALTERS, LAYOUT_TYPES, NESTED, READS, describeColumn, tablePath, t
 export interface ApiApp {
   request(input: string, init: RequestInit): Response | Promise<Response>
 }
+
+/** #1927: how long an agent's app may keep the list of tools before it asks again. The list changes only when the
+ *  site is updated, so within this time an agent finds what an update brought without being connected again. */
+export const TOOLS_KEPT_MS = 5 * 60_000
 
 /** D7: an agent's page, smaller than the HTTP API's 500 so one never floods its context. */
 export const MCP_PAGE_DEFAULT = 20
@@ -81,9 +86,14 @@ const INSTRUCTIONS = 'Featherbase holds Tables of rows, and apps that people wor
   + 'You act as your person, with their rights and no more: a refusal is the answer they would get on the screen.'
 
 function buildServer(api: Api, tokenId: string): McpServer {
-  const server = new McpServer({ name: 'featherbase', version: '1.0.0' }, { instructions: INSTRUCTIONS })
+  const server = new McpServer({ name: 'featherbase', title: 'Featherbase', version: platformVersion() ?? 'unknown' }, {
+    instructions: INSTRUCTIONS,
+    // It says when to ask again instead of telling: no stream is kept open to tell on.
+    capabilities: { tools: { listChanged: false } },
+    cacheHints: { 'tools/list': { ttlMs: TOOLS_KEPT_MS, cacheScope: 'private' }, 'server/discover': { ttlMs: TOOLS_KEPT_MS, cacheScope: 'private' } },
+  })
   const tool: RegisterTool = (name, description, inputSchema, annotations, run) => {
-    server.registerTool(name, { description, inputSchema, annotations }, (async (args: Parameters<typeof run>[0]) => {
+    server.registerTool(name, { description, inputSchema: z.object(inputSchema), annotations }, (async (args: Parameters<typeof run>[0]) => {
       try {
         return reply(await run(args))
       } catch (error) {
@@ -95,6 +105,10 @@ function buildServer(api: Api, tokenId: string): McpServer {
   }
 
   const meta = (table: string) => api('GET', `${tablePath(table)}:meta`) as Promise<TableMetaReply>
+
+  tool('about_this_site',
+    'Which version of Featherbase this site runs, and since when. The version starts with the date of the code.', {}, READS,
+    async () => ({ version: platformVersion() ?? 'unknown', running_since: buildInfo().startedAt, environment: config.environment }))
 
   tool('list_tables', 'The Tables you can read, with each one\'s label and description. Start here.', {}, READS, async () => {
     const { tables } = (await api('GET', '/api/navigable_tables')) as { tables: string[] }
@@ -217,11 +231,16 @@ export function mcpHandler(app: ApiApp) {
       if (!res.ok) throw new Refusal(json.error as Envelope)
       return json
     }
+    const request = c.req.raw
+    if (!(await isLegacyRequest(request)))
+      return createMcpHandler(() => buildServer(api, caller.token.id), { legacy: 'reject', responseMode: 'json', maxSubscriptions: 0 }).fetch(request)
+    // The revisions before 2026-07-28. The handler above would serve these too, but as a stream of one event;
+    // they are answered in plain JSON, as they always were here.
     const server = buildServer(api, caller.token.id)
     const transport = new WebStandardStreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true })
     await server.connect(transport)
     try {
-      return await transport.handleRequest(c.req.raw)
+      return await transport.handleRequest(request)
     } finally {
       await server.close()
     }

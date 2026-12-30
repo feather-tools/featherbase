@@ -118,6 +118,7 @@ only a source using `MOTHERDUCK_URL` or marked as holding a read-scaling token.
 | `RAILWAY_GIT_COMMIT_MESSAGE` | no | no |  | set by Railway: that commit's message, shown with it |
 | `RAILWAY_GIT_REPO_OWNER` | no | no |  | set by Railway: the GitHub owner, for links to the commit and its issues |
 | `RAILWAY_GIT_REPO_NAME` | no | no |  | set by Railway: the GitHub repository, for the same links |
+| `FEATHERBASE_VERSION` | no | no |  | the platform's version, its commit's date and short id, which assistants are told (#1927). The published image sets it; don't set it by hand. Unset, a checkout reads it from git |
 | `FEATHERBASE_INSTANCE` | no | no |  | the client site this image was built for (`<client>/<site>`, its file `sites/<site>.json`), as a build argument and a variable. Set, the pre-deploy step installs or upgrades its apps and applies its settings. See [A client site](#a-client-site) |
 | `JOB_POLL_MS` | no | no | `500` | background worker poll interval |
 | `SERVER_URL` | no | no | `http://localhost:8000` | the server `pnpm smoke` probes |

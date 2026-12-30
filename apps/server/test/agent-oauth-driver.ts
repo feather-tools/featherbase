@@ -9,10 +9,8 @@
 // asks `GET /api/agent-auth/request?<authorize query>` what is asking, and
 // posts the person's choice to `POST /api/agent-auth/decision`, which answers
 // `{ redirect }`: the agent's return address with a `code` or an `error`.
-import { Client } from '@modelcontextprotocol/sdk/client/index.js'
-import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
-import { UnauthorizedError, type OAuthClientProvider, type OAuthDiscoveryState } from '@modelcontextprotocol/sdk/client/auth.js'
-import type { OAuthClientInformationMixed, OAuthClientMetadata, OAuthTokens } from '@modelcontextprotocol/sdk/shared/auth.js'
+import { Client, StreamableHTTPClientTransport, UnauthorizedError, type OAuthClientInformationMixed, type OAuthClientMetadata, type OAuthClientProvider,
+  type OAuthDiscoveryState, type OAuthTokens } from '@modelcontextprotocol/client'
 import type { TestClient } from 'feather-testing-postgres'
 import { sandboxRequest } from './pg-test-shared'
 import { MCP_URL, type ToolResult } from './agent-driver'
@@ -118,7 +116,7 @@ export class OAuthAgent {
    */
   async start(): Promise<boolean> {
     const transport = new StreamableHTTPClientTransport(new URL(MCP_URL), { authProvider: this.provider, fetch: sandboxFetch })
-    const client = new Client({ name: this.provider.clientName, version: '1.0.0' })
+    const client = new Client({ name: this.provider.clientName, version: '1.0.0' }, { versionNegotiation: { mode: 'auto' } })
     try {
       await client.connect(transport)
     } catch (error) {
