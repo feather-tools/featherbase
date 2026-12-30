@@ -146,4 +146,6 @@ Then no keys are shown
 
 - **GIVEN** Asha raises a ticket in Tickets, an app that sets nothing up for this
 - **WHEN** she writes what she needs
-- **THEN** "Ctrl+Enter to raise ticket" stands in the line of the button Raise Ticket
+- **THEN** the keys, and what they do, stand near the button that raises it, over nothing
+
+Proved in a real browser by the tour `apps/web/tours/errands.tour.ts`: only there is anything laid out.
