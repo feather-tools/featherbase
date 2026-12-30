@@ -63,6 +63,11 @@ scenario('Asha comments on a file she drops', async ({ admin, createUser }, step
     // It is there once, not also as an entry of its own.
     expect(screen.getAllByRole('link', { name: 'quote.txt' })).toHaveLength(1)
   })
+  await step('looking at the files alone still shows it', async () => {
+    await userEvent.click(screen.getByRole('button', { name: 'View' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Files' }))
+    expect(screen.getByText('The price is final')).toBeVisible()
+  })
 }, 60_000)
 
 scenario('Asha leaves a file without a comment', async ({ admin, createUser }, step) => {

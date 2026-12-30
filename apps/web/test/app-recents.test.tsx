@@ -328,6 +328,9 @@ scenario('Only this app', async ({ admin }, step) => {
     const now = Date.now()
     // A busy day in the other app, and one page of this one before it.
     await admin.post('/api/events', { events: [page('barproof', 'Archive', 'Bar proof', now - 90_000_000), ...Array.from({ length: 24 }, (_, i) => page('pantry', `Shelf ${i}`, 'Pantry', now - 60_000 * (i + 1)))] })
+    for (const more of [1, 2]) await admin.post('/api/events', { events: Array.from({ length: 40 }, (_, i) => page('pantry', `Shelf ${more * 100 + i}`, 'Pantry', now - 60_000 * (more * 100 + i))) })
+    // Its record opened in the Admin is this app's all the same.
+    await admin.post('/api/events', { events: [openedAt('row:barproof.note/n-1', 'row', 'Call', '/featherbase/admin/table/barproof.note/row/n-1', now - 89_000_000, 'barproof.note')] })
     await admin.post('/api/save_row', { table: 'barproof.note', row: { row_id: 'n-1', body: 'Call' } })
     for (const star of [{ table: 'barproof.note', row_id: 'n-1' }, { table: 'Person', row_id: 'Administrator' }]) await admin.put('/api/stars', star)
     top = within(await openAppPage(admin).inside.findByTestId('sidebar-personal', {}, WAIT))
@@ -337,7 +340,7 @@ scenario('Only this app', async ({ admin }, step) => {
   })
   await step('she chooses "This App"', () => { fireEvent.click(top.getByRole('button', { name: 'This App' })) })
   await step(/^Recently Opened lists this app's pages/, async () => {
-    await waitFor(() => expect(shownIn(top.getByTestId('sidebar-recents'))).toEqual(['/barproof/', '/barproof/#archive']), WAIT)
+    await waitFor(() => expect(shownIn(top.getByTestId('sidebar-recents'))).toEqual(['/barproof/', expect.stringContaining('n-1'), '/barproof/#archive']), WAIT)
     expect(top.getByTestId('sidebar-starred')).toHaveTextContent('1')
   })
   await step(/^the next page she opens, in the Admin/, async () => {
@@ -348,7 +351,7 @@ scenario('Only this app', async ({ admin }, step) => {
     await waitFor(() => expect(inAdmin.getByRole('button', { name: 'This App' })).toHaveAttribute('aria-pressed', 'true'), WAIT)
     await waitFor(() => expect(inAdmin.getByTestId('sidebar-starred')).toHaveTextContent('1'), WAIT)
     expect(inAdmin.queryByRole('link', { name: /Shelf/ })).toBeNull()
-    expect(inAdmin.queryByRole('link', { name: /Archive/ })).toBeNull()
+    expect(inAdmin.queryByRole('link', { name: /Archive|Call/ })).toBeNull()
   })
 })
 
@@ -402,7 +405,7 @@ test('This App chosen before the settings have come keeps the walks remembered i
   const real = globalThis.fetch
   let answer!: () => void
   const held = new Promise<void>((done) => { answer = done })
-  vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => { if (String(input).includes('user_settings/__navigation') && (init?.method ?? 'GET') === 'GET') await held; return real(input, init) })
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => { if (String(input).includes('user_settings/__navigation') && (init?.method ?? 'GET') === 'GET') { const answered = await real(input, init); await held; return answered } return real(input, init) })
   setSession(admin.token!, { row_id: admin.user!, email: null, full_name: null })
   const client = new QueryClient()
   const { result } = renderHook(() => useNavigationSettings(), { wrapper: ({ children }) => <QueryClientProvider client={client}>{children}</QueryClientProvider> })

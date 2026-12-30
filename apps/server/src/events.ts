@@ -183,13 +183,21 @@ export async function routineSuggestion(user: string): Promise<RoutineTarget[]> 
   })
 }
 
+/** How many of one app's last visits are kept in sight, however busy the others were. */
+const EACH_APP = 60
+
 export async function eventSummary(user: string, scan = 800): Promise<EventSummaryEntry[]> {
+  // The latest, and the latest of each app beside them (#1906): a busy time in one app doesn't lose another's. An app's
+  // Tables are named "app.table"; any other place is its address's (packages/shared/src/app-places.ts).
   const rows = await sql`
     select kind, ref_key, label, sub_label, path, occurred_at
-    from user_event
-    where created_by = ${user}
-    order by occurred_at desc
-    limit ${scan}`
+    from (
+      select *, row_number() over (order by occurred_at desc) as nth,
+        row_number() over (partition by coalesce(substring(ref_key from '^(?:row|list):([^./?]+)\\.'), split_part(translate(coalesce(path, ''), '?#', '//'), '/', 2)) order by occurred_at desc) as nth_there
+      from user_event where created_by = ${user}
+    ) event
+    where nth <= ${scan} or nth_there <= ${EACH_APP}
+    order by occurred_at desc`
   const byKey = new Map<string, EventSummaryEntry>()
   for (const r of rows) {
     let entry = byKey.get(r.ref_key as string)
