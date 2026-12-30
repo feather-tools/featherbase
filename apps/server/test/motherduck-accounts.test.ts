@@ -9,6 +9,7 @@ import { overrideVariable } from '../src/env'
 import { _setMotherDuckUsersFetch, fileReviewTicketsUnderUmbrella, listMotherDuckUsers, motherDuckSyncAccount, MotherDuckSyncStop, syncMotherDuckAccounts, type MotherDuckUser } from '../src/motherduck-accounts'
 import { makePerson, patchDoc, searchLines } from './fixtures'
 import { resolve } from 'node:path'
+import { scenarioFor } from './scenario'
 import { discoverPackages } from '../src/runtime-packages'
 
 type Listed = Partial<MotherDuckUser> & { id: string; username: string }
@@ -329,5 +330,59 @@ describe('#1396: linking accounts to people from one screen', () => {
     const plain = await createUser({ email: 'plain.1396@example.test' })
     expect((await plain.fetch('/api/motherduck_accounts/linking')).status).toBe(403)
     expect((await plain.fetch('/api/motherduck_accounts/sync', { method: 'POST' })).status).toBe(403)
+  })
+})
+
+describe('motherduck-accounts', () => {
+  const scenario = scenarioFor(test, 'motherduck-accounts')
+  const changes = async (username: string) => (await sql`select c.change_kind, c.reason, c.found_on::text as found_on from motherduck_account_change c
+    join motherduck_account a on a.row_id = c.account where a.username = ${username} order by c.created_at, c.row_id`).map((r) => ({ ...r }))
+  const today = new Date().toISOString().slice(0, 10)
+  const asha = { id: 'md-asha', username: 'asha_reports' }, ravi = { id: 'md-ravi', username: 'ravi_md' }
+
+  scenario('One account goes and another comes', async ({ admin: _admin }, step) => {
+    overrideVariable('MOTHERDUCK_TOKEN', 'md-read-token')
+    const reviewer = await makePerson({ email: 'reviewer-1919@example.test', full_name: 'Reviewer Person' })
+    await sql`insert into single_value (table_name, field, value) values ('System Settings', 'motherduck_reviewer', ${reviewer}) on conflict (table_name, field) do update set value = excluded.value`
+    await step(/^MotherDuck listed "asha_reports" and "ravi_md" yesterday/, async () => {
+      motherduck([[asha, ravi]])
+      expect((await syncMotherDuckAccounts()).changes).toEqual([])
+      expect([await changes('asha_reports'), await changes('ravi_md')]).toEqual([[], []])
+    })
+    await step(/lists "nila_new" as well, and the sync runs twice$/, async () => {
+      motherduck([[asha, { id: 'md-nila', username: 'nila_new' }]])
+      expect((await syncMotherDuckAccounts()).changes).toHaveLength(2)
+      expect((await syncMotherDuckAccounts()).changes).toEqual([])
+    })
+    await step(/once each, with the day and no reason$/, async () => {
+      expect(await changes('ravi_md')).toEqual([{ change_kind: 'Removed', reason: null, found_on: today }])
+      expect(await changes('nila_new')).toEqual([{ change_kind: 'Added', reason: null, found_on: today }])
+      expect(await changes('asha_reports')).toEqual([])
+    })
+    await step(/^the reviewer has one notice/, async () => expect((await sql`select subject from notification_log where for_user = ${reviewer}`).map((n) => n.subject))
+      .toEqual(['Say who asked and why: 2 MotherDuck accounts changed']))
+  })
+
+  scenario('An account is switched off and comes back', async ({ admin: _admin }, step) => {
+    overrideVariable('MOTHERDUCK_TOKEN', 'md-read-token')
+    await step('MotherDuck lists "ravi_md"', async () => { motherduck([[asha, ravi]]); await syncMotherDuckAccounts() })
+    await step(/^MotherDuck switches it off/, async () => {
+      for (const is_deprovisioned of [true, false]) { motherduck([[asha, { ...ravi, is_deprovisioned }]]); await syncMotherDuckAccounts() }
+    })
+    await step(/two changes, Switched Off and then Back$/, async () => expect((await changes('ravi_md')).map((c) => c.change_kind)).toEqual(['Switched Off', 'Back']))
+  })
+})
+
+describe('#1919: who may explain a change', () => {
+  test('a System Manager, who says what an Other reason is; what the sync found is not theirs to change', async ({ admin, createUser }) => {
+    await sql`insert into motherduck_account (row_id, username, account_status, service_account) values ('md-gone', 'gone_user', 'Removed', false)`
+    await sql`insert into motherduck_account_change (row_id, summary, account, change_kind) values ('mdc-1', 'gone_user \u00b7 Removed', 'md-gone', 'Removed')`
+    const at = '/api/table/MotherDuck%20Account%20Change/mdc-1'
+    const say = async (who: TestClient, more: object) => who.fetch(at, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ updated_at: (await admin.get<{ updated_at: string }>(at)).updated_at, ...more }) })
+    expect((await say(await createUser({ email: 'clerk-1919@example.test' }), { reason: 'Left' })).status).toBe(403)
+    const refused = await say(admin, { reason: 'Other', details: '  ' })
+    expect([refused.status, (await refused.json()).error.fields]).toEqual([417, { details: 'Say what the reason is' }])
+    expect((await say(admin, { reason: 'Other', details: 'Made twice', change_kind: 'Added', account: 'md-other' })).status).not.toBe(500)
+    expect((await sql`select reason, details, change_kind, account from motherduck_account_change where row_id = 'mdc-1'`)[0]).toMatchObject({ change_kind: 'Removed', account: 'md-gone' })
   })
 })

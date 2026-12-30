@@ -6,6 +6,7 @@ import { adminPageTitle, type PersonLabel as PersonLabelFacts } from 'shared'
 import { ApiError, api } from '../lib/api'
 import { useMeta } from '../lib/meta'
 import { LinkControl } from '../components/LinkControl'
+import { MotherDuckChanges, type MotherDuckChange } from '../components/MotherDuckChanges'
 
 // #1396: MotherDuck Accounts › Link to people. Every account the sync could not
 // link by email, with the people its username reads as (the same match its
@@ -29,7 +30,7 @@ interface Account {
   suggestions: { person: string; name: string; label: string }[]
 }
 
-type View = 'open' | 'linked' | 'service'
+type View = 'open' | 'linked' | 'service' | 'changes'
 const KEY = ['motherduck-linking'] as const
 const STATUS_TONE: Record<Account['account_status'], StatusTone> = { Active: 'neutral', Deprovisioned: 'caution', Removed: 'missing' }
 
@@ -40,7 +41,7 @@ const typing = (t: EventTarget | null) =>
 /** `account`: open on this account (a review ticket's "Link in Featherbase" passes it). */
 export function LinkMotherDuckAccounts({ account }: { account?: string } = {}) {
   const qc = useQueryClient()
-  const list = useQuery({ queryKey: KEY, queryFn: () => api.get<{ accounts: Account[] }>('/api/motherduck_accounts/linking') })
+  const list = useQuery({ queryKey: KEY, queryFn: () => api.get<{ accounts: Account[]; changes: MotherDuckChange[] }>('/api/motherduck_accounts/linking') })
   const meta = useMeta(TABLE)
   const personColumn = meta.data?.columns.find((f) => f.column_name === 'person')
   const [view, setView] = useState<View>('open')
@@ -56,7 +57,8 @@ export function LinkMotherDuckAccounts({ account }: { account?: string } = {}) {
   const pickers = useRef(new Map<string, HTMLDivElement>())
 
   const all = list.data?.accounts ?? []
-  const counts = { open: 0, linked: 0, service: 0 }
+  const changes = list.data?.changes ?? []
+  const counts = { open: 0, linked: 0, service: 0, changes: 0 }
   for (const a of all) counts[viewOf(a)]++
   const shown = all.filter((a) => (view === 'open' ? viewOf(a) === 'open' || linkedNow.includes(a.row_id)
     : view === 'linked' ? viewOf(a) === 'linked' || Boolean(unlinkedNow[a.row_id]) : viewOf(a) === view))
@@ -138,16 +140,18 @@ export function LinkMotherDuckAccounts({ account }: { account?: string } = {}) {
             { value: 'open', label: `To link · ${fmtCount(counts.open)}` },
             { value: 'linked', label: `Linked · ${fmtCount(counts.linked)}` },
             { value: 'service', label: `Service accounts · ${fmtCount(counts.service)}` },
+            { value: 'changes', label: `Needs a reason · ${fmtCount(changes.length)}` },
           ]} />
         </span>
         {view === 'open' && <span className="text-xs text-ink-subtle">1–3 picks a suggestion · / searches · Esc leaves the search · ↑ ↓ move</span>}
       </div>
       {error && <Notice tone="negative">{error}</Notice>}
       {list.isError && <Notice tone="negative">The accounts could not be read.</Notice>}
-      {list.data && shown.length === 0 && (
+      {view === 'changes' && list.data && <MotherDuckChanges changes={changes} onSaved={() => void qc.invalidateQueries({ queryKey: KEY })} />}
+      {view !== 'changes' && list.data && shown.length === 0 && (
         <p className="text-sm text-ink-muted">{view === 'open' ? 'Every account a person uses is linked.' : 'None.'}</p>
       )}
-      <ul className="divide-y divide-border rounded-card border border-border bg-surface">
+      {view !== 'changes' && <ul className="divide-y divide-border rounded-card border border-border bg-surface">
         {shown.map((a) => {
           if (view === 'open' && linkedNow.includes(a.row_id) && a.person) {
             return (
@@ -214,7 +218,7 @@ export function LinkMotherDuckAccounts({ account }: { account?: string } = {}) {
             </li>
           )
         })}
-      </ul>
+      </ul>}
     </div>
   )
 }

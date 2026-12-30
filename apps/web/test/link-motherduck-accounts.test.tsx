@@ -5,7 +5,8 @@ import { configure, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { sql } from 'server/src/db'
 import { makePerson } from 'server/test/fixtures'
-import { test, expect, renderApp } from './pg-test'
+import { scenarioFor } from 'server/test/scenario'
+import { test, expect, onScreen, renderApp } from './pg-test'
 
 configure({ asyncUtilTimeout: 10_000 })
 
@@ -158,4 +159,36 @@ test('?account= naming no account opens the screen as usual', async ({ admin }) 
   const page = await screen.findByTestId('link-motherduck-accounts')
   expect(await within(page).findByRole('button', { name: /To link · 2/ })).toHaveAttribute('aria-pressed', 'true')
   expect((await within(page).findAllByTestId('md-account'))[0]).toHaveAttribute('data-current', 'true')
+})
+
+scenarioFor(test, 'motherduck-accounts')('A shared login is removed', async ({ admin }, step) => {
+  const change = async () => (await sql`select reason, asked_by, our_team, ticket from motherduck_account_change where row_id = 'mdc-1'`)[0]
+  let bala!: string
+  await step(/^the account "store_shared" was found Removed/, async () => {
+    bala = await makePerson({ full_name: 'Bala Kumar', email: 'bala-1919@example.test' })
+    await sql`insert into motherduck_account (row_id, username, account_status, service_account, removed_on) values ('md-shared', 'store_shared', 'Removed', false, '2026-11-25')`
+    await sql`insert into motherduck_account_change (row_id, summary, account, change_kind, found_on) values ('mdc-1', 'store_shared \u00b7 Removed', 'md-shared', 'Removed', '2026-11-25')`
+  })
+  await step(/^a System Manager opens Needs a reason/, async () => {
+    await renderApp(PAGE, admin)
+    await onScreen().clickButton('Needs a reason \u00b7 1').assertText('Removed \u00b7 found 25-Nov-2026')
+    const row = within(await screen.findByTestId('md-change'))
+    await onScreen().selectOption('Reason', 'Shared Login')
+    await userEvent.type(row.getByRole('combobox', { name: 'Asked by' }), 'Bala')
+    await userEvent.click(await screen.findByRole('button', { name: /Bala Kumar/ }))
+    await userEvent.click(row.getByRole('checkbox', { name: 'Our team made this change' }))
+    expect(row.getByRole('textbox', { name: 'Ticket' })).toHaveValue('')
+    await onScreen().clickButton('Save Reason')
+  })
+  await step(/^it is saved, says that there is no ticket yet/, async () => {
+    await onScreen().assertText('Shared Login \u00b7 no ticket yet').assertText('Needs a reason \u00b7 0')
+    expect(await change()).toEqual({ reason: 'Shared Login', asked_by: bala, our_team: true, ticket: null })
+  })
+  await step('the record of "store_shared" lists the change', async () => {
+    const { cleanup } = await import('@testing-library/react')
+    cleanup()
+    await renderApp('/featherbase/admin/table/motherduck-account/row/md-shared', admin)
+    await userEvent.click(await screen.findByRole('tab', { name: 'Links' }))
+    expect(await screen.findAllByRole('link', { name: /store_shared \u00b7 Removed/ })).not.toHaveLength(0)
+  })
 })

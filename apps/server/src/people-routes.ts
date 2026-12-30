@@ -17,7 +17,7 @@ import { requestHost } from './instance-addresses'
 import { getIdentity, inviteGoogle, linkIdentity, listIdentities, listSignInMethods, methodOfKind, removeOwnPassword, unlinkIdentity, updateIdentity } from './identities'
 import { standingFor } from './person-standing'
 import { LEAVER_SIGN_IN_JOB, leaverSignInStatus } from './leaver-sign-in'
-import { MOTHERDUCK_ACCOUNT_JOB, linkingAccounts } from './motherduck-accounts'
+import { MOTHERDUCK_ACCOUNT_JOB, linkingAccounts, unexplainedChanges } from './motherduck-accounts'
 import { enqueue } from './jobs'
 import { assertSystemManager, getRoles } from './permissions'
 import { mailTransport } from './email'
@@ -76,7 +76,7 @@ peopleRoutes.post('/api/leaver_sign_in/refresh', async (c) => {
 // tickets now, which queues the sync that closes a linked account's ticket.
 peopleRoutes.get('/api/motherduck_accounts/linking', async (c) => {
   await assertSystemManager(who(c))
-  return c.json({ accounts: await linkingAccounts(who(c)) })
+  return c.json({ accounts: await linkingAccounts(who(c)), changes: await unexplainedChanges() })
 })
 peopleRoutes.post('/api/motherduck_accounts/sync', async (c) => {
   await assertSystemManager(who(c))
