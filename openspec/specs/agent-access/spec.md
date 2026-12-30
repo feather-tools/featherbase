@@ -709,7 +709,7 @@ Then each is refused, and nothing has changed
 
 ### Requirement: An agent may speak the newest revision of the protocol, or one before it
 
-An agent that speaks revision 2026-07-28 of the Model Context Protocol SHALL be answered in it, and one that speaks a revision before it SHALL be answered as it always was, at the same address, with the same tools, rights and refusals. The list of tools SHALL come in the same order each time, and SHALL say that the agent's app may keep it for five minutes, for that person only.
+An agent that speaks revision 2026-07-28 of the Model Context Protocol SHALL be answered in it, and one that speaks a revision before it SHALL be answered as it always was, at the same address, with the same tools, rights and refusals. The list of tools SHALL come in the same order each time, and SHALL say that the agent's app may keep it for a day, for that person only.
 
 #### Scenario: Two assistants of one person, one of them older
 

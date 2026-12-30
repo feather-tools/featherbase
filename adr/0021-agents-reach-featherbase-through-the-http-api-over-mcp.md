@@ -27,7 +27,7 @@ marks each change made this way as made through an agent, with the token's label
 
 **30-Dec-2026 (#1927):** the endpoint speaks revision 2026-07-28 of the protocol and those before it, at one address.
 The newest revision has no session, as this endpoint never had. No stream is offered that tells an agent of new tools:
-the list says that it may be kept for five minutes instead.
+the list says that it may be kept for a day instead.
 
 ### Consequences
 

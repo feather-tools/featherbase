@@ -27,9 +27,9 @@ export interface ApiApp {
   request(input: string, init: RequestInit): Response | Promise<Response>
 }
 
-/** #1927: how long an agent's app may keep the list of tools before it asks again. The list changes only when the
- *  site is updated, so within this time an agent finds what an update brought without being connected again. */
-export const TOOLS_KEPT_MS = 5 * 60_000
+/** #1927: how long an agent's app may keep the list of tools before it asks again: a day (owner, 30-Dec-2026). The list
+ *  changes only when the site is updated; whoever wants an update's new tools sooner connects again. */
+export const TOOLS_KEPT_MS = 24 * 60 * 60_000
 
 /** D7: an agent's page, smaller than the HTTP API's 500 so one never floods its context. */
 export const MCP_PAGE_DEFAULT = 20

@@ -75,7 +75,7 @@ describe('#1927 /mcp: the newest revision, and those before it', () => {
     'io.modelcontextprotocol/protocolVersion': version, 'io.modelcontextprotocol/clientCapabilities': {}, 'io.modelcontextprotocol/clientInfo': { name: 'curl', version: '1' } } } },
   { 'mcp-protocol-version': version, 'mcp-method': method }] as const
 
-  test('the tools come in the same order each time, and may be kept five minutes by that person\'s app only', async ({ admin }) => {
+  test('the tools come in the same order each time, and may be kept a day by that person\'s app only', async ({ admin }) => {
     const authorization = `Bearer ${await issueToken(admin)}`
     const [body, headers] = asked('tools/list')
     const list = async () => {
@@ -84,7 +84,7 @@ describe('#1927 /mcp: the newest revision, and those before it', () => {
       return (await res.json() as { result: { tools: { name: string }[]; ttlMs: number; cacheScope: string } }).result
     }
     const once = await list()
-    expect(once).toMatchObject({ ttlMs: 300_000, cacheScope: 'private' })
+    expect(once).toMatchObject({ ttlMs: 86_400_000, cacheScope: 'private' })
     expect((await list()).tools.map((t) => t.name)).toEqual(once.tools.map((t) => t.name))
   })
 
