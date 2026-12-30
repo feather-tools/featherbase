@@ -17,6 +17,7 @@ let runtimeSnapshot: { token: string; versions: Promise<string[]> } | undefined
 // expired bearer must not insert a protected request in front of them.
 const PUBLIC_API_PATHS = new Set([
   '/api/login', '/api/login/delegated', '/api/signup', '/api/logout', '/api/oauth/session',
+  '/api/first_sign_in', '/api/first_sign_in/staff', '/api/first_sign_in/not_staff',
   '/api/reset_password_request', '/api/reset_password', '/api/brand', '/api/ping',
   // #1255: the browser's accounts read only the browser's own cookies.
   '/api/accounts', '/api/accounts/switch', '/api/accounts/remove', '/api/accounts/sign_out', '/api/accounts/sign_out_all',
@@ -268,6 +269,13 @@ export async function login(usr: string, pwd: string): Promise<SignedIn> {
  *  `delegated_password`, e.g. StyleHR) named by its key. Same session shape. */
 export async function loginDelegated(usr: string, pwd: string, method: string): Promise<SignedIn> {
   return rememberLogin(await api.post<LoginResponse>('/api/login/delegated', { usr, pwd, method }))
+}
+
+/** #1213: answers whether someone new is on the staff list: signed in with the staff service, or not on it. */
+export const firstSignIn = {
+  read: () => api.get<{ email: string | null; services: { key: string; label: string }[] }>('/api/first_sign_in'),
+  staff: async (usr: string, pwd: string, method: string) => rememberLogin(await api.post<LoginResponse>('/api/first_sign_in/staff', { usr, pwd, method })),
+  notStaff: async () => rememberLogin(await api.post<LoginResponse>('/api/first_sign_in/not_staff', {})),
 }
 
 /** Direct sign-up (person-identities): a username and a password, when the

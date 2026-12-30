@@ -340,6 +340,9 @@ describe('#432: every write entry point is covered', () => {
     'POST /api/table_def': 'creates a new table; cannot claim the flag',
     'POST /api/login': 'internal writer: records the sign-in',
     'POST /api/login/delegated': 'internal writer: records the sign-in',
+    // #1213
+    'POST /api/first_sign_in/staff': 'internal writer: records the sign-in and its link',
+    'POST /api/first_sign_in/not_staff': 'internal writer: records the sign-in and what was said',
     'POST /api/signup': 'creates a person',
     'POST /api/logout': 'internal writer: records the sign-out',
     'POST /api/accounts': 'internal writer: the browser\'s accounts; a newly seen one is logged beside the others (#1255)',

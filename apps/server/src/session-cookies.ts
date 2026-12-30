@@ -71,7 +71,7 @@ export const OAUTH_VERIFIER_COOKIE = 'oauth_verifier'
 // terminating edge the container sees http, and a `secure` cookie on a
 // plain-http dev origin is silently dropped by the browser. Same origin the
 // redirect_uri comes from, so the two can never disagree.
-function oauthCookieOptions(c: Context) {
+export function oauthCookieOptions(c: Context) {
   return {
     httpOnly: true,
     sameSite: 'Lax' as const,

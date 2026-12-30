@@ -1,7 +1,7 @@
 import { useEffect } from 'react'
 import { useNavigate, useRouter } from '@tanstack/react-router'
 import { openLanding, openReturnPath, returnOrLanding, safeLoginNext, takeLoginNext } from './Login'
-import { api, rememberLogin, type SessionUser } from '../lib/api'
+import { api, rememberLogin, type SessionUser, type SignedIn } from '../lib/api'
 
 // PLAT-006: the OAuth callback landing. The server redirects here with a
 // one-time handoff code — never the session token itself (#150), which used to
@@ -24,6 +24,19 @@ function redeemOnce(code: string) {
   return redemption.session
 }
 
+/** Where someone goes once they are signed in, after a sign-in that left the sign-in page. */
+export function openAfterSignIn(user: SignedIn, push: (path: string) => void, next?: string): void {
+  // A deep link the person was headed to before Google (see Login), or their landing when they can't open it:
+  // the Account menu saves the page it was opened on, which may be another account's (#1722).
+  const saved = takeLoginNext()
+  // #1385: else the Admin page chosen on an app's address, carried through the hand-off (checked as any return path).
+  const returnTo = saved ? returnOrLanding(saved, user) : safeLoginNext(next)
+  // #488: this person belongs on another address; go and sign in there.
+  if (user.handoff) window.location.assign(user.handoff)
+  else if (returnTo) openReturnPath(returnTo, push)
+  else openLanding(user, push)
+}
+
 export function OAuthCallbackPage({ code, next }: { code?: string; next?: string }) {
   const navigate = useNavigate()
   const router = useRouter()
@@ -39,16 +52,7 @@ export function OAuthCallbackPage({ code, next }: { code?: string; next?: string
     redeemOnce(code)
       .then((redeemed) => {
         if (!live) return
-        const user = rememberLogin(redeemed)
-        // A deep link the person was headed to before Google (see Login), or their landing when they can't open it:
-        // the Account menu saves the page it was opened on, which may be another account's (#1722).
-        const saved = takeLoginNext()
-        // #1385: else the Admin page chosen on an app's address, carried through the hand-off (checked as any return path).
-        const returnTo = saved ? returnOrLanding(saved, user) : safeLoginNext(next)
-        // #488: this person belongs on another address; go and sign in there.
-        if (user.handoff) window.location.assign(user.handoff)
-        else if (returnTo) openReturnPath(returnTo, (path) => router.history.push(path))
-        else openLanding(user, (path) => router.history.push(path))
+        openAfterSignIn(rememberLogin(redeemed), (path) => router.history.push(path), next)
       })
       .catch(() => {
         if (live) navigate({ to: '/featherbase/login' })
