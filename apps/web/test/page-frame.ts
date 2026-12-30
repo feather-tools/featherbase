@@ -3,6 +3,7 @@
 // with, and lets the frame's own code (src/page-frame/start.ts) draw the page in the test's document. Everything
 // between is real. Module scripts do not run in jsdom: a page in a test writes a plain <script>.
 import { PAGE_READY } from 'shared'
+import { thisPageIsTheAdmin } from '@featherbase/ui-kit'
 import { startPage } from '../src/page-frame/start'
 
 /** Call before rendering; the answer puts everything back. `functions`: what the page's script defines for its columns. */
@@ -21,6 +22,8 @@ export function drawFramesHere(...functions: string[]): () => void {
       drawn.set(frame, () => { clearInterval(saying); root.remove() })
       const inside = { postMessage: (_ready: unknown, _to: string, [port]: MessagePort[]) => {
         clearInterval(saying)
+        // A frame is a document of its own (#1933): nothing the Admin around it said of itself is known there.
+        thisPageIsTheAdmin(false)
         const stop = startPage(port!, root)
         drawn.set(frame, () => { stop(); root.remove() })
       } }
