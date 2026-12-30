@@ -291,7 +291,8 @@ export function AddFilterRow({ meta, filters, onChange, onLinkedAdded, chips = t
           step={kind === 'number' ? 'any' : undefined}
           value={value}
           onChange={(e) => setValue(e.target.value)}
-          onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); add() } }}
+          onKeyDown={(e) => e.key === 'Enter' && add()}
+          data-finish-button=""
           placeholder="Value"
           aria-label="Filter value"
           data-testid="filter-value"
