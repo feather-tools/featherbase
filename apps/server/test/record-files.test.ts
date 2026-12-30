@@ -199,4 +199,16 @@ describe('files a comment is about', () => {
     const saved = await (await comment(admin, 'O-2', [])).json() as { row_id: string; updated_at: string }
     await expectStatus(await comment(admin, 'O-2', [other!.row_id], { row_id: saved.row_id, updated_at: saved.updated_at }), 417)
   })
+  test('are never those in a column: they have readers of their own, and the history has them as that column\'s change', async ({ admin }) => {
+    await admin.post('/api/table_def', { name: TABLE, id_pattern: 'prompt', columns: [{ column_name: 'customer', column_type: 'Data' }, { column_name: 'slip', column_type: 'Attach' }] })
+    await order(admin, 'O-1')
+    const { file_url } = await (await attach(admin, 'O-1', 'slip.txt')).json() as { file_url: string }
+    const row = await admin.get<{ updated_at: string }>(`/api/table/${encodeURIComponent(TABLE)}/O-1`)
+    await admin.post('/api/save_row', { table: TABLE, row: { row_id: 'O-1', slip: file_url, updated_at: row.updated_at } })
+    const [slip] = await filesOf(admin, 'O-1')
+    expect(slip).toMatchObject({ file_name: 'slip.txt', in_column: true })
+    await expectStatus(await comment(admin, 'O-1', [slip!.row_id]), 417)
+    const { files } = await activityOf(admin, 'O-1')
+    expect(files).toEqual([])
+  })
 })

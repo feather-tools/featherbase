@@ -25,7 +25,7 @@ const carriesFiles = (e: DragEvent) => [...e.dataTransfer.types].includes('Files
 
 /** The files the next comment is about: those just added and not yet commented on. */
 export function useAttaching(on: RecordFiles | undefined, mayComment: boolean, unsent: UnsentWords | undefined) {
-  const [ids, setIds] = useState<string[]>(() => (mayComment ? unsent?.of<{ ids: string[] }>(KEPT)?.ids ?? [] : []))
+  const [ids, setIds] = useState<string[]>(() => unsent?.of<{ ids: string[] }>(KEPT)?.ids ?? [])
   const [uploading, setUploading] = useState(0)
   const [problem, setProblem] = useState<string | null>(null)
   const [over, setOver] = useState(false)
@@ -33,7 +33,8 @@ export function useAttaching(on: RecordFiles | undefined, mayComment: boolean, u
   /** Which comment files are being added for. One that arrives after its comment was sent or cancelled is the history's. */
   const round = useRef(0)
   useEffect(() => { unsent?.keep(KEPT, ids.length ? { ids } : null) }, [unsent, ids])
-  const held = (on?.files ?? []).filter((file) => ids.includes(file.row_id))
+  // Whether this person may comment can be known later than what they had put on: until then the files are only kept.
+  const held = mayComment ? (on?.files ?? []).filter((file) => ids.includes(file.row_id)) : []
   const run = async (work: Promise<unknown>) => { setProblem(null); try { await work } catch (err) { setProblem((err as Error).message) } }
 
   async function add(files: File[]) {
@@ -134,6 +135,6 @@ export function filesAsChanges(files: RecordFile[], onOpen: (file: RecordFile) =
   }
   return together.map((group) => ({
     key: `file-${group[0]!.row_id}`, by: { row_id: group[0]!.created_by!, name: group[0]!.author_name! }, at: group[0]!.created_at!,
-    did: group.length === 1 ? 'attached a file' : `attached ${group.length} files`, details: <FileChips files={group} onOpen={onOpen} />,
+    files: true, did: group.length === 1 ? 'attached a file' : `attached ${group.length} files`, details: <FileChips files={group} onOpen={onOpen} />,
   }))
 }

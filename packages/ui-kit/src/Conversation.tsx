@@ -67,6 +67,8 @@ export interface ConversationChange {
   did?: ReactNode
   /** Below: a row for each changed column, a reason. */
   details?: ReactNode
+  /** Files put on the record, not a change to it. */
+  files?: true
   acting?: ConversationComment['acting']
   /** Made by an agent, with the access token of this name (#1101). */
   agent?: string
@@ -140,7 +142,7 @@ function DaySummary({ entries }: { entries: Entry[] }) {
 /** One change. `named`: whether to say who made it, which the change before it may have said already. */
 function Change({ change, named, people, side }: { change: ConversationChange; named: boolean; people: ConversationPeople; side: TimeSide }) {
   return (
-    <div data-testid={change.key === 'created' ? 'activity-created' : change.key.startsWith('file-') ? 'activity-file' : 'activity-version'} className={besideTimeClasses(side)}>
+    <div data-testid={change.key === 'created' ? 'activity-created' : change.files ? 'activity-file' : 'activity-version'} className={besideTimeClasses(side)}>
       <div className="flex min-w-0 flex-col gap-0.5 px-4 text-xs text-ink-muted">
         {(named || change.did) && (
           <p>
