@@ -3,7 +3,8 @@
 // frame of a page made in Featherbase), so no screen and no app sets anything up.
 //
 // Which button, going outwards from the box and stopping at the first answer:
-//   1. the one a screen names: `data-finish-button="<the button's id>"` on the box or anything round it. Empty: none.
+//   1. the one a screen names: `data-finish-button="<the button's id>"` on the box or anything round it. Empty: none, for a
+//      box that uses Enter itself, such as one that picks the first match.
 //   2. the one primary (or, without one, danger) button after the box, in the smallest part of the page that has one
 //   3. in a form, its submit button
 // A button counts only for the boxes it stands with: "Post Comment" under a comment is never pressed from the record's

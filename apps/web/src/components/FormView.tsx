@@ -1,5 +1,5 @@
 import { AccessLogSession, useActingMarks } from './ActAs'
-import { useEffect, useId, useMemo, useRef, useState, type FormEvent } from 'react'
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { ModuleCrumb } from './ModuleCrumb'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link as RouterLink, useBlocker, useNavigate } from '@tanstack/react-router'
@@ -188,8 +188,6 @@ export function FormView({
   const standing = useQuery({ ...standingQuery(name), enabled: table === 'Person' && !isNew })
   const [saving, setSaving] = useState(false)
   const [renaming, setRenaming] = useState(false)
-  /** The id of the Save in use, which the fields name for Cmd+Enter (#1894): it doesn't stand after them. */
-  const saveId = useId()
   const [renameValue, setRenameValue] = useState('')
   const [recordActionsOpen, setRecordActionsOpen] = useState(false)
   // TLC-J2 (docs/specs/0007-table-lifecycle.md): removing the row you are
@@ -602,7 +600,7 @@ export function FormView({
     <div className="@container min-w-0 max-w-[50rem] flex-1">
       {/* #1012: one column narrows the fields only, so the toolbar above stays put.
           The wrapper is wider than the fields because the toolbar needs 50rem on one line in a wide font. */}
-      <div className={arrangement.columns === 1 && !isNew ? 'max-w-2xl' : 'max-w-3xl'} data-testid="form-fields" data-finish-button={saveId}
+      <div className={arrangement.columns === 1 && !isNew ? 'max-w-2xl' : 'max-w-3xl'} data-testid="form-fields"
         onInputCapture={(e) => { if (isScriptFill(e)) { e.stopPropagation(); redraw((n) => n + 1) } }}>
       {!isNew && !arrangement.ready ? (
         <p className="text-sm text-ink-subtle">Loading…</p>
@@ -889,8 +887,6 @@ export function FormView({
             <button
               onClick={save}
               disabled={saveDisabled}
-              // The bar with the unsaved changes has a Save of its own, always in sight: the keys are shown there.
-              id={unsaved ? undefined : saveId}
               data-testid="form-save"
               className={buttonClasses({ variant: 'primary', className: 'disabled:opacity-40' })}
             >
@@ -1200,7 +1196,7 @@ export function FormView({
           className={raisedClasses('fixed bottom-4 right-4 z-40 flex items-center gap-3 px-4 py-2 max-sm:left-4 max-sm:justify-between')}>
           <span className="text-sm font-medium text-ink">{t('Unsaved changes')}</span>
           <SendHint verb="save" />
-          <button id={saveId} onClick={save} disabled={saveDisabled} aria-label={saving ? undefined : t('Save changes')} className={buttonClasses({ variant: 'primary', className: 'disabled:opacity-40' })}>
+          <button onClick={save} disabled={saveDisabled} aria-label={saving ? undefined : t('Save changes')} className={buttonClasses({ variant: 'primary', className: 'disabled:opacity-40' })}>
             {saving ? t('Saving…') : t('Save')}
           </button>
         </div>

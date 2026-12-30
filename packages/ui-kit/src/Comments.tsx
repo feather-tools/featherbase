@@ -27,6 +27,8 @@ export interface RecordActivity {
   people: ConversationPeople
   /** Whose answer this is: the sign-in, and the person it looks as (#1777). */
   viewer?: string
+  /** Whose own entries are "Me": the person looking, or the one they act or view as. */
+  me?: string
 }
 interface TableDescription { enable_discussion?: boolean; enable_files?: boolean; columns: { column_name: string; label?: string | null; column_type: string }[] }
 
@@ -107,7 +109,7 @@ export function Comments({ table, row, changedAt, words: own, format }: { table:
     <Conversation key={`${viewer}/${table}/${row}`} unsent={unsent}
       comments={open ? comments : comments.map((comment) => ({ ...comment, may: [] }))}
       changes={changesOf(versions, created, words, people)} follow={follow} people={people}
-      mayComment={open && may.data?.comment === true} me={viewer?.slice(viewer.indexOf(':') + 1)}
+      mayComment={open && may.data?.comment === true} me={activity.data.me}
       files={{ files, open: openFile, ...(takesFiles && { attach, remove }) }}
       onComment={onComment} {...actions}
     />

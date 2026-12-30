@@ -1,6 +1,6 @@
 // Per-user warm history cache, reconciled with the server on app load.
 
-import { ADMIN_NAMED_PAGE_KINDS, ADMIN_UNRECORDED_ROOTS, RELATED_OPS, adminPageTitle, adminPathTitle, choiceLabel, filterTags, pageHref } from 'shared'
+import { ADMIN_NAMED_PAGE_KINDS, ADMIN_UNRECORDED_ROOTS, RELATED_OPS, adminPageTitle, adminPathTitle, appOfPlace, choiceLabel, filterTags, pageHref } from 'shared'
 import { fmtDate } from '@featherbase/ui-kit'
 import { viewedPerson } from './viewing-as'
 import type { ColumnDef } from './meta'
@@ -23,6 +23,8 @@ export interface RecentEntry extends RecentAction {
 }
 
 const MAX_ENTRIES = 80
+/** Of each app the last few are kept beside those, so that a busy day in one never pushes another's out (#1906). */
+const EACH_APP = 12
 const MAX_VISITS = 10
 const DAY = 86_400_000
 
@@ -57,6 +59,18 @@ export function clearVisitJournal(): void {
   unconfirmed.clear()
 }
 
+/** Leaves the latest places, and the latest of each app. */
+function forgetOldest(entries: RecentEntry[]): void {
+  if (entries.length <= MAX_ENTRIES) return
+  const latest = [...entries].sort((a, b) => lastVisit(b) - lastVisit(a)), of = new Map<string, number>()
+  const kept = latest.filter((entry, i) => {
+    const app = appOfPlace(entry), n = (of.get(app) ?? 0) + 1
+    of.set(app, n)
+    return i < MAX_ENTRIES || n <= EACH_APP
+  })
+  entries.splice(0, entries.length, ...kept.reverse())
+}
+
 function remember(entries: RecentEntry[], action: RecentAction, now: number): void {
   const existing = entries.find((e) => e.key === action.key)
   if (existing) {
@@ -64,10 +78,7 @@ function remember(entries: RecentEntry[], action: RecentAction, now: number): vo
     existing.visits = [...existing.visits.slice(-(MAX_VISITS - 1)), now]
   } else {
     entries.push({ ...action, visits: [now] })
-    if (entries.length > MAX_ENTRIES) {
-      entries.sort((a, b) => lastVisit(a) - lastVisit(b))
-      entries.splice(0, entries.length - MAX_ENTRIES)
-    }
+    forgetOldest(entries)
   }
 }
 
@@ -266,10 +277,7 @@ export function replaceServerEntries(user: string, remote: ServerRecentEntry[]):
       entries.push(local)
     }
   }
-  if (entries.length > MAX_ENTRIES) {
-    entries.sort((a, b) => lastVisit(a) - lastVisit(b))
-    entries.splice(0, entries.length - MAX_ENTRIES)
-  }
+  forgetOldest(entries)
   save(user, entries)
 }
 
@@ -533,12 +541,6 @@ export function sharedNames(entries: Parameters<typeof displayEntry>[0][]): Set<
     seen.add(shown.label)
   }
   return twice
-}
-
-/** #1906: whether a remembered place is one of this app's: a page under its address, or a record of one of its own Tables,
- *  wherever it was opened. The Admin's are under "featherbase". */
-export function isPlaceOf(app: string, { key, path }: Pick<RecentEntry, 'key' | 'path'>): boolean {
-  return path.split(/[/?#]/)[1] === app || key.startsWith(`row:${app}.`)
 }
 
 /** Compact relative age for recents rows: "now", "5m", "3h", "2d". */
