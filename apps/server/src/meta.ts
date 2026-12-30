@@ -390,6 +390,9 @@ export async function getMeta(name: string): Promise<TableMeta> {
   return meta
 }
 
+/** #1922: the platform's own Tables that take comments unless a site switches them off: people ask each other about a login. */
+const DISCUSSED = new Set(['MotherDuck Account'])
+
 async function cachedMeta(name: string): Promise<TableMeta> {
   const cached = cache.get(name)
   if (cached) {
@@ -434,7 +437,7 @@ async function cachedMeta(name: string): Promise<TableMeta> {
     enable_assignments: false,
     enable_tags: true,
     enable_files: false,
-    enable_discussion: false,
+    enable_discussion: DISCUSSED.has(name),
     row_key: physicalRowKey(name),
     columns,
   }

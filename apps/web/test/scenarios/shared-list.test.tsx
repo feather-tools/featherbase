@@ -2,13 +2,16 @@
 // in-process server, as a person with the app's roles. How it is drawn next to the record is for a real browser: jsdom
 // has no layout.
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
 import { afterEach, beforeEach, vi } from 'vitest'
 import type { CreateUserFn, TestClient } from 'feather-testing-postgres'
 import { Button, RecordList, ToastProvider, type TablePieces } from '@featherbase/ui-kit'
+import { sql } from 'server/src/db'
+import { tableRelation } from 'server/src/table-engine'
 import { grantRole } from 'server/test/fixtures'
 import { scenarioFor } from 'server/test/scenario'
-import { test, expect } from '../pg-test'
+import { test, expect, onScreen } from '../pg-test'
 import { gate, installApps, leaveApps, openPage } from '../saved-choice-page'
 import { commentBox } from '../comment-box'
 import { addTag, showsTags } from '../tag-line'
@@ -316,6 +319,73 @@ scenario('Pick and sort the Jobs as cards', async ({ admin, createUser }, step) 
     await open(asha, list, true)
     await waitFor(() => expect(rows()).toEqual(['Four', 'One', 'Three', 'Two']), LONG)
   })
+})
+
+scenario('Asha finds the Job she added last', async ({ admin, createUser }, step) => {
+  let asha: TestClient
+  await step('Jobs added in the order "One", "Two" and "Three", in a list that shows no date', async () => {
+    await jobs(admin, ['One'], ['Two'], ['Three'])
+    // One test's rows share a moment.
+    for (const [i, id] of ['JOB-1', 'JOB-2', 'JOB-3'].entries()) await sql`update ${sql(await tableRelation('planner.job'))} set created_at = now() - ${`${10 - i} minutes`}::interval where row_id = ${id}`
+    asha = await planner(createUser)
+    await open(asha)
+  })
+  await step('Asha sorts the list by "Created"', async () => { await click(screen.getByRole('button', { name: 'Sort' })); await choose('Created') })
+  await step('"Three" is first, and the list is sorted the same the next time', async () => {
+    expect(rows()).toEqual(['Three', 'Two', 'One'])
+    await waitFor(async () => expect((await asha.get<{ choices: object }>('/api/app_choices/planner')).choices).toHaveProperty('list\\.sort'), LONG)
+    await open(asha, {}, true)
+    await waitFor(() => expect(rows()).toEqual(['Three', 'Two', 'One']), LONG)
+  })
+})
+
+scenario('Asha adds an item and sees where it landed', async ({ admin }, step) => {
+  const box = () => screen.getByRole('combobox', { name: 'Add Item' })
+  await step('a list of Items that a page only names the Table of', async () => {
+    await installApps(admin, 'pantry')
+    await admin.post('/api/save_row', { table: 'pantry.item', row: { item_name: 'Rice' } })
+    openPage('pantry', admin, { page: <ToastProvider><RecordList table="pantry.item" /></ToastProvider> })
+    await screen.findByTestId('record-list', {}, LONG)
+  })
+  await step('Asha types "Tamarind" in the box at its top', () => userEvent.type(box(), 'Tamarind'))
+  await step('a line under it says that Enter adds the Item "Tamarind", and the next that it can search instead', () =>
+    expect(screen.getAllByRole('option').map((option) => option.textContent)).toEqual(['Add Item “Tamarind”Enter', 'Search for “Tamarind”', 'Add With More Details']))
+  await step('she presses Enter', () => userEvent.keyboard('{Enter}'))
+  await step('"Tamarind" is in the list, marked as just added, and open beside it', async () => {
+    await waitFor(() => expect(document.querySelector('tr[data-added]')).toHaveTextContent('Tamarind'), LONG)
+    await opened('beside', 'Tamarind')
+    expect(box()).toHaveFocus()
+  })
+})
+
+scenario('Two items one after another', async ({ admin }, step) => {
+  const add = (name: string) => onScreen().fillIn('Add Item', name).pressKey('Enter')
+  const standsOut = (name: string) => waitFor(() => expect([...document.querySelectorAll('tr[data-added]')].map((row) => within(row as HTMLElement).getAllByRole('link')[0]!.textContent)).toEqual([name]), LONG)
+  await step('Asha has added "Tamarind" from the top of a list of Items', async () => {
+    await installApps(admin, 'pantry')
+    openPage('pantry', admin, { page: <ToastProvider><RecordList table="pantry.item" /></ToastProvider> })
+    await add('Tamarind')
+    await standsOut('Tamarind')
+  })
+  await step('she goes on to type and add "Jaggery"', () => add('Jaggery'))
+  await step(/^"Jaggery" stands out and is open/, async () => { await standsOut('Jaggery'); await opened('beside', 'Jaggery') })
+})
+
+scenario('Asha adds an item with its shelf', async ({ admin }, step) => {
+  await step('Asha has typed "Tamarind" in the box at the top of a list of Items', async () => {
+    await installApps(admin, 'pantry')
+    openPage('pantry', admin, { page: <ToastProvider><RecordList table="pantry.item" /></ToastProvider> })
+    await screen.findByTestId('record-list', {}, LONG)
+    await userEvent.type(screen.getByRole('combobox', { name: 'Add Item' }), 'Tamarind')
+  })
+  await step('she opens more details, chooses the shelf "Top" and adds it', async () => {
+    await click(screen.getByRole('option', { name: 'Add With More Details' }))
+    await userEvent.selectOptions(await within(await screen.findByRole('group', { name: 'More about this item' })).findByLabelText('Shelf', {}, LONG), 'Top')
+    await click(screen.getByRole('button', { name: 'Add Item' }))
+    await waitFor(() => expect(screen.queryByRole('group', { name: 'More about this item' })).toBeNull(), LONG)
+  })
+  await step('the Item "Tamarind" is on the shelf "Top"', () => waitFor(async () =>
+    expect((await admin.get<{ data: object[] }>(`/api/table/pantry.item?fields=${encodeURIComponent('["item_name","shelf"]')}`)).data).toMatchObject([{ item_name: 'Tamarind', shelf: 'Top' }]), LONG))
 })
 
 scenario('Rows that open nothing', async ({ admin, createUser }, step) => {

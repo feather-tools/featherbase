@@ -10,6 +10,7 @@ import { describingApp, said } from '../describing-app'
 import { grantRole, makePerson, makeTable, searchLines } from '../fixtures'
 import { sql } from '../../src/db'
 import { personLabels } from '../../src/person-labels'
+import { createServiceAccount } from '../../src/service-accounts'
 
 const scenario = scenarioFor(test, 'person-line')
 const directories: string[] = []
@@ -51,7 +52,7 @@ describe('person-line', () => {
   scenario('The same line while choosing, once linked and in search', async ({ admin, createUser }, step) => {
     const line = 'Arun Prakash · KL-RR-0001 · Staff at Lakeside'
     let arun!: string, manager!: TestClient, answer: unknown
-    type Linking = { username: string; person: { name: string; label?: PersonLabel } | null; suggestions: { label: string }[] }
+    type Linking = { username: string; person: { name: string; label?: PersonLabel } | null; candidates: { name: string; label?: PersonLabel }[] }
     let accounts!: Record<string, Linking>
     await step('Arun Prakash, code KL-RR-0001 on the staff list, who is Staff at Lakeside', async () => {
       arun = await arunPrakash()
@@ -69,7 +70,7 @@ describe('person-line', () => {
     await step('they open Link MotherDuck Accounts', async () => {
       accounts = Object.fromEntries((await manager.get<{ accounts: Linking[] }>('/api/motherduck_accounts/linking')).accounts.map((a) => [a.username, a]))
     })
-    await step('"arun" suggests "Arun Prakash · KL-RR-0001 · Staff at Lakeside"', () => expect(accounts.arun!.suggestions.map((s) => s.label)).toEqual([line]))
+    await step('"arun" suggests "Arun Prakash · KL-RR-0001 · Staff at Lakeside"', () => expect(accounts.arun!.candidates.map((s) => personLine(s.name, s.label))).toEqual([line]))
     await step('"arun_p" is linked to "Arun Prakash · KL-RR-0001 · Staff at Lakeside"', () =>
       expect(personLine(accounts.arun_p!.person!.name, accounts.arun_p!.person!.label)).toBe(line))
     await step('they search for "arun"', async () => {
@@ -77,6 +78,29 @@ describe('person-line', () => {
       answer = people.hits.map((h) => personLine(h.title, h.person))
     })
     await step('he reads "Arun Prakash · KL-RR-0001 · Staff at Lakeside"', () => expect(answer).toEqual([line]))
+  })
+
+  scenario('A store somebody has never heard of', async ({ admin, createUser }, step) => {
+    let arun!: string, answer!: string[]
+    await step('Arun Prakash, code KL-RR-0001 on the staff list, who is Staff at Lakeside', async () => { arun = await arunPrakash(); await staffApp(admin, { [arun]: { code: 'KL-RR-0001' } }) })
+    await step(/^the staff app says which columns hold/, async () => {
+      // The town is a record of its own, which reads by its name.
+      const town = await makeTable(admin, { name: 'Ln Town', id_pattern: 'prompt', title_column: 'title', columns: ['title'] })
+      await admin.post(town.url, { row_id: 't1', title: 'Kochi' })
+      const store = await makeTable(admin, { name: 'Ln Shop', id_pattern: 'prompt', title_column: 'title', columns: ['title', 'short', { column_name: 'town', column_type: 'Reference', reference_table: 'Ln Town' }] })
+      await admin.post(store.url, { row_id: 'lk', title: 'Lakeside', short: 'LKS', town: 't1' })
+      said().answer = (persons) => persons.map((person) => (person === arun
+        ? { person, status: 'current', code: 'KL-RR-0001', jobs: [{ job: 'Staff', site: { table: 'Ln Shop', id: 'lk', name: 'the app says', code_column: 'short', town_column: 'town' } }] } : { person, status: 'none' }))
+    })
+    await step(/^someone who may read neither/, async () => { answer = await labels(await createUser({ email: 'asha-ln9@example.test' }), 'arun') })
+    await step('he reads "Arun Prakash · KL-RR-0001 · Staff at Lakeside (LKS), Kochi"', () => expect(answer).toEqual(['Arun Prakash · KL-RR-0001 · Staff at Lakeside (LKS), Kochi']))
+    await step(/^an automation that may not read the stores/, async () => {
+      const robot = await createServiceAccount('svc-ln9', ['All'], 'Administrator')
+      await grantRole(admin, { role: 'All', table: 'Person', can_read: true })
+      const label = (await personLabels([arun], robot.row_id)).get(arun)
+      expect(label).toBeDefined()
+      expect([label!.place, label!.place_code, label!.town]).toEqual([undefined, undefined, undefined])
+    })
   })
 
   scenario('Everyone signed in reads the same line', async ({ admin, api, createUser }, step) => {

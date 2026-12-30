@@ -10,7 +10,7 @@
 import { randomBytes } from 'node:crypto'
 import type { Context, Next } from 'hono'
 import * as z from 'zod'
-import { PAGE_HEADER, REQUEST_TRAIL_PATH, STARTED_BY, STARTED_BY_HEADER, STARTED_FROM_HEADER, STARTED_LABEL_HEADER, type StartedBy } from 'shared'
+import { APP_VIEW_PATH, PAGE_HEADER, REQUEST_TRAIL_PATH, STARTED_BY, STARTED_BY_HEADER, STARTED_FROM_HEADER, STARTED_LABEL_HEADER, type StartedBy } from 'shared'
 import { AppError } from './errors'
 import { sql } from './db'
 import { PLATFORM_SCHEMA } from './platform-schema'
@@ -33,10 +33,10 @@ const MESSAGE_MAX = 2000
 const STARTED_FROM = /^[A-Za-z0-9_-]{1,64}$/
 // The health probe names no one and is asked every few seconds; the page's
 // batch of what a person looked at is itself a record (User Event), and its
-// batch of clicks becomes rows here by itself.
-const NOT_RECORDED = new Set(['/api/ping', '/api/events', REQUEST_TRAIL_PATH])
+// batch of clicks becomes rows here by itself. An opened view is its own record (App View).
+const NOT_RECORDED = new Set(['/api/ping', '/api/events', REQUEST_TRAIL_PATH, APP_VIEW_PATH])
 const LABEL_MAX = 200
-const SIGN_IN = /^\/api\/(?:login(?:\/delegated)?|signup|logout|oauth\/.+|handoff\/.+|password_invite\/accept|reset_password|accounts(?:\/.+)?)$/
+const SIGN_IN = /^\/api\/(?:login(?:\/delegated)?|signup|first_sign_in(?:\/.+)?|logout|oauth\/.+|handoff\/.+|password_invite\/accept|reset_password|accounts(?:\/.+)?)$/
 const READS = new Set(['GET', 'HEAD', 'OPTIONS'])
 
 function recorded(path: string): boolean {

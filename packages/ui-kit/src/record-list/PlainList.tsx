@@ -14,6 +14,7 @@ import { RoundTick } from '../RoundTick'
 import { useOpeningAnswer } from '../saved-choice'
 import { kindOfColumnType } from '../TableLook'
 import { changeable, saveAsShown, tablePath, viewRowsPath, type ViewMeta, type ViewRows } from '../table-views'
+import { AddBox } from './AddBox'
 import { ChangeSaid, useChanges } from './changes'
 import { OneList } from './OneList'
 import { ChangeButton, IconButton } from './parts'
@@ -29,7 +30,9 @@ const NOT_ANSWERED = 'That did not go through. Try again.'
 /** How wide a column wants to be, in pixels: with less room the last ones step aside. The open record has them all. */
 const WANTS = 150
 
-type Meta = ListTableMeta & ViewMeta
+type Meta = ListTableMeta & ViewMeta & { creatable_columns?: string[]; view_of?: string | null }
+/** Words go straight into these. */
+const WORDS = ['Data', 'Text', 'Long Text']
 interface Change { row: PlainRow; column: ListColumn; at: Anchor }
 const INK = 'min-w-0 [&_a]:text-ink [&_a:hover]:text-action'
 const same = (a: unknown, b: unknown) => (isBlank(a) ? isBlank(b) : typeof b === 'boolean' ? Boolean(a) === b : String(a) === String(b))
@@ -45,7 +48,7 @@ export function PlainList(given: TablePieces) {
   return <Listed {...props} meta={meta.data} columnsFrom={tableDefault?.default?.settings ?? {}} />
 }
 
-function Listed({ meta, columnsFrom, table, where, onDrop, ...own }: TablePieces & { meta: Meta; columnsFrom: TableViewSettings }) {
+function Listed({ meta, columnsFrom, table, where, onDrop, adds, ...own }: TablePieces & { meta: Meta; columnsFrom: TableViewSettings }) {
   const calls = usePlatform(), changed = usePlatformChange()
   const { said, run, undo } = useChanges(() => changed(tablePath(table)))
   const [changing, setChanging] = useState<Change | null>(null)
@@ -54,7 +57,8 @@ function Listed({ meta, columnsFrom, table, where, onDrop, ...own }: TablePieces
     .map((c) => ({ ...c, label: c.label ?? c.column_name, reference_base: c.reference_base ?? null }))
   const every = [...shown, ...groupable.filter((g) => !shown.some((c) => c.column_name === g.column_name))]
   const read = usePlatformRead<ViewRows>(viewRowsPath(table, meta, {
-    fields: listFields(every), changing: groupable.map((c) => c.column_name), filters: where && [...where], orderBy: listOrder(meta, null, columnsFrom.sort).orderBy ?? 'row_id asc', limit: MOST,
+    // Its own time too, so that it can be sorted by it, shown or not.
+    fields: [...listFields(every), ...(meta.data_source ? [] : ['created_at'])], changing: groupable.map((c) => c.column_name), filters: where && [...where], orderBy: listOrder(meta, null, columnsFrom.sort).orderBy ?? 'row_id asc', limit: MOST,
   }), { topics: [tablePath(table)], live: { table } })
   // Asked anew (another condition, other columns), the last answer stays until the next one: the open record is not lost.
   const last = useRef(read.data)
@@ -146,9 +150,15 @@ function Listed({ meta, columnsFrom, table, where, onDrop, ...own }: TablePieces
       },
     })),
   ]
+  const fresh = new Set(meta.creatable_columns ?? []), maySay = fresh.has(lead.column_name) && WORDS.includes(lead.column_type) && meta.id_pattern !== 'prompt' && !meta.data_source
+  const further = others.filter((c) => fresh.has(c.column_name) && !c.table_column).slice(0, 4).map((c) => c.column_name)
+  // A list that keeps to one value adds rows with it, so that they stay in the list.
+  const fixed = Object.fromEntries((where ?? []).filter(([column, is]) => is === '=' && fresh.has(column)).map(([column, , value]) => [column, value]))
   const header = (at: ListAt): ListHeader => {
     const says = typeof own.header === 'function' ? own.header(at) : own.header
     return {
+      // Beside another list's search or by itself, it is the same box. A Table whose rows are numbered by hand needs its form.
+      entry: adds !== false && maySay && <AddBox noun={own.recordLabel ?? tableLabel(meta.name, meta)} table={table} column={lead.column_name} fields={adds?.fields ?? further} set={fixed} testid="add-row" />,
       note: <span className="shrink-0 text-sm text-ink-subtle" data-testid="note">{rows.length}{rows.length === MOST && '+'}</span>, ...says,
       more: <>{says?.more}{at.toDefault && <IconButton label="Back to the page's default" testid="to-default" onClick={at.toDefault}><RotateCcw size={15} aria-hidden /></IconButton>}</>,
       under: <>{says?.under}{rows.length === MOST && <p className="m-0 px-3.5 pb-2 text-sm text-ink-muted">Only the first {MOST} are listed, counted and searched.</p>}</>,
@@ -159,7 +169,7 @@ function Listed({ meta, columnsFrom, table, where, onDrop, ...own }: TablePieces
     <div className="flex min-h-0 min-w-0 flex-1 flex-col">
       <OneList list={{
         name: table, label: tableLabel(table, meta), columns, groupings, card, search: (row) => [row.row_id, ...every.map((c) => values.words(row, c))],
-        empty: { title: 'Nothing here yet', body: 'Records appear here as they are added.' }, settled: said, ...own, table, rows, nameOf, header, place, find,
+        empty: { title: 'Nothing here yet', body: 'Records appear here as they are added.' }, settled: said, starTable: meta.view_of ?? table, ...own, table, rows, nameOf, header, place, find,
         onMove: (to, replace) => { setKept((now) => ({ ...now, ...to })); own.onMove?.(to, replace) },
         ...(finding && { missing: { title: 'Loading\u2026', body: '' } }),
       }} />

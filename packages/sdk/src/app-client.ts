@@ -10,6 +10,7 @@
 
 import { signPageCallsAs } from '@featherbase/ui-kit'
 import { CUT_OFF_ANSWER } from 'shared'
+import { openView, type OpenView } from './open-view'
 
 /** A refusal: the platform's words, the HTTP status, and when it says them, its type (`ValidationError`) and its words
  *  for each field it names (#1671), for a page to show beside the box. */
@@ -40,6 +41,9 @@ export interface AppClient {
   signedIn<T = { row_id: string; roles: string[] }>(): Promise<T>
   /** One Table's rows, for a screen that reads and writes them itself (#1554). */
   table(name: string): AppTable
+  /** The person opened a view of the app, such as a report, named as the app names it. Keeps one App View row: when it
+   *  was ready, hidden, returned to and left, and its time on screen (#1891). Nothing waits on it or fails for it. */
+  openView(view: string): OpenView
 }
 
 export type RowFilter = [column: string, operator: string, value: unknown]
@@ -174,6 +178,7 @@ function clientOf(app: string, version: string, storedSignIn: boolean): AppClien
   return {
     headers,
     table,
+    openView: view => openView(app, view, sent),
     signedIn: () => platform('/api/whoami'),
     read: (name, payload = {}) => post('app_reads', name, { payload }, 'Request failed'),
     async act(name, payload, { key = crypto.randomUUID() } = {}) {

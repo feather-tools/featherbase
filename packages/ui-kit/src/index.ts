@@ -19,6 +19,9 @@ export { EmptyState } from './EmptyState'
 export { ProblemPage, type ProblemKind } from './ProblemPage'
 export { Dropdown, pickList } from './Dropdown'
 export { Field, inputClasses, labelClasses, PasswordInput, SearchInput, Select, TextArea, TextInput } from './Field'
+export { FINISH_KEYS, installFinishKeys } from './finish-hint'
+export { useStarredFirst } from './record-list/stars'
+export { SendHint } from './ConversationParts'
 export { Notice } from './Notice'
 export { Skeleton } from './Skeleton'
 export { StarButton } from './StarButton'
@@ -149,6 +152,7 @@ export { ResetViewItem, SAVED_VIEWS_TOPIC, SaveViewItem, SavedViewsBar } from '.
 // #1819: one list for every Table: as a table, a board or cards, with the open record beside it.
 export { RecordList } from './record-list/RecordList'
 export { groupedBy, noGroups } from './record-list/groupings'
+export { AddBox, type AddBoxProps, type AddEntry, type AddMark, type AddMatch } from './record-list/AddBox'
 // The panel a list draws for its open record, for a page whose rows are not the record itself: one row for each store a
 // subcategory is missing from, say, opens the subcategory.
 export { RecordPanel } from './record-list/RecordPanel'

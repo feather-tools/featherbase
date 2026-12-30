@@ -1,17 +1,21 @@
 // #1819: the list as lines: a table with its groups as bands, a column of cards beside the open record, or a phone's
 // list of cards.
-import { useState, type MouseEvent, type ReactNode } from 'react'
+import type { MouseEvent, ReactNode } from 'react'
 import { cx } from '../cx'
 import { EmptyState } from '../EmptyState'
 import { SelectAllRows } from '../BulkBar'
-import { ChevronDown } from '../icons'
 import type { ListSort } from '../list-columns'
 import { TABLE_CLASSES, cellClasses, headCellClasses, isNumberKind } from '../TableLook'
-import { Named, smallButtonClasses, type RangeSelection } from './parts'
+import { Named, type RangeSelection } from './parts'
 import { PickedBar, useMoreMenu } from './PickedBar'
-import { ChoiceMenu, anchorOf } from './PickMenu'
 import { nextListSort } from './rules'
-import type { Anchor, ListRoom, RecordColumn, RecordGroup, RecordListPieces, RecordRow } from './types'
+import { StarOf } from './stars'
+import type { ListRoom, RecordColumn, RecordGroup, RecordListPieces, RecordRow } from './types'
+
+/** How a row that was just added stands out: a green edge, and green while it is not the open one. Whoever listens hears it
+ *  said. */
+export const addedClasses = (here: boolean) => cx('shadow-[inset_3px_0_0_var(--color-positive)]', !here && '!bg-positive-tint')
+export const JustAdded = () => <span className="sr-only">Just added</span>
 
 /** What a group is, and how many are in it. */
 export function GroupTitle<R>({ group }: { group: RecordGroup<R> }) {
@@ -28,6 +32,8 @@ export interface DrawnList<R extends RecordRow> {
   room: ListRoom
   groups: RecordGroup<R>[]
   open: string | null
+  /** The row just added, which stands out until the person goes on to another. */
+  added?: string | null
   /** Unsaid where a row opens nothing: it is then no more than its words and links. */
   onOpen?: (e: MouseEvent, id: string) => void
 }
@@ -50,12 +56,12 @@ const PickBox = ({ id, name, selection }: { id: string; name: string; selection:
 const PickAll = ({ selection }: { selection: RangeSelection }) =>
   <span className="flex [&_input]:m-0 [&_input]:block [&_input]:size-4 [&_input]:cursor-pointer [&_input]:accent-[var(--color-action)]"><SelectAllRows ids={selection.ids} selected={selection.selected} onSelect={selection.select} /></span>
 
-/** Cards one under the other: narrow beside the open record, or a phone's lines, which are neither picked nor sorted. */
-export function CardRows<R extends RecordRow>({ list, room, groups, open, onOpen, searching, ...inHand }: DrawnList<R> & { searching: boolean } & RowsInHand) {
+/** Cards one under the other: narrow beside the open record, or a phone's lines, which are not picked. */
+export function CardRows<R extends RecordRow>({ list, room, groups, open, added, onOpen, searching, ...inHand }: DrawnList<R> & { searching: boolean } & RowsInHand) {
   const narrow = room.layout === 'cards' && !room.phone, picks = narrow && Boolean(list.picked), { selection } = inHand, none = saysNothing(groups, searching)
   return (
     <div className={cx('min-h-0 flex-1 overflow-auto', !narrow && 'pb-6')} data-testid="cards">
-      {none ? nothing(list, searching) : narrow && <CardsLine {...{ list, room, groups, ...inHand }} />}
+      {none ? nothing(list, searching) : narrow && <CardsLine {...{ list, groups, selection }} />}
       {groups.map((g) => (
         <section key={g.key} data-testid={g.testid ?? 'group'} aria-label={g.title || list.label}>
           {g.title && <div className="flex h-9 items-center bg-subtle px-3.5"><GroupTitle group={g} /></div>}
@@ -63,11 +69,11 @@ export function CardRows<R extends RecordRow>({ list, room, groups, open, onOpen
           {g.rows.map((row) => {
             const id = row.row_id, here = open === id
             return (
-              <div key={id} data-testid={list.rowTestid ?? 'row'} data-row={id} aria-current={here || undefined} onClick={onOpen && ((e) => onOpen(e, id))}
-                className={room.layout === 'cards' ? cx('mx-1.5 flex min-h-[3.25rem] cursor-pointer gap-3 rounded-lg px-2.5 py-2 text-sm select-none', here || (picks && selection.selected.has(id)) ? 'bg-action-tint' : 'hover:bg-hover')
-                  : cx('flex min-h-14 gap-3 border-b border-border px-3.5 py-2.5 text-[15px]', onOpen && 'cursor-pointer')}>
-                {picks && <span className="shrink-0 pt-0.5"><PickBox id={id} name={list.nameOf(row)} selection={selection} /></span>}
-                {list.card(row, room)}
+              <div key={id} data-testid={list.rowTestid ?? 'row'} data-row={id} aria-current={here || undefined} data-added={added === id || undefined} onClick={onOpen && ((e) => onOpen(e, id))}
+                className={cx(added === id && addedClasses(here), room.layout === 'cards' ? cx('mx-1.5 flex min-h-[3.25rem] cursor-pointer gap-3 rounded-lg px-2.5 py-2 text-sm select-none', here || (picks && selection.selected.has(id)) ? 'bg-action-tint' : 'hover:bg-hover')
+                  : cx('flex min-h-14 gap-3 border-b border-border px-3.5 py-2.5 text-[15px]', onOpen && 'cursor-pointer'))}>
+                {added === id && <JustAdded />}{picks && <span className="shrink-0 pt-0.5"><PickBox id={id} name={list.nameOf(row)} selection={selection} /></span>}
+                {list.card(row, room)}<StarOf list={list} row={row} className="flex h-6 shrink-0 items-center self-start" />
               </div>
             )
           })}
@@ -77,30 +83,18 @@ export function CardRows<R extends RecordRow>({ list, room, groups, open, onOpen
   )
 }
 
-/** What the table's headings do, for cards: every row's box and what they are sorted by, or what can be done to the
- *  picked ones in the same place, so the cards stay still. Without either there is no line. */
-function CardsLine<R extends RecordRow>({ list, room, groups, sort, onSort, selection }: Pick<DrawnList<R>, 'list' | 'room' | 'groups'> & RowsInHand) {
-  const [menu, setMenu] = useState<Anchor | null>(null), more = useMoreMenu()
-  const picks = Boolean(list.picked), picked = picks && selection.selected.size > 0
-  // Those the table has where it has the whole page. In a group every row says the same in its column.
-  const whole: ListRoom = { ...room, layout: 'table', beside: false, width: 1600 }
-  const sorts = list.columns.filter((c) => c.sort && c.name !== room.group && (c.shows?.(whole) ?? true)), by = list.columns.find((c) => c.sort && c.name === sort?.field)
-  if (!picks && !sorts.length) return null
-  const ways = [
-    ...sorts.map((c) => ({ label: c.label, icon: c.icon, on: c === by, to: c === by ? sort : nextListSort(null, c.name, c.newestFirst) })),
-    ...(sort && by ? [{ label: 'Reverse The Order', to: { ...sort, dir: sort.dir === 'asc' ? 'desc' as const : 'asc' as const } }, { label: 'The List\u2019s Own Order', to: null }] : []),
-  ]
+/** What the table's headings do, for cards on a page that picks rows: every row's box, or what can be done to the picked
+ *  ones in the same place, so the cards stay still. */
+function CardsLine<R extends RecordRow>({ list, groups, selection }: Pick<DrawnList<R>, 'list' | 'groups'> & Pick<RowsInHand, 'selection'>) {
+  const more = useMoreMenu()
+  if (!list.picked) return null
   // The menu is beside the line, not in it: what sticks is under the divider, and the menu has to be over that.
   return (<>
     <div className="sticky top-0 z-10 flex h-9 items-center gap-2.5 bg-surface px-4 text-[13px] text-ink-muted" data-testid="cards-line">
-      {picks && <PickAll selection={selection} />}
-      {picked ? <PickedBar list={list} groups={groups} selection={selection} onMore={more.onMore} />
-        : sorts.length > 0 && <button type="button" className={smallButtonClasses('ml-auto max-w-full min-w-0 gap-1.5 !min-h-7 !px-2 !text-[13px]', 'quiet')} aria-haspopup="menu" data-testid="sort-by"
-          aria-label={sort && by ? `Sorted by ${by.label}, ${sort.dir === 'asc' ? 'ascending' : 'descending'}` : 'Sort'} onClick={(e) => setMenu(anchorOf(e.currentTarget))}>
-          {sort && by ? <><span className="truncate">{by.label}</span><span aria-hidden>{sort.dir === 'asc' ? '\u2191' : '\u2193'}</span></> : 'Sort'}<ChevronDown size={14} aria-hidden /></button>}
+      <PickAll selection={selection} />
+      {selection.selected.size > 0 && <PickedBar list={list} groups={groups} selection={selection} onMore={more.onMore} />}
     </div>
     {more.menu}
-    {menu && <ChoiceMenu anchor={menu} label="Sort by" width={208} options={ways} onClose={() => setMenu(null)} onPick={(_, i) => { setMenu(null); onSort(ways[i]!.to) }} />}
   </>)
 }
 
@@ -109,12 +103,12 @@ const cell = (className?: string, kind?: RecordColumn<never>['kind']) =>
   cellClasses({ density: 'compact', kind, className: cx('h-[2.375rem] !align-middle !py-0 text-sm group-even:bg-transparent', className) })
 const head = (className?: string, kind?: RecordColumn<never>['kind']) => headCellClasses({ kind, className: cx('h-9 !py-0 !align-middle', className) })
 
-export function TableRows<R extends RecordRow>({ list, room, groups, open, onOpen, searching, sort, onSort, selection }: DrawnList<R> & { searching: boolean } & RowsInHand) {
-  const columns = list.columns.filter((c) => c.shows?.(room) ?? true), picks = Boolean(list.picked)
-  const across = columns.length + (picks ? 1 : 0), empty = saysNothing(groups, searching)
+export function TableRows<R extends RecordRow>({ list, room, groups, open, added, onOpen, searching, sort, onSort, selection }: DrawnList<R> & { searching: boolean } & RowsInHand) {
+  const columns = list.columns.filter((c) => c.shows?.(room) ?? true), picks = Boolean(list.picked), stars = Boolean(list.table)
+  const across = columns.length + (picks ? 1 : 0) + (stars ? 1 : 0), empty = saysNothing(groups, searching)
   const picked = picks && selection.selected.size > 0, more = useMoreMenu()
   // The first column keeps the list's own margin where there is no box to pick a row before it.
-  const edge = (i: number) => !picks && i === 0 && '!pl-3.5'
+  const edge = (i: number) => !picks && !stars && i === 0 && '!pl-3.5'
   // Without groups there may be no row at all to hang the words on; a list of cards has no headings to show either.
   if (empty && !groups.length && !searching && room.layout === 'cards') return <div className="min-h-0 flex-1 overflow-auto">{nothing(list, searching)}</div>
   return (<>
@@ -122,6 +116,7 @@ export function TableRows<R extends RecordRow>({ list, room, groups, open, onOpe
       <table className={cx(TABLE_CLASSES, 'table-fixed')} data-testid="table">
         <colgroup>
           {picks && <col className="w-10" />}
+          {stars && <col className="w-8" />}
           {columns.map((c) => <col key={c.name} style={{ width: typeof c.width === 'function' ? c.width(room) : c.width }} />)}
         </colgroup>
         <thead className="sticky top-0 z-10 bg-surface">
@@ -129,6 +124,7 @@ export function TableRows<R extends RecordRow>({ list, room, groups, open, onOpe
             {picks && <th className={head('!pr-0 !pl-3.5')}>
               <PickAll selection={selection} />
             </th>}
+            {stars && <th className={head(cx('!pr-0', picks ? '!pl-2' : '!pl-3.5'))}><span className="sr-only">Starred</span></th>}
             {picked ? <th colSpan={columns.length} className={head('!pl-2 text-left')}><PickedBar list={list} groups={groups} selection={selection} onMore={more.onMore} /></th>
               : columns.map((c, i) => <Heading key={c.name} column={c} room={room} sort={sort} onSort={() => onSort(nextListSort(sort, c.name, c.newestFirst))} className={cx(edge(i))} />)}
           </tr>
@@ -140,9 +136,10 @@ export function TableRows<R extends RecordRow>({ list, room, groups, open, onOpe
             {g.rows.map((row) => {
               const id = row.row_id, on = selection.selected.has(id), here = open === id
               return (
-                <tr key={id} className={cx('group', onOpen && 'cursor-pointer select-none', here || on ? 'bg-action-tint' : onOpen && 'hover:bg-hover')} data-testid={list.rowTestid ?? 'row'} data-row={id} aria-current={here || undefined} onClick={onOpen && ((e) => onOpen(e, id))}>
+                <tr key={id} className={cx('group', onOpen && 'cursor-pointer select-none', here || on ? 'bg-action-tint' : onOpen && 'hover:bg-hover', added === id && addedClasses(here))} data-added={added === id || undefined} data-testid={list.rowTestid ?? 'row'} data-row={id} aria-current={here || undefined} onClick={onOpen && ((e) => onOpen(e, id))}>
                   {picks && <td className={cell('!pr-0 !pl-3.5')}><PickBox id={id} name={list.nameOf(row)} selection={selection} /></td>}
-                  {columns.map((c, i) => <td key={c.name} className={cell(cx(c.bare ? '!px-0' : 'max-w-0', edge(i)), c.kind)}>{c.bare ? <span className="flex justify-center">{c.cell(row, room)}</span> : c.cell(row, room)}</td>)}
+                  {stars && <td className={cell(cx('!pr-0', picks ? '!pl-2' : '!pl-3.5'))}><StarOf list={list} row={row} className="flex" /></td>}
+                  {columns.map((c, i) => <td key={c.name} className={cell(cx(c.bare ? '!px-0' : 'max-w-0', edge(i)), c.kind)}>{c.bare ? <span className="flex justify-center">{c.cell(row, room)}</span> : c.cell(row, room)}{added === id && i === columns.length - 1 && <JustAdded />}</td>)}
                 </tr>
               )
             })}

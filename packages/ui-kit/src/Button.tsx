@@ -4,12 +4,13 @@ import { LoaderCircle } from './icons'
 
 type ButtonVariant = 'primary' | 'secondary' | 'quiet' | 'danger'
 
+// is-primary and is-danger draw nothing: Cmd+Enter finds its button by them (finish-key.ts).
 const VARIANT: Record<ButtonVariant, string> = {
-  primary: 'border-transparent bg-action text-action-ink hover:bg-action-hover',
+  primary: 'is-primary border-transparent bg-action text-action-ink hover:bg-action-hover',
   // #1348: buttons are fills, never boxes: quiet grey, or blue for the page's one primary action.
   secondary: 'border-transparent bg-fill text-ink hover:bg-fill-hover',
   quiet: 'border-transparent bg-transparent text-action hover:bg-action-tint',
-  danger: 'border-transparent bg-negative-tint text-negative hover:bg-fill-hover',
+  danger: 'is-danger border-transparent bg-negative-tint text-negative hover:bg-fill-hover',
 }
 
 /**

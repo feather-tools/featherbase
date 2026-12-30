@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Button, textButtonClasses } from './Button'
 import { Chip, statusHue } from './Chip'
 import { KIND_LOOK, KindWord } from './CommentKind'
@@ -251,8 +251,12 @@ function EntryForm({ kind, comment, actions, draft, onDraft, onDone, onCancel }:
   )
 }
 
-export function ConversationEntry({ comment, replies, people, actions, hidden = false, time, page, draft, onDraft, unsent, onSaid }: {
+export function ConversationEntry({ comment, replies, people, actions, hidden = false, time, page, draft, onDraft, unsent, onSaid, files, repliesBy }: {
   comment: ConversationComment
+  /** The files it is about, as the panel draws them. */
+  files?: ReactNode
+  /** Only this person's entries are shown, so a reply of theirs is not left folded away (#1897). */
+  repliesBy?: string
   replies: ConversationComment[]
   people: ConversationPeople
   actions: Actions
@@ -280,6 +284,7 @@ export function ConversationEntry({ comment, replies, people, actions, hidden = 
   // An answer, and what was still missing from it, are the question's own; anything else said is folded.
   const answers = replies.filter((r) => r.reply_as)
   const rest = replies.filter((r) => !r.reply_as)
+  useEffect(() => { if (repliesBy && rest.some((r) => r.created_by === repliesBy || r.acting?.tester === repliesBy)) setThreadOpen(true) }, [repliesBy]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const start = (kind: FormKind) => { onSaid(null); setForm(kind) }
   const leave = () => { setForm(null); onDraft?.(null); unsent?.keep(comment.row_id, null) }
@@ -331,6 +336,7 @@ export function ConversationEntry({ comment, replies, people, actions, hidden = 
         {/* Its first line leaves room for what shows at its end. */}
         <Head comment={comment} people={people} timed={!!time} className={form ? undefined : replyFloats ? 'pointer-fine:pr-22' : 'pointer-fine:pr-8'} />
         {question ? <div className="text-[13px]"><LongValue lines={2} className=""><Words comment={comment} /></LongValue></div> : <Words comment={comment} strong={comment.kind === 'Decision'} />}
+        {files && <div className="py-1">{files}</div>}
         {question && <QuestionLines question={question} people={people} />}
         {answers.length > 0 && <Replies replies={answers} people={people} />}
         {comment.became?.map((record) => (
@@ -348,7 +354,7 @@ export function ConversationEntry({ comment, replies, people, actions, hidden = 
               {links}
               {/* Under a mouse these sit at the top right, and show when the comment is pointed at or holds the keyboard. */}
               <div ref={tools} className={cx('flex items-center gap-0.5 rounded-control bg-surface', !links.length && 'pointer-coarse:-ml-2',
-                'pointer-fine:absolute pointer-fine:top-0.5 pointer-fine:right-1.5 pointer-fine:opacity-0 pointer-fine:group-focus-within/entry:opacity-100 pointer-fine:group-hover/entry:opacity-100')}>
+                'pointer-fine:absolute pointer-fine:top-(--tools) pointer-fine:right-1.5 pointer-fine:opacity-0 pointer-fine:group-focus-within/entry:opacity-100 pointer-fine:group-hover/entry:opacity-100')}>
                 {replyFloats && <button type="button" {...writes} disabled={closing.busy} onClick={() => start('reply')} className={textButtonClasses({ quiet: true })}>Reply</button>}
                 <MenuButton label="More" small align="right" icon={<Ellipsis aria-hidden size={16} />} items={more} busy={closing.busy} />
               </div>

@@ -1,6 +1,7 @@
 import { AppError } from './errors'
 import { isPrivileged } from './permissions'
 import { getMeta } from './meta'
+import { agentMark } from './agent-context'
 import { actingAs } from './view-as-context'
 import { closedToActing } from './acting-tables'
 
@@ -42,6 +43,18 @@ export const SECURITY_TABLES: ReadonlySet<string> = new Set([
   'Workflow',
   'Assignment Rule',
 ])
+
+/** #1925: who holds which role, what a role may do, and how people sign in: kept from an agent on /mcp, whoever's it is (owner,
+ *  30-Dec-2026). An instruction hidden in something it reads must not become a grant. A Server Script
+ *  runs as the system and a Client Script as whoever opens the form, so either could write the others. */
+const PEOPLE_ONLY: ReadonlySet<string> = new Set([
+  'Permission', 'Permission Column', 'Role', 'Has Role', 'Data Scope', 'App Role Binding', 'Org Chart Role Rule',
+  'Sign In Method', 'Identifier System', 'Server Script', 'Client Script',
+])
+/** Refuses a change of `what` when an agent on /mcp makes it. */
+export function assertNotAnAgent(what: string): void {
+  if (agentMark()) throw new AppError('PermissionError', `An assistant cannot change ${what}: that decides who may do what, so a person does it on the screen`)
+}
 
 /** #559: a security Table is one named above, or one whose own definition
  *  marks it as deciding people's scope (`decides_scope`). The mark, not this
@@ -89,6 +102,7 @@ export async function assertSecurityWriter(
   // #1469: while acting as someone, the Tables that hold people, access and settings are closed to everyone.
   if (actingAs() && (await closedToActing(table)))
     throw new AppError('PermissionError', `${table} rows cannot be changed while acting as someone`)
+  if (PEOPLE_ONLY.has(table)) assertNotAnAgent(`${table} rows`)
   if (!(await isSecurityTable(table))) return
   if (!opts.trusted && (await isPrivileged(user))) return
   throw securityRefusal(`${table} rows`)
