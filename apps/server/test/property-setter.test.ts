@@ -31,12 +31,14 @@ async function addLabelSetter(admin: TestClient) {
 }
 
 describe('CUST-002: metadata overrides', () => {
-  test('#800 existing and new Tables offer tags, and assigning, files and discussion only once switched on (#1656), but for a login\'s discussion (#1922)', async ({ admin }) => {
+  test('#800 every Table offers tags, comments, files and assigning, existing and new, but for logs, settings and what is part of something else', async ({ admin }) => {
     await makeDT(admin)
-    const tables = await sql<{ name: string }[]>`select name from table_def order by name`
-    for (const { name } of tables) {
+    const tables = await sql<{ name: string; kind: string; written: boolean }[]>`select name, kind, coalesce(system_written, false) as written from table_def order by name`
+    expect(tables.find((t) => t.name === 'Access Log')).toMatchObject({ written: true })
+    for (const { name, kind, written } of tables) {
+      const together = kind === 'table' && !written && !['Comment', 'File', 'Tag'].includes(name)
       expect(await admin.get(tableRef(name).metaUrl)).toMatchObject({
-        enable_assignments: false, enable_tags: true, enable_files: false, enable_discussion: name === 'MotherDuck Account',
+        enable_assignments: together, enable_tags: true, enable_files: together, enable_discussion: together,
       })
     }
     await admin.post('/api/save_row', { table: 'Metadata Override', row: { table_name: 'MotherDuck Account', property: 'enable_discussion', value: 'false' } })
@@ -53,15 +55,15 @@ describe('CUST-002: metadata overrides', () => {
     })
     await expectStatus(response, 417)
     expect(await response.json()).toMatchObject({ error: { type: 'ValidationError' } })
-    expect(await admin.get(tableRef(DT).metaUrl)).toMatchObject({ enable_files: false })
+    expect(await admin.get(tableRef(DT).metaUrl)).toMatchObject({ enable_files: true })
   })
 
   for (const property of ['enable_assignments', 'enable_tags', 'enable_files', 'enable_discussion']) {
     test(`#800 ${property} is switched by itself and invalidates warmed HTTP metadata on edit and delete`, async ({ admin }) => {
       await makeDT(admin)
       const metaUrl = tableRef(DT).metaUrl
-      const defaults = { enable_assignments: false, enable_tags: true, enable_files: false, enable_discussion: false }
-      const [on, off] = property === 'enable_tags' ? [false, true] : [true, false]
+      const defaults = { enable_assignments: true, enable_tags: true, enable_files: true, enable_discussion: true }
+      const [on, off] = [false, true]
       const value = (v: boolean) => (v ? '1' : '0')
       expect(await admin.get(metaUrl)).toMatchObject(defaults)
       const saved = await admin.post<{ row_id: string }>('/api/save_row', {

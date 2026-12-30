@@ -71,7 +71,7 @@ scenario("A file added on an app's page and one added in the Admin", async ({ ad
   await step('a Task of the app "other", whose Table offers files', async () => { row = await aTask(admin) })
   await step('"photo.png" is added to the Task on the app\'s page', async () => {
     const panel = await onThePage(admin, row)
-    await waitFor(() => expect(panel).toHaveTextContent('No attachments'), LONG)
+    await waitFor(() => expect(within(panel).queryByTestId('attachment-row')).not.toBeInTheDocument(), LONG)
     await add(panel, pickedFile('photo.png', 'png bytes', 'image/png'))
     await lists(panel, ['photo.png'])
   })
