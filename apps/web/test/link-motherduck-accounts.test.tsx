@@ -107,10 +107,10 @@ test('what is picked and written on a login stays through ↓, and through a cha
   await userEvent.keyboard('{ArrowDown}')
   expect(current()).toBe('priya')
   // The daily sync writes the account meanwhile, and the list is read again.
-  await sql`update motherduck_account set updated_at = now() + interval '1 second', last_listed_on = current_date where row_id = 'md-priya'`
+  await sql`update motherduck_account set updated_at = now() + interval '1 second', roles = 'readers_changed' where row_id = 'md-priya'`
   await onScreen().clickButton('Close their tickets now')
   window.dispatchEvent(new Event('visibilitychange'))
-  await onScreen().assertText('last listed')
+  await onScreen().assertText('readers_changed')
   expect(screen.getByRole('textbox', { name: 'Reason (optional)' })).toHaveValue('Used by the counter')
   await onScreen().clickButton('Save as Shared Login').assertText('priya is marked Shared Login')
   expect((await sql`select outside_kind from motherduck_account where row_id = 'md-priya'`)[0].outside_kind).toBe('Shared Login')
