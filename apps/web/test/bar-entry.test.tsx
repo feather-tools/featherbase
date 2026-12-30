@@ -3,7 +3,7 @@
 // custom elements, and a bar host in the page draws the shared top bar into
 // its own shadow root (#650). The app page itself is bar-proof's.
 import { resolve } from 'node:path'
-import { waitFor, within } from '@testing-library/react'
+import { fireEvent, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, vi } from 'vitest'
 import { FEATHERBASE_ADMIN_DESTINATION } from 'shared'
@@ -34,6 +34,14 @@ async function appPage(admin: TestClient) {
   return host
 }
 const barOf = (host: HTMLElement) => within(host.shadowRoot as unknown as HTMLElement)
+
+test("the keys that finish a text work in an app's own boxes, though the app asks for nothing (#1894)", () => {
+  const pressed = vi.fn()
+  document.body.innerHTML = '<div><textarea></textarea><button class="primary">Send</button></div>'
+  document.querySelector('button')!.addEventListener('click', pressed)
+  fireEvent.keyDown(document.querySelector('textarea')!, { key: 'Enter', ctrlKey: true })
+  expect(pressed).toHaveBeenCalledOnce()
+})
 
 test('both elements are defined once the bundle loads', () => {
   expect(customElements.get('featherbase-bar')).toBeDefined()
