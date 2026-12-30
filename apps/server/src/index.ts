@@ -1853,7 +1853,7 @@ app.post('/api/table_view_default/:table/undo', async (c) =>
 app.get('/api/activity/:table/:name', async (c) => {
   const table = c.req.param('table')
   const name = c.req.param('name')
-  return c.json({ ...(await documentActivity(table, name, who(c))), viewer: viewerOf(c) })
+  return c.json({ ...(await documentActivity(table, name, who(c))), viewer: viewerOf(c), me: who(c) })
 })
 
 // EML-006 / UI-017: assign a document to a user. Creates a ToDo in their
