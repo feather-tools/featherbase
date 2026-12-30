@@ -1,4 +1,4 @@
-import { useId, useState } from 'react'
+import { useEffect, useId, useState } from 'react'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { Button, Comments, Field, Notice, PersonLabel, PersonPicker, RecordLink, Segmented, StatusPill, TextArea, TextInput, cardClasses, cx, fmtDate, labelClasses, type StatusTone } from '@featherbase/ui-kit'
 import type { PersonLabel as PersonLabelFacts } from 'shared'
@@ -58,10 +58,10 @@ function Login({ account }: { account: Account }) {
   )
 }
 
-const STAFF = { current: 'On the staff', left: 'Has left' } as Record<string, string>
+const STAFF: Partial<Record<NonNullable<PersonLabelFacts['standing']>, string>> = { current: 'On the staff', left: 'Has left', external: 'Not on the staff list', consultant: 'From outside', vendor: 'From outside', 'group-company': 'From outside' }
 
 /** Reviews `account`, starting from what it is now. `onDecided` hears what was saved. */
-export function MotherDuckReview({ account, onDecided, onSkip }: { account: Account; onDecided: (decided: Decided) => void; onSkip?: () => void }) {
+export function MotherDuckReview({ account, onDecided, onSkip, onTouched }: { account: Account; onDecided: (decided: Decided) => void; onSkip?: () => void; /** Whether something is picked or written here that is not saved. */ onTouched: (touched: boolean) => void }) {
   const [picked, setPicked] = useState<string | null>(account.person?.id ?? (account.outside_kind ? NOBODY : null))
   const [kind, setKind] = useState<OutsideKind | null>(account.outside_kind)
   // Someone the names and the email don't lead to, found by hand; checked by the server like the others.
@@ -75,6 +75,8 @@ export function MotherDuckReview({ account, onDecided, onSkip }: { account: Acco
   const who = rows.find((each) => each.person === picked)
   const now = account.person?.id ?? (account.outside_kind ? NOBODY : null)
   const same = picked === now && (picked !== NOBODY || kind === account.outside_kind)
+  const touched = !same || Boolean(why || askedBy || ticket)
+  useEffect(() => { onTouched(touched); return () => onTouched(false) }, [touched])
   const needsWhy = Boolean(who?.checks.length)
   const words = who ? who.name : kind ?? 'nobody'
 
@@ -104,7 +106,7 @@ export function MotherDuckReview({ account, onDecided, onSkip }: { account: Acco
               {rows.map((each) => row(each.person, {
                 // In a table cell the label takes the width of its words, not of a container that has none.
                 name: <PersonLabel rowId={each.person} name={each.name} label={each.label} className="[container-type:normal]" />,
-                staff: <>{STAFF[each.label?.standing ?? ''] ?? 'Not on the staff list'}<div className={cx('text-xs', !each.email && 'text-caution')}>{each.email ?? 'No email'}</div></>,
+                staff: <>{(each.label?.standing && STAFF[each.label.standing]) ?? 'Staff list: not known'}<div className={cx('text-xs', !each.email && 'text-caution')}>{each.email ?? 'No email'}</div></>,
                 match: MATCH[each.match],
               }, each.name))}
               {row(NOBODY, { name: <><b className="font-medium">Nobody in the company</b><div className="text-xs text-ink-muted">Another company’s, a shared login or a program’s</div></>, match: account.domain.is === 'outside' ? 'Suggested' : undefined }, 'nobody in the company')}

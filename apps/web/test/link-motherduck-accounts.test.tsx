@@ -99,6 +99,23 @@ test('↑ and ↓ move through the queue, but not while typing; Skip goes on; Cl
   expect(await screen.findByTestId('md-sync-queued')).toHaveTextContent(/queued/i)
 })
 
+test('what is picked and written on a login stays through ↓, and through a change made elsewhere', async ({ admin }) => {
+  await accounts()
+  await renderApp(PAGE, admin)
+  await onScreen().clickButton('Pick nobody in the company').clickButton('Shared Login').fillIn('Reason (optional)', 'Used by the counter')
+  screen.getByRole('button', { name: 'Shared Login' }).focus()
+  await userEvent.keyboard('{ArrowDown}')
+  expect(current()).toBe('priya')
+  // The daily sync writes the account meanwhile, and the list is read again.
+  await sql`update motherduck_account set updated_at = now() + interval '1 second', last_listed_on = current_date where row_id = 'md-priya'`
+  await onScreen().clickButton('Close their tickets now')
+  window.dispatchEvent(new Event('visibilitychange'))
+  await onScreen().assertText('last listed')
+  expect(screen.getByRole('textbox', { name: 'Reason (optional)' })).toHaveValue('Used by the counter')
+  await onScreen().clickButton('Save as Shared Login').assertText('priya is marked Shared Login')
+  expect((await sql`select outside_kind from motherduck_account where row_id = 'md-priya'`)[0].outside_kind).toBe('Shared Login')
+})
+
 test('?account= opens that login on its own tab; one naming no login opens the queue as usual', async ({ admin }) => {
   await accounts()
   await renderApp(`${PAGE}?account=md-done`, admin)

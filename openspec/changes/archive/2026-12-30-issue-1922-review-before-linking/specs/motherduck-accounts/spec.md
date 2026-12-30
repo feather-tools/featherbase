@@ -18,7 +18,7 @@ The Admin SHALL have a screen, for System Managers only, that lists the MotherDu
 
 ### Requirement: The review says what speaks against a pick
 
-Each person offered SHALL come with checks in plain words. An email outside the group's domains SHALL speak against an employee. A match by name only, others who read alike, no email to compare or a different one, having left, and a staff role on an outside login SHALL be said as doubts. The same email needs no check, nor does a name nobody else reads like on a group domain. A pick with a check against it SHALL be saved only with a reason.
+Each person offered SHALL come with checks in plain words. An email outside the group's domains SHALL speak against an employee. A match by name only, others who read alike, another name in MotherDuck, no or a different email, having left, a standing not known, and a staff role on an outside login SHALL be said as doubts. The same email needs no check, nor does a name nobody else reads like on a group domain. A pick with a check against it SHALL be saved only with a reason.
 
 #### Scenario: A consultant whose name reads like an employee's
 

@@ -27,6 +27,8 @@ export function LinkMotherDuckAccounts({ account }: { account?: string } = {}) {
   // What was last decided here, so that a slip is seen and can be opened again.
   const [last, setLast] = useState<{ account: Account; words: string } | null>(null)
   const opened = useRef(false)
+  // Something picked or written on the login that is open: the arrow keys leave it alone until it is saved.
+  const touched = useRef(false), [decisions, setDecisions] = useState(0)
 
   const all = list.data?.accounts ?? [], changes = list.data?.changes ?? []
   const counts = { open: 0, linked: 0, outside: 0, service: 0 }
@@ -49,7 +51,7 @@ export function LinkMotherDuckAccounts({ account }: { account?: string } = {}) {
   const move = (by: 1 | -1) => setChosen(shown[Math.min(Math.max(at + by, 0), shown.length - 1)]?.row_id)
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
-      if (view === 'changes' || typing(e.target) || e.metaKey || e.ctrlKey || e.altKey) return
+      if (view === 'changes' || touched.current || typing(e.target) || e.metaKey || e.ctrlKey || e.altKey) return
       const by = e.key === 'ArrowDown' || e.key === 'j' ? 1 : e.key === 'ArrowUp' || e.key === 'k' ? -1 : 0
       if (by) { e.preventDefault(); move(by) }
     }
@@ -61,6 +63,7 @@ export function LinkMotherDuckAccounts({ account }: { account?: string } = {}) {
     // The next one in the queue, not the first again; said once the list has it, so that it can be opened where it now is.
     const next = shown[at + 1]?.row_id ?? shown[at - 1]?.row_id
     await reread()
+    setDecisions((n) => n + 1)
     setChosen(next)
     setLast({ account: a, words: to.person ? `is linked to ${to.words}` : to.outside_kind ? `is marked ${to.words}` : 'is back under To review' })
   }
@@ -111,7 +114,7 @@ export function LinkMotherDuckAccounts({ account }: { account?: string } = {}) {
               )
             })}
           </ul>
-          <MotherDuckReview key={`${current.row_id}/${current.updated_at}`} account={current} onDecided={(to) => void decided(current, to)} onSkip={view === 'open' && shown.length > 1 ? () => setChosen(shown[(at + 1) % shown.length]!.row_id) : undefined} />
+          <MotherDuckReview key={`${current.row_id}/${decisions}`} account={current} onTouched={(now) => { touched.current = now }} onDecided={(to) => void decided(current, to)} onSkip={view === 'open' && shown.length > 1 ? () => setChosen(shown[(at + 1) % shown.length]!.row_id) : undefined} />
         </div>
       )}
     </div>

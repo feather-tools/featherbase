@@ -2,14 +2,16 @@
 // Made-up people and domains throughout.
 import { afterEach, expect } from 'vitest'
 import { rm } from 'node:fs/promises'
+import { resolve } from 'node:path'
 import type { TestClient } from 'feather-testing-postgres'
 import { test } from '../pg-test'
 import { scenarioFor } from '../scenario'
 import { describingApp, said } from '../describing-app'
-import { makePerson } from '../fixtures'
+import { grantRole, makePerson } from '../fixtures'
 import { sql } from '../../src/db'
 import { overrideVariable } from '../../src/env'
 import { _setMotherDuckUsersFetch, syncMotherDuckAccounts } from '../../src/motherduck-accounts'
+import { discoverPackages } from '../../src/runtime-packages'
 import type { Candidate, ReviewedAccount } from '../../src/motherduck-review'
 
 const scenario = scenarioFor(test, 'motherduck-accounts')
@@ -140,4 +142,61 @@ scenario('Two domains of one company', async ({ admin }, step) => {
     expect((await domain(admin, 'not a domain')).status).toBe(417)
     expect(await sql`select 1 from group_email_domain`).toHaveLength(2)
   })
+})
+
+const words = async (admin: TestClient, id: string, name: string) => (await reviewed(admin, id)).candidates.find((who) => who.name === name)!.checks.map((check) => check.words)
+
+test('the same email does not say it all: somebody who left, or whose standing the staff app does not say, is a doubt', async ({ admin }) => {
+  await domain(admin, 'lakeside.example')
+  const nila = await makePerson({ full_name: 'Nila R', email: 'nila@lakeside.example' })
+  await login('md-nila', 'nilar', { email: 'nila@lakeside.example' })
+  await onStaff(admin, nila)
+  expect(await words(admin, 'md-nila', 'Nila R')).toEqual([])
+  said().answer = (persons) => persons.map((person) => ({ person, status: 'left' }))
+  expect(await words(admin, 'md-nila', 'Nila R')).toEqual(['Nila R has left'])
+  said().answer = () => { throw new Error('the staff app is down') }
+  expect(await words(admin, 'md-nila', 'Nila R')).toEqual(['Whether Nila R is on the staff could not be read just now'])
+  expect((await decide(admin, 'md-nila', { person: nila })).status).toBe(417)
+})
+
+test('a consultant with a record of their own may have an outside email', async ({ admin }) => {
+  await domain(admin, 'lakeside.example')
+  await makePerson({ full_name: 'Kavya Menon', email: 'kavya@outside.example', external_label: 'Consultant' })
+  await login('md-kavya', 'kavya', { email: 'kavya@outside.example' })
+  expect(await words(admin, 'md-kavya', 'Kavya Menon')).toEqual([])
+})
+
+test('a username like somebody, in the name of somebody else, is no match', async ({ admin }) => {
+  await domain(admin, 'lakeside.example')
+  const kumar = await makePerson({ full_name: 'Kumar S' })
+  await login('md-k', 'kumars', { full_name: 'Deepa Nair', email: 'kumars@lakeside.example' })
+  expect(await words(admin, 'md-k', 'Kumar S')).toEqual(['MotherDuck has the login in the name of Deepa Nair', 'Only the name matches', 'There is no email for Kumar S to compare'])
+  expect((await decide(admin, 'md-k', { person: kumar })).status).toBe(417)
+})
+
+test('a ticket in the history opens only for who may open it', async ({ admin, createUser }) => {
+  expect(await discoverPackages([resolve('../..', 'example-apps/tickets')])).toEqual([])
+  await admin.post('/api/install_app', { name: 'tickets' })
+  await login('md-nila', 'nilar')
+  await sql`insert into tickets.ticket (row_id, title, kind, ticket_state, owner) values ('FT-9', 'Who is it?', 'generic', 'New', ${admin.user ?? 'Administrator'})`
+  await decide(admin, 'md-nila', { outside_kind: 'Shared Login', ticket: 'FT-9' })
+  const told = async (who: TestClient) => (await who.get<{ versions: { data: { reason?: { ticket_opens?: boolean } } }[] }>('/api/activity/MotherDuck%20Account/md-nila')).versions.flatMap((v) => v.data.reason ?? [])[0]
+  expect((await told(admin))!.ticket_opens).toBe(true)
+  await grantRole(admin, { role: 'Account Reader', table: 'MotherDuck Account', can_read: true })
+  const reader = await createUser({ email: 'reader-1922@example.test', roles: ['Account Reader'] })
+  await sql`delete from permission where role = 'All' and ref_table = 'tickets.ticket'`
+  expect(await told(reader)).toEqual({ about: 'Marked Shared Login', ticket: 'FT-9' })
+  await discoverPackages([])
+})
+
+test('a run that stops on a change leaves its account as it was, and the next one finds both', async () => {
+  overrideVariable('MOTHERDUCK_TOKEN', 'md-read-token')
+  const lists = (...names: string[]) => _setMotherDuckUsersFetch(async () => Response.json({ users: names.map((name) => ({ id: `md-${name}`, username: name })), next_page_token: null }))
+  lists('one'); await syncMotherDuckAccounts()
+  lists('one', 'two')
+  await sql`alter table motherduck_account_change add constraint stops check (account <> 'md-two') not valid`
+  await expect(syncMotherDuckAccounts()).rejects.toThrow()
+  expect(await sql`select 1 from motherduck_account where row_id = 'md-two'`).toEqual([])
+  await sql`alter table motherduck_account_change drop constraint stops`
+  expect((await syncMotherDuckAccounts()).changes).toHaveLength(1)
 })

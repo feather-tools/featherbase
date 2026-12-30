@@ -133,29 +133,37 @@ export async function syncMotherDuckAccounts(): Promise<MotherDuckSyncResult> {
         account_status: statusOf(u), removed_on: null, last_listed_on: on,
       }
       if (!row) {
-        await saveDoc(MOTHERDUCK_ACCOUNT_TABLE, { row_id: u.id }, actor, 'insert', { managedValues: { ...fields, first_listed_on: on } })
-        await happened(u.id, u.username, u.is_deprovisioned ? 'Switched Off' : 'Added')
+        // Each account with its change, or neither: a run that stops between them would never find the change again.
+        await actionTransaction(async () => {
+          await saveDoc(MOTHERDUCK_ACCOUNT_TABLE, { row_id: u.id }, actor, 'insert', { managedValues: { ...fields, first_listed_on: on } })
+          await happened(u.id, u.username, u.is_deprovisioned ? 'Switched Off' : 'Added')
+        })
         result.added++
         continue
       }
       const changed = Object.entries(fields).some(([k, v]) => k === 'last_listed_on' ? day(row[k]) !== on
         : k === 'removed_on' ? row[k] != null : String(row[k] ?? '') !== String(v ?? ''))
       if (changed) {
-        await saveDoc(MOTHERDUCK_ACCOUNT_TABLE, { row_id: u.id, updated_at: row.updated_at }, actor, 'upsert', { managedValues: fields })
-        if (row.account_status !== statusOf(u)) await happened(u.id, u.username, u.is_deprovisioned ? 'Switched Off' : 'Back')
+        await actionTransaction(async () => {
+          await saveDoc(MOTHERDUCK_ACCOUNT_TABLE, { row_id: u.id, updated_at: row.updated_at }, actor, 'upsert', { managedValues: fields })
+          if (row.account_status !== statusOf(u)) await happened(u.id, u.username, u.is_deprovisioned ? 'Switched Off' : 'Back')
+        })
         result.updated++
       }
     }
     const listed = new Set(users.map((u) => u.id))
     for (const [id, row] of stored) {
       if (listed.has(id) || row.account_status === 'Removed') continue
-      await saveDoc(MOTHERDUCK_ACCOUNT_TABLE, { row_id: id, updated_at: row.updated_at }, actor, 'upsert', { managedValues: { account_status: 'Removed', removed_on: on } })
-      await happened(id, String(row.username), 'Removed')
+      await actionTransaction(async () => {
+        await saveDoc(MOTHERDUCK_ACCOUNT_TABLE, { row_id: id, updated_at: row.updated_at }, actor, 'upsert', { managedValues: { account_status: 'Removed', removed_on: on } })
+        await happened(id, String(row.username), 'Removed')
+      })
       result.removed++
     }
+    // Before anything else that could stop the run.
+    await tellReviewer(actor, result.changes)
     result.linked = await linkByEmail(actor)
   })
-  await tellReviewer(actor, result.changes)
   await reviewTickets(actor, result)
   return result
 }

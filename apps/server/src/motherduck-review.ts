@@ -10,6 +10,7 @@ import { AppError } from './errors'
 import { MOTHERDUCK_ACCOUNT_TABLE, nameKey } from './motherduck-accounts'
 import { nameIn } from './person-name'
 import { personLabels } from './person-labels'
+import { peopleDescriberState } from './person-standing'
 import { recordBeside } from './record-history'
 
 export const OUTSIDE_KINDS = ['External Consultant', 'Shared Login', 'Service Account'] as const
@@ -38,13 +39,15 @@ const SCREEN_WAIT_MS = 1000
 const NEAR = 6
 const letters = (name: string | null) => (name ?? '').toLowerCase().replace(/[^a-z]/g, '')
 
-interface Rules { domains: Map<string, string>; staffRoles: string[] }
+/** `describes`: an app says who is on the staff, so a person it says nothing of is not known, which is not "no". */
+interface Rules { domains: Map<string, string>; staffRoles: string[]; describes: boolean }
 async function rules(): Promise<Rules> {
-  const [domains, [roles]] = await Promise.all([
+  const [domains, [roles], describer] = await Promise.all([
     sql`select domain, legal_company from group_email_domain where retired_at is null`,
     sql`select value from single_value where table_name = 'System Settings' and field = 'motherduck_staff_roles'`,
+    peopleDescriberState(),
   ])
-  return { domains: new Map(domains.map((d) => [String(d.domain), String(d.legal_company)])),
+  return { describes: describer !== 'none', domains: new Map(domains.map((d) => [String(d.domain), String(d.legal_company)])),
     staffRoles: String(roles?.value ?? '').split(',').map((role) => role.trim().toLowerCase()).filter(Boolean) }
 }
 
@@ -54,17 +57,22 @@ function domainOf(email: string | null, { domains }: Rules): EmailDomain {
   return domains.has(name) ? { name, is: 'group', company: domains.get(name)! } : { name, is: 'outside' }
 }
 
-type Account = { email: string | null; roles: string | null; domain: EmailDomain }
-type Found = Omit<Candidate, 'checks' | 'label'> & { label?: PersonLabel }
+type Account = { full_name: string | null; email: string | null; roles: string | null; domain: EmailDomain }
+/** `differs`: MotherDuck has a full name for the login, and it is not this person's. */
+type Found = Omit<Candidate, 'checks' | 'label'> & { label?: PersonLabel; differs?: boolean }
+const wordsOf = (name: string) => name.toLowerCase().split(/[^a-z]+/).filter((word) => word.length > 2)
 
 /** What speaks against `who` being the one who uses this login. `alike`: how many others it reads as. */
-function checksOf(account: Account, who: Found, alike: number, { staffRoles }: Rules): Check[] {
+function checksOf(account: Account, who: Found, alike: number, { staffRoles, describes }: Rules): Check[] {
   const checks: Check[] = []
   // Someone from outside has an outside address; only an employee shouldn't.
   const fromOutside = ['consultant', 'vendor', 'external'].includes(who.label?.standing ?? '')
   if (account.domain.is === 'outside' && !fromOutside) checks.push({ tone: 'wrong', words: `The email is at ${account.domain.name}, not one of the group's domains` })
   if (who.label?.standing === 'left') checks.push({ tone: 'unsure', words: `${who.name} has left` })
-  const plain = who.match === 'email' || (who.match === 'name' && account.domain.is === 'group' && !alike)
+  if (describes && !who.label?.standing) checks.push({ tone: 'unsure', words: `Whether ${who.name} is on the staff could not be read just now` })
+  if (who.differs && who.match !== 'email' && !wordsOf(account.full_name!).some((word) => wordsOf(who.name).includes(word)))
+    checks.push({ tone: 'unsure', words: `MotherDuck has the login in the name of ${account.full_name}` })
+  const plain = who.match === 'email' || (who.match === 'name' && !who.differs && account.domain.is === 'group' && !alike)
   if (!plain) {
     if (who.match === 'chosen') checks.push({ tone: 'unsure', words: `Neither the name nor the email leads to ${who.name}` })
     else checks.push({ tone: 'unsure', words: `Only the name ${who.match === 'name' ? 'matches' : 'is alike'}${alike ? `, and ${alike} ${alike === 1 ? 'other person reads' : 'other people read'} like it` : ''}` })
@@ -89,8 +97,8 @@ async function found(logins: { row_id: string; username: string; full_name: stri
   const rows = await sql`with asked as (select * from jsonb_to_recordset(${asked as unknown as string}::jsonb) as a(id text, email text, username text, "full" text, person text, begins jsonb)),
     people as (select row_id, full_name, display_name, email, array_remove(array[regexp_replace(lower(full_name), '[^a-z]', '', 'g'), regexp_replace(lower(display_name), '[^a-z]', '', 'g')], '') as keys
       from person where replaced_by is null and not built_in and full_name is not null)
-    select a.id, p.* from asked a cross join lateral (
-      select p.row_id, p.full_name, p.display_name, nullif(trim(p.email), '') as email,
+    select a.id, a."full" <> '' and (a."full" = any(p.keys)) is not true as differs, p.* from asked a cross join lateral (
+      select p.row_id, p.full_name, p.display_name, p.keys, nullif(trim(p.email), '') as email,
         case when a.email <> '' and lower(trim(p.email)) = a.email then 'email' when a.username = any(p.keys) or a."full" = any(p.keys) then 'name'
           when exists (select 1 from unnest(p.keys) k, jsonb_array_elements_text(a.begins) b where k like b || '%') then 'near' else 'chosen' end as match
       from people p) p
@@ -99,14 +107,14 @@ async function found(logins: { row_id: string; username: string; full_name: stri
   const byLogin = new Map<string, Found[]>()
   for (const row of rows) {
     const list = byLogin.get(String(row.id)) ?? []
-    list.push({ person: String(row.row_id), name: nameIn(row) || String(row.row_id), email: (row.email as string | null) ?? null, match: row.match as Found['match'] })
+    list.push({ person: String(row.row_id), name: nameIn(row) || String(row.row_id), email: (row.email as string | null) ?? null, match: row.match as Found['match'], differs: row.differs === true })
     byLogin.set(String(row.id), list)
   }
   return byLogin
 }
 
-const checked = (account: Account, who: Found, all: Found[], set: Rules): Candidate =>
-  ({ ...who, checks: checksOf(account, who, all.filter((other) => other.person !== who.person && other.match !== 'chosen').length, set) })
+const checked = (account: Account, { differs, ...who }: Found, all: Found[], set: Rules): Candidate =>
+  ({ ...who, checks: checksOf(account, { ...who, differs }, all.filter((other) => other.person !== who.person && other.match !== 'chosen').length, set) })
 
 /** Every account as the review shows it, or the one asked for. */
 export async function reviewedAccounts(viewer: string, only?: string): Promise<ReviewedAccount[]> {
@@ -119,10 +127,10 @@ export async function reviewedAccounts(viewer: string, only?: string): Promise<R
   const labels = await personLabels([...new Set([...rows.map((r) => String(r.person ?? '')).filter(Boolean), ...[...shown.values()].flat().map((who) => who.person)])], viewer, SCREEN_WAIT_MS)
   const day = (value: unknown) => (value ? new Date(value as string).toISOString().slice(0, 10) : null)
   return rows.map((r) => {
-    const id = String(r.row_id), account = { email: (r.email as string | null) ?? null, roles: (r.roles as string | null) ?? null, domain: domainOf(r.email as string | null, set) }
+    const id = String(r.row_id), account = { full_name: (r.full_name as string | null) ?? null, email: (r.email as string | null) ?? null, roles: (r.roles as string | null) ?? null, domain: domainOf(r.email as string | null, set) }
     const label = (person: string) => (labels.has(person) ? { label: labels.get(person)! } : {})
     return {
-      row_id: id, username: String(r.username), full_name: (r.full_name as string | null) ?? null, ...account,
+      row_id: id, username: String(r.username), ...account,
       account_status: String(r.account_status), service_account: Boolean(r.service_account), outside_kind: (r.outside_kind as OutsideKind | null) ?? null,
       review_ticket: (r.review_ticket as string | null) ?? null, first_listed_on: day(r.first_listed_on), last_listed_on: day(r.last_listed_on),
       updated_at: new Date(r.updated_at as string).toISOString(), open_questions: Number(r.open_questions),
@@ -140,7 +148,7 @@ export async function checkedPick(viewer: string, id: string, person: string): P
   const login = { row_id: id, username: String(row.username), full_name: row.full_name as string | null, email: row.email as string | null, person }
   const [set, people, labels] = await Promise.all([rules(), found([login]), personLabels([person], viewer, SCREEN_WAIT_MS)])
   const all = people.get(id) ?? [], who = all.find((each) => each.person === person)!
-  return checked({ email: login.email, roles: row.roles as string | null, domain: domainOf(login.email, set) }, { ...who, ...(labels.has(person) ? { label: labels.get(person)! } : {}) }, all, set)
+  return checked({ full_name: login.full_name, email: login.email, roles: row.roles as string | null, domain: domainOf(login.email, set) }, { ...who, ...(labels.has(person) ? { label: labels.get(person)! } : {}) }, all, set)
 }
 
 export interface Decision { person?: string | null; outside_kind?: OutsideKind | null; why?: string; asked_by?: string | null; ticket?: string; updated_at: string }
@@ -152,7 +160,9 @@ export async function decideAccount(user: string, id: string, decision: Decision
   const [why, ticket] = [decision.why?.trim(), decision.ticket?.trim()]
   if (person && outside_kind) throw new AppError('ValidationError', 'A login has a person or is nobody\'s, not both')
   if (outside_kind && !OUTSIDE_KINDS.includes(outside_kind)) throw new AppError('ValidationError', 'Say what the login is', { outside_kind: 'Say what the login is' })
-  if (person && !why && (await checkedPick(user, id, person)).checks.length)
+  // Asked with a reason too: it refuses somebody who is not there, or was replaced.
+  const checks = person ? (await checkedPick(user, id, person)).checks : []
+  if (!why && checks.length)
     throw new AppError('ValidationError', 'The checks don\'t all agree with this pick. Say why it is right.', { why: 'Say why it is right' })
   return actionTransaction(async () => {
     const before = await getDoc(MOTHERDUCK_ACCOUNT_TABLE, id, user)

@@ -139,6 +139,10 @@ describe('#1346: the MotherDuck account sync', () => {
     expect((await syncMotherDuckAccounts()).tickets_raised).toHaveLength(1)
     expect(await sql`select count(distinct review_ticket)::int as n from motherduck_account where username = 'gone_user'`).toEqual([{ n: 2 }])
 
+    // #1922: a login marked nobody's is settled too: its ticket closes.
+    await sql`update motherduck_account set outside_kind = 'Shared Login' where row_id = 'md-gone'`
+    expect((await syncMotherDuckAccounts()).tickets_resolved).toHaveLength(1)
+
     // A ticket Tickets will not close (someone changed its type) is noted, and the run goes on.
     await sql`update tickets.ticket set kind = 'access' where row_id = (select review_ticket from motherduck_account where row_id = 'md-gone-again')`
     const again = await admin.get<Record<string, unknown>>('/api/table/MotherDuck Account/md-gone-again')

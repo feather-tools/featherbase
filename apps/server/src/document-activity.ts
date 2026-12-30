@@ -1,4 +1,5 @@
 import { linkTargetNames } from './views'
+import { withInstalledAppVersions } from './app-lifecycle'
 import { sql } from './db'
 import { getDoc } from './document'
 import { getMeta } from './meta'
@@ -143,7 +144,8 @@ export async function retainedDocumentCounts(tx: typeof sql, table: string, rowI
 async function openTickets(named: string[], user: string): Promise<Set<string>> {
   if (!named.length || !(await sql`select to_regclass('tickets.ticket') is not null as present`)[0]!.present) return new Set()
   const unique = [...new Set(named)]
-  const open = await Promise.all(unique.map((id) => readsRow(user, 'tickets.ticket', id)))
+  // The page asking is not Tickets' own, so no version of that app is asked of it.
+  const open = await withInstalledAppVersions(() => Promise.all(unique.map((id) => readsRow(user, 'tickets.ticket', id))))
   return new Set(unique.filter((_, i) => open[i]))
 }
 
