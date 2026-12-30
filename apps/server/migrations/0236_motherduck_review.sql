@@ -44,11 +44,6 @@ select gen_random_uuid()::text, 'MotherDuck Account', 12, 'outside_kind', 'Kind 
   'Where no one person in the company uses it. Blank for an account that has a Person, or that nobody has reviewed yet.'
 where not exists (select 1 from featherbase.column_def where parent = 'MotherDuck Account' and column_name = 'outside_kind');
 
--- Questions about a login are comments on its record.
-insert into featherbase.metadata_override (row_id, table_name, column_name, property, value)
-select 'MotherDuck Account-main-enable_discussion', 'MotherDuck Account', null, 'enable_discussion', 'true'
-where not exists (select 1 from featherbase.metadata_override where table_name = 'MotherDuck Account' and column_name is null and property = 'enable_discussion');
-
 insert into featherbase.column_def (row_id, parent, position, column_name, label, column_type, reqd, "unique", read_only, hidden, in_list_view, tier, parenttype, parentfield, custom, description)
 select gen_random_uuid()::text, 'System Settings', 15, 'motherduck_staff_roles', 'MotherDuck roles for staff', 'Data', false, false, false, false, false, 'basic', 'Table', 'columns', false,
   'The MotherDuck roles only staff should have, separated by commas. The review warns about one on a login from outside.'
