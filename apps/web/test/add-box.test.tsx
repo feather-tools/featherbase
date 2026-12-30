@@ -37,6 +37,11 @@ describe('the box says what it will do', () => {
     expect(onAdd).toHaveBeenCalledOnce()
   })
 
+  test('it names what it adds, with the right article', () => {
+    drawn({ noun: 'Errand' })
+    expect(screen.getByRole('combobox', { name: 'Add Errand' })).toHaveAttribute('placeholder', 'Add an errand')
+  })
+
   test('an app has its own word for adding, and a press on the line adds too', async () => {
     const onAdd = drawn({ verb: 'Raise', noun: 'Ticket' })
     await userEvent.type(screen.getByRole('combobox', { name: 'Raise Ticket' }), 'No light')
@@ -92,16 +97,6 @@ describe('the box says what it will do', () => {
 describe('more details', () => {
   const draw = (post: PlatformCalls['post'], props: Partial<AddBoxProps> = {}) =>
     render(<PlatformProvider calls={platform(post)}><AddBox noun="Task" table="task" column="title" fields={['about']} set={{ stage: 'Open' }} {...props} /></PlatformProvider>)
-
-  test('a few more fields open under it, and are saved with the words', async () => {
-    const post = vi.fn(async () => ({ row_id: 'T-9' }))
-    draw(post as unknown as PlatformCalls['post'])
-    await userEvent.type(box(), 'Racks')
-    await userEvent.click(screen.getByRole('option', { name: 'Add With More Details' }))
-    await userEvent.type(await screen.findByRole('textbox', { name: 'About' }), 'Twelve, tall{Control>}{Enter}{/Control}')
-    await waitFor(() => expect(post).toHaveBeenCalledExactlyOnceWith('/api/table/task', { stage: 'Open', about: 'Twelve, tall', title: 'Racks' }))
-    await waitFor(() => expect(screen.queryByRole('group', { name: 'More about this task' })).toBeNull())
-  })
 
   test('fewer details, by its button or Escape, keeps what was written', async () => {
     draw(vi.fn() as unknown as PlatformCalls['post'])
@@ -181,7 +176,7 @@ const added = () => [...document.querySelectorAll('[data-added]')].map((each) =>
 /** `says`: how the page says that it added something: with its id, or only that it did, before its rows come in or after. */
 function List({ says, from = 3, ...more }: { says: 'id' | 'before' | 'after' | 'never'; from?: number } & Partial<RecordListPieces<Job>>) {
   const [rows, setRows] = useState(() => Array.from({ length: from }, (_, i) => job(i + 1)))
-  const add = (at: ListAt) => { const next = job(rows.length + 1), come = () => setRows((was) => [...was, next]); if (says === 'before') { at.endSearch(); setTimeout(come) } else { come(); if (says === 'id') at.added(next.row_id); if (says === 'after') setTimeout(at.endSearch) } }
+  const add = (at: ListAt) => { const next = job(rows.length + 1), come = () => setRows((was) => [...was, next]); if (says === 'before') { at.added(); setTimeout(come) } else { come(); if (says === 'id') at.added(next.row_id); if (says === 'after') setTimeout(at.added) } }
   return <RecordList name="jobs" label="Jobs" rows={rows} nameOf={(row) => row.title} search={(row) => [row.title]} empty={{ title: 'No jobs', body: 'None.' }} card={(row) => row.title}
     columns={[{ name: 'title', label: 'Job', cell: (row) => row.title }]} record={(row, at) => <><h2>{row.title}</h2><textarea aria-label="Words" /><button onClick={at.close}>Close it</button></>}
     header={(at) => ({ entry: <input aria-label="New" onKeyDown={(e) => { if (e.key === 'Enter') add(at) }} /> })} {...more} />

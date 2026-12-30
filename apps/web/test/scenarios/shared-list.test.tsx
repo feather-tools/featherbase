@@ -11,7 +11,7 @@ import { sql } from 'server/src/db'
 import { tableRelation } from 'server/src/table-engine'
 import { grantRole } from 'server/test/fixtures'
 import { scenarioFor } from 'server/test/scenario'
-import { test, expect } from '../pg-test'
+import { test, expect, onScreen } from '../pg-test'
 import { gate, installApps, leaveApps, openPage } from '../saved-choice-page'
 import { commentBox } from '../comment-box'
 import { addTag, showsTags } from '../tag-line'
@@ -358,6 +358,19 @@ scenario('Asha adds an item and sees where it landed', async ({ admin }, step) =
   })
 })
 
+scenario('Two items one after another', async ({ admin }, step) => {
+  const add = (name: string) => onScreen().fillIn('Add Item', name).pressKey('Enter')
+  const standsOut = (name: string) => waitFor(() => expect([...document.querySelectorAll('tr[data-added]')].map((row) => within(row as HTMLElement).getAllByRole('link')[0]!.textContent)).toEqual([name]), LONG)
+  await step('Asha has added "Tamarind" from the top of a list of Items', async () => {
+    await installApps(admin, 'pantry')
+    openPage('pantry', admin, { page: <ToastProvider><RecordList table="pantry.item" /></ToastProvider> })
+    await add('Tamarind')
+    await standsOut('Tamarind')
+  })
+  await step('she goes on to type and add "Jaggery"', () => add('Jaggery'))
+  await step(/^"Jaggery" stands out and is open/, async () => { await standsOut('Jaggery'); await opened('beside', 'Jaggery') })
+})
+
 scenario('Asha adds an item with its shelf', async ({ admin }, step) => {
   await step('Asha has typed "Tamarind" in the box at the top of a list of Items', async () => {
     await installApps(admin, 'pantry')
@@ -369,6 +382,7 @@ scenario('Asha adds an item with its shelf', async ({ admin }, step) => {
     await click(screen.getByRole('option', { name: 'Add With More Details' }))
     await userEvent.selectOptions(await within(await screen.findByRole('group', { name: 'More about this item' })).findByLabelText('Shelf', {}, LONG), 'Top')
     await click(screen.getByRole('button', { name: 'Add Item' }))
+    await waitFor(() => expect(screen.queryByRole('group', { name: 'More about this item' })).toBeNull(), LONG)
   })
   await step('the Item "Tamarind" is on the shelf "Top"', () => waitFor(async () =>
     expect((await admin.get<{ data: object[] }>(`/api/table/pantry.item?fields=${encodeURIComponent('["item_name","shelf"]')}`)).data).toMatchObject([{ item_name: 'Tamarind', shelf: 'Top' }]), LONG))
