@@ -1,0 +1,43 @@
+{
+  "manifestVersion": 1,
+  "platformVersion": "2026-10",
+  "name": "reception",
+  "version": "1.0.0",
+  "title": "Reception",
+  "summary": "Raise a request and follow it to its answer",
+  "entryTable": "reception.request",
+  "server": "server.mjs",
+  "roles": ["Reception Handler"],
+  "actions": {"version": 2, "tables": ["reception.request"], "operations": {
+    "raise": {"policy": {"kind": "table"}, "authorization": {"kind": "generic"},
+      "description": "Raise a request. Returns the request.",
+      "input": {"title": "The request in a line (required)", "details": "The whole story (optional)"}},
+    "edit": {"policy": {"kind": "table"}, "authorization": {"kind": "generic"},
+      "description": "Correct a request's wording. Its raiser or a handler may.",
+      "input": {"request": "The request's id (required)", "title": "The new line (optional)", "details": "The new story (optional)", "updated_at": "The request's updated_at as you last read it (required)"}},
+    "assign": {"policy": {"kind": "table"}, "authorization": {"kind": "generic"},
+      "description": "Give a request to a person to handle. Only a Reception Handler may.",
+      "input": {"request": "The request's id (required)", "person": "The person's id (required)", "updated_at": "The request's updated_at as you last read it (required)"}},
+    "reopen": {"policy": {"kind": "table"}, "authorization": {"kind": "generic"}},
+    "remove": {"policy": {"kind": "table"}, "authorization": {"kind": "generic"}, "destructive": true,
+      "description": "Delete a request for good. Only a Reception Handler may.",
+      "input": {"request": "The request's id (required)", "updated_at": "The request's updated_at as you last read it (required)"}}
+  }},
+  "reads": {"version": 1, "tables": ["reception.request"], "operations": {
+    "open_requests": {"policy": {"kind": "table"}, "authorization": {"kind": "generic"},
+      "description": "The open requests you may see, newest first.",
+      "input": {}}
+  }},
+  "tables": [
+    {"name": "reception.request", "label": "Request", "module": "Reception", "id_pattern": "hash", "title_column": "title", "track_changes": true, "columns": [
+      {"column_name": "title", "label": "Title", "column_type": "Data", "reqd": true},
+      {"column_name": "details", "label": "Details", "column_type": "Text"},
+      {"column_name": "request_state", "label": "State", "column_type": "Choice", "choices": "Open\nClosed"},
+      {"column_name": "assigned_to", "label": "Assigned to", "column_type": "Reference", "reference_table": "Person"}
+    ]}
+  ],
+  "permissions": [
+    {"table": "reception.request", "role": "All", "can_read": true, "can_create": true, "can_write": true, "own_rows_only": true},
+    {"table": "reception.request", "role": "Reception Handler", "can_read": true, "can_create": true, "can_write": true, "can_delete": true}
+  ]
+}

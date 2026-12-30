@@ -17,6 +17,7 @@ import { LoginPage } from './pages/Login'
 import { ResetPasswordPage } from './pages/ResetPassword'
 import { SetPasswordPage } from './pages/SetPassword'
 import { OAuthCallbackPage } from './pages/OAuthCallback'
+import { FirstSignInPage } from './pages/FirstSignIn'
 import { AdminLayout } from './pages/AdminLayout'
 import { AdminPageByDuty, GoingToApp, ManageOnly } from './pages/RestrictedShell'
 import { Card, EmptyState, Notice, ProblemPage, ToastProvider, buttonClasses, fmtDate } from '@featherbase/ui-kit'
@@ -237,6 +238,9 @@ function OAuthCallbackRouteComponent() {
   const { code, next } = oauthCallbackRoute.useSearch()
   return <OAuthCallbackPage code={code} next={next} />
 }
+
+// #1213: asked once, of someone new who may be on the staff list.
+const firstSignInRoute = createRoute({ getParentRoute: () => rootRoute, path: '/featherbase/first-sign-in', component: FirstSignInPage })
 
 // SET-002: public password-reset page (target of the emailed link).
 const resetPasswordRoute = createRoute({
@@ -1268,6 +1272,7 @@ export const routeTree = rootRoute.addChildren([
   resetPasswordRoute,
   setPasswordRoute,
   oauthCallbackRoute,
+  firstSignInRoute,
   accountRoute.addChildren([signInMethodsRoute, connectedAppsRoute, actAsSessionsRoute, accessExplanationRoute]),
   printRoute,
   adminRoute.addChildren([adminIndexRoute, accessAppsRoute, accessAppRoute, accessPersonRoute, newTableRoute, importRoute, importBatchesRoute, mergeRoute, exploreRoute, reportRoute, kanbanRoute, calendarRoute, ganttRoute, checklistRoute, scriptReportRoute, namingRoute, tableSettingsRoute, settingsRoute, actionPreviewRoute, dashboardRoute, pageRoute, homePageRoute, allTablesRoute, sourceBrowserRoute, copySetupRoute, jobsRoute, accessTokensRoute, findPersonRoute, waitingForAccessRoute, leaversRoute, linkMotherDuckRoute, instanceHealthRoute, appsRoute, removeAppRoute, glossaryRoute, setupRoute, setupPersonRoute, setupPeopleRoute, tableRoute, docRoute, newRowRoute]),

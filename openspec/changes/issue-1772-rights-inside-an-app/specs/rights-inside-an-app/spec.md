@@ -145,11 +145,16 @@ management page and request. A System Manager SHALL have every job.
 ### Requirement: The Admin's two jobs
 
 Two Admin jobs SHALL exist. **Link MotherDuck Accounts** SHALL open the page of that name, answer its requests, let
-its holder read MotherDuck Accounts and set only the Person of one, and show them only the names and identity lines
-of people that the page needs. **Watch Health And Jobs** SHALL open Instance Health and Jobs, and let its holder
+its holder read MotherDuck Accounts, set only whose one is and why it came or went, and show them only the names and
+identity lines of people, never an email. **Watch Health And Jobs** SHALL open Instance Health and Jobs, and let its holder
 run a failed job again.
 
-#### Scenario: Only the Person of an account
+#### Scenario: A pick is checked without showing an email
+
+- **WHEN** that person checks an account against someone whose email is another one
+- **THEN** the page says that they have another email here, and does not say which
+
+#### Scenario: Only whose an account is
 
 - **WHEN** that person saves any other column of a MotherDuck Account, adds one, deletes one or imports them
 - **THEN** every account keeps its other values, and none is added or deleted

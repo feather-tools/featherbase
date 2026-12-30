@@ -58,3 +58,13 @@ test('with room on neither side, the menu takes the side with more room: here th
   layout({ column: { left: 0, width: 300 }, trigger: { left: 110, width: 150 }, menuWidth: 280 })
   expect((await openMenu()).dataset.align).toBe('end')
 })
+
+// jsdom's window is 1024 wide.
+test.each([
+  ['at the right of a narrow panel, it moves in from the window', { left: 700, width: 90 }, 440, { left: '576px' }, { left: 690, width: 334 }],
+  ['at its left, likewise', { left: 20, width: 90 }, 1000, { left: '16px' }],
+  ['with room, it stays on its button', { left: 300, width: 90 }, 200, { right: '634px' }],
+])('a wide menu is whole in the window: %s', async (_, trigger, menuWidth, style, column = { left: 0, width: 1024 }) => {
+  layout({ column, trigger, menuWidth })
+  expect((await openMenu()).style).toMatchObject(style)
+})

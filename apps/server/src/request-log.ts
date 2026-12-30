@@ -36,7 +36,7 @@ const STARTED_FROM = /^[A-Za-z0-9_-]{1,64}$/
 // batch of clicks becomes rows here by itself. An opened view is its own record (App View).
 const NOT_RECORDED = new Set(['/api/ping', '/api/events', REQUEST_TRAIL_PATH, APP_VIEW_PATH])
 const LABEL_MAX = 200
-const SIGN_IN = /^\/api\/(?:login(?:\/delegated)?|signup|logout|oauth\/.+|handoff\/.+|password_invite\/accept|reset_password|accounts(?:\/.+)?)$/
+const SIGN_IN = /^\/api\/(?:login(?:\/delegated)?|signup|first_sign_in(?:\/.+)?|logout|oauth\/.+|handoff\/.+|password_invite\/accept|reset_password|accounts(?:\/.+)?)$/
 const READS = new Set(['GET', 'HEAD', 'OPTIONS'])
 
 function recorded(path: string): boolean {

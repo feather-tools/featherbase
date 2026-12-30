@@ -50,28 +50,36 @@ export async function readableTitles(refs: RecordRef[], viewer: string): Promise
   return titles
 }
 
-/** #1345 (Codex): which of these fields (a record and one of its columns) `viewer` may read: the row in their
- *  scope and the column among those they may read. Keyed by recordKey; anything else is left out. */
-export async function readableFields(refs: (RecordRef & { column: string })[], viewer: string): Promise<Set<string>> {
+/** #1345 (Codex): what these fields (a record and one of its columns) say, as `viewer` may read them: the row in their
+ *  scope and the column among those they may read. Keyed by fieldKey; anything else is left out, and an empty one reads as
+ *  ''. A column that names another record reads as that record's title. */
+export async function readableFields(refs: (RecordRef & { column: string })[], viewer: string): Promise<Map<string, string>> {
   const byTable = new Map<string, Map<string, Set<string>>>()
   for (const r of refs) {
     const columns = byTable.get(r.table) ?? new Map<string, Set<string>>()
     columns.set(r.column, (columns.get(r.column) ?? new Set()).add(r.row_id))
     byTable.set(r.table, columns)
   }
-  const readable = new Set<string>()
+  const read = new Map<string, string>(), links = new Map<string, RecordRef>()
   await Promise.all([...byTable].map(async ([table, columns]) => {
     const scoped = await scopedWhere(table, viewer, []).catch(() => null)
     if (!scoped) return
-    const { meta, table: physical, where, cols } = scoped
+    const { meta, table: physical, where, cols, readExpression } = scoped
     const rowKey = sql(meta.row_key)
     for (const [column, rowIds] of columns) {
       if (!cols.has(column)) continue
-      const rows = await sql`select ${rowKey}::text as id from ${sql(physical)} where ${where} and ${rowKey}::text = any(${[...rowIds]})`
-      for (const r of rows) readable.add(fieldKey({ table, row_id: String(r.id), column }))
+      const to = meta.columns.find((c) => c.column_name === column && c.column_type === 'Reference')?.reference_table
+      const rows = await sql`select ${rowKey}::text as id, ${readExpression(column)}::text as value from ${sql(physical)} where ${where} and ${rowKey}::text = any(${[...rowIds]})`
+      for (const r of rows) {
+        const field = fieldKey({ table, row_id: String(r.id), column }), value = String(r.value ?? '').trim()
+        read.set(field, to ? '' : value)
+        if (to && value) links.set(field, { table: to, row_id: value })
+      }
     }
   }))
-  return readable
+  const titles = links.size ? await readableTitles([...links.values()], viewer) : undefined
+  for (const [field, link] of links) read.set(field, titles!.get(recordKey(link)) ?? '')
+  return read
 }
 
 export const fieldKey = (r: RecordRef & { column: string }) => `${recordKey(r)}\u0000${r.column}`

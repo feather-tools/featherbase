@@ -33,7 +33,7 @@ const SAYS_LINE = ['GET /api/activity/:table/:name', 'GET /api/assignments/:tabl
 const SAYS_EMAIL = ['GET /api/people/pick', 'GET /api/conversation/:table/:name/people']
 
 /** Left out: they answer nobody's question about a person, and would end or change the asker's own sign-in. */
-const OWN_SIGN_IN = /^(?:\/api\/(?:login|signup|accounts|logout|reset_password|password_invite|oauth|set_password|handoff|agent-auth|me)\b|\/deliver|\/api\/view_as|\/mcp$|\/\.well-known|\/featherbase\/modules|\/preview|\/\*$)/
+const OWN_SIGN_IN = /^(?:\/api\/(?:login|signup|accounts|logout|first_sign_in|reset_password|password_invite|oauth|set_password|handoff|agent-auth|me)\b|\/deliver|\/api\/view_as|\/mcp$|\/\.well-known|\/featherbase\/modules|\/preview|\/\*$)/
 
 /** Routes that neither answer nor refuse the questions asked below: they write, serve files, or need something of their
  *  own that a person's record isn't part of. An app's own reads and actions are its code: what they may learn of people

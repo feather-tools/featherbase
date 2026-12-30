@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { runAsPlatform } from './agent-context'
 import { ADMIN_APP, ADMIN_APP_TITLE, DUTY_WORD, adminPageTitle, needsDutyMessage } from 'shared'
 import { sql } from './db'
 import { AppError } from './errors'
@@ -443,7 +444,8 @@ export async function syncAppRights(app: string): Promise<void> {
   }
   const roles = [...new Set(grants.map((grant) => grant.role))]
   const { provisionGrants } = await import('./apps')
-  if (grants.length) await provisionGrants({ name: app, roles, runtime_package: owner !== null }, grants as never)
+  // What people gave, compiled again: an agent's change of a Table leads here, and it may write no grant itself (#1925).
+  if (grants.length) await runAsPlatform(() => provisionGrants({ name: app, roles, runtime_package: owner !== null }, grants as never))
   await sql`delete from role where starts_with(row_id, ${prefix}) and not (row_id = any(${roles}::text[]))
     and not exists (select 1 from permission where permission.role = role.row_id)`
 }

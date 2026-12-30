@@ -328,10 +328,13 @@ async function newPerson(method: SignInMethod, v: VerifiedIdentity): Promise<Fou
   }
 }
 
+/** #1213: nobody here has this account, and it may be a member of staff's: they are asked before anyone is made. */
+export class MayBeOnStaff extends Error {}
+
 /** Resolve a verified outside identity to a person: linked subject, then a
  *  one-time invite, then a person marked as expecting it (#473), then the
  *  method's rule. Never by email match alone. */
-export async function resolveVerified(method: SignInMethod, v: VerifiedIdentity): Promise<Found> {
+export async function resolveVerified(method: SignInMethod, v: VerifiedIdentity, askStaff?: () => Promise<boolean>): Promise<Found> {
   if (!v.subject) throw new AppError('AuthenticationError', INVALID_CREDENTIALS)
   const linked = await linkedBySubject(method, v.subject)
   if (linked) return assertLinkStillAdmitted(method, v, linked)
@@ -341,7 +344,10 @@ export async function resolveVerified(method: SignInMethod, v: VerifiedIdentity)
   if (expected) return expected
   // A concurrent claim may have linked it a moment ago.
   const raced = await linkedBySubject(method, v.subject)
-  return raced ? assertLinkStillAdmitted(method, v, raced) : newPerson(method, v)
+  if (raced) return assertLinkStillAdmitted(method, v, raced)
+  // Asked only of an account that could then be linked by its owner (linkVerifiedToSelf's rule).
+  if (askStaff && method.self_link && domainAdmitted(method, v).ok && (await askStaff())) throw new MayBeOnStaff()
+  return newPerson(method, v)
 }
 
 /** The shared tail of every sign-in. `found` is the person a candidate-first
@@ -350,7 +356,7 @@ export async function completeSignIn(
   method: SignInMethod,
   v: VerifiedIdentity,
   found: Found | null,
-  opts: { testMode?: boolean; ipAddress?: string | null } = {},
+  opts: { testMode?: boolean; ipAddress?: string | null; askStaff?: () => Promise<boolean> } = {},
 ): Promise<IssuedSession> {
   if (!method.enabled) throw new AppError('AuthenticationError', INVALID_CREDENTIALS)
   if (v.status === 'unavailable') throw unavailableError(method)
@@ -361,7 +367,7 @@ export async function completeSignIn(
     if (found) await disableLeaver(found.user, method.key)
     throw leftError(method)
   }
-  const person = found ?? (await resolveVerified(method, v))
+  const person = found ?? (await resolveVerified(method, v, opts.askStaff))
   await assertEligible(method, person.user)
   if (person.identity)
     await touchIdentity(person.identity, {

@@ -5,7 +5,7 @@ import { buildInfo } from './build-info'
 import { assertSystemManager } from './permissions'
 import { recordAppAccessRefusal } from './app-access'
 import { installAppFromManifest, uninstallApp, listInstalledApps, getAvailableApps, setAppEnabled } from './apps'
-import { appCatalog, closedApps, appBar, packageFailures, runPackageAction, runPublicPackageRead, declaredPackageActions, previewAppUpgrade, upgradeApp, activateAppUpgrade, availableRuntimeVersions } from './runtime-packages'
+import { appCatalog, closedApps, appBar, packageFailures, runPackageAction, runPublicPackageRead, declaredPackageActions, appOperationsFor, previewAppUpgrade, upgradeApp, activateAppUpgrade, availableRuntimeVersions } from './runtime-packages'
 import { previewAppRemoval, removeApp } from './app-removal'
 import { appLibraryCatalog, installAppDirectly, prepareAndInstallApp } from './app-library'
 import { activeRuntimeVersions, appOperation } from './app-lifecycle'
@@ -55,6 +55,11 @@ appRoutes.get('/api/my_places', async (c) => {
 appRoutes.get('/api/runtime_app_versions', async (c) => {
   c.header('Cache-Control', 'no-store')
   return c.json(await activeRuntimeVersions())
+})
+// #1806: what the caller may run in each app they can use, as each app describes it (for an agent, above all).
+appRoutes.get('/api/app_operations', async (c) => {
+  c.header('Cache-Control', 'no-store')
+  return c.json({ apps: await appOperationsFor(who(c)) })
 })
 appRoutes.post('/api/app_actions/:app/:action', async (c) =>
   c.json(await runPackageAction(c.req.param('app'), c.req.param('action'), await c.req.json(), who(c))))

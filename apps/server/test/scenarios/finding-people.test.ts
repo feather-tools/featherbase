@@ -207,9 +207,9 @@ describe('finding-people', () => {
       const hits = (await searchLines(manager, 'tuli')).find((l) => (l as { table?: string; hits?: unknown }).table === 'Person' && 'hits' in l) as { hits: { title: string }[] }
       const viewed = await manager.get<{ name: string }[]>('/api/view_as/people?q=tuli')
       const mention = (await manager.get<{ people: { label: string; mention: string }[] }>(`/api/conversation/${encodeURIComponent('Fp Job')}/j1/people?for=mention&q=tuli`)).people
-      const { accounts } = await manager.get<{ accounts: { suggestions: { name: string; label: string }[] }[] }>('/api/motherduck_accounts/linking')
+      const { accounts } = await manager.get<{ accounts: { candidates: { name: string }[] }[] }>('/api/motherduck_accounts/linking')
       const { data } = await manager.get<{ data: Record<string, unknown>[] }>(`/api/table/Person?filters=${encodeURIComponent(JSON.stringify([['full_name', 'like', '%tuli%']]))}&fields=${encodeURIComponent(JSON.stringify(['full_name', 'display_name']))}`)
-      answer = [data.map((r) => `${r.display_name} (${r.full_name})`), hits.hits.map((h) => h.title), viewed.map((p) => p.name), mention.map((p) => p.label.split(' · ')[0]), accounts[0]!.suggestions.map((s) => s.name)]
+      answer = [data.map((r) => `${r.display_name} (${r.full_name})`), hits.hits.map((h) => h.title), viewed.map((p) => p.name), mention.map((p) => p.label.split(' · ')[0]), accounts[0]!.candidates.map((s) => s.name)]
       // What is written after the @ stays the Full Name, which is what a mention is looked up by.
       expect(mention.map((p) => p.mention)).toEqual(['[Ashalatha Menon]'])
     })

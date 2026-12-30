@@ -9,7 +9,7 @@ import {
   type ShortcutLearning,
   type TipDue,
 } from 'shared'
-import { fmtDay } from '@featherbase/ui-kit'
+import { FINISH_KEYS, fmtDay } from '@featherbase/ui-kit'
 import { api, getSessionUser, getToken } from './api'
 
 // #1251: the one list of keyboard shortcuts every page adds to, and the
@@ -46,6 +46,14 @@ export const COMMAND_SHORTCUT_DEF: Shortcut = {
   keys: mod('K'),
   label: 'Search or Command',
   tip: `Press ${mod('K')} to search or run a command from anywhere.`,
+}
+
+/** Works in every text box of every page (the kit's finish-key.ts), so it is always on the list. */
+export const FINISH_SHORTCUT_DEF: Shortcut = {
+  id: 'finish',
+  keys: FINISH_KEYS,
+  label: 'Save Or Send What You Are Writing',
+  tip: `Press ${FINISH_KEYS} to save or send what you are writing.`,
 }
 
 /** The Admin's leader keys, listed so the panel shows them (they were in

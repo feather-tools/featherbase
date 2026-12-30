@@ -1,6 +1,6 @@
 // #1385 (slice 2): the platform's sidebar defaults on every page. An app's page
 // (Dash, Tasker, Tickets) shows the notification bell at the top of its sidebar,
-// and Recently Opened, Frequent and Saved Views below the app's own rows, drawn
+// Recently Opened and Frequent above the app's own rows (#1906) and Saved Views below them, drawn
 // by the platform, not by the app. They list Admin destinations, so someone who
 // cannot use the Admin gets none of them, and the page asks for none of them.
 // Mounted the way an app's served document mounts the bar and its sidebar
@@ -13,6 +13,7 @@ import { tableHref, withOpenRecord } from 'shared'
 import { discoverPackages } from 'server/src/runtime-packages'
 import type { TestClient } from 'feather-testing-postgres'
 import { grantRole } from 'server/test/fixtures'
+import { scenarioFor } from 'server/test/scenario'
 import { setSession } from '../src/lib/api'
 import { mountBar } from '../src/bar/mount'
 import { FeatherbaseSidebar } from '../src/bar/sidebar'
@@ -23,6 +24,7 @@ import { setSidebarRows } from '@featherbase/ui-kit/sidebar'
 
 if (!customElements.get('featherbase-sidebar')) customElements.define('featherbase-sidebar', FeatherbaseSidebar)
 
+const scenario = scenarioFor(test, 'app-navigation')
 const BAR_PROOF = resolve('../..', 'test-apps/fixtures/bar-proof')
 const WAIT = { timeout: 10_000 }
 const DT = 'Asd DT'
@@ -105,26 +107,27 @@ test("an @mention shows the unread count on an app page's bell with no reload", 
 /** What the Admin records when someone opens a Table's list (lib/recents). */
 const openedTable = (table: string, at = Date.now()) => ({ kind: 'list', key: `list:${table}?`, label: table, path: tableHref(table), at })
 
-test("an app's sidebar lists a Table the person opened under Recently Opened, below the app's own rows", async ({ admin }) => {
-  await installBarProof(admin)
-  await admin.post('/api/events', { events: [openedTable('Person')] })
-  const { inside } = openAppPage(admin)
-  const recents = await inside.findByTestId('sidebar-recents', {}, WAIT)
-  expect(within(recents).getByTestId('sidebar-recents-heading')).toHaveTextContent('Recently Opened')
-  expect(await within(recents).findByRole('link', { name: /Person/ }, WAIT)).toHaveAttribute('href', tableHref('Person'))
-  // The platform's groups follow the app's own rows.
-  const rows = await inside.findByRole('link', { name: 'Notes' }, WAIT)
-  expect(rows).toHaveAttribute('aria-current', 'page')
-  expect(rows.compareDocumentPosition(recents) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-})
-
-test('a Recently Opened Table on an app page opens with a full page load', async ({ admin }) => {
-  await installBarProof(admin)
-  await admin.post('/api/events', { events: [openedTable('Person')] })
+scenario("Recently Opened on an app's page", async ({ admin }, step) => {
   const leave = vi.fn()
-  const { inside } = openAppPage(admin, leave)
-  fireEvent.click(await within(await inside.findByTestId('sidebar-recents', {}, WAIT)).findByRole('link', { name: /Person/ }, WAIT))
-  expect(leave).toHaveBeenCalledWith(tableHref('Person'))
+  let inside!: ReturnType<typeof openAppPage>['inside'], table!: HTMLElement
+  await step('someone who can use the Admin has opened a Table', async () => {
+    await installBarProof(admin)
+    await admin.post('/api/events', { events: [openedTable('Person')] })
+  })
+  await step("they open an app's page", () => { ({ inside } = openAppPage(admin, leave)) })
+  await step("its sidebar lists that Table under Recently Opened, above the app's own rows", async () => {
+    const recents = await inside.findByTestId('sidebar-recents', {}, WAIT)
+    expect(within(recents).getByTestId('sidebar-recents-heading')).toHaveTextContent('Recently Opened')
+    table = await within(recents).findByRole('link', { name: /Person/ }, WAIT)
+    // #1906: the top is the person's, the same in every app; the app's own rows follow.
+    const rows = await inside.findByRole('link', { name: 'Notes' }, WAIT)
+    expect(rows).toHaveAttribute('aria-current', 'page')
+    expect(recents.compareDocumentPosition(rows) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+  await step("choosing it loads the Table's page", () => {
+    fireEvent.click(table)
+    expect(leave).toHaveBeenCalledWith(tableHref('Person'))
+  })
 })
 
 test("a saved view is in an app's sidebar and opens its list with a full page load", async ({ admin }) => {
@@ -150,24 +153,20 @@ function recordCalls(): string[] {
 }
 
 // #1549: Recently Opened and Frequent are everyone's (app-recents.test.tsx); the bell and Saved Views are the Admin's.
-test("someone who cannot use the Admin gets no bell or saved views on an app's page", async ({ admin, createUser }) => {
-  await installBarProof(admin)
-  const reader = await appOnlyReader(admin, createUser)
-  const { inside } = openAppPage(reader)
-  // The page is drawn: its Search or Command field is there.
-  await inside.findByTestId('command-field', {}, WAIT)
-  await new Promise((done) => setTimeout(done, 300))
-  for (const id of ['notif-bell', 'sidebar-saved-views']) expect(inside.queryByTestId(id)).not.toBeInTheDocument()
-})
-
-test("an app's page asks nothing for the bell or saved views of someone who cannot use the Admin", async ({ admin, createUser }) => {
-  await installBarProof(admin)
-  const reader = await appOnlyReader(admin, createUser)
-  const urls = recordCalls()
-  const { inside } = openAppPage(reader)
-  await inside.findByTestId('command-field', {}, WAIT)
-  await new Promise((done) => setTimeout(done, 300))
-  expect(urls.filter((u) => /\/api\/(saved_views\/sidebar|unread_count)/.test(u))).toEqual([])
+scenario('No defaults without the Admin', async ({ admin, createUser }, step) => {
+  let reader!: TestClient, inside!: ReturnType<typeof openAppPage>['inside'], urls!: string[]
+  await step('someone who can open only an app', async () => { await installBarProof(admin); reader = await appOnlyReader(admin, createUser) })
+  await step('they open its page', async () => {
+    urls = recordCalls()
+    ;({ inside } = openAppPage(reader))
+    // The page is drawn: its Search or Command field is there.
+    await inside.findByTestId('command-field', {}, WAIT)
+    await new Promise((done) => setTimeout(done, 300))
+  })
+  await step(/^its sidebar has no bell and no Saved Views/, () => {
+    for (const id of ['notif-bell', 'sidebar-saved-views']) expect(inside.queryByTestId(id)).not.toBeInTheDocument()
+    expect(urls.filter((u) => /\/api\/(saved_views\/sidebar|unread_count)/.test(u))).toEqual([])
+  })
 })
 
 // On an app's own address the Admin is another address (app-command-bar.test.tsx): a sidebar row opens through
@@ -292,7 +291,7 @@ test("the Admin's sidebar keeps its groups once each, in their order", async ({ 
   await within(aside).findByTestId('sidebar-saved-views', {}, WAIT)
   const groups = [...aside.querySelectorAll('[data-testid="home-page-nav"], [data-testid^="sidebar-recents"], [data-testid="sidebar-saved-views"], [data-testid^="sidebar-group-"]')]
     .map((el) => el.getAttribute('data-testid')).filter((id) => id !== 'sidebar-recents-heading' && id !== 'sidebar-group-heading')
-  expect(groups).toEqual(['home-page-nav', 'sidebar-recents', 'sidebar-saved-views', 'sidebar-group-data', 'sidebar-group-settings'])
+  expect(groups).toEqual(['sidebar-recents', 'home-page-nav', 'sidebar-saved-views', 'sidebar-group-data', 'sidebar-group-settings'])
 })
 
 test("#1650: an app's sidebar has the Starred row for someone without the Admin, and it leads to the Starred page", async ({ admin, createUser }) => {

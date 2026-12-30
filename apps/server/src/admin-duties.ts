@@ -30,11 +30,12 @@ export const ADMIN_DUTIES: readonly AdminDuty[] = [
     name: 'Link MotherDuck Accounts',
     summary: 'Say which person uses each MotherDuck account',
     pages: ['link-motherduck-accounts'],
-    // The link is the account's Person and nothing else of the row. People themselves stay closed: the page shows
+    // The link is the account's Person and nothing MotherDuck says of it. People themselves stay closed: the page shows
     // the names and identity lines the linking list carries, and finds a person by name as anyone signed in can.
-    records: { 'MotherDuck Account': { view: 'all', edit: 'all' } },
-    columns: { 'MotherDuck Account': ['person'] },
-    routes: ['GET /api/motherduck_accounts/linking', 'POST /api/motherduck_accounts/sync'],
+    // #1922: or what the login is, when nobody's. #1919: and why an account came or went, never what changed.
+    records: { 'MotherDuck Account': { view: 'all', edit: 'all' }, 'MotherDuck Account Change': { view: 'all', edit: 'all' } },
+    columns: { 'MotherDuck Account': ['person', 'outside_kind'], 'MotherDuck Account Change': ['reason', 'details', 'asked_by', 'our_team', 'ticket'] },
+    routes: ['GET /api/motherduck_accounts/linking', 'GET /api/motherduck_accounts/:id/check', 'POST /api/motherduck_accounts/:id/decide', 'POST /api/motherduck_accounts/sync'],
   },
   {
     key: ADMIN_DUTY.watchHealthAndJobs,
@@ -60,7 +61,8 @@ export const NEVER_GIVEN_TABLES: ReadonlySet<string> = new Set([
 const NEVER_GIVEN_PAGES: ReadonlySet<string> = new Set(['apps', 'access', 'access-tokens', 'waiting-for-access', 'setup', 'setup/person', 'new-table', 'permissions', 'settings'])
 /** The requests a job may answer. Any other management request stays a System Manager's until a job is built for it. */
 const GIVABLE_ROUTES: ReadonlySet<string> = new Set([
-  'GET /api/motherduck_accounts/linking', 'POST /api/motherduck_accounts/sync', 'GET /api/instance-health', 'POST /api/retry_job',
+  'GET /api/motherduck_accounts/linking', 'GET /api/motherduck_accounts/:id/check', 'POST /api/motherduck_accounts/:id/decide',
+  'POST /api/motherduck_accounts/sync', 'GET /api/instance-health', 'POST /api/retry_job',
 ])
 
 /** Refuse, in words, a job that names what is never given. Run when the server loads, and by its test. */

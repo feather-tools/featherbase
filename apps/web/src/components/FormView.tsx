@@ -55,7 +55,7 @@ import { RecordLevelActions } from './RecordLevelActions'
 import { INSTANCE_HEALTH_QUERY_KEY } from '../pages/InstanceHealth'
 import { ArchivedBanner } from './ArchiveTable'
 import { ContentTabs, RecordPagesProvider, ShareButton, SharedWithYou, Tags, commentAnchor, useRecordChanged, buttonClasses, menuItemClasses, MENU_GROUP_CLASSES, cardClasses, inputClasses, pillClasses, touchLinkClasses, raisedClasses } from '@featherbase/ui-kit'
-import { ChangedElsewhere, LeaveWarning, useChangedElsewhere } from '@featherbase/ui-kit'
+import { ChangedElsewhere, LeaveWarning, SendHint, useChangedElsewhere } from '@featherbase/ui-kit'
 import { RecordChips } from './RecordChips'
 import type { Row } from './form-row'
 import { FieldControl } from './FieldControl'
@@ -1197,6 +1197,7 @@ export function FormView({
         <div role="status" data-testid="form-unsaved-bar"
           className={raisedClasses('fixed bottom-4 right-4 z-40 flex items-center gap-3 px-4 py-2 max-sm:left-4 max-sm:justify-between')}>
           <span className="text-sm font-medium text-ink">{t('Unsaved changes')}</span>
+          <SendHint verb="save" />
           <button onClick={save} disabled={saveDisabled} aria-label={saving ? undefined : t('Save changes')} className={buttonClasses({ variant: 'primary', className: 'disabled:opacity-40' })}>
             {saving ? t('Saving…') : t('Save')}
           </button>

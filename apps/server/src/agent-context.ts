@@ -16,6 +16,12 @@ export function runAsAgent<T>(mark: AgentMark, fn: () => T): T {
   return agent.run(mark, fn)
 }
 
+/** #1772: runs `fn` as the platform's own work, though an agent's request led to it: writing again what a person decided,
+ *  never anything the agent asked for. */
+export function runAsPlatform<T>(fn: () => T): T {
+  return agent.run(undefined as unknown as AgentMark, fn)
+}
+
 /** The agent mark of the request in hand; undefined outside /mcp. */
 export function agentMark(): AgentMark | undefined {
   return agent.getStore()

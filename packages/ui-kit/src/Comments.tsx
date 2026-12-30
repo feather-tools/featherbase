@@ -6,6 +6,7 @@ import { Conversation, type ConversationComment, type ConversationPeople, type F
 import { changesOf, plainFormat, type ChangeFormat, type ChangeWords, type RecordVersion } from './ConversationChanges'
 import type { FoundMention, FoundPerson } from './ConversationParts'
 import { Notice } from './Notice'
+import { filesPath, useFileCalls, type RecordFile } from './Files'
 import { usePlatform, usePlatformChange, usePlatformRead } from './platform'
 import { rowCapabilitiesPath } from './Tags'
 import { unsentWords } from './unsent-words'
@@ -20,12 +21,16 @@ export interface RecordActivity {
   created?: { created_by?: string; author_name?: string; created_at?: string }
   comments: ConversationComment[]
   versions: RecordVersion[]
+  /** The files put on the record, but not one chosen for a column of it. */
+  files?: RecordFile[]
   follow: FollowMode
   people: ConversationPeople
   /** Whose answer this is: the sign-in, and the person it looks as (#1777). */
   viewer?: string
+  /** Whose own entries are "Me": the person looking, or the one they act or view as. */
+  me?: string
 }
-interface TableDescription { enable_discussion?: boolean; columns: { column_name: string; label?: string | null; column_type: string }[] }
+interface TableDescription { enable_discussion?: boolean; enable_files?: boolean; columns: { column_name: string; label?: string | null; column_type: string }[] }
 
 /** Reads a record's history, and what the person may do on it, again when the record's own last change moves on. */
 export function useRecordChanged(table: string, row: string, changedAt: string | null | undefined) {
@@ -76,8 +81,9 @@ export function Comments({ table, row, changedAt, words: own, format }: { table:
   const commentActions = useCommentActions()
   useRecordChanged(table, row, changedAt)
   // Its tags are part of its history: whoever changes one, this page's own included, is heard live.
-  const activity = usePlatformRead<RecordActivity>(activityPath(table, row), { topics: [COMMENTS_TOPIC], live: { table, row } })
-  const may = usePlatformRead<{ comment?: boolean }>(rowCapabilitiesPath(table, row))
+  const activity = usePlatformRead<RecordActivity>(activityPath(table, row), { topics: [COMMENTS_TOPIC, filesPath(table, row)], live: { table, row } })
+  const { attach, remove, open: openFile } = useFileCalls(table, row)
+  const may = usePlatformRead<{ comment?: boolean; upload?: boolean }>(rowCapabilitiesPath(table, row))
   const described = usePlatformRead<TableDescription>(`/api/table/${encodeURIComponent(table)}:meta`)
   // A Table may have its discussion switched off: what was said stays readable, and nothing more is offered.
   const open = described.data?.enable_discussion === true
@@ -93,14 +99,18 @@ export function Comments({ table, row, changedAt, words: own, format }: { table:
     ? <Notice tone="negative">Comments and history could not be read.</Notice>
     : <p className="text-sm text-ink-muted">Loading…</p>
 
-  const { comments, versions, created, follow, people } = activity.data
+  const { comments, versions, created, follow, people, files = [] } = activity.data
+  // A file is part of what people say, so a Table that offers comments takes files here, even one with no Attachments of
+  // its own. The server says who may add one.
+  const takesFiles = (open || described.data?.enable_files === true) && may.data?.upload === true
   const { onComment, ...actions } = commentActions({ table, row_id: row })
   return (
     // what is being written belongs to its record and its writer: another of either starts with their own
     <Conversation key={`${viewer}/${table}/${row}`} unsent={unsent}
       comments={open ? comments : comments.map((comment) => ({ ...comment, may: [] }))}
       changes={changesOf(versions, created, words, people)} follow={follow} people={people}
-      mayComment={open && may.data?.comment === true}
+      mayComment={open && may.data?.comment === true} me={activity.data.me}
+      files={{ files, open: openFile, ...(takesFiles && { attach, remove }) }}
       onComment={onComment} {...actions}
     />
   )

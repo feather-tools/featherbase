@@ -104,7 +104,7 @@ test('#1772 the Admin is given job by job, and a job opened shows its page and t
   await userEvent.click(within(await screen.findByTestId('access-duty-link_motherduck_accounts', {}, WAIT)).getByTestId('access-duty-open'))
   const opened = await screen.findByTestId('access-duty-opened-link_motherduck_accounts', {}, WAIT)
   expect(opened).toHaveTextContent('Pages: Link MotherDuck Accounts to People')
-  expect(opened).toHaveTextContent('sets only: person')
+  expect(opened).toHaveTextContent('sets only: person, outside_kind')
 })
 
 test('#1772 a closed Admin page names the job that opens it, and the job opens it', async ({ admin, createUser }) => {

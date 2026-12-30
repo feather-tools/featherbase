@@ -512,6 +512,7 @@ function RunPane({
                         if (e.key === 'Escape') setNoteDraft(null)
                       }}
                       data-testid="checklist-note-input"
+                      data-finish-button=""
                     />
                   ) : note ? (
                     <button

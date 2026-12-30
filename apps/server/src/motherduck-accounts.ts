@@ -13,7 +13,9 @@
 //   own create action, as the master sync raises its tickets), assigned to the
 //   System Settings' MotherDuck reviewer. Once the account has a Person, by
 //   email or by hand, the sync resolves that ticket.
-import { createHash } from 'node:crypto'
+// - #1919: an account the sync finds added, switched off, removed or back is a change (MotherDuck Account Change), and the
+//   reviewer is told, once a run, to say who asked and why.
+import { createHash, randomBytes } from 'node:crypto'
 import { z } from 'zod'
 import { sql } from './db'
 import { nameIn } from './person-name'
@@ -24,12 +26,12 @@ import { runPackageAction } from './runtime-packages'
 import { withAppIdentity } from './app-lifecycle'
 import { actionTransaction } from './action-transaction'
 import { createServiceAccount } from './service-accounts'
-import type { PersonLabel } from 'shared'
 import { personLines, type FoundPerson } from './people-directory'
-import { personLabels } from './person-labels'
 import { DESCRIBE_MS } from './person-standing'
+import { publishUserEvent } from './realtime'
 
 export const MOTHERDUCK_ACCOUNT_TABLE = 'MotherDuck Account'
+export const MOTHERDUCK_CHANGE_TABLE = 'MotherDuck Account Change'
 export const MOTHERDUCK_ACCOUNT_JOB = 'sync_motherduck_accounts'
 const TICKETS_APP = 'tickets'
 const SYNC_ACCOUNT_LABEL = 'svc-motherduck-sync'
@@ -86,6 +88,8 @@ export async function listMotherDuckUsers(): Promise<MotherDuckUser[]> {
 
 export interface MotherDuckSyncResult {
   listed: number; added: number; updated: number; removed: number; linked: number
+  /** The changes to explain that this run kept (#1919). */
+  changes: string[]
   tickets_raised: string[]; tickets_resolved: string[]; ticket_errors: string[]
 }
 
@@ -111,10 +115,16 @@ export async function motherDuckSyncAccount(): Promise<string> {
 export async function syncMotherDuckAccounts(): Promise<MotherDuckSyncResult> {
   const users = await listMotherDuckUsers()
   const actor = await motherDuckSyncAccount()
-  const result: MotherDuckSyncResult = { listed: users.length, added: 0, updated: 0, removed: 0, linked: 0, tickets_raised: [], tickets_resolved: [], ticket_errors: [] }
+  const result: MotherDuckSyncResult = { listed: users.length, added: 0, updated: 0, removed: 0, linked: 0, changes: [], tickets_raised: [], tickets_resolved: [], ticket_errors: [] }
   await runAsSystemActor(actor, async () => {
     const stored = new Map((await sql`select * from motherduck_account`).map((r) => [String(r.row_id), r]))
     const on = today()
+    // The first run finds everyone, which says nothing about why any of them is there.
+    const happened = async (account: string, username: string, change_kind: ChangeKind) => {
+      if (!stored.size) return
+      const { row_id } = await saveDoc(MOTHERDUCK_CHANGE_TABLE, {}, actor, 'insert', { managedValues: { summary: `${username} · ${change_kind}`, account, change_kind, found_on: on } })
+      result.changes.push(String(row_id))
+    }
     for (const u of users) {
       const row = stored.get(u.id)
       const fields: Record<string, unknown> = {
@@ -123,27 +133,67 @@ export async function syncMotherDuckAccounts(): Promise<MotherDuckSyncResult> {
         account_status: statusOf(u), removed_on: null, last_listed_on: on,
       }
       if (!row) {
-        await saveDoc(MOTHERDUCK_ACCOUNT_TABLE, { row_id: u.id }, actor, 'insert', { managedValues: { ...fields, first_listed_on: on } })
+        // Each account with its change, or neither: a run that stops between them would never find the change again.
+        await actionTransaction(async () => {
+          await saveDoc(MOTHERDUCK_ACCOUNT_TABLE, { row_id: u.id }, actor, 'insert', { managedValues: { ...fields, first_listed_on: on } })
+          await happened(u.id, u.username, u.is_deprovisioned ? 'Switched Off' : 'Added')
+        })
         result.added++
         continue
       }
       const changed = Object.entries(fields).some(([k, v]) => k === 'last_listed_on' ? day(row[k]) !== on
         : k === 'removed_on' ? row[k] != null : String(row[k] ?? '') !== String(v ?? ''))
       if (changed) {
-        await saveDoc(MOTHERDUCK_ACCOUNT_TABLE, { row_id: u.id, updated_at: row.updated_at }, actor, 'upsert', { managedValues: fields })
+        await actionTransaction(async () => {
+          await saveDoc(MOTHERDUCK_ACCOUNT_TABLE, { row_id: u.id, updated_at: row.updated_at }, actor, 'upsert', { managedValues: fields })
+          if (row.account_status !== statusOf(u)) await happened(u.id, u.username, u.is_deprovisioned ? 'Switched Off' : 'Back')
+        })
         result.updated++
       }
     }
     const listed = new Set(users.map((u) => u.id))
     for (const [id, row] of stored) {
       if (listed.has(id) || row.account_status === 'Removed') continue
-      await saveDoc(MOTHERDUCK_ACCOUNT_TABLE, { row_id: id, updated_at: row.updated_at }, actor, 'upsert', { managedValues: { account_status: 'Removed', removed_on: on } })
+      await actionTransaction(async () => {
+        await saveDoc(MOTHERDUCK_ACCOUNT_TABLE, { row_id: id, updated_at: row.updated_at }, actor, 'upsert', { managedValues: { account_status: 'Removed', removed_on: on } })
+        await happened(id, String(row.username), 'Removed')
+      })
       result.removed++
     }
+    // Before anything else that could stop the run.
+    await tellReviewer(actor, result.changes)
     result.linked = await linkByEmail(actor)
   })
   await reviewTickets(actor, result)
   return result
+}
+
+type ChangeKind = 'Added' | 'Switched Off' | 'Removed' | 'Back'
+
+const reviewerNow = async (): Promise<string | null> => {
+  const [set] = await sql`select value from single_value where table_name = 'System Settings' and field = 'motherduck_reviewer'`
+  return set?.value ? String(set.value) : null
+}
+
+/** One notice a run to the reviewer, whatever number of accounts changed; it opens the first. */
+async function tellReviewer(actor: string, changes: string[]): Promise<void> {
+  const reviewer = changes.length ? await reviewerNow() : null
+  if (!reviewer) return
+  const [first] = await sql`select summary from motherduck_account_change where row_id = ${changes[0]!}`
+  const subject = `Say who asked and why: ${changes.length === 1 ? `MotherDuck account ${String(first!.summary)}` : `${changes.length} MotherDuck accounts changed`}`.slice(0, 140)
+  await sql`insert into notification_log ${sql({ row_id: randomBytes(5).toString('hex'), created_by: actor, updated_by: actor, for_user: reviewer, subject,
+    ref_table: MOTHERDUCK_CHANGE_TABLE, ref_name: changes[0]!, read: false })}`
+  publishUserEvent(reviewer, 'notification', { subject })
+}
+
+/** A change nobody has explained yet, as the Link screen lists it. */
+export interface UnexplainedChange { row_id: string; account: string; username: string; email: string | null; change_kind: ChangeKind; found_on: string | null; updated_at: string }
+
+export async function unexplainedChanges(): Promise<UnexplainedChange[]> {
+  const rows = await sql`select c.row_id, c.account, a.username, a.email, c.change_kind, c.found_on::text as found_on, c.updated_at
+    from motherduck_account_change c join motherduck_account a on a.row_id = c.account
+    where c.reason is null and c.retired_at is null order by c.found_on desc nulls last, lower(a.username), c.created_at`
+  return rows.map((r) => ({ ...r, updated_at: iso(r.updated_at) }) as unknown as UnexplainedChange)
 }
 
 /** Exactly one person with the account's email (a leaver too; never one merged into
@@ -152,7 +202,7 @@ async function linkByEmail(actor: string): Promise<number> {
   const sure = await sql`
     select a.row_id, a.updated_at, min(p.row_id) as person from motherduck_account a
     join person p on p.replaced_by is null and p.email is not null and lower(trim(p.email)) = lower(trim(a.email))
-    where a.person is null and a.email is not null and not a.service_account
+    where a.person is null and a.outside_kind is null and a.email is not null and not a.service_account
     group by a.row_id, a.updated_at having count(*) = 1`
   for (const a of sure)
     await saveDoc(MOTHERDUCK_ACCOUNT_TABLE, { row_id: a.row_id, updated_at: a.updated_at, person: a.person }, actor)
@@ -160,7 +210,7 @@ async function linkByEmail(actor: string): Promise<number> {
 }
 
 /** The key a username is matched on: its letters, without the `ea_` prefix. */
-const nameKey = (username: string) => username.replace(/^ea_/i, '').toLowerCase().replace(/[^a-z]/g, '')
+export const nameKey = (username: string) => username.replace(/^ea_/i, '').toLowerCase().replace(/[^a-z]/g, '')
 
 /** People whose name each username reads as, for the reviewer to choose from. */
 export async function suggestedPeople(usernames: string[]): Promise<Map<string, FoundPerson[]>> {
@@ -178,39 +228,6 @@ export async function suggestedPeople(usernames: string[]): Promise<Map<string, 
       { row_id: String(r.row_id), name: nameIn(r), full_name: String(r.full_name).trim(), email: (r.email as string | null) || null, sharing: rows.filter((o) => read(o) === read(r)).length }])
   return new Map(usernames.map((u) => [u, byKey.get(nameKey(u)) ?? []]))
 }
-
-/** #1396: one account as the Link to people screen shows it. */
-export interface LinkingAccount {
-  row_id: string; username: string; full_name: string | null; email: string | null
-  account_status: string; service_account: boolean; review_ticket: string | null; updated_at: string
-  person: { id: string; name: string; label?: PersonLabel } | null
-  /** Only for an account a person uses and that has no Person yet. */
-  suggestions: { person: string; name: string; label: string }[]
-}
-
-/** Every account, with its person and, for one still to link, the people its username reads as. */
-export async function linkingAccounts(viewer: string): Promise<LinkingAccount[]> {
-  const rows = await sql`select a.row_id, a.username, a.full_name, a.email, a.account_status, a.service_account, a.review_ticket,
-    a.updated_at, a.person, p.full_name as person_full_name, p.display_name as person_display_name
-    from motherduck_account a left join person p on p.row_id = a.person order by lower(a.username), a.row_id`
-  const open = rows.filter((r) => !r.person && !r.service_account).map((r) => String(r.username))
-  const suggested = await suggestedPeople(open)
-  // Who everyone on the screen is, linked or suggested, in one read (#1810).
-  const labels = await personLabels([...rows.map((r) => String(r.person ?? '')), ...[...suggested.values()].flat().map((s) => s.row_id)], viewer, SCREEN_WAIT_MS)
-  const lines = new Map(await Promise.all([...suggested].map(async ([username, people]) =>
-    [username, (await personLines(people, viewer, { labels })).map((line, i) => ({ person: line.row_id, name: people[i]!.name, label: line.label }))] as const)))
-  return rows.map((r) => ({
-    row_id: String(r.row_id), username: String(r.username), full_name: r.full_name ?? null, email: r.email ?? null,
-    account_status: String(r.account_status), service_account: Boolean(r.service_account),
-    review_ticket: r.review_ticket ?? null, updated_at: iso(r.updated_at),
-    person: r.person ? { id: String(r.person), name: nameIn({ full_name: r.person_full_name, display_name: r.person_display_name }) || String(r.person), ...(labels.has(String(r.person)) ? { label: labels.get(String(r.person)) } : {}) } : null,
-    suggestions: lines.get(String(r.username)) ?? [],
-  }))
-}
-
-/** The screen asks about every suggested and linked person at once, so it gives the app that describes them longer than a
- *  list of ten does. */
-const SCREEN_WAIT_MS = 1000
 
 /** The people a username reads as, as a ticket for `reviewer` lists them: what is written there is what they may be told.
  *  With no reviewer set, the names and email addresses alone. */
@@ -282,14 +299,13 @@ async function openUmbrella(actor: string, assignee: string | null): Promise<str
 
 /** One ticket per account a person uses that has no Person; resolved once it has one. */
 async function reviewTickets(actor: string, result: MotherDuckSyncResult): Promise<void> {
-  const [reviewer] = await sql`select value from single_value where table_name = 'System Settings' and field = 'motherduck_reviewer'`
-  const assignee = reviewer?.value ? String(reviewer.value) : null
+  const assignee = await reviewerNow()
   // Every account no ticket is recorded on: a ticket a stopped run raised is
   // found again even if the account was linked since (Codex round 2); a new one
   // is raised only for an account still unlinked and still in MotherDuck.
-  const unrecorded = await sql`select row_id, updated_at, username, email, account_status, person from motherduck_account
+  const unrecorded = await sql`select row_id, updated_at, username, email, account_status, person, outside_kind from motherduck_account
     where review_ticket is null and not service_account order by username`
-  const needsTicket = (a: (typeof unrecorded)[number]) => a.person == null && a.account_status !== 'Removed'
+  const needsTicket = (a: (typeof unrecorded)[number]) => a.person == null && a.outside_kind == null && a.account_status !== 'Removed'
   // Asked first, not caught: a failed query would end a caller's transaction.
   const [tickets] = await sql`select to_regclass('tickets.ticket') is not null as present`
   if (!tickets?.present) {
@@ -347,13 +363,13 @@ async function reviewTickets(actor: string, result: MotherDuckSyncResult): Promi
       `motherduck-account-assign-${String(t.row_id)}-${iso(t.updated_at)}`))
     if (!going) return
   }
-  const linked = await sql`select a.username, a.review_ticket, t.updated_at from motherduck_account a
+  const linked = await sql`select a.username, a.review_ticket, a.outside_kind, t.updated_at from motherduck_account a
     join tickets.ticket t on t.row_id = a.review_ticket
-    where a.person is not null and t.ticket_state not in ('Resolved', 'Closed')`
+    where (a.person is not null or a.outside_kind is not null) and t.ticket_state not in ('Resolved', 'Closed')`
   for (const a of linked) {
     await attempt(result, a.username, async () => {
       await ticketAction(actor, 'resolve', { row_id: String(a.review_ticket), updated_at: iso(a.updated_at),
-        reason: `MotherDuck user ${String(a.username)} is now linked to a person.`, reference: `MotherDuck Account ${String(a.username)}` },
+        reason: `MotherDuck user ${String(a.username)} ${a.outside_kind ? `is nobody's here: ${String(a.outside_kind)}` : 'is now linked to a person'}.`, reference: `MotherDuck Account ${String(a.username)}` },
         `motherduck-account-resolve-${String(a.review_ticket)}-${iso(a.updated_at)}`)
       result.tickets_resolved.push(String(a.review_ticket))
     })

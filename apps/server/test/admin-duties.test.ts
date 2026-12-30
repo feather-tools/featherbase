@@ -49,7 +49,8 @@ describe('the Admin in the list of apps', () => {
     const one = await admin.get<{ duties: { key: string; pages: { slug: string; title: string }[]; records: Record<string, Record<string, string>>; columns: Record<string, string[]> }[] }>('/api/app_rights/app/admin')
     expect(one.duties.find((d) => d.key === LINK)).toMatchObject({
       pages: [{ slug: 'link-motherduck-accounts', title: 'Link MotherDuck Accounts to People' }],
-      records: { 'MotherDuck Account': { view: 'all', add: 'no', edit: 'all', delete: 'no' } }, columns: { 'MotherDuck Account': ['person'] } })
+      records: { 'MotherDuck Account': { view: 'all', add: 'no', edit: 'all', delete: 'no' }, 'MotherDuck Account Change': { view: 'all', add: 'no', edit: 'all', delete: 'no' } },
+      columns: { 'MotherDuck Account': ['person', 'outside_kind'], 'MotherDuck Account Change': ['reason', 'details', 'asked_by', 'our_team', 'ticket'] } })
 
     const asha = await createUser({ email: 'asha@example.test', roles: [] })
     // The Admin has no levels: it is given job by job.
@@ -63,7 +64,7 @@ describe('the Admin in the list of apps', () => {
 })
 
 describe('someone who holds only Link MotherDuck Accounts', () => {
-  test('uses the page, and sets only the Person of an account', async ({ admin, createUser }) => {
+  test('uses the page, and sets only whose an account is', async ({ admin, createUser }) => {
     const asha = await createUser({ email: 'asha@example.test', roles: [] })
     const priya = await makePerson({ full_name: 'Priya Raman', email: 'priya.raman@example.test' })
     const row = await account('priya')
@@ -71,19 +72,19 @@ describe('someone who holds only Link MotherDuck Accounts', () => {
     expect(await status(asha, ACCOUNT)).toBe(403)
     await allow(admin, { person: asha.user }, LINK)
 
-    const { accounts } = await asha.get<{ accounts: { row_id: string; person: unknown; suggestions: { person: string; name: string; label: string }[] }[] }>('/api/motherduck_accounts/linking')
-    expect(accounts.find((a) => a.row_id === row)!.suggestions.map((s) => s.name)).toEqual(['Priya Raman'])
+    const { accounts } = await asha.get<{ accounts: { row_id: string; person: unknown; candidates: { person: string; name: string }[] }[] }>('/api/motherduck_accounts/linking')
+    expect(accounts.find((a) => a.row_id === row)!.candidates.map((s) => s.name)).toEqual(['Priya Raman'])
     expect((await link(asha, row, { person: priya })).status).toBe(200)
     expect((await stored(row)).person).toBe(priya)
     expect((await send(asha, 'POST', '/api/motherduck_accounts/sync')).status).toBe(202)
 
-    // What the job is compiled into: reading the accounts, and setting one column of them.
+    // What the job is compiled into: reading the accounts, and setting whose each is.
     expect(await sql`select p.operation, p.column_rule, p.scope_mode, coalesce(array_agg(c.column_name) filter (where c.column_name is not null), '{}') as columns
       from permission p left join featherbase.permission_column pc on pc.parent = p.row_id left join column_def c on c.row_id = pc.target_column
-      where p.role = ${`admin:${LINK}`} group by 1, 2, 3 order by 1`).toEqual([
-      { operation: 'read', column_rule: 'every', scope_mode: 'all', columns: [] }, { operation: 'update', column_rule: 'listed', scope_mode: 'all', columns: ['person'] }])
+      where p.role = ${`admin:${LINK}`} and p.ref_table = 'MotherDuck Account' group by 1, 2, 3 order by 1`).toEqual([
+      { operation: 'read', column_rule: 'every', scope_mode: 'all', columns: [] }, { operation: 'update', column_rule: 'listed', scope_mode: 'all', columns: expect.arrayContaining(['person', 'outside_kind']) }])
     // Every other column of the same row stays as it was. The platform writes those columns itself and drops a
-    // hand edit of one from anybody; one that could be set by hand is refused, because the job names only the Person.
+    // hand edit of one from anybody; one that could be set by hand is refused, because the job names only whose it is.
     for (const values of [{ account_status: 'Removed' }, { full_name: 'Someone Else' }, { username: 'renamed' }, { review_ticket: 'TKT-0001' }, { roles: 'admin' }])
       expect((await link(asha, row, values)).status, JSON.stringify(values)).toBeLessThan(500)
     expect(await stored(row)).toMatchObject({ person: priya, username: 'priya', full_name: 'priya in MotherDuck', account_status: 'Active', review_ticket: null, roles: null })
@@ -105,10 +106,45 @@ describe('someone who holds only Link MotherDuck Accounts', () => {
     expect((await stored(row)).account_status).toBe('Active')
   })
 
+  test('checks a pick, decides on one with why, and says why an account changed, and nothing else of the change', async ({ admin, createUser }) => {
+    const asha = await createUser({ email: 'asha@example.test', roles: [] })
+    const priya = await makePerson({ full_name: 'Priya Raman', email: 'priya.raman@example.test' })
+    const row = await account('someone')
+    const check = `/api/motherduck_accounts/${row}/check?person=${priya}`
+    const decide = async (client: TestClient, decision: Record<string, unknown>) => {
+      const [{ updated_at }] = await sql`select updated_at from motherduck_account where row_id = ${row}`
+      return send(client, 'POST', `/api/motherduck_accounts/${row}/decide`, { ...decision, updated_at: (updated_at as Date).toISOString() })
+    }
+    expect(await status(asha, check)).toBe(403)
+    expect((await decide(asha, { person: priya, why: 'She told me' })).status).toBe(403)
+    await allow(admin, { person: asha.user }, LINK)
+
+    // The check still compares the emails, and says so without telling hers what it is.
+    const checked = await asha.get<{ email: string | null; email_kept?: boolean; checks: { words: string }[] }>(check)
+    expect(checked).toMatchObject({ email: null, email_kept: true })
+    expect(checked.checks.map((c) => c.words)).toContain('Priya Raman has another email here')
+    expect((await admin.get<{ email: string; checks: { words: string }[] }>(check))).toMatchObject({ email: 'priya.raman@example.test' })
+
+    expect((await decide(asha, { person: priya, why: 'She told me' })).status).toBe(200)
+    expect((await stored(row)).person).toBe(priya)
+    expect((await decide(asha, { outside_kind: 'Shared Login' })).status).toBe(200)
+    expect(await sql`select person, outside_kind from motherduck_account where row_id = ${row}`).toEqual([{ person: null, outside_kind: 'Shared Login' }])
+
+    await sql`insert into motherduck_account_change ${sql({ row_id: 'change-1', summary: 'someone · Removed', account: row, change_kind: 'Removed' })}`
+    const explain = async (values: Record<string, unknown>) => {
+      const [{ updated_at }] = await sql`select updated_at from motherduck_account_change where row_id = 'change-1'`
+      return (await send(asha, 'PATCH', '/api/table/MotherDuck%20Account%20Change/change-1', { ...values, updated_at: (updated_at as Date).toISOString() })).status
+    }
+    expect(await explain({ reason: 'Left', details: 'In June', asked_by: null, our_team: false, ticket: null })).toBe(200)
+    expect(await explain({ change_kind: 'Added' })).toBeLessThan(500)
+    expect(await sql`select reason, change_kind from motherduck_account_change`).toEqual([{ reason: 'Left', change_kind: 'Removed' }])
+  })
+
   test('reads nothing of people beyond the names and lines the page gives', async ({ admin, createUser }) => {
     const asha = await createUser({ email: 'asha@example.test', roles: [] })
     const priya = await makePerson({ full_name: 'Priya Raman', email: 'priya.raman@example.test' })
     await account('priya', { person: priya })
+    await account('priyaraman')
     await allow(admin, { person: asha.user }, LINK)
 
     expect(await status(asha, '/api/table/Person')).toBe(403)
@@ -150,6 +186,17 @@ describe('someone who holds only Link MotherDuck Accounts', () => {
     ] as const) expect(await post(asha, path, body), path).toBe(403)
     for (const path of ['/api/app_rights/apps', '/api/app_rights/app/admin', '/api/leaver_sign_in/status', `/api/people/${asha.user}/scope`])
       expect(await status(asha, path), path).toBe(403)
+  })
+
+  test('an assistant can still change a Table while someone holds a job of the Admin', async ({ admin, createUser }) => {
+    const asha = await createUser({ email: 'asha@example.test', roles: [] })
+    await allow(admin, { person: asha.user }, LINK)
+    const assistant = await connectAgent(await issueToken(admin))
+    // Changing a Table rebuilds what the Admin's jobs give, which an assistant may not write itself.
+    const made = await assistant.call('create_table', { table: 'Made Up Shelf', columns: [{ name: 'title', label: 'Title', type: 'Data' }] })
+    expect(made.isError, JSON.stringify(made.content)).toBeFalsy()
+    for (const table of ['Permission', 'Role']) expect((await assistant.call('create_row', { table, values: { row_id: 'Made Up Role', ref_table: 'Person', role: 'All', operation: 'read' } })).isError, table).toBe(true)
+    expect(await status(asha, ACCOUNT)).toBe(200)
   })
 
   test('cannot widen their own access with it', async ({ admin, createUser }) => {

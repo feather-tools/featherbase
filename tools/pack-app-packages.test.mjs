@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -137,9 +137,11 @@ test('source ships; tests, stories, installed modules and build output do not', 
 test('packing writes one tarball per package, the same bytes each time', { timeout: 120_000 }, () => {
   const out = mkdtempSync(path.join(tmpdir(), 'pack-app-packages-'))
   try {
-    const pack = (dir) => { execFileSync('node', [SCRIPT, path.join(out, dir)], { cwd: root, stdio: 'pipe' }); return path.join(out, dir) }
+    const pack = (dir, env = process.env) => { execFileSync('node', [SCRIPT, path.join(out, dir)], { cwd: root, stdio: 'pipe', env }); return path.join(out, dir) }
     const first = pack('a')
-    const second = pack('b')
+    // The second stages in a temp folder on another filesystem (/dev/shm, its own mount on Linux), as on a
+    // machine whose /tmp is tmpfs and whose repository is not: a tarball can't be renamed across (#1884).
+    const second = pack('b', existsSync('/dev/shm') ? { ...process.env, TMPDIR: '/dev/shm' } : process.env)
     assert.deepEqual(readdirSync(first).sort(), ['featherbase-app-test-kit.tgz', 'featherbase-sdk.tgz', 'featherbase-ui-kit.tgz', 'tickets.tgz'])
     for (const name of readdirSync(first)) assert.ok(readFileSync(path.join(first, name)).equals(readFileSync(path.join(second, name))), `${name} differs between two runs`)
     for (const [tarball, own] of [['featherbase-ui-kit.tgz', ['package/src/theme.css', 'package/src/format.mjs']], ['featherbase-sdk.tgz', ['package/vite.mjs', 'package/vite.d.mts']]]) {
