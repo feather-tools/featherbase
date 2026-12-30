@@ -310,6 +310,7 @@ Given the app "planner", which only names its Table of Jobs, with "Paint the fen
 When the user stars "Fix the gate" in its list
 Then "Fix the gate" is among the user's starred records
 And the list keeps its order, and no Job is opened by it
+And the Job opened beside the list shows it too
 ```
 
 ### Requirement: The starred rows can come first

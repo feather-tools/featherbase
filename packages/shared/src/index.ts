@@ -85,3 +85,4 @@ export { collapseCodes, reportsFor, type ReportFilterSpec, type ReportFilters, t
 export { REPORT_ANSWER_CHARS, REPORT_ENGINES, REPORT_OPEN_TIMEOUT_MS, sessionName, type ReportEngine, type ReportOpenAsk, type ReportOpened } from './report-engines'
 export { isFinishedWord, recordStatus, type RecordStatus } from './record-status'
 export { CUT_OFF_ANSWER } from './cut-off-answer'
+export { appOfPlace, appOfTable } from './app-places'

@@ -44,6 +44,11 @@ scenario('Star a Job in an app that sets nothing up', async ({ admin, createUser
     expect(screen.queryByTestId('beside')).toBeNull()
     expect(starred()).toEqual([`Star: ${GATE}`])
   })
+  await step('the Job opened beside the list shows it too', async () => {
+    await onScreen().clickLink(GATE)
+    const panel = within(await screen.findByTestId('record-panel', {}, LONG))
+    expect(await panel.findByRole('button', { name: `Star: ${GATE}` }, LONG)).toHaveAttribute('aria-pressed', 'true')
+  })
 })
 
 scenario('Put one Job on the top', async ({ admin, createUser }, step) => {

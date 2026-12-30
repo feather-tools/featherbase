@@ -6,7 +6,9 @@ import { whosePage } from '../platform'
 import { useOpeningAnswer, useSavedChoice } from '../saved-choice'
 import { openingOf } from './rules'
 
-const optional = (key: keyof PageViewSettings) => (value: unknown) => pageViewSettingsSchema.shape[key].safeParse(value).success
+/** One of the settings as this person last chose it on this list; one the platform no longer has is passed over. */
+const useChosen = <K extends keyof PageViewSettings>(key: K, per: string) =>
+  useSavedChoice<PageViewSettings[K] | undefined>(`list.${key}`, undefined, { per, valid: (value: unknown) => pageViewSettingsSchema.shape[key].safeParse(value).success })
 
 /** Where the site's default for one page of an app is read. In the Admin a Table's own default stands (#1282), which its
  *  list reads itself. */
@@ -15,28 +17,25 @@ export const pageDefaultPath = (table: string, page: string) => `/api/table_view
 export function useOpening({ name, table, link, start, besideFor = name, layouts, groups }: {
   name: string; table?: string; link: PageViewSettings; start?: PageViewSettings; besideFor?: string; layouts: readonly RecordLayout[]; groups: string[]
 }) {
-  const [layout, setLayout] = useSavedChoice<RecordLayout | undefined>('list.layout', undefined, { per: name, valid: optional('layout') })
-  const [group, setGroup] = useSavedChoice<string | undefined>('list.group', undefined, { per: name, valid: optional('group') })
-  const [sort, setSort] = useSavedChoice<ListSort | undefined>('list.sort', undefined, { per: name, valid: optional('sort') })
-  const [starredFirst, setStarredFirst] = useSavedChoice<boolean | undefined>('list.starredFirst', undefined, { per: name, valid: optional('starredFirst') })
-  const [beside, setBeside, chosenIn] = useSavedChoice<boolean | undefined>('list.beside', undefined, { per: besideFor, valid: optional('beside') })
-  const [width, setWidth] = useSavedChoice<number | undefined>('list.width', undefined, { per: name, valid: optional('width') })
-  const [cardsWidth, setCardsWidth] = useSavedChoice<number | undefined>('list.cardsWidth', undefined, { per: name, valid: optional('cardsWidth') })
+  // One line for each thing a person chooses on a list: what is saved, and all else about it, goes by these.
+  const layout = useChosen('layout', name), group = useChosen('group', name), sort = useChosen('sort', name), starredFirst = useChosen('starredFirst', name)
+  const beside = useChosen('beside', besideFor), width = useChosen('width', name), cardsWidth = useChosen('cardsWidth', name)
+  const all = { layout, group, sort, starredFirst, beside, width, cardsWidth }
   const { app } = whosePage()
   const [site, siteIn] = useOpeningAnswer<{ default: TableViewDefault<PageViewSettings> | null }>(table && app && app !== PLATFORM_CHOICES ? pageDefaultPath(table, `${app}:${name}`) : null)
-  const person: PageViewSettings = { layout, group, sort, starredFirst, beside, width, cardsWidth }
+  const person: PageViewSettings = Object.fromEntries(Object.entries(all).map(([key, [value]]) => [key, value]))
   const may = useMemo(() => ({ layouts, groups }), [layouts.join(), groups.join()])
   const rest = { site: site?.default?.settings, app: start }
   return {
     /** Whether it is settled that a record is open beside the list or not, by the person's choice and the site's default:
      *  what a page does by itself, opening its first record, waits for that, and is not done once the person has begun. */
-    settled: chosenIn && siteIn,
+    settled: beside[2] && siteIn,
     now: openingOf({ link, person, ...rest }, may),
     /** How the page opens for whoever has chosen nothing: what its address need not say. */
     ordinary: openingOf(rest, may),
     chosen: Object.values(person).some((value) => value !== undefined),
-    setLayout, setGroup, setSort, setStarredFirst, setBeside, setWidth, setCardsWidth,
-    toDefault() { for (const set of [setLayout, setGroup, setSort, setStarredFirst, setBeside, setWidth, setCardsWidth]) set(null) },
+    setLayout: layout[1], setGroup: group[1], setSort: sort[1], setStarredFirst: starredFirst[1], setBeside: beside[1], setWidth: width[1], setCardsWidth: cardsWidth[1],
+    toDefault() { for (const [, choose] of Object.values(all)) choose(null) },
   }
 }
 export type Opening = ReturnType<typeof useOpening>

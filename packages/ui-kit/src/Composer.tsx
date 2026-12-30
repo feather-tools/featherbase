@@ -125,7 +125,7 @@ function Box({ onComment, findPeople, findMentions, unsent, onStart, attaching, 
         {refusal && <Notice tone="negative">{refusal}</Notice>}
         <div className="flex flex-wrap items-center justify-end gap-2">
           {attaching.may && <span className="mr-auto -ml-2"><AttachButton onPress={attaching.pick} disabled={busy} /></span>}
-          {!alone && <SendHint />}
+          <SendHint verb={alone ? 'close' : 'send'} />
           {!alone && <Button variant="quiet" disabled={busy} onClick={shut}>Cancel</Button>}
           <Button {...keys.button} variant="primary" loading={busy} disabled={attaching.uploading > 0} data-testid="comment-submit" onClick={post}>{alone ? 'Done' : button}</Button>
         </div>

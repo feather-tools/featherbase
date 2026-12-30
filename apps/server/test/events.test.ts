@@ -57,6 +57,16 @@ describe('#101: POST /api/events + GET /api/events/summary', () => {
     expect(Math.min(...visits)).toBeGreaterThanOrEqual(now - 9000)
   })
 
+  test('a busy time in one app does not lose the few visits to another before it', async ({ admin }) => {
+    const now = Date.now()
+    await admin.post('/api/events', { events: [
+      { kind: 'page', key: 'page:/errands/|All', path: '/errands/', at: now - 90_000_000 },
+      { kind: 'row', key: 'row:errands.errand/E-1', path: '/featherbase/admin/table/errands.errand/row/E-1', at: now - 90_000_001 }] })
+    for (let batch = 0; batch < 17; batch++) await admin.post('/api/events', { events: Array.from({ length: 50 }, (_, i) => ({ kind: 'page', key: `page:/pantry/|${batch}-${i}`, path: '/pantry/', at: now - batch * 50_000 - i * 1000 })) })
+    const keys = (await admin.get<{ entries: { key: string }[] }>('/api/events/summary')).entries.map((e) => e.key)
+    expect(keys).toEqual(expect.arrayContaining(['page:/errands/|All', 'row:errands.errand/E-1']))
+  })
+
   test('validation: unknown kind, empty batch, oversize batch are all 417', async ({ admin }) => {
     await expect(
       admin.post('/api/events', { events: [{ kind: 'hack', key: 'x' }] }),
