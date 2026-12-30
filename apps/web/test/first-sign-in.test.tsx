@@ -33,7 +33,10 @@ test('it asks, by the staff service\'s name; the ID and password go to it, a ref
   await onScreen().assertText('Do you have a StyleHR ID?').assertText('meena@example.com')
   await onScreen().clickButton('Sign In and Connect').assertText('Enter your StyleHR ID and password.')
   expect(sent).toEqual([])
+  // A refusal keeps them here: sent to the sign-in page, they would lose the question. jsdom says so when a page is left.
+  const left = vi.spyOn(console, 'error').mockImplementation(() => {})
   await onScreen().fillIn('StyleHR ID', ' TT-1001 ').fillIn('Password', 'pw').clickButton('Sign In and Connect').assertText('Invalid login credentials')
+  expect(left.mock.calls.flat().map(String).filter((words) => words.includes('navigation'))).toEqual([])
   answers['/api/first_sign_in/staff'] = SIGNED_IN
   await onScreen().clickButton('Sign In and Connect')
   await vi.waitFor(() => expect(router.state.location.pathname).toBe('/featherbase/account/sign-in-methods'))

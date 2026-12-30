@@ -156,8 +156,8 @@ export async function send(path: string, init: RequestInit = {}): Promise<Respon
     }
     // Already on the login screen there is nothing to redirect to — a hard
     // reload here just destroys in-flight state (a stale query 401ing during
-    // the logout transition, #101 review).
-    if (!path.endsWith('/api/login') && !path.endsWith('/api/login/delegated') && window.location.pathname !== '/featherbase/login') {
+    // the logout transition, #101 review). Nor on the page a first sign-in is asked on (#1213): it says what was refused.
+    if (!path.endsWith('/api/login') && !path.endsWith('/api/login/delegated') && !path.startsWith('/api/first_sign_in') && window.location.pathname !== '/featherbase/login') {
       const next = `${window.location.pathname}${window.location.search}${window.location.hash}`
       // A session that existed and was refused has ended (a disabled account,
       // an upgrade that re-keyed every account): the sign-in page says so,
