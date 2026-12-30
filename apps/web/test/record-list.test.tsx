@@ -3,7 +3,7 @@
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { useState } from 'react'
 import { afterEach, expect, test, vi } from 'vitest'
-import { PlatformProvider, RecordList, ToastProvider, groupedBy, noGroups, type ListPlace, type PlatformCalls, type RecordListPieces } from '@featherbase/ui-kit'
+import { PlatformProvider, RecordList, ToastProvider, groupedBy, installFinishKey, noGroups, type ListPlace, type PlatformCalls, type RecordListPieces } from '@featherbase/ui-kit'
 
 type Job = { row_id: string; title: string; stage: string }
 const JOBS: Job[] = [['J-1', 'Paint the fence', 'Open'], ['J-2', 'Fix the gate', 'Done'], ['J-3', 'Sweep the yard', 'Open']].map(([row_id, title, stage]) => ({ row_id, title, stage }) as Job)
@@ -319,6 +319,7 @@ test('unless a list says so, the next record opens and nothing takes the focus',
 })
 
 test('Cmd+Enter in the search of a list presses nothing of the record open beside it', async () => {
+  installFinishKey(document)
   const done = vi.fn()
   await draw(<RecordList {...pieces({ record: (job) => <><h2>{job.title}</h2><button className="primary" onClick={done}>Mark Done</button></> })} />)
   await press('/')

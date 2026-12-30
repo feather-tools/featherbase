@@ -508,11 +508,11 @@ function RunPane({
                       placeholder="Why not?"
                       onBlur={(e) => saveNote(itemName, e.target.value)}
                       onKeyDown={(e) => {
-                        // Said to be used, so Cmd+Enter keeps the note and doesn't finish the checklist.
-                        if (e.key === 'Enter') { e.preventDefault(); saveNote(itemName, (e.target as HTMLInputElement).value) }
+                        if (e.key === 'Enter') saveNote(itemName, (e.target as HTMLInputElement).value)
                         if (e.key === 'Escape') setNoteDraft(null)
                       }}
                       data-testid="checklist-note-input"
+                      data-finish-button=""
                     />
                   ) : note ? (
                     <button
