@@ -8,6 +8,7 @@ import { FEATHERBASE_ADMIN_DESTINATION, appHref } from 'shared'
 import { sql, withTransaction } from './db'
 import { nameIn } from './person-name'
 import { logActivity } from './audit'
+import { acceptIntroduction } from './introductions'
 import { queueEmail, type MailMessage } from './email'
 import { actionTransaction } from './action-transaction'
 import { writeNotices } from './notices'
@@ -79,7 +80,10 @@ export async function settleAccessRequests(): Promise<void> {
     const answer = row.live && await notWaiting(String(row.person), { name: String(row.app_name), title: String(row.app) })
     if (row.live && !answer) continue
     settled.push(String(row.row_id))
-    if (answer && answer.state === 'open') opens.add(String(row.row_id))
+    if (!answer || answer.state !== 'open') continue
+    opens.add(String(row.row_id))
+    // Given on their Person, or by the app itself: somebody has let them in, as an approval does.
+    await acceptIntroduction(String(row.person), 'Administrator')
   }
   // #1669: told by whoever's removal it was, so once, however they came to have it.
   if (settled.length) await actionTransaction(async () => {

@@ -51,11 +51,11 @@ describe('#1083 /mcp: the mount (D1)', () => {
     expect(body.result.capabilities).toHaveProperty('tools')
   })
 
-  test('the thirty-five tools are listed: rows, a Table\'s structure and imports (#1105), pages (#1410), then apps and what surrounds a row (#1806)', async ({ admin }) => {
+  test('the thirty-six tools are listed: which version the site runs (#1927), rows, a Table\'s structure and imports (#1105), pages (#1410), then apps and what surrounds a row (#1806)', async ({ admin }) => {
     const agent = await connectAgent(await issueToken(admin))
     expect((await agent.client.listTools()).tools.map((t) => t.name).sort())
       .toEqual([
-        'add_column', 'assign_row', 'change_column', 'check_import', 'comment_on_row', 'create_row', 'create_table', 'delete_row', 'describe_table', 'edit_page',
+        'about_this_site', 'add_column', 'assign_row', 'change_column', 'check_import', 'comment_on_row', 'create_row', 'create_table', 'delete_row', 'describe_table', 'edit_page',
         'find_people', 'follow_row', 'get_page', 'get_row', 'get_row_context', 'list_app_actions', 'list_imports', 'list_pages', 'list_table_actions', 'list_tables',
         'page_guide', 'publish_page', 'query_rows', 'remove_column', 'rename_column', 'run_app_action', 'run_app_read', 'run_import', 'run_table_action', 'save_page',
         'share_row', 'suggest_table', 'tag_row', 'undo_import', 'update_row',
@@ -68,6 +68,41 @@ describe('#1083 /mcp: the mount (D1)', () => {
       await expectStatus(res, 405)
       expect(res.headers.get('allow')).toBe('POST')
     })
+})
+
+describe('#1927 /mcp: the newest revision, and those before it', () => {
+  const asked = (method: string, version = '2026-07-28') => [{ jsonrpc: '2.0', id: 1, method, params: { _meta: {
+    'io.modelcontextprotocol/protocolVersion': version, 'io.modelcontextprotocol/clientCapabilities': {}, 'io.modelcontextprotocol/clientInfo': { name: 'curl', version: '1' } } } },
+  { 'mcp-protocol-version': version, 'mcp-method': method }] as const
+
+  test('the tools come in the same order each time, and may be kept a day by that person\'s app only', async ({ admin }) => {
+    const authorization = `Bearer ${await issueToken(admin)}`
+    const [body, headers] = asked('tools/list')
+    const list = async () => {
+      const res = await postMcp(body, { ...headers, authorization })
+      await expectStatus(res, 200)
+      return (await res.json() as { result: { tools: { name: string }[]; ttlMs: number; cacheScope: string } }).result
+    }
+    const once = await list()
+    expect(once).toMatchObject({ ttlMs: 86_400_000, cacheScope: 'private' })
+    expect((await list()).tools.map((t) => t.name)).toEqual(once.tools.map((t) => t.name))
+  })
+
+  test('no stream is offered, and one asked for anyway is refused instead of held open', async ({ admin }) => {
+    const authorization = `Bearer ${await issueToken(admin)}`
+    const agent = await connectAgent(await issueToken(admin))
+    expect(agent.client.getServerCapabilities()?.tools?.listChanged ?? false).toBe(false)
+    const [body, headers] = asked('subscriptions/listen')
+    const res = await postMcp({ ...body, params: { ...body.params, notifications: { toolsListChanged: true } } }, { ...headers, authorization })
+    expect(JSON.stringify(await res.json())).toMatch(/"error"/)
+  })
+
+  test('an agent on the newest revision needs a key as well, and is told where to sign in', async () => {
+    const [body, headers] = asked('tools/list')
+    const res = await postMcp(body, headers)
+    await expectStatus(res, 401)
+    expect(res.headers.get('www-authenticate')).toMatch(/resource_metadata/)
+  })
 })
 
 describe('#1083 /mcp: who may connect (D2)', () => {
@@ -175,7 +210,7 @@ describe('#1083 /mcp: tools served by the HTTP API (D3, D4, D7)', () => {
     const before = await admin.get<Row>(NOTE.rowUrl(id!))
     const result = await agent.call('update_row', { table: 'Mcp Note', id, values: { body: 'new' } })
     expect(result.isError).toBe(true)
-    expect(text(result)).toMatch(/^MCP error -32602: .*Read the row first \(get_row or query_rows\) and pass the updated_at it gave/)
+    expect(text(result)).toMatch(/^Input validation error: .*Read the row first \(get_row or query_rows\) and pass the updated_at it gave/)
     expect(await admin.get<Row>(NOTE.rowUrl(id!))).toEqual(before)
   })
 

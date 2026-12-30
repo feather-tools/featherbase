@@ -8,8 +8,8 @@
 //
 // Only for a development server on this machine: it signs in as the local Administrator with the development
 // default password (or ADMIN_PASSWORD), installs Reception and adds three made-up people.
-import { Client } from '@modelcontextprotocol/sdk/client/index.js'
-import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
+import { Client } from '@modelcontextprotocol/client'
+import { StreamableHTTPClientTransport } from '@modelcontextprotocol/client'
 
 const base = (process.argv[2] ?? 'http://127.0.0.1:8000').replace(/\/$/, '')
 if (!['127.0.0.1', 'localhost', '[::1]'].includes(new URL(base).hostname)) throw new Error('This walk-through runs only against a server on this machine')

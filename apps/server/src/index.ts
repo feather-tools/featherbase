@@ -38,6 +38,8 @@ import { personByEmail } from './people-directory'
 import { countWaitingForAccess, noAccessYetPage, peekAccess, requestAccess } from './waiting-for-access'
 import { announceDelegatedTestMode, checkWithProvider, delegatedLoginConfig, delegatedMethods, delegatedTestMode, linkedUser, noLinkCarries, recordToName, type DelegatedLoginConfig } from './delegated-login'
 import { hold, rosterFirstSignIn } from './roster-first-sign-in'
+import { colleagues, companies, introduce, readIntroduction } from './introductions'
+import { correctMyDetails, correctable, myDetails } from './my-details'
 import { FIRST_SIGN_IN_PATH, keepWaitingSignIn, linkToStaff, staffServices, waitingSignIn, type WaitingSignIn } from './first-sign-in'
 import { claimedPurpose, googleAuthorizeUrl, mockConsentHtml, mockApproveRedirect, exchangeCode, googleAvailable, newLoginChallenge, codeChallengeFor, verifyState, oauthClientId, assertSignInAvailable, assertMockProviderAllowed, OAUTH_CALLBACK_PATH, mintHandoffCode, redeemHandoffCode, bindHandoffTicket, newHandoffNonce, nonceHash, ticketForTarget } from './oauth'
 import { ADMIN, addressRedirect, linkAddress, matchAddress, requestHost, adminLinkOrigin } from './instance-addresses'
@@ -335,13 +337,20 @@ app.post('/api/first_sign_in/staff', publicLimit('LOGIN'), async (c) => {
   setSidCookie(c, issued.token, issued.maxAgeSeconds)
   return c.json(await withLanding(c, { token: issued.token, user: issued.user }))
 })
+// What helps someone new say who they are: only in the browser that has just proved an account.
+app.get('/api/first_sign_in/people', publicLimit('LOOKUP'), async (c) => { waitingSignIn(c); return c.json({ people: await colleagues(c.req.query('q') ?? '') }) })
+app.get('/api/first_sign_in/companies', publicLimit('LOOKUP'), async (c) => { waitingSignIn(c); return c.json({ companies: await companies(c.req.query('q') ?? '') }) })
 app.post('/api/first_sign_in/not_staff', publicLimit('LOGIN'), async (c) => {
   const waiting = waitingSignIn(c)
+  const said = readIntroduction(await c.req.json().catch(() => null))
   const method = await waitingMethod(waiting)
   // Answered already, in another tab say: this only signs them in again.
   const [known] = await sql`select 1 from sign_in_identity where method = ${method.key} and subject = ${waiting.verified.subject ?? ''} and ended_at is null`
   const issued = await completeSignIn(method, waiting.verified, null, { ipAddress: clientAddress(c) })
-  if (!known) await logActivity(issued.user.row_id, `said they are not on the staff list, at their first ${method.key} sign-in`)
+  if (!known) {
+    await logActivity(issued.user.row_id, `said they are not on the staff list, at their first ${method.key} sign-in`)
+    await introduce(issued.user.row_id, said)
+  }
   setSidCookie(c, issued.token, issued.maxAgeSeconds)
   return c.json(await withLanding(c, { token: issued.token, user: issued.user }))
 })
@@ -1503,6 +1512,9 @@ app.post('/api/row_people', async (c) => {
 
 // #955: a page that found the person has no access to it (Featherbase's
 // no-access page, Dash's) says so here; opening it is the request.
+app.get('/api/my_details', async (c) => c.json({ details: await myDetails(c.get('user').row_id), correctable: await correctable() }))
+app.post('/api/my_details/corrections', async (c) => c.json(await correctMyDetails(c.get('user').row_id, (await c.req.json().catch(() => ({})) as { changes?: unknown }).changes)))
+
 app.post('/api/access_request', async (c) => {
   const body = (await c.req.json().catch(() => ({}))) as { app?: unknown }
   // #1222: while viewing as someone, only look; the page then shows its plain no-access message.

@@ -1,8 +1,7 @@
 // An agent for the tests: the MCP SDK's own client, connected to the app's
 // /mcp over the Streamable HTTP transport, its requests served in-process by
 // the test app (sandboxRequest), so they run inside the test's transaction.
-import { Client } from '@modelcontextprotocol/sdk/client/index.js'
-import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
+import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client'
 import type { TestClient } from 'feather-testing-postgres'
 import { sandboxRequest } from './pg-test-shared'
 
@@ -37,12 +36,17 @@ export function postMcp(body: unknown, headers: Record<string, string> = {}): Pr
   })
 }
 
-export async function connectAgent(token: string): Promise<Agent> {
+/** The protocol's revisions an agent may speak: the newest, and the handshake of those before it (#1927). */
+export const REVISIONS = { newest: '2026-07-28', before: 'legacy' } as const
+export type Revision = keyof typeof REVISIONS
+
+export async function connectAgent(token: string, revision: Revision = 'newest'): Promise<Agent> {
   const transport = new StreamableHTTPClientTransport(new URL(MCP_URL), {
     requestInit: { headers: { authorization: `Bearer ${token}` } },
     fetch: (url, init) => sandboxRequest(String(url), init),
   })
-  const client = new Client({ name: 'test-agent', version: '1.0.0' })
+  const client = new Client({ name: 'test-agent', version: '1.0.0' },
+    { versionNegotiation: { mode: revision === 'newest' ? { pin: REVISIONS.newest } : REVISIONS.before } })
   await client.connect(transport)
   const call = async (name: string, args: Record<string, unknown> = {}) =>
     (await client.callTool({ name, arguments: args })) as unknown as ToolResult

@@ -585,6 +585,8 @@ bearer_token_env_var = "FEATHERBASE_TOKEN"   # export FEATHERBASE_TOKEN=fbt_…
 Use your instance's `API_PORT` (or its public address) in place of `8000`. The
 tools:
 
+- the site itself: `about_this_site` (which version of Featherbase it runs, and since
+  when);
 - rows: `list_tables`, `describe_table`, `query_rows`, `get_row`, `create_row`,
   `update_row`, `delete_row`;
 - a Table's structure, if you may build Tables (System Manager): `create_table`,
