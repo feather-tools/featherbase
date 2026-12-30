@@ -14,7 +14,7 @@ export interface Candidate { person: string; name: string; label?: PersonLabelFa
 export interface Account {
   row_id: string; username: string; full_name: string | null; email: string | null; roles: string | null
   account_status: 'Active' | 'Deprovisioned' | 'Removed'; service_account: boolean; outside_kind: OutsideKind | null; review_ticket: string | null
-  first_listed_on: string | null; last_listed_on: string | null; updated_at: string
+  first_listed_on: string | null; updated_at: string
   domain: { name: string | null; is: 'group' | 'outside' | 'unknown'; company?: string }
   open_questions: number
   person: { id: string; name: string; label?: PersonLabelFacts } | null
@@ -52,7 +52,7 @@ function Login({ account }: { account: Account }) {
           : <>No domains are listed yet in <a className="text-action hover:underline" href="/featherbase/admin/table/group-email-domain">Group Email Domains</a></>}</div>}
       </div>
       {account.roles && <div className="text-ink-muted wrap-anywhere">Roles: {account.roles}</div>}
-      <div className="text-ink-muted">{account.first_listed_on ? `In MotherDuck since ${fmtDate(account.first_listed_on)}` : 'Not known since when'}{account.last_listed_on && ` · last listed ${fmtDate(account.last_listed_on)}`}</div>
+      <div className="text-ink-muted">{account.first_listed_on ? `In MotherDuck since ${fmtDate(account.first_listed_on)}` : 'Not known since when'}</div>
       {account.review_ticket && <div className="text-ink-muted">Ticket <RecordLink table="tickets.ticket" rowId={account.review_ticket} name={account.review_ticket} /></div>}
     </section>
   )

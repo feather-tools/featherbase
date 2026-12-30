@@ -390,8 +390,12 @@ export async function getMeta(name: string): Promise<TableMeta> {
   return meta
 }
 
-/** #1922: the platform's own Tables that take comments unless a site switches them off: people ask each other about a login. */
-const DISCUSSED = new Set(['MotherDuck Account'])
+/** What people do together on a record (comments, files, assigning) is offered on every Table until a site switches it off
+ *  for one (owner, 30-Dec-2026). Not where it makes no sense: a settings Table is one record, a sub-table's rows are parts
+ *  of another record, what only the server writes is a log or a copy, and these hold the comments and files themselves. */
+const PARTS_OF_OTHERS = new Set(['Comment', 'File', 'Tag'])
+const workedOnTogether = (meta: Pick<TableMeta, 'name' | 'kind' | 'system_written'>) =>
+  meta.kind === 'table' && !meta.system_written && !PARTS_OF_OTHERS.has(meta.name)
 
 async function cachedMeta(name: string): Promise<TableMeta> {
   const cached = cache.get(name)
@@ -433,11 +437,11 @@ async function cachedMeta(name: string): Promise<TableMeta> {
   for (const column of columns) if (column.reference_base == null) delete column.reference_base
   const meta = {
     ...(dt as unknown as Omit<TableMeta, 'columns' | 'row_key'>),
-    // #800: a Table's settings may switch each on or off. Tags are on until switched off (#1656).
+    // A Table's settings may switch each on or off. Tags are on until switched off (#1656); the others below.
     enable_assignments: false,
     enable_tags: true,
     enable_files: false,
-    enable_discussion: DISCUSSED.has(name),
+    enable_discussion: false,
     row_key: physicalRowKey(name),
     columns,
   }
@@ -451,6 +455,7 @@ async function cachedMeta(name: string): Promise<TableMeta> {
       select name, physical_schema, physical_relation from table_def where system_written`
     if (owners.some((o) => resolvedRelation(o) === relation)) meta.system_written = true
   }
+  meta.enable_assignments = meta.enable_files = meta.enable_discussion = workedOnTogether(meta)
 
   // EDS-7/EDS-13: surface the bound source's access mode and engine on the
   // meta the Admin consumes. Loaded here so it caches (and invalidates) with

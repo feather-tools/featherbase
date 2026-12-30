@@ -25,7 +25,7 @@ export interface Candidate { person: string; name: string; label?: PersonLabel; 
 export interface ReviewedAccount {
   row_id: string; username: string; full_name: string | null; email: string | null; roles: string | null
   account_status: string; service_account: boolean; outside_kind: OutsideKind | null; review_ticket: string | null
-  first_listed_on: string | null; last_listed_on: string | null; updated_at: string
+  first_listed_on: string | null; updated_at: string
   domain: EmailDomain
   /** Questions on its record that nobody has answered. */
   open_questions: number
@@ -137,7 +137,7 @@ export async function reviewedAccounts(viewer: string, only?: string): Promise<R
     return {
       row_id: id, username: String(r.username), ...account,
       account_status: String(r.account_status), service_account: Boolean(r.service_account), outside_kind: (r.outside_kind as OutsideKind | null) ?? null,
-      review_ticket: (r.review_ticket as string | null) ?? null, first_listed_on: day(r.first_listed_on), last_listed_on: day(r.last_listed_on),
+      review_ticket: (r.review_ticket as string | null) ?? null, first_listed_on: day(r.first_listed_on),
       updated_at: new Date(r.updated_at as string).toISOString(), open_questions: Number(r.open_questions),
       person: r.person ? { id: String(r.person), name: nameIn({ full_name: r.person_full_name, display_name: r.person_display_name }) || String(r.person), ...label(String(r.person)) } : null,
       candidates: shown.get(id)!.map((who) => checked(account, { ...who, ...label(who.person) }, people.get(id) ?? [], set)),
