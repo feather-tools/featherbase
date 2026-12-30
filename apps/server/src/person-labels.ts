@@ -112,15 +112,19 @@ async function appLayer(ids: string[], viewer: string, own: Map<string, OwnCodes
   // With no app describing people every standing is 'none' too, and that calls nobody external.
   const outsiders = [...standing.values()].some((s) => s.status === 'none') && await peopleDescriberState() === 'ready'
   const codes = await shownCodes(ids, viewer, own, new Map([...standing].flatMap(([id, s]) => (s.code ? [[id, s.code] as const] : []))))
-  const refs: Ref[] = []
+  const refs: Ref[] = [], places: (Ref & { column: string })[] = []
   for (const s of standing.values()) {
     const job = s.jobs[0]
-    if (job?.site) refs.push({ table: job.site.table, row_id: job.site.id })
+    if (job?.site) {
+      refs.push({ table: job.site.table, row_id: job.site.id })
+      for (const column of [job.site.code_column, job.site.town_column]) if (column) places.push({ table: job.site.table, row_id: job.site.id, column })
+    }
     if (job?.business_role) refs.push({ table: job.business_role.table, row_id: job.business_role.id })
   }
   // The platform's own reads, as the app is installed now: an app's page names only its own app's version, so a role, store
   // or leaving day kept by another app would be missing there, and one person would read differently from page to page.
   const titles = await withInstalledAppVersions(() => readableTitles(refs, everyone ? 'Administrator' : viewer))
+  const about = places.length ? await withInstalledAppVersions(() => readableFields(places, everyone ? 'Administrator' : viewer)) : undefined
   // #1345 (Codex): a leaving day only where the viewer may read the field it comes from.
   const dayFields = [...standing.values()].flatMap((st) => (st.left_on_from ? [{ table: st.left_on_from.table, row_id: st.left_on_from.id, column: st.left_on_from.column }] : []))
   const days = await withInstalledAppVersions(() => readableFields(dayFields, viewer))
@@ -139,7 +143,13 @@ async function appLayer(ids: string[], viewer: string, own: Map<string, OwnCodes
       // The job's words are what the Person page shows anyone who may read the person (#1267).
       label.role = role ?? job.job
       const place = job.site ? titles.get(key({ table: job.site.table, row_id: job.site.id })) : undefined
-      if (place) label.place = place
+      if (place) {
+        label.place = place
+        const says = (column?: string) => (column && about?.get(fieldKey({ table: job.site!.table, row_id: job.site!.id, column }))) || undefined
+        const code = says(job.site!.code_column), town = says(job.site!.town_column)
+        if (code) label.place_code = code
+        if (town) label.town = town
+      }
     }
     shown.set(id, label)
   }

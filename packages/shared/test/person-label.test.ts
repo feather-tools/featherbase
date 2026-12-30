@@ -41,6 +41,16 @@ describe('personMeta', () => {
     expect(personMetaText({ standing: 'external', email: 'nila@example.test' }, { withEmail: true })).toBe('External · nila@example.test')
   })
 
+  test('a place with its short code and its town, each only where it says more than the name', () => {
+    const at = (more: object) => personMetaText({ role: 'Staff', place: 'Lakeside', ...more })
+    expect(at({ place_code: 'LKS', town: 'Kochi' })).toBe('Staff at Lakeside (LKS), Kochi')
+    expect(at({ town: 'Kochi' })).toBe('Staff at Lakeside, Kochi')
+    // Letters inside a word are not the word.
+    expect(at({ place_code: 'LAK' })).toBe('Staff at Lakeside (LAK)')
+    expect(personMetaText({ place: 'Kochi Warehouse', place_code: 'KOCHI', town: 'Kochi' })).toBe('Kochi Warehouse')
+    expect(personMetaText({ place_code: 'LKS', town: 'Kochi' })).toBe('')
+  })
+
   test('someone on the staff with no role known reads as code · place', () => {
     expect(personMetaText({ standing: 'current', code: 'TN-1', place: 'Hill Road' })).toBe('TN-1 · Hill Road')
   })
