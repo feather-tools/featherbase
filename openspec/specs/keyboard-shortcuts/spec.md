@@ -92,6 +92,8 @@ Cmd+Enter SHALL press only a button that belongs to the box being written in. Wh
 
 #### Scenario: A half-written comment under the text being changed
 
-- **GIVEN** a comment is half written under a task's description
-- **WHEN** Meena changes the description and presses Cmd+Enter
-- **THEN** the description is saved and the comment is not sent
+```gherkin
+Given a comment is half written under a description that is saved when it is left
+When Meena changes the description and presses Ctrl+Enter
+Then the description is saved and the comment is not sent
+```
