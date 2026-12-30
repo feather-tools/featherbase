@@ -1546,7 +1546,7 @@ Then it is told to sign in again, and nobody is made or linked
 
 ### Requirement: Someone new says who they are
 
-Someone who says that they are not on the staff SHALL be asked, before a person is made, whether they are a consultant, a vendor or a new joiner, and what they do; and MAY give their company, the store or office they work with, and up to five people who should know. Those SHALL be told once. The answer SHALL give no access. It SHALL be shown to whoever decides on their access, and once they are given any, a consultant's or vendor's SHALL stand on their Person, unless something does already.
+Someone who says that they are not on the staff SHALL be asked, before a person is made, whether they are a consultant, a vendor or a new joiner, and what they do; and MAY give their company, the store or office they work with, and up to five people here who should know. Those SHALL be told once. The answer SHALL give no access. It SHALL be shown to whoever decides on their access, and once they are given any, a consultant's or vendor's SHALL stand on their Person, unless something does already.
 
 #### Scenario: A consultant asks for an account
 

@@ -337,8 +337,8 @@ app.post('/api/first_sign_in/staff', publicLimit('LOGIN'), async (c) => {
   return c.json(await withLanding(c, { token: issued.token, user: issued.user }))
 })
 // What helps someone new say who they are: only in the browser that has just proved an account.
-app.get('/api/first_sign_in/people', publicLimit('LOGIN'), async (c) => { waitingSignIn(c); return c.json({ people: await colleagues(c.req.query('q') ?? '') }) })
-app.get('/api/first_sign_in/companies', publicLimit('LOGIN'), async (c) => { waitingSignIn(c); return c.json({ companies: await companies(c.req.query('q') ?? '') }) })
+app.get('/api/first_sign_in/people', publicLimit('LOOKUP'), async (c) => { waitingSignIn(c); return c.json({ people: await colleagues(c.req.query('q') ?? '') }) })
+app.get('/api/first_sign_in/companies', publicLimit('LOOKUP'), async (c) => { waitingSignIn(c); return c.json({ companies: await companies(c.req.query('q') ?? '') }) })
 app.post('/api/first_sign_in/not_staff', publicLimit('LOGIN'), async (c) => {
   const waiting = waitingSignIn(c)
   const said = readIntroduction(await c.req.json().catch(() => null))

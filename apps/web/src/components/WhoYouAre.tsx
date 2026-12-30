@@ -1,4 +1,4 @@
-import { useId, useState, type FormEvent } from 'react'
+import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { Button, ChoiceChip, Field, Notice, Segmented, TextInput, raisedClasses } from '@featherbase/ui-kit'
 import { ApiError, firstSignIn, type Colleague, type Introduction, type SignedIn } from '../lib/api'
@@ -13,7 +13,10 @@ const OPTION = 'flex w-full cursor-pointer items-center gap-2.5 rounded-control 
 /** What to show under a box while somebody types in it: nothing before `least` letters, and closed by Escape or a choice. */
 function useSuggestions<T>(name: string, typed: string, least: number, look: (q: string) => Promise<T[]>) {
   const [closed, setClosed] = useState(false)
-  const q = typed.trim(), wanted = q.length >= least && !closed
+  // Asked once the typing rests, not at each letter.
+  const [rested, setRested] = useState('')
+  useEffect(() => { const timer = setTimeout(() => setRested(typed.trim()), 250); return () => clearTimeout(timer) }, [typed])
+  const q = rested, wanted = q.length >= least && !closed
   const found = useQuery({ queryKey: ['first-sign-in', name, q.toLowerCase()], queryFn: () => look(q), enabled: wanted, retry: false, staleTime: 60_000, placeholderData: (before) => before })
   return { open: wanted && found.data !== undefined, options: found.data ?? [], close: () => setClosed(true), reopen: () => setClosed(false), failed: wanted && found.isError }
 }
@@ -53,15 +56,15 @@ export function WhoYouAre({ email, onDone, onBack }: { email: string | null; onD
 }
 
 function CompanyBox({ value, onChange }: { value: string; onChange: (company: string) => void }) {
-  const list = useId(), { open, options, close, reopen } = useSuggestions('companies', value, 2, firstSignIn.companies)
+  const list = useId(), box = useRef<HTMLDivElement>(null), { open, options, close, reopen } = useSuggestions('companies', value, 2, firstSignIn.companies)
   const others = options.filter((company) => company !== value.trim())
   const shown = open && others.length > 0
   return (
-    <div>
+    <div ref={box}>
       <Field label="Your company"><TextInput value={value} maxLength={140} placeholder="Start typing" autoComplete="off" role="combobox" aria-expanded={shown} aria-controls={list}
         onChange={(e) => { reopen(); onChange(e.target.value) }} onKeyDown={(e) => { if (e.key === 'Escape') close() }} /></Field>
       {shown && <div id={list} role="listbox" aria-label="Companies" className={raisedClasses('mt-1 p-1')}>
-        {others.map((company) => <button key={company} type="button" role="option" aria-selected={false} className={OPTION} onClick={() => { onChange(company); close() }}>{company}</button>)}
+        {others.map((company) => <button key={company} type="button" role="option" aria-selected={false} className={OPTION} onClick={() => { onChange(company); close(); box.current?.querySelector('input')?.focus() }}>{company}</button>)}
       </div>}
     </div>
   )

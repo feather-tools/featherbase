@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useMutation, useQuery } from '@tanstack/react-query'
-import { Button, Notice, TextInput } from '@featherbase/ui-kit'
+import { Button, Notice, RecordLink, TextInput } from '@featherbase/ui-kit'
 import { ApiError, myDetails } from '../lib/api'
 
 /** #1213: what is known of somebody who has just connected their account, once. What is not right they correct in place, and
@@ -19,7 +19,7 @@ export function CheckMyDetails({ service, onDone }: { service: string; onDone: (
   if (send.isSuccess) return (
     <div className="space-y-4" data-testid="details-sent">
       <h1 className="text-base font-semibold text-ink">Sent to HR</h1>
-      <p className="text-sm text-ink-muted">It is ticket <b className="font-medium text-ink">{send.data.ticket}</b>. You can follow it in Tickets.</p>
+      <p className="text-sm text-ink-muted">It is ticket <RecordLink table="tickets.ticket" rowId={send.data.ticket} name={send.data.ticket} />. You can follow it in Tickets.</p>
       <Button variant="primary" block onClick={onDone} autoFocus>Continue</Button>
     </div>
   )

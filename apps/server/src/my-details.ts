@@ -3,11 +3,12 @@
 // new, raised in the Tickets app in their name. A site that has a ticket type with the key `staff_details` gets it there,
 // where its HR team works; any other gets an ordinary ticket.
 import { randomUUID } from 'node:crypto'
-import { personMeta } from 'shared'
+import { personMetaText } from 'shared'
 import { withAppIdentity } from './app-lifecycle'
 import { TICKETS_APP } from './conversation'
 import { sql } from './db'
 import { AppError } from './errors'
+import { oneLine } from './introductions'
 import { runPackageAction } from './runtime-packages'
 import { personLabels } from './person-labels'
 import { nameIn } from './person-name'
@@ -19,7 +20,7 @@ export interface Detail { name: 'full_name' | 'code' | 'role' | 'place' | 'email
 export async function myDetails(person: string): Promise<Detail[]> {
   const [[row], labels] = await Promise.all([sql`select full_name, display_name, email from person where row_id = ${person}`, personLabels([person], person, DESCRIBE_MS)])
   const { code, role, place, place_code, town } = labels.get(person) ?? {}
-  const at = personMeta({ place, place_code, town }).map((part, i) => (i ? (part.joined ?? ' · ') : '') + part.text).join('')
+  const at = personMetaText({ place, place_code, town })
   const all: Detail[] = [
     { name: 'full_name', label: 'Name', value: String(row?.full_name ?? '').trim() || nameIn(row), correctable: true },
     { name: 'code', label: 'Code', value: code ?? '', correctable: false },
@@ -44,7 +45,7 @@ export async function correctMyDetails(person: string, given: unknown): Promise<
   const changes = Object.entries(wanted).map(([name, value]) => {
     const detail = known.find((d) => d.name === name)
     if (!detail?.correctable) throw new AppError('ValidationError', `${detail?.label ?? name} is not corrected here`, { [name]: 'not corrected here' })
-    const said = typeof value === 'string' ? value.trim() : ''
+    const said = typeof value === 'string' ? oneLine(value) : ''
     if (!said || said.length > 140) throw new AppError('ValidationError', `Write the right ${detail.label.toLowerCase()}, in under 140 characters`, { [name]: 'required' })
     return { label: detail.label, was: detail.value, now: said }
   }).filter((change) => change.now !== change.was)

@@ -6,7 +6,7 @@
 // caller checks that: waitingSignIn). So they answer little: three letters of a name at least, then a few names, each with
 // a job and a place; never an email, a phone or a code.
 import { randomBytes } from 'node:crypto'
-import { personMeta, type NamedPerson } from 'shared'
+import { personMetaText, type NamedPerson } from 'shared'
 import { z } from 'zod'
 import { sql } from './db'
 import { saveDoc } from './document'
@@ -14,16 +14,19 @@ import { AppError } from './errors'
 import { namedPeople, offered } from './people-directory'
 import { personLabels } from './person-labels'
 import { nameIn } from './person-name'
+import { DESCRIBE_MS, peopleDescriberState } from './person-standing'
 import { publishUserEvent } from './realtime'
 import { runAsSystemActor } from './system-actor'
 
 export const THEY_ARE = ['Consultant', 'Vendor', 'New Joiner'] as const
 /** The most people one newcomer may have told. */
 const MOST_TOLD = 5
-const words = z.string().trim().max(140, 'Keep it under 140 characters')
+/** One line: what is written ends in a notice and on a Person. */
+export const oneLine = (text: string) => text.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\s]+/gu, ' ').trim()
+const words = z.string().transform(oneLine).pipe(z.string().max(140, 'Keep it under 140 characters'))
 const schema = z.object({
   they_are: z.enum(THEY_ARE),
-  what_they_do: words.min(1, 'Say what you do'),
+  what_they_do: words.pipe(z.string().min(1, 'Say what you do')),
   company: words.optional(),
   place: words.optional(),
   told: z.array(z.string()).max(MOST_TOLD, `Pick ${MOST_TOLD} people at most`).optional(),
@@ -42,19 +45,23 @@ const like = (q: string) => q.replace(/[\\%_]/g, (c) => `\\${c}`)
 
 export interface Colleague { id: string; name: string; does: string }
 
-/** People here whose name has a word that begins with `q`: not those who left, nor those from outside. */
+/** Who may be named: somebody with an account here who is not from outside. */
+const here = () => sql`${offered()} and external_label is null`
+
+/** People here whose name has a word that begins with `q`: not those who left, nor those from outside. Where an app says who
+ *  people are, only those it says are on the staff now, so nobody who left shows while it does not answer. */
 export async function colleagues(q: string): Promise<Colleague[]> {
   const typed = q.trim()
   if (typed.length < 3) return []
   const [starts, later] = [`${like(typed)}%`, `% ${like(typed)}%`]
   const rows = await sql`select row_id, full_name, display_name from person
-    where ${offered()} and external_label is null and (full_name ilike any(${[starts, later]}) or display_name ilike any(${[starts, later]}))
+    where ${here()} and (full_name ilike any(${[starts, later]}) or display_name ilike any(${[starts, later]}))
     order by lower(coalesce(nullif(trim(display_name), ''), full_name)) collate "C", row_id limit 20`
-  const labels = await personLabels(rows.map((r) => String(r.row_id)), 'Administrator')
+  const [labels, describer] = await Promise.all([personLabels(rows.map((r) => String(r.row_id)), 'Administrator', DESCRIBE_MS), peopleDescriberState()])
   return rows.flatMap((r) => {
     const { standing, role, place, place_code, town } = labels.get(String(r.row_id)) ?? {}
-    if (standing && standing !== 'current') return []
-    return [{ id: String(r.row_id), name: nameIn(r), does: personMeta({ role, place, place_code, town }).map((part, i) => (i ? (part.joined ?? ' · ') : '') + part.text).join('') }]
+    if (describer === 'none' ? standing !== undefined && standing !== 'current' : standing !== 'current') return []
+    return [{ id: String(r.row_id), name: nameIn(r), does: personMetaText({ role, place, place_code, town }) }]
   }).slice(0, 8)
 }
 
@@ -69,13 +76,13 @@ export async function companies(q: string): Promise<string[]> {
 
 /** Keeps what `person`, just made, said, and tells the people they picked. Once: later words change nothing. */
 export async function introduce(person: string, said: Said): Promise<void> {
-  const told = said.told?.length ? (await sql`select row_id from person where ${offered()} and row_id = any(${[...new Set(said.told)]})`).map((r) => String(r.row_id)) : []
+  const told = said.told?.length ? (await sql`select row_id from person where ${here()} and row_id = any(${[...new Set(said.told)]})`).map((r) => String(r.row_id)) : []
   const company = said.they_are === 'New Joiner' ? null : said.company || null
   const made = await sql`insert into introduction ${sql({ row_id: randomBytes(5).toString('hex'), created_by: person, updated_by: person, person, they_are: said.they_are,
     what_they_do: said.what_they_do, company, place: said.place || null })} on conflict (person) do nothing returning row_id`
   if (!made.length || !told.length) return
   const [who] = await sql`select full_name, display_name, email from person where row_id = ${person}`
-  const subject = `${nameIn(who) || String(who?.email ?? 'Someone')} asked for an account and named you: ${said.they_are}, ${said.what_they_do}${company ? ` at ${company}` : ''}`.slice(0, 140)
+  const subject = `Named you when asking for an account: ${oneLine(nameIn(who) || String(who?.email ?? 'someone')).slice(0, 60)} · ${said.they_are}, ${said.what_they_do}${company ? ` at ${company}` : ''}`.slice(0, 140)
   for (const one of told) {
     await sql`insert into notification_log ${sql({ row_id: randomBytes(5).toString('hex'), created_by: person, updated_by: person, for_user: one, subject,
       ref_table: 'Person', ref_name: person, read: false })}`

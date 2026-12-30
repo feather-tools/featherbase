@@ -2,7 +2,7 @@
 // what is known of them. Google and the staff service are stand-ins; everybody is made up.
 import { rm } from 'node:fs/promises'
 import { resolve } from 'node:path'
-import { afterEach, expect } from 'vitest'
+import { afterEach, expect, vi } from 'vitest'
 import type { TestClient } from 'feather-testing-postgres'
 import { test } from '../pg-test'
 import { scenarioFor } from '../scenario'
@@ -15,7 +15,7 @@ import { discoverPackages } from '../../src/runtime-packages'
 
 const scenario = scenarioFor(test, 'sign-in-and-accounts')
 let folder: string | undefined
-afterEach(async () => { said().answer = undefined; await discoverPackages([]); if (folder) await rm(folder, { recursive: true, force: true }); folder = undefined })
+afterEach(async () => { vi.unstubAllEnvs(); said().answer = undefined; await discoverPackages([]); if (folder) await rm(folder, { recursive: true, force: true }); folder = undefined })
 
 /** Google open to example.com, and a staff service whose list is asked first. */
 async function instance(admin: TestClient) {
@@ -51,13 +51,13 @@ scenario('A consultant asks for an account', async ({ admin, api }, step) => {
     first = await googleSignIn(api, 'divya@example.com', { subject: 'g-d', name: 'Divya R' })
   })
   await step(/^she says that she is a consultant/, async () => {
-    const res = await notStaff(api, cookie(first), { they_are: 'Consultant', what_they_do: ' Data engineer ', company: 'Outside Example', place: '', told: [ravi, 'psn_nobody'] })
+    const res = await notStaff(api, cookie(first), { they_are: 'Consultant', what_they_do: ' Data\u0000\n engineer ', company: 'Outside Example', place: '', told: [ravi, 'psn_nobody', await makePerson({ full_name: 'Not Staff', external_label: 'Vendor' } as never)] })
     expect(res.status).toBe(200)
     divya = (await res.json()).user.row_id
   })
   await step(/^Ravi is told/, async () => {
     expect(await sql`select for_user, subject, ref_name from notification_log where created_by = ${divya}`)
-      .toEqual([{ for_user: ravi, subject: 'Divya R asked for an account and named you: Consultant, Data engineer at Outside Example', ref_name: divya }])
+      .toEqual([{ for_user: ravi, subject: 'Named you when asking for an account: Divya R · Consultant, Data engineer at Outside Example', ref_name: divya }])
     // Saying it again, from a page left open, tells nobody twice.
     await notStaff(api, cookie(first), { they_are: 'Vendor', what_they_do: 'Other', told: [ravi] })
     expect(await sql`select 1 from notification_log where created_by = ${divya}`).toHaveLength(1)
@@ -103,6 +103,9 @@ scenario('Looking for a colleague', async ({ admin, api }, step) => {
   })
   await step(/^only "rav" finds anybody/, () => { expect([found[0], found[1], found[2], found[5]]).toEqual([[{ id: ravi, name: 'Ravi Nair', does: 'Store Manager at Lakeside' }], [], [], []]) })
   await step(/^the company found/, () => { expect((found[3] as string[]).map((c) => c.toLowerCase())).toEqual(['outside example']); expect(found[4]).toEqual([]) })
+  // An app that says who people are and does not answer: nobody is shown rather than somebody who left.
+  said().answer = () => { throw new Error('down') }
+  expect(await look('people?q=rav', cookie(first))).toEqual([])
   await step('another browser finds nothing', async () => { expect([await look('people?q=rav', ''), await look('companies?q=out', '')]).toEqual([401, 401]) })
 })
 
@@ -142,4 +145,43 @@ scenario('Arun has moved to another store', async ({ admin, createUser }, step) 
   await step(/^a correction of his code is refused/, async () => {
     for (const changes of [{ code: 'TN-1' }, { place: 'Lakeside' }, { place: ' ' }, {}, { roles: 'System Manager' }]) expect((await correct(changes)).status, JSON.stringify(changes)).toBe(417)
   })
+})
+
+/** Somebody made by an answer of theirs, waiting for Featherbase. */
+async function newcomer(api: TestClient, subject: string, body: object): Promise<string> {
+  const res = await notStaff(api, cookie(await googleSignIn(api, `${subject}@example.com`, { subject, name: subject })), body)
+  expect(res.status).toBe(200)
+  const id = (await res.json()).user.row_id as string
+  await sql`insert into access_request (row_id, person, app, app_name) values (${`ask-${subject}`}, ${id}, 'Featherbase', 'featherbase')`
+  return id
+}
+const NOTHING = { external_label: null, external_position: null, external_company: null }
+
+test('#1213 access given on the Person itself takes the words over too; a new joiner\'s never go there, nor over what stands there', async ({ admin, api }) => {
+  await instance(admin)
+  const [vendor, joiner, known] = [await newcomer(api, 'vera', { they_are: 'Vendor', what_they_do: 'Tills' }), await newcomer(api, 'nita', { they_are: 'New Joiner', what_they_do: 'Cashier', company: 'Never kept' }),
+    await newcomer(api, 'omar', { they_are: 'Consultant', what_they_do: 'Data' })] as const
+  expect(await sql`select company from introduction where person = ${joiner}`).toEqual([{ company: null }])
+  await sql`update person set external_label = 'Vendor', external_company = 'Written by hand' where row_id = ${known}`
+  await admin.get('/api/people/waiting_for_access/count')
+  expect(await external(vendor)).toEqual(NOTHING)
+  for (const person of [vendor, joiner, known]) {
+    const row = await admin.get<{ updated_at: string }>(`/api/table/Person/${person}`)
+    await admin.fetch(`/api/table/Person/${person}`, { method: 'PATCH', body: JSON.stringify({ updated_at: row.updated_at, roles: [{ role: 'System Manager' }] }) })
+  }
+  await admin.get('/api/people/waiting_for_access/count')
+  expect(await sql`select 1 from access_request`).toEqual([])
+  expect([await external(vendor), await external(joiner), await external(known)]).toEqual([{ external_label: 'Vendor', external_position: 'Tills', external_company: null }, NOTHING,
+    { external_label: 'Vendor', external_position: null, external_company: 'Written by hand' }])
+})
+
+test('#1213 five people at most are told, and searching for them spends none of the sign-ins', async ({ admin, api }) => {
+  await instance(admin)
+  const carried = cookie(await googleSignIn(api, 'visitor@example.com', { subject: 'g-v' }))
+  vi.stubEnv('PREAUTH_LOOKUP_MAX', '2')
+  const search = () => api.fetch('/api/first_sign_in/people?q=rav', { headers: { cookie: carried } })
+  expect([(await search()).status, (await search()).status, (await search()).status]).toEqual([200, 200, 429])
+  const six = await notStaff(api, carried, { they_are: 'Vendor', what_they_do: 'Tills', told: ['1', '2', '3', '4', '5', '6'] })
+  expect([six.status, (await six.json()).error.message]).toEqual([417, 'Pick 5 people at most'])
+  expect((await notStaff(api, carried, { they_are: 'Vendor', what_they_do: 'Tills' })).status).toBe(200)
 })
