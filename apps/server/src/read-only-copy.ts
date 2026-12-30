@@ -9,7 +9,7 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { Readable } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
-import { sql } from './db'
+import { whileLocked, sql } from './db'
 import { AppError, errorMessage } from './errors'
 import { createTable, quoteRelation } from './table-engine'
 import { invalidateMeta } from './meta'
@@ -295,8 +295,7 @@ export async function checkCopy(target: string, opts: LoadOptions = {}): Promise
   if (!entry) throw new AppError('NotFoundError', `${target} is not a read-only copy any installed app declares`)
   const { app, dataset } = entry
   if (!(await appServing(app))) return { status: 'not_due', reason: `the app ${app} is off or mid-upgrade` }
-  return sql.begin(async (lock) => {
-    await lock`select pg_advisory_xact_lock(hashtext('read-only-copy:' || ${target}))`
+  return whileLocked(`read-only-copy:${target}`, async () => {
     // Recorded before anything is read: an upgrade after this is caught at the swap.
     const identity = await servingIdentity(app)
     const [copy] = await sql`select * from featherbase.table_copy where target_table = ${target} and mode = 'read_only'`
