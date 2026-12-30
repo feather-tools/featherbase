@@ -37,12 +37,13 @@ export function Header<R extends RecordRow>({ list, at, groupings, group, words,
   const full = Boolean(list.search || parts.controls || groupings.length > 1 || layouts.length > 1 || sorting.by.length)
   return (
     <>
-      <header className={cx('flex min-h-[3.25rem] shrink-0 items-center px-3.5 py-2', ((full && phone) || thin) && 'flex-wrap', short ? 'gap-2' : 'gap-3')} data-testid="head">
+      <header className={cx('flex min-h-[3.25rem] shrink-0 items-center px-3.5 py-2', ((full && phone) || thin || parts.entry) && 'flex-wrap', short ? 'gap-2' : 'gap-3')} data-testid="head">
         {list.back && <button type="button" className={smallButtonClasses('!px-1.5 shrink-0', 'quiet')} data-testid="back" onClick={list.back.go}>‹ {list.back.label}</button>}
         {parts.heading ?? <H className={cx('m-0 min-w-0 text-base font-semibold text-ink', thin && 'flex-1')}><Named icon={list.icon} className="!flex !gap-2">{list.label}</Named></H>}
         {parts.note}
         {thin && <span className="order-1 h-0 basis-full" />}
-        <div className={cx('flex min-w-0', full && phone ? 'order-last grow basis-full' : 'flex-1', thin && 'order-1')} onKeyDownCapture={(e) => { if (e.key === 'Enter') onEntered() }}>{parts.entry}</div>
+        {/* The box never gets narrower than this: beside a long name it would lie over the search. What doesn't fit goes on a second line. */}
+        <div className={cx('flex', parts.entry ? 'min-w-40' : 'min-w-0', full && phone ? 'order-last grow basis-full' : 'flex-1', thin && 'order-1')} onKeyDownCapture={(e) => { if (e.key === 'Enter') onEntered() }}>{parts.entry}</div>
         {list.search && <SearchBox label={list.searchLabel ?? 'Search this list'} words={words} short={short} phone={phone} onChange={onWords} />}
         {layouts.length > 1 && !room.phone && <LayoutSwitch layouts={layouts} layout={room.layout} short={short} onChange={onLayout} />}
         {parts.controls}
