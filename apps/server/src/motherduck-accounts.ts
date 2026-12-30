@@ -15,7 +15,7 @@
 //   email or by hand, the sync resolves that ticket.
 // - #1919: an account the sync finds added, switched off, removed or back is a change (MotherDuck Account Change), and the
 //   reviewer is told, once a run, to say who asked and why.
-import { createHash, randomBytes } from 'node:crypto'
+import { createHash } from 'node:crypto'
 import { z } from 'zod'
 import { sql } from './db'
 import { nameIn } from './person-name'
@@ -28,7 +28,7 @@ import { actionTransaction } from './action-transaction'
 import { createServiceAccount } from './service-accounts'
 import { personLines, type FoundPerson } from './people-directory'
 import { DESCRIBE_MS } from './person-standing'
-import { publishUserEvent } from './realtime'
+import { writeNotices } from './notices'
 
 export const MOTHERDUCK_ACCOUNT_TABLE = 'MotherDuck Account'
 export const MOTHERDUCK_CHANGE_TABLE = 'MotherDuck Account Change'
@@ -179,11 +179,8 @@ const reviewerNow = async (): Promise<string | null> => {
 async function tellReviewer(actor: string, changes: string[]): Promise<void> {
   const reviewer = changes.length ? await reviewerNow() : null
   if (!reviewer) return
-  const [first] = await sql`select summary from motherduck_account_change where row_id = ${changes[0]!}`
-  const subject = `Say who asked and why: ${changes.length === 1 ? `MotherDuck account ${String(first!.summary)}` : `${changes.length} MotherDuck accounts changed`}`.slice(0, 140)
-  await sql`insert into notification_log ${sql({ row_id: randomBytes(5).toString('hex'), created_by: actor, updated_by: actor, for_user: reviewer, subject,
-    ref_table: MOTHERDUCK_CHANGE_TABLE, ref_name: changes[0]!, read: false })}`
-  publishUserEvent(reviewer, 'notification', { subject })
+  await writeNotices([{ kind: 'Explain', to: reviewer, by: actor, from: null, record: { table: MOTHERDUCK_CHANGE_TABLE, row_id: changes[0]! },
+    more: changes.length === 1 ? null : `${changes.length} MotherDuck accounts changed` }])
 }
 
 /** A change nobody has explained yet, as the Link screen lists it. */
