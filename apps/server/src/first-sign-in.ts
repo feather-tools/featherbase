@@ -4,7 +4,7 @@
 // they are made as before. Nothing is ever guessed from a name or an address.
 import type { Context } from 'hono'
 import { signInActor } from 'shared'
-import { deleteCookie, getCookie, setCookie } from 'hono/cookie'
+import { getCookie, setCookie } from 'hono/cookie'
 import { delegatedMethods, delegatedTestMode } from './delegated-login'
 import { saveDoc } from './document'
 import { AppError } from './errors'
@@ -12,14 +12,13 @@ import { foldName, normaliseEmail, type SignInMethod } from './identities'
 import { requestHost } from './instance-addresses'
 import { packSigned, unpackSigned } from './oauth'
 import { usableRoster } from './roster-first-sign-in'
-import { oauthCookieOptions } from './session-cookies'
+import { FIRST_SIGN_IN_COOKIE, oauthCookieOptions } from './session-cookies'
 import { linkVerifiedToSelf, type VerifiedIdentity } from './sign-in'
 import { runAsSystemActor } from './system-actor'
 import { sql } from './db'
 
 /** The page that asks. */
 export const FIRST_SIGN_IN_PATH = '/featherbase/first-sign-in'
-const COOKIE = 'first_sign_in'
 
 /** What the provider proved, waiting for the answer. */
 export interface WaitingSignIn { provider: 'google' | 'microsoft'; verified: VerifiedIdentity }
@@ -27,15 +26,14 @@ export interface WaitingSignIn { provider: 'google' | 'microsoft'; verified: Ver
 /** Kept in this browser alone, for the ten minutes a sign-in has: signed, out of a script's reach, and for this address.
  *  Under a name of its own, so no other signed token passes for it nor it for another. */
 export function keepWaitingSignIn(c: Context, waiting: WaitingSignIn): void {
-  setCookie(c, COOKIE, packSigned({ first_sign_in: { ...waiting, host: requestHost(c.req.url) } }), oauthCookieOptions(c))
+  setCookie(c, FIRST_SIGN_IN_COOKIE, packSigned({ first_sign_in: { ...waiting, host: requestHost(c.req.url) } }), oauthCookieOptions(c))
 }
-export const clearWaitingSignIn = (c: Context) => { deleteCookie(c, COOKIE, { path: '/' }) }
 
 export function waitingSignIn(c: Context): WaitingSignIn {
   const over = () => new AppError('AuthenticationError', 'This sign-in took too long. Please sign in again.')
   let waiting: (WaitingSignIn & { host?: string }) | undefined
   try {
-    waiting = unpackSigned(getCookie(c, COOKIE) ?? '').first_sign_in as typeof waiting
+    waiting = unpackSigned(getCookie(c, FIRST_SIGN_IN_COOKIE) ?? '').first_sign_in as typeof waiting
   } catch { throw over() }
   if (!waiting || waiting.host !== requestHost(c.req.url)) throw over()
   return { provider: waiting.provider, verified: waiting.verified }

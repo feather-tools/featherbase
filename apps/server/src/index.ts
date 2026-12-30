@@ -38,7 +38,7 @@ import { personByEmail } from './people-directory'
 import { countWaitingForAccess, noAccessYetPage, peekAccess, requestAccess } from './waiting-for-access'
 import { announceDelegatedTestMode, checkWithProvider, delegatedLoginConfig, delegatedMethods, delegatedTestMode, linkedUser, noLinkCarries, recordToName, type DelegatedLoginConfig } from './delegated-login'
 import { hold, rosterFirstSignIn } from './roster-first-sign-in'
-import { FIRST_SIGN_IN_PATH, clearWaitingSignIn, keepWaitingSignIn, linkToStaff, staffServices, waitingSignIn, type WaitingSignIn } from './first-sign-in'
+import { FIRST_SIGN_IN_PATH, keepWaitingSignIn, linkToStaff, staffServices, waitingSignIn, type WaitingSignIn } from './first-sign-in'
 import { claimedPurpose, googleAuthorizeUrl, mockConsentHtml, mockApproveRedirect, exchangeCode, googleAvailable, newLoginChallenge, codeChallengeFor, verifyState, oauthClientId, assertSignInAvailable, assertMockProviderAllowed, OAUTH_CALLBACK_PATH, mintHandoffCode, redeemHandoffCode, bindHandoffTicket, newHandoffNonce, nonceHash, ticketForTarget } from './oauth'
 import { ADMIN, addressRedirect, linkAddress, matchAddress, requestHost, adminLinkOrigin } from './instance-addresses'
 import { USERNAME_RE, methodOfKind, type SignInMethod } from './identities'
@@ -126,7 +126,7 @@ import { viewerOf, who, type Env } from './route-context'
 import { recordPageClicks, requestLog } from './request-log'
 import { recordAppView } from './app-views'
 import { noteCaller, noteTarget } from './request-context'
-import { OAUTH_STATE_COOKIE, OAUTH_VERIFIER_COOKIE, authCredential, clearLoginChallengeCookies, externalOrigin, oauthRedirectUri, setLoginChallengeCookies, setSidCookie } from './session-cookies'
+import { OAUTH_STATE_COOKIE, OAUTH_VERIFIER_COOKIE, authCredential, clearLoginChallengeCookies, clearWaitingSignIn, externalOrigin, oauthRedirectUri, setLoginChallengeCookies, setSidCookie } from './session-cookies'
 import { assertMayOpenFile, recordOfFile } from './file-access'
 import { serveFile } from './file-serving'
 import { mimeEssence } from './file-types'
@@ -331,16 +331,16 @@ app.post('/api/first_sign_in/staff', publicLimit('LOGIN'), async (c) => {
   if (issued instanceof Response) return issued
   assertFreshForLinking(await resolveToken(`Bearer ${issued.token}`))
   await linkToStaff(await waitingMethod(waiting), issued.user.row_id, waiting.verified)
-  clearWaitingSignIn(c)
   setSidCookie(c, issued.token, issued.maxAgeSeconds)
   return c.json(await withLanding(c, { token: issued.token, user: issued.user }))
 })
 app.post('/api/first_sign_in/not_staff', publicLimit('LOGIN'), async (c) => {
   const waiting = waitingSignIn(c)
   const method = await waitingMethod(waiting)
+  // Answered already, in another tab say: this only signs them in again.
+  const [known] = await sql`select 1 from sign_in_identity where method = ${method.key} and subject = ${waiting.verified.subject ?? ''} and ended_at is null`
   const issued = await completeSignIn(method, waiting.verified, null, { ipAddress: clientAddress(c) })
-  await logActivity(issued.user.row_id, `said they are not on the staff list, at their first ${method.key} sign-in`)
-  clearWaitingSignIn(c)
+  if (!known) await logActivity(issued.user.row_id, `said they are not on the staff list, at their first ${method.key} sign-in`)
   setSidCookie(c, issued.token, issued.maxAgeSeconds)
   return c.json(await withLanding(c, { token: issued.token, user: issued.user }))
 })
@@ -399,6 +399,7 @@ app.route(ACCOUNTS_PATH, accountRoutes(withLanding))
 // but the caller must not be told the session ended when it did not.
 app.post('/api/logout', async (c) => {
   const sid = getCookie(c, 'sid')
+  clearWaitingSignIn(c)
   deleteCookie(c, 'sid', { path: '/', secure: externalOrigin(c).protocol === 'https:' })
   let incomplete = false
   for (const credential of new Set([c.req.header('authorization'), sid ? `Bearer ${sid}` : undefined])) {

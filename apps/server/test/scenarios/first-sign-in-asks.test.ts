@@ -144,3 +144,21 @@ test('it is not asked of an account from outside the domains, one its owner may 
   expect((await staff(api, waiting)).status).toBe(403)
   expect(asked(await googleSignIn(api, 'three@example.com', { subject: 'g-3' })).waits).toBe(false)
 })
+
+test('left unanswered on a shared computer, it goes with the next sign-in or sign-out there', async ({ admin, api }) => {
+  await instance(admin)
+  const gone = (res: Response) => res.headers.getSetCookie().some((c) => c.startsWith('first_sign_in=;'))
+  const carried = cookie(await googleSignIn(api, 'meena@example.com', { subject: 'g-meena' }))
+  const signIn = await api.fetch('/api/login/delegated', { method: 'POST', headers: { 'content-type': 'application/json', cookie: carried }, body: JSON.stringify({ usr: ID, pwd: PASSWORD, method: 'stylehr' }) })
+  expect([signIn.status, gone(signIn)]).toEqual([200, true])
+  expect(gone(await api.fetch('/api/logout', { method: 'POST', headers: { cookie: carried } }))).toBe(true)
+})
+
+test('an answer given twice says nothing false of somebody on the staff', async ({ admin, api }) => {
+  await instance(admin)
+  const carried = cookie(await googleSignIn(api, 'meena@example.com', { subject: 'g-meena' }))
+  const { user } = await (await staff(api, carried)).json()
+  const again = await answer(api, carried, 'not_staff')
+  expect([again.status, (await again.json()).user.row_id]).toEqual([200, user.row_id])
+  expect(await sql`select 1 from activity_log where operation like 'said they are not on the staff list%'`).toEqual([])
+})

@@ -45,11 +45,11 @@ export const SECURITY_TABLES: ReadonlySet<string> = new Set([
 ])
 
 /** #1925: who holds which role, what a role may do, and how people sign in: kept from an agent on /mcp, whoever's it is (owner,
- *  30-Dec-2026). An instruction hidden in something it reads must not become a grant. Server Scripts are here because one
- *  runs as the system, and could write the others. */
+ *  30-Dec-2026). An instruction hidden in something it reads must not become a grant. A Server Script
+ *  runs as the system and a Client Script as whoever opens the form, so either could write the others. */
 const PEOPLE_ONLY: ReadonlySet<string> = new Set([
   'Permission', 'Permission Column', 'Role', 'Has Role', 'Data Scope', 'App Role Binding', 'Org Chart Role Rule',
-  'Sign In Method', 'Identifier System', 'Server Script',
+  'Sign In Method', 'Identifier System', 'Server Script', 'Client Script',
 ])
 /** Refuses a change of `what` when an agent on /mcp makes it. */
 export function assertNotAnAgent(what: string): void {

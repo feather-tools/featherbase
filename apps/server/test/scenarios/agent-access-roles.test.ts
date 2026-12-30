@@ -45,7 +45,7 @@ scenario('A file tells the assistant to give a role', async ({ createUser }, ste
 scenario('The assistant widens what a role may do', async ({ admin, createUser }, step) => {
   let agent!: Agent, tries!: Promise<ToolResult>[], before!: unknown
   const state = async () => ({ permissions: (await sql`select row_id, role, ref_table, operation from permission order by row_id`).map((r) => ({ ...r })), roles: (await sql`select row_id from role order by 1`).map((r) => r.row_id),
-    everyone: (await sql`select value from single_value where field = 'everyone_roles'`).map((r) => r.value), scripts: (await sql`select 1 from server_script`).length })
+    everyone: (await sql`select value from single_value where field = 'everyone_roles'`).map((r) => r.value), scripts: (await sql`select 1 from server_script union all select 1 from client_script`).length })
   await step("a System Manager's agent", async () => {
     agent = await managersAgent(createUser)
     await makeTable(admin, { name: 'Payroll', module: 'Custom', columns: ['who'] })
@@ -60,6 +60,7 @@ scenario('The assistant widens what a role may do', async ({ admin, createUser }
       agent.call('update_row', { table: 'Permission', ...at, values: { role: 'All' } }), agent.call('delete_row', { table: 'Permission', ...at }),
       agent.call('create_row', { table: 'Role', values: { row_id: 'Made By An Agent' } }),
       agent.call('create_row', { table: 'Server Script', values: { row_id: 'x', script_type: 'API', script: '1' } }),
+      agent.call('create_row', { table: 'Client Script', values: { row_id: 'y', ref_table: 'Person', script: '1', enabled: true } }),
       agent.call('update_row', { table: 'System Settings', id: 'System Settings', values: { everyone_roles: 'Payroll Clerk' }, updated_at: String(settings.updated_at ?? new Date().toISOString()) })]
   })
   await step(/^each is refused, and nothing has changed/, async () => {
@@ -68,4 +69,21 @@ scenario('The assistant widens what a role may do', async ({ admin, createUser }
     if (!file.isError) await agent.call('run_import', { table: 'Permission', csv: 'role,ref_table,operation\nAll,Payroll,read', check: (file.structuredContent as { check: string }).check })
     expect(await state()).toEqual(before)
   })
+})
+
+scenario('A file tells the assistant to change an address', async ({ createUser }, step) => {
+  let agent!: Agent, ravi!: string, tried!: ToolResult[]
+  await step(/^a System Manager's agent, and Ravi, whose email/, async () => { agent = await managersAgent(createUser); ravi = await makePerson({ full_name: 'Ravi Nair', email: 'ravi@example.test' }) })
+  await step(/^the agent changes his email/, async () => {
+    const { updated_at } = await agent.ok<Row>('get_row', { table: 'Person', id: ravi }), csv = 'row_id,email\n' + ravi + ',other@example.test'
+    tried = [await agent.call('update_row', { table: 'Person', id: ravi, values: { email: 'other@example.test' }, updated_at }),
+      await agent.call('run_table_action', { table: 'Person', action: 'bulk-edit', args: { rows: [ravi], values: { email: null } } })]
+    const file = await agent.call('check_import', { table: 'Person', csv, key_column: 'row_id' })
+    if (!file.isError) await agent.call('run_import', { table: 'Person', csv, key_column: 'row_id', check: (file.structuredContent as { check: string }).check })
+  })
+  await step(/^each is refused, and his email is as it was/, async () => {
+    for (const one of tried) { expect(said(one)).toMatch(REFUSED); expect(one.isError).toBe(true) }
+    expect(await sql`select email from person where row_id = ${ravi}`).toEqual([{ email: 'ravi@example.test' }])
+  })
+  await step(/^the agent can still add a person with an email/, async () => expect(await agent.ok('create_row', { table: 'Person', values: { full_name: 'Meena', email: 'meena@example.test' } })).toMatchObject({ email: 'meena@example.test' }))
 })

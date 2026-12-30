@@ -744,6 +744,9 @@ async function assertAccessColumnsUnchanged(
       changed.push(column)
     }
   }
+  // #1925: a password reset goes to a person's email, so whoever changes it can sign in as them.
+  const emailOf = (row: RowValues | null) => String(row?.email ?? '').trim().toLowerCase()
+  if (meta.name === 'Person' && existing !== null && 'email' in values && emailOf(values) !== emailOf(existing)) assertNotAnAgent("a Person's email")
   if (!changed.length) return
   if (meta.name === 'Person') assertNotAnAgent(`a Person's ${changed.join(' or ')}`)
   if (!trusted && (await isPrivileged(user))) return
