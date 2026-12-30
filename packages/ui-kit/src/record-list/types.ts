@@ -141,6 +141,8 @@ export interface RecordListPieces<R extends RecordRow> {
   /** The Table its rows are of. Unsaid (with `record={false}`), the list asks the server nothing about it: for rows the
    *  viewer may see here but may not read as records. */
   table?: string
+  /** The Table its rows are starred in, where that is another: a view's own Table. */
+  starTable?: string
   /** The list's name on the page. */
   label: string
   icon?: ReactNode
@@ -159,6 +161,8 @@ export interface RecordListPieces<R extends RecordRow> {
   /** The first is what the list starts with, unless `start` says. */
   groupings?: RecordGrouping<R>[]
   layouts?: readonly RecordLayout[]
+  /** Its groups keep an order of their own, such as what happened last: nothing sorts it. */
+  fixedOrder?: boolean
   /** How the list opens for whoever has chosen nothing, where the site has no default for this page. */
   start?: PageViewSettings
   /** Whether it may open its first row by itself. */

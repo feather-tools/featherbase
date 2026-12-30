@@ -9,6 +9,7 @@ import { TABLE_CLASSES, cellClasses, headCellClasses, isNumberKind } from '../Ta
 import { Named, type RangeSelection } from './parts'
 import { PickedBar, useMoreMenu } from './PickedBar'
 import { nextListSort } from './rules'
+import { StarOf } from './stars'
 import type { ListRoom, RecordColumn, RecordGroup, RecordListPieces, RecordRow } from './types'
 
 /** How a row that was just added stands out: a green edge, and green while it is not the open one. Whoever listens hears it
@@ -72,7 +73,7 @@ export function CardRows<R extends RecordRow>({ list, room, groups, open, added,
                 className={cx(added === id && addedClasses(here), room.layout === 'cards' ? cx('mx-1.5 flex min-h-[3.25rem] cursor-pointer gap-3 rounded-lg px-2.5 py-2 text-sm select-none', here || (picks && selection.selected.has(id)) ? 'bg-action-tint' : 'hover:bg-hover')
                   : cx('flex min-h-14 gap-3 border-b border-border px-3.5 py-2.5 text-[15px]', onOpen && 'cursor-pointer'))}>
                 {added === id && <JustAdded />}{picks && <span className="shrink-0 pt-0.5"><PickBox id={id} name={list.nameOf(row)} selection={selection} /></span>}
-                {list.card(row, room)}
+                {list.card(row, room)}<StarOf list={list} row={row} className="flex h-6 shrink-0 items-center self-start" />
               </div>
             )
           })}
@@ -103,11 +104,11 @@ const cell = (className?: string, kind?: RecordColumn<never>['kind']) =>
 const head = (className?: string, kind?: RecordColumn<never>['kind']) => headCellClasses({ kind, className: cx('h-9 !py-0 !align-middle', className) })
 
 export function TableRows<R extends RecordRow>({ list, room, groups, open, added, onOpen, searching, sort, onSort, selection }: DrawnList<R> & { searching: boolean } & RowsInHand) {
-  const columns = list.columns.filter((c) => c.shows?.(room) ?? true), picks = Boolean(list.picked)
-  const across = columns.length + (picks ? 1 : 0), empty = saysNothing(groups, searching)
+  const columns = list.columns.filter((c) => c.shows?.(room) ?? true), picks = Boolean(list.picked), stars = Boolean(list.table)
+  const across = columns.length + (picks ? 1 : 0) + (stars ? 1 : 0), empty = saysNothing(groups, searching)
   const picked = picks && selection.selected.size > 0, more = useMoreMenu()
   // The first column keeps the list's own margin where there is no box to pick a row before it.
-  const edge = (i: number) => !picks && i === 0 && '!pl-3.5'
+  const edge = (i: number) => !picks && !stars && i === 0 && '!pl-3.5'
   // Without groups there may be no row at all to hang the words on; a list of cards has no headings to show either.
   if (empty && !groups.length && !searching && room.layout === 'cards') return <div className="min-h-0 flex-1 overflow-auto">{nothing(list, searching)}</div>
   return (<>
@@ -115,6 +116,7 @@ export function TableRows<R extends RecordRow>({ list, room, groups, open, added
       <table className={cx(TABLE_CLASSES, 'table-fixed')} data-testid="table">
         <colgroup>
           {picks && <col className="w-10" />}
+          {stars && <col className="w-8" />}
           {columns.map((c) => <col key={c.name} style={{ width: typeof c.width === 'function' ? c.width(room) : c.width }} />)}
         </colgroup>
         <thead className="sticky top-0 z-10 bg-surface">
@@ -122,6 +124,7 @@ export function TableRows<R extends RecordRow>({ list, room, groups, open, added
             {picks && <th className={head('!pr-0 !pl-3.5')}>
               <PickAll selection={selection} />
             </th>}
+            {stars && <th className={head(cx('!pr-0', picks ? '!pl-2' : '!pl-3.5'))}><span className="sr-only">Starred</span></th>}
             {picked ? <th colSpan={columns.length} className={head('!pl-2 text-left')}><PickedBar list={list} groups={groups} selection={selection} onMore={more.onMore} /></th>
               : columns.map((c, i) => <Heading key={c.name} column={c} room={room} sort={sort} onSort={() => onSort(nextListSort(sort, c.name, c.newestFirst))} className={cx(edge(i))} />)}
           </tr>
@@ -135,6 +138,7 @@ export function TableRows<R extends RecordRow>({ list, room, groups, open, added
               return (
                 <tr key={id} className={cx('group', onOpen && 'cursor-pointer select-none', here || on ? 'bg-action-tint' : onOpen && 'hover:bg-hover', added === id && addedClasses(here))} data-added={added === id || undefined} data-testid={list.rowTestid ?? 'row'} data-row={id} aria-current={here || undefined} onClick={onOpen && ((e) => onOpen(e, id))}>
                   {picks && <td className={cell('!pr-0 !pl-3.5')}><PickBox id={id} name={list.nameOf(row)} selection={selection} /></td>}
+                  {stars && <td className={cell(cx('!pr-0', picks ? '!pl-2' : '!pl-3.5'))}><StarOf list={list} row={row} className="flex" /></td>}
                   {columns.map((c, i) => <td key={c.name} className={cell(cx(c.bare ? '!px-0' : 'max-w-0', edge(i)), c.kind)}>{c.bare ? <span className="flex justify-center">{c.cell(row, room)}</span> : c.cell(row, room)}{added === id && i === columns.length - 1 && <JustAdded />}</td>)}
                 </tr>
               )

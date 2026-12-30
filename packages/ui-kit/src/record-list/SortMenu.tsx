@@ -2,7 +2,7 @@
 // the same as a table, a board, cards or on a phone; a click on a table's heading is the same choice.
 import { useState } from 'react'
 import { cx } from '../cx'
-import { ArrowDown, ArrowUp, ArrowUpDown, ChevronDown } from '../icons'
+import { ArrowDown, ArrowUp, ArrowUpDown, ChevronDown, Star } from '../icons'
 import type { ListSort } from '../list-columns'
 import { isNumberKind } from '../TableLook'
 import { smallButtonClasses } from './parts'
@@ -33,30 +33,35 @@ function ways<R extends RecordRow>({ kind, newestFirst, sort }: Sortable<R>, row
   return [['A To Z', 'asc'], ['Z To A', 'desc']]
 }
 
-export function SortMenu<R extends RecordRow>({ by, rows, room, short, sort, onSort, className }: {
+export function SortMenu<R extends RecordRow>({ by, rows, room, short, sort, onSort, starred, className }: {
   by: Sortable<R>[]; rows: R[]; room: ListRoom; /** Little room: only the arrow. */ short: boolean
-  sort: ListSort | null; onSort: (sort: ListSort | null) => void; className?: string
+  sort: ListSort | null; onSort: (sort: ListSort | null) => void
+  /** The person's starred rows before the others, whatever the sort. Unsaid where nothing can be starred. */
+  starred?: { first: boolean; onFirst: (first: boolean) => void }; className?: string
 }) {
   const [menu, setMenu] = useState<Anchor | null>(null)
   // Those the table has where it has the whole page. In a group every row says the same in its column.
   const whole: ListRoom = { ...room, layout: 'table', beside: false, width: 1600 }
   const offered = by.filter((each) => each.name !== room.group && (each.shows?.(whole) ?? true)), now = by.find((each) => each.name === sort?.field)
-  if (!offered.length) return null
-  const options: (PickOption & { to: ListSort | null })[] = [
-    ...offered.map((each) => ({ label: each.label, icon: each.icon, on: each === now, to: each === now ? sort : nextListSort(null, each.name, each.newestFirst) })),
+  if (!offered.length && !starred) return null
+  const options: (PickOption & { does: () => void })[] = [
+    ...(starred ? [{ label: 'Starred First', icon: <Star size={14} aria-hidden />, on: starred.first, does: () => starred.onFirst(!starred.first) }] : []),
+    ...offered.map((each, i) => ({ ...(starred && i === 0 && { under: 'Then By' }), label: each.label, icon: each.icon, on: each === now, does: () => onSort(each === now ? sort : nextListSort(null, each.name, each.newestFirst)) })),
     ...(sort && now ? [
-      ...ways(now, rows).map(([label, dir], i) => ({ label, on: dir === sort.dir, to: { field: now.name, dir }, ...(i === 0 && { under: 'Order' }) })),
-      { label: 'The List\u2019s Own Order', to: null },
+      ...ways(now, rows).map(([label, dir], i) => ({ label, on: dir === sort.dir, does: () => onSort({ field: now.name, dir }), ...(i === 0 && { under: 'Order' }) })),
+      { label: 'The List\u2019s Own Order', does: () => onSort(null) },
     ] : []),
   ]
+  const first = starred?.first, says = sort && now ? `Sorted by ${now.label}, ${sort.dir === 'asc' ? 'ascending' : 'descending'}` : ''
   const Way = sort?.dir === 'asc' ? ArrowUp : ArrowDown
   return (<>
     <button type="button" className={smallButtonClasses(cx('min-w-0 shrink-0 gap-1.5 !px-2.5', className))} aria-haspopup="menu" data-testid="sort-by"
-      aria-label={sort && now ? `Sorted by ${now.label}, ${sort.dir === 'asc' ? 'ascending' : 'descending'}` : 'Sort'} title={sort && now ? `${now.label}: ${ways(now, rows).find(([, dir]) => dir === sort.dir)![0]}` : 'Sort this list'}
+      aria-label={first ? `Starred first. ${says || 'Sort'}` : says || 'Sort'} title={[first && 'Starred First', sort && now && `${now.label}: ${ways(now, rows).find(([, dir]) => dir === sort.dir)![0]}`].filter(Boolean).join(', ') || 'Sort this list'}
       onClick={(e) => setMenu(anchorOf(e.currentTarget))}>
+      {first && <Star size={14} aria-hidden className="fill-current text-group-amber" />}
       {sort && now ? <>{!short && <><span className="text-ink-subtle">Sort:</span><span className="max-w-32 truncate">{now.label}</span></>}<Way size={14} aria-hidden /></>
-        : <><ArrowUpDown size={14} aria-hidden />{!short && 'Sort'}</>}
+        : first ? !short && 'Starred First' : <><ArrowUpDown size={14} aria-hidden />{!short && 'Sort'}</>}
       {!short && <ChevronDown size={14} aria-hidden />}</button>
-    {menu && <ChoiceMenu anchor={menu} label="Sort by" width={208} options={options} onClose={() => setMenu(null)} onPick={(_, i) => { setMenu(null); onSort(options[i]!.to) }} />}
+    {menu && <ChoiceMenu anchor={menu} label="Sort by" width={208} options={options} onClose={() => setMenu(null)} onPick={(_, i) => { setMenu(null); options[i]!.does() }} />}
   </>)
 }

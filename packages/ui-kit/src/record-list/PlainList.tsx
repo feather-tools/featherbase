@@ -30,7 +30,7 @@ const NOT_ANSWERED = 'That did not go through. Try again.'
 /** How wide a column wants to be, in pixels: with less room the last ones step aside. The open record has them all. */
 const WANTS = 150
 
-type Meta = ListTableMeta & ViewMeta & { creatable_columns?: string[] }
+type Meta = ListTableMeta & ViewMeta & { creatable_columns?: string[]; view_of?: string | null }
 /** Words go straight into these. */
 const WORDS = ['Data', 'Text', 'Long Text']
 interface Change { row: PlainRow; column: ListColumn; at: Anchor }
@@ -169,7 +169,7 @@ function Listed({ meta, columnsFrom, table, where, onDrop, adds, ...own }: Table
     <div className="flex min-h-0 min-w-0 flex-1 flex-col">
       <OneList list={{
         name: table, label: tableLabel(table, meta), columns, groupings, card, search: (row) => [row.row_id, ...every.map((c) => values.words(row, c))],
-        empty: { title: 'Nothing here yet', body: 'Records appear here as they are added.' }, settled: said, ...own, table, rows, nameOf, header, place, find,
+        empty: { title: 'Nothing here yet', body: 'Records appear here as they are added.' }, settled: said, starTable: meta.view_of ?? table, ...own, table, rows, nameOf, header, place, find,
         onMove: (to, replace) => { setKept((now) => ({ ...now, ...to })); own.onMove?.(to, replace) },
         ...(finding && { missing: { title: 'Loading\u2026', body: '' } }),
       }} />

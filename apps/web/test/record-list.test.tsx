@@ -144,12 +144,12 @@ test('the Sort button offers the columns to sort by, both ways round, and the li
     { name: 'number', label: 'Number', sort: (job) => job.row_id, newestFirst: true, shows: (room) => room.width > 900, cell: (job) => job.row_id }, { name: 'never', label: 'Never Here', sort: () => 0, shows: () => false, cell: () => null }] })} />)
   const by = async (name: string) => { await click(screen.getByRole('button', { name: /^Sort/ })); await click(screen.getByRole('menuitem', { name })) }
   await click(screen.getByRole('button', { name: 'Sort' }))
-  expect(screen.getAllByRole('menuitem').map((x) => x.textContent)).toEqual(['Job', 'Number'])
+  expect(screen.getAllByRole('menuitem').map((x) => x.textContent)).toEqual(['Starred First', 'Job', 'Number'])
   await click(screen.getByRole('menuitem', { name: 'Job' }))
   expect(titles()).toEqual(['Fix the gate', 'Paint the fence', 'Sweep the yard'])
   expect(screen.getByRole('button', { name: 'Sorted by Job, ascending' })).toBeInTheDocument()
   await click(screen.getByRole('button', { name: /^Sort/ }))
-  expect(screen.getAllByRole('menuitem').map((x) => x.textContent)).toEqual(['Job', 'Number', 'A To Z', 'Z To A', 'The List’s Own Order'])
+  expect(screen.getAllByRole('menuitem').map((x) => x.textContent)).toEqual(['Starred First', 'Job', 'Number', 'A To Z', 'Z To A', 'The List’s Own Order'])
   await click(screen.getByRole('menuitem', { name: 'Z To A' }))
   expect(titles()).toEqual(['Sweep the yard', 'Paint the fence', 'Fix the gate'])
   // Closed, the same choice stands over the table's headings.
@@ -182,7 +182,7 @@ test('groups stay, each sorted inside, also as a board; the grouping itself is n
   const stage = { name: 'stage', label: 'Stage', sort: (job: Dated) => job.stage, cell: () => null }
   await draw(<RecordList {...datedPieces({ start: { layout: 'board', group: 'stage' }, columns: [...(datedPieces().columns), stage], groupings: [noGroups(), groupedBy<Job>({ name: 'stage', label: 'Stage', by: (job) => job.stage, order: ['Open', 'Done'] })] })} />)
   await click(screen.getByRole('button', { name: 'Sort' }))
-  expect(screen.getAllByRole('menuitem').map((x) => x.textContent)).toEqual(['Job', 'Size', 'Created'])
+  expect(screen.getAllByRole('menuitem').map((x) => x.textContent)).toEqual(['Starred First', 'Job', 'Size', 'Created'])
   await click(screen.getByRole('menuitem', { name: 'Created' }))
   const inOpen = screen.getAllByText(/Paint the fence|Sweep the yard/).map((x) => x.textContent)
   expect(inOpen).toEqual(['Sweep the yard', 'Paint the fence'])
@@ -190,17 +190,17 @@ test('groups stay, each sorted inside, also as a board; the grouping itself is n
   expect(screen.getAllByText(/Paint the fence|Sweep the yard/).map((x) => x.textContent)).toEqual(['Paint the fence', 'Sweep the yard'])
 })
 
-test('a list that sorts by nothing keeps its own order, and has no button for it', async () => {
-  await draw(<RecordList {...datedPieces({ columns: [{ name: 'title', label: 'Job', cell: (job: Dated) => job.title }] })} />)
+test('a list that sorts by nothing and has nothing to star keeps its own order, and has no button for it', async () => {
+  await draw(<RecordList {...datedPieces({ table: undefined, columns: [{ name: 'title', label: 'Job', cell: (job: Dated) => job.title }] })} />)
   expect(screen.queryByRole('button', { name: /^Sort/ })).toBeNull()
 })
 
-test('the arrow keys go through the sort menu, past its heading', async () => {
+test('the arrow keys go through the sort menu, past its headings', async () => {
   await draw(<RecordList {...datedPieces()} />)
   await sortBy('Job')
   await click(screen.getByRole('button', { name: /^Sort/ }))
   const menu = screen.getByRole('menu')
-  for (let i = 0; i < 3; i++) await act(async () => { fireEvent.keyDown(menu, { key: 'ArrowDown' }) })
+  for (let i = 0; i < 4; i++) await act(async () => { fireEvent.keyDown(menu, { key: 'ArrowDown' }) })
   expect(screen.getByRole('menuitem', { name: 'A To Z' })).toHaveFocus()
 })
 

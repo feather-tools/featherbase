@@ -11,6 +11,7 @@ import { LinkedRecords } from '../LinkedRecords'
 import { usePlatformRead } from '../platform'
 import { metaPath } from '../platform-reads'
 import { RecordLink } from '../RecordLink'
+import { RecordStar } from '../RecordStar'
 import { recordPath } from '../Retirement'
 import { tablePath } from '../table-views'
 import { Tags } from '../Tags'
@@ -19,7 +20,7 @@ import type { PlainRow, RecordAt } from './types'
 import { useValues } from './values'
 
 export function RecordPanel({ table, row, at }: { table: string; row: string; at: RecordAt }) {
-  const meta = usePlatformRead<ListTableMeta & { enable_files?: boolean }>(metaPath(table))
+  const meta = usePlatformRead<ListTableMeta & { enable_files?: boolean; view_of?: string | null }>(metaPath(table))
   const read = usePlatformRead<PlainRow>(recordPath(table, row), { topics: [tablePath(table)], live: { table, row } })
   const record = read.data
   // Every column this person may read, the title apart: that is the heading.
@@ -28,7 +29,8 @@ export function RecordPanel({ table, row, at }: { table: string; row: string; at
   let body: ReactNode = <p className="m-0 text-sm text-ink-subtle">Loading…</p>
   if (read.error || meta.error) body = <p role="alert" className="m-0 text-sm text-negative">This record could not be read.</p>
   else if (record && meta.data) body = <>
-    <h2 className="m-0 text-xl leading-7 font-semibold wrap-anywhere text-ink">{rowDisplayTitle(meta.data, record, row)}</h2>
+    <div className="flex items-start gap-2"><h2 className="m-0 min-w-0 text-xl leading-7 font-semibold wrap-anywhere text-ink">{rowDisplayTitle(meta.data, record, row)}</h2>
+      <span className="flex h-7 items-center"><RecordStar table={meta.data.view_of ?? table} row={row} name={rowDisplayTitle(meta.data, record, row)} size="title" /></span></div>
     <Tags table={table} row={row} className="-mt-2" />
     <dl className="m-0 grid grid-cols-[9rem_minmax(0,1fr)] gap-x-4 gap-y-2.5 text-sm">
       {columns.map((c) => <div key={c.column_name} className="contents"><dt className="text-ink-muted">{c.label}</dt><dd className="m-0 min-w-0 wrap-anywhere text-ink">{draw(record, c) ?? <span className="text-ink-subtle">—</span>}</dd></div>)}

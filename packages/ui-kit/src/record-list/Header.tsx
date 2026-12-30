@@ -24,7 +24,7 @@ export function Header<R extends RecordRow>({ list, at, groupings, group, words,
   /** What is searched for; null while nobody searches. */
   words: string | null; onWords: (words: string | null) => void
   /** What the list can be sorted by, its rows, and how it is sorted now. */
-  sorting: Pick<Parameters<typeof SortMenu<R>>[0], 'by' | 'rows' | 'sort' | 'onSort'>
+  sorting: Pick<Parameters<typeof SortMenu<R>>[0], 'by' | 'rows' | 'sort' | 'onSort' | 'starred'>
   /** Enter was pressed in the page's own box that adds a row. */
   onEntered: () => void
   onLayout: (layout: RecordLayout) => void; onGroup: (group: string) => void
@@ -32,9 +32,10 @@ export function Header<R extends RecordRow>({ list, at, groupings, group, words,
   const { short, thin, room } = at, { phone } = room, layouts = list.layouts ?? []
   const parts = typeof list.header === 'function' ? list.header(at) : list.header ?? {}
   const [menu, setMenu] = useState<Anchor | null>(null)
+  const sorts = Boolean(sorting.by.length || sorting.starred)
   const grouped = groupings.find((g) => g.name === group), H = list.inner ? 'h2' : 'h1'
   // A line with nothing but a name and a box to add to stays one line on any page.
-  const full = Boolean(list.search || parts.controls || groupings.length > 1 || layouts.length > 1 || sorting.by.length)
+  const full = Boolean(list.search || parts.controls || groupings.length > 1 || layouts.length > 1 || sorts)
   return (
     <>
       <header className={cx('flex min-h-[3.25rem] shrink-0 items-center px-3.5 py-2', ((full && phone) || thin) && 'flex-wrap', short ? 'gap-2' : 'gap-3')} data-testid="head">
@@ -47,7 +48,7 @@ export function Header<R extends RecordRow>({ list, at, groupings, group, words,
         {layouts.length > 1 && !room.phone && <LayoutSwitch layouts={layouts} layout={room.layout} short={short} onChange={onLayout} />}
         {parts.controls}
         <SortMenu {...sorting} room={room} short={short} className={cx(phone && 'ml-auto', thin && 'order-1')} />
-        {groupings.length > 1 && grouped && <button type="button" className={smallButtonClasses(cx('shrink-0 gap-1.5 !px-2.5', phone && !sorting.by.length && 'ml-auto', thin && 'order-1'))} aria-haspopup="menu" aria-label={`Group by ${grouped.label}`} data-testid="group-by" onClick={(e) => setMenu(anchorOf(e.currentTarget))}>
+        {groupings.length > 1 && grouped && <button type="button" className={smallButtonClasses(cx('shrink-0 gap-1.5 !px-2.5', phone && !sorts && 'ml-auto', thin && 'order-1'))} aria-haspopup="menu" aria-label={`Group by ${grouped.label}`} data-testid="group-by" onClick={(e) => setMenu(anchorOf(e.currentTarget))}>
           {!short && <span className="text-ink-subtle">Group:</span>}{grouped.icon}{(!thin || !grouped.icon) && grouped.label}<ChevronDown size={14} aria-hidden /></button>}
         {parts.more}
       </header>

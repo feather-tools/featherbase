@@ -18,12 +18,13 @@ export function useOpening({ name, table, link, start, besideFor = name, layouts
   const [layout, setLayout] = useSavedChoice<RecordLayout | undefined>('list.layout', undefined, { per: name, valid: optional('layout') })
   const [group, setGroup] = useSavedChoice<string | undefined>('list.group', undefined, { per: name, valid: optional('group') })
   const [sort, setSort] = useSavedChoice<ListSort | undefined>('list.sort', undefined, { per: name, valid: optional('sort') })
+  const [starredFirst, setStarredFirst] = useSavedChoice<boolean | undefined>('list.starredFirst', undefined, { per: name, valid: optional('starredFirst') })
   const [beside, setBeside, chosenIn] = useSavedChoice<boolean | undefined>('list.beside', undefined, { per: besideFor, valid: optional('beside') })
   const [width, setWidth] = useSavedChoice<number | undefined>('list.width', undefined, { per: name, valid: optional('width') })
   const [cardsWidth, setCardsWidth] = useSavedChoice<number | undefined>('list.cardsWidth', undefined, { per: name, valid: optional('cardsWidth') })
   const { app } = whosePage()
   const [site, siteIn] = useOpeningAnswer<{ default: TableViewDefault<PageViewSettings> | null }>(table && app && app !== PLATFORM_CHOICES ? pageDefaultPath(table, `${app}:${name}`) : null)
-  const person: PageViewSettings = { layout, group, sort, beside, width, cardsWidth }
+  const person: PageViewSettings = { layout, group, sort, starredFirst, beside, width, cardsWidth }
   const may = useMemo(() => ({ layouts, groups }), [layouts.join(), groups.join()])
   const rest = { site: site?.default?.settings, app: start }
   return {
@@ -34,8 +35,8 @@ export function useOpening({ name, table, link, start, besideFor = name, layouts
     /** How the page opens for whoever has chosen nothing: what its address need not say. */
     ordinary: openingOf(rest, may),
     chosen: Object.values(person).some((value) => value !== undefined),
-    setLayout, setGroup, setSort, setBeside, setWidth, setCardsWidth,
-    toDefault() { for (const set of [setLayout, setGroup, setSort, setBeside, setWidth, setCardsWidth]) set(null) },
+    setLayout, setGroup, setSort, setStarredFirst, setBeside, setWidth, setCardsWidth,
+    toDefault() { for (const set of [setLayout, setGroup, setSort, setStarredFirst, setBeside, setWidth, setCardsWidth]) set(null) },
   }
 }
 export type Opening = ReturnType<typeof useOpening>
