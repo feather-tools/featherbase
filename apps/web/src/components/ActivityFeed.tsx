@@ -1,6 +1,7 @@
 import { ACTING_WORD, actingTitle } from 'shared'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { useRouter } from '@tanstack/react-router'
+import { useGoTo } from './go-to'
+import { useOwnAddress } from './OpenInApp'
 import { api, getSessionUser } from '../lib/api'
 import { fmtClockTime, fmtTimelineDay, timelineDayKey } from '@featherbase/ui-kit'
 import { KindIcon } from '../lib/kind-icons'
@@ -81,7 +82,8 @@ export function ActivityFeed() {
   const isSystemManager = useIsSystemManager()
   // The team's is for a System Manager: someone who no longer is one sees their own.
   const [scope, setScope] = useSavedChoice<'mine' | 'team'>('home.activity', 'mine', { valid: isSystemManager ? ['mine', 'team'] : ['mine'] })
-  const router = useRouter()
+  const go = useGoTo()
+  const ownAddress = useOwnAddress()
   const queryClient = useQueryClient()
 
   const feed = useQuery({
@@ -152,7 +154,7 @@ export function ActivityFeed() {
                 {item.path ? (
                   <button
                     type="button"
-                    onClick={() => router.history.push(item.path)}
+                    onClick={() => go(ownAddress(item.path))}
                     title={item.title ? item.label : undefined}
                     // On a touch screen the object's tap area is the whole row
                     // (the row is `relative`), not its few letters of text.

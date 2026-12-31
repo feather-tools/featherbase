@@ -20,7 +20,7 @@ import { StatePill, status } from './ticket-state'
 import { RulesCard, type Rule } from './rules'
 import { CoveredRowsCard, coveredFact, type Covered } from './covered-rows'
 import { SubTicketsCard, TicketLink, subTicketsFact, ticketHref } from './sub-tickets'
-import { Comments, Notice, RecordLink, RecordPagesProvider, RecordStar, fmtDate, type ShareWords, ShareButton, SharedWithYou, Dropdown } from '@featherbase/ui-kit'
+import { Comments, Notice, OpenInFeatherbase, RecordLink, RecordPagesProvider, RecordStar, fmtDate, type ShareWords, ShareButton, SharedWithYou, Dropdown } from '@featherbase/ui-kit'
 import { useOpenablePeople } from './record-link'
 
 // State that belongs to one version of the ticket (an open form, a picked name) is put back when the ticket changes.
@@ -642,6 +642,7 @@ export function CaseFile({
           <StatePill ticket={ticket} />
           {/* #1661: a private ticket is shared to be read; the platform says who may share it. */}
           {detail.private === true && <div className="share-ticket"><ShareButton table="tickets.request" row={ticket.row_id} words={shareWords(ticket)} onChange={refresh} /></div>}
+          <div className="kit-in-title"><OpenInFeatherbase table="tickets.ticket" row={ticket.row_id} /></div>
         </div>
         {/* #1233 (UX spec 3): who raised it, who has it, when it last moved; people link to their record. */}
         <dl className="ticket-facts">
