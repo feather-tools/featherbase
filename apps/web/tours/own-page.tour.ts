@@ -101,8 +101,10 @@ tour('Leela follows a ticket from wherever she finds it', async ({ story, reques
       await noTicket()
     })
     await s.step('She goes back to the list', async () => {
+      // The tours share one site, so the list may begin with another tour's ticket.
+      const first = await s.page.locator('.ticket-list .ticket-title').first().innerText()
       await s.page.getByRole('button', { name: 'Back To The List' }).click()
-      await inTickets()
+      await expect(s.page.locator('.ticket-header h2')).toHaveText(first)
     })
   })
 
