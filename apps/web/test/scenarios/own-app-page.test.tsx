@@ -1,5 +1,7 @@
 // app-navigation (#1954): a record opens on its app's own page, for a System Manager too, and the Admin's address of one
 // goes on to it. Proved with the real Tickets, which has a page for its tickets.
+// why pretend server: two app catalogs no app in this repository gives: one that has a page for a Person, and one without
+// Tickets for someone who can use the Admin. Everything else each test reads is the real server's.
 import { act, cleanup, configure, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import type { TestClient } from 'feather-testing-postgres'
 import { afterEach, beforeEach, describe, expect, vi } from 'vitest'

@@ -31,7 +31,7 @@ Then it leads to its page in Tickets
 
 ### Requirement: A record opens on its app's own page
 
-Off an app's page, a record found by search, a star, Recently Opened, a question or a comment SHALL open on the own page of the app its Table belongs to, for everyone who may open that app, a System Manager included. Where the app has no page for it, is switched off, or is closed to the person, it SHALL open in the Admin for someone who can use the Admin, which says so when the app is switched off and its records rest. A record that is not the app's own, though the app has a page for it, SHALL open in the Admin for a System Manager.
+Off an app's page, a record found by search, a star, Recently Opened, a question or a comment SHALL open on the own page of the app its Table belongs to, for everyone who may open that app, a System Manager included. Where the app has no page for it, is switched off, or is closed to the person, the Admin's address SHALL be used, for someone who can use the Admin.
 
 #### Scenario: A System Manager finds a ticket by search
 
@@ -40,6 +40,15 @@ Given the ticket "Freezer alarm"
 When a System Manager searches the Admin for "Freezer"
 Then the result leads to its page in Tickets
 ```
+
+### Requirement: An app that only shows a record is not where it opens for a System Manager
+
+A record whose Table is not the app's own, such as a person, SHALL open in the Admin for a System Manager though an app has a page for it, and on that page for anyone else who may open the app.
+
+#### Scenario: A person an app also shows
+
+- **WHEN** a System Manager opens a starred person, and an app they can open has a page for people
+- **THEN** the person's page in the Admin opens
 
 ### Requirement: The Admin's address of a record goes on to the app's page
 

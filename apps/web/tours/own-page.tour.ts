@@ -2,6 +2,8 @@
 // the ticket, it opens there; the Admin's form is there when she asks for it. Only a real browser has what this is about: its
 // history, a reload, a second tab, and one page handing over to another.
 //
+// why raw: Back, Forward, a reload, a second tab and what the address bar says have no word in the Session.
+//
 // Which link leads where, who is sent on and what stays is tested in apps/web/test/scenarios/own-app-page.test.tsx.
 import { randomUUID } from 'node:crypto'
 import type { Page } from '@playwright/test'
