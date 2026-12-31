@@ -121,7 +121,7 @@ function Card({ place, children }: { place: 'sidebar' | 'rail' | 'bar'; children
 
 /** Where the list stands when it lies over the page. */
 const OVER = {
-  sidebar: 'left-[248px]', rail: 'left-16', bar: 'right-2',
+  sidebar: 'right-auto left-[248px]', rail: 'right-auto left-16', bar: 'left-auto right-2',
 }
 
 function Panel({ panel, bell, floats, visit, onBack, onClose }: {
@@ -155,14 +155,13 @@ function Panel({ panel, bell, floats, visit, onBack, onClose }: {
       className={cx(floats
         ? raisedClasses(cx('fixed inset-y-2 m-0 h-auto max-h-none w-[24rem] max-w-[calc(100vw-1rem)] max-md:inset-x-2 max-md:w-auto', OVER[floats]))
         : panelClasses('sidebar-panel my-2 mr-2 shrink-0'), 'flex flex-col text-ink outline-none')}>
-      <NoticeHead bell={bell}>
-        <button type="button" aria-label="Close Notifications" title="Close" onClick={onClose} className={iconButtonClasses('size-8')}><X aria-hidden size={16} /></button>
+      <NoticeHead bell={bell} end={<button type="button" aria-label="Close Notifications" title="Close" onClick={onClose} className={iconButtonClasses('size-8')}><X aria-hidden size={16} /></button>}>
+        <div className="px-3 pb-1">
+          <button type="button" onClick={onBack} className={buttonClasses({ variant: 'quiet', className: 'min-h-7 max-w-full gap-1 px-2 text-[13px] font-normal' })}>
+            <ChevronLeft aria-hidden size={14} className="shrink-0" /><span className="truncate">Back{panel.from.name && ` To ${panel.from.name}`}</span>
+          </button>
+        </div>
       </NoticeHead>
-      <div className="shrink-0 px-3 pb-1">
-        <button type="button" onClick={onBack} className={buttonClasses({ variant: 'quiet', className: 'min-h-7 max-w-full gap-1 px-2 text-[13px] font-normal' })}>
-          <ChevronLeft aria-hidden size={14} className="shrink-0" /><span className="truncate">Back{panel.from.name && ` To ${panel.from.name}`}</span>
-        </button>
-      </div>
       <div ref={body} className="min-h-0 flex-1 overflow-y-auto px-2 pb-3">
         <NoticeList bell={bell} visit={visit} noneLeft={() => box.current?.focus()} />
         {bell.list?.earlier && (

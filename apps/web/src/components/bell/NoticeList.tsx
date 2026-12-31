@@ -5,8 +5,9 @@ import { NoticeRow, type RowActions } from './NoticeRow'
 import type { Bell } from './notices'
 
 /** The heading, with how many are unread, Mark All As Read and, after it, Undo. The buttons that go away as they are
- *  pressed hand the keyboard on. `children`: what else the heading holds. */
-export function NoticeHead({ bell, brief = false, children }: { bell: Bell; brief?: boolean; children?: ReactNode }) {
+ *  pressed hand the keyboard on. `end`: what ends its line; `children`:
+ *  what stands under it. */
+export function NoticeHead({ bell, brief = false, end, children }: { bell: Bell; brief?: boolean; end?: ReactNode; children?: ReactNode }) {
   const head = useRef<HTMLDivElement>(null)
   const mayMark = bell.list?.mayMark && bell.unread > 0
   const handsOn = useRef(false)
@@ -26,8 +27,9 @@ export function NoticeHead({ bell, brief = false, children }: { bell: Bell; brie
             <button type="button" data-all onClick={() => { handsOn.current = true; bell.markAll() }} className={buttonClasses({ variant: 'quiet', className: 'min-h-8 px-2 text-[13px] whitespace-nowrap' })}>Mark All As Read</button>
           </Writes>
         )}
-        {!brief && children}
+        {end}
       </div>
+      {children}
       {bell.marked && (
         <div role="status" className="mx-3 mb-2 flex items-center justify-between rounded-control bg-subtle px-3 py-1 text-[13px] text-ink-muted">
           {fmtCount(bell.marked.count)} marked as read
