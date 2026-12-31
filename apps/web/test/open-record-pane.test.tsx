@@ -213,7 +213,7 @@ test('closing leaves the focus where the person has it on the page', async ({ ad
 test("the record's page in the Admin opens in place of the app, or in a tab of its own", async ({ admin }) => {
   const record = await lakeside(admin)
   const link = await record.findByRole('link', { name: 'Open In The Admin' }, { timeout: 8000 })
-  expect(link).toHaveAttribute('href', rowHref('Store', 'LKS'))
+  expect(link).toHaveAttribute('href', inAdmin(rowHref('Store', 'LKS')))
   // The browser's own: it opens the tab.
   const stop = (e: Event) => { stopped.push(e.defaultPrevented); e.preventDefault() }
   const stopped: boolean[] = []
