@@ -11,18 +11,22 @@ import tickets from '../../../example-apps/tickets/featherbase.json' with { type
 import { ADMIN, ensureApp, ensurePerson, expect, tour, type Person } from './tour'
 
 const LEELA: Person = { user: 'leela@tickets.example', password: 'tour-leela-pw', fullName: 'Leela Das' }
-const TITLE = 'The freezer alarm rings all night'
+const TITLE = 'The freezer alarm rings all night', ACCESS = 'Access to the gate camera'
 
 tour('Leela follows a ticket from wherever she finds it', async ({ story, request, context }) => {
   await ensureApp(request, 'tickets')
   await ensurePerson(request, { ...LEELA, roles: ['System Manager', 'Tickets Support'] })
   const { token } = await (await request.post('/api/login', { data: { usr: ADMIN.user, pwd: ADMIN.password } })).json() as { token: string }
-  const made = await request.post('/api/app_actions/tickets/create', {
-    headers: { Authorization: `Bearer ${token}`, 'X-Featherbase-App-Version': `tickets@${tickets.version}` },
-    data: { idempotencyKey: randomUUID(), payload: { title: TITLE, original: TITLE, kind: 'freshness', details: { complaint: TITLE } } },
-  })
-  expect(made.ok(), await made.text()).toBe(true)
-  const ticket = ((await made.json()) as { result: { ticket: { row_id: string } } }).result.ticket.row_id
+  const raise = async (title: string, kind: string, details: Record<string, string>) => {
+    const made = await request.post('/api/app_actions/tickets/create', {
+      headers: { Authorization: `Bearer ${token}`, 'X-Featherbase-App-Version': `tickets@${tickets.version}` },
+      data: { idempotencyKey: randomUUID(), payload: { title, original: title, kind, details } },
+    })
+    expect(made.ok(), await made.text()).toBe(true)
+    return ((await made.json()) as { result: { ticket: { row_id: string } } }).result.ticket.row_id
+  }
+  const ticket = await raise(TITLE, 'freshness', { complaint: TITLE })
+  const access = await raise(ACCESS, 'access', { email: 'gate@tickets.example', scope: 'The gate camera' })
   const page = `/tickets/?ticket=${ticket}`, inTheAdmin = `/featherbase/admin/table/tickets.ticket/row/${ticket}`
 
   const s = await story(LEELA)
@@ -105,6 +109,64 @@ tour('Leela follows a ticket from wherever she finds it', async ({ story, reques
       const first = await s.page.locator('.ticket-list .ticket-title').first().innerText()
       await s.page.getByRole('button', { name: 'Back To The List' }).click()
       await expect(s.page.locator('.ticket-header h2')).toHaveText(first)
+    })
+  })
+
+  await s.chapter('She steps back and forward between lists', 40_000, async () => {
+    const wrong = 'FT-99999'
+    /** The app's own row, not the recent place of the same name. */
+    const list = (name: string) => s.page.locator('featherbase-sidebar a:not([data-testid^="sidebar-"])', { hasText: name })
+    /** The page rests on this address and this ticket (null: none): it is looked at again once any later change has come. */
+    const restsOn = async (address: string, title: string | null) => {
+      const look = async () => {
+        await expect(s.page).toHaveURL(address)
+        await (title ? expect(s.page.locator('.ticket-header h2')).toHaveText(title) : expect(s.page.locator('.ticket-header')).toHaveCount(0))
+      }
+      await look()
+      await s.page.waitForTimeout(900)
+      await look()
+    }
+    for (const [named, title] of [[ticket, TITLE], [access, ACCESS], [wrong, null]] as const) {
+      const linked = `/tickets/?ticket=${named}#view=all`
+      await s.step(`From ${title ?? 'a wrong number'} to a list with nothing in it, and Back`, async () => {
+        await s.page.goto('/featherbase/starred')
+        await s.page.goto(linked)
+        await restsOn(linked, title)
+        await list('My Requests').click()
+        await restsOn('/tickets/#view=mine', null)
+        await s.page.goBack()
+        await restsOn(linked, title)
+      })
+      await s.step('Forward is the empty list, and Back the ticket again', async () => {
+        await s.page.goForward()
+        await restsOn('/tickets/#view=mine', null)
+        await s.page.goBack()
+        await restsOn(linked, title)
+      })
+    }
+    await s.step('The same with a list that has another ticket in it', async () => {
+      for (const [named, title] of [[ticket, TITLE], [wrong, null]] as const) {
+        const linked = `/tickets/?ticket=${named}#view=all`, others = `/tickets/?ticket=${access}#view=all&type=access`
+        await s.page.goto('/featherbase/starred')
+        await s.page.goto(linked)
+        await restsOn(linked, title)
+        await list('Access Request').click()
+        await restsOn(others, ACCESS)
+        await s.page.goBack()
+        await restsOn(linked, title)
+        await s.page.goForward()
+        await restsOn(others, ACCESS)
+      }
+    })
+    await s.step('A link to a ticket the list beside it leaves out keeps it, Back too', async () => {
+      const linked = `/tickets/?ticket=${ticket}#view=all&type=access`
+      await s.page.goto('/featherbase/starred')
+      await s.page.goto(linked)
+      await restsOn(linked, TITLE)
+      await list('Access Request').click() // the chosen type's own row clears it
+      await restsOn(`/tickets/?ticket=${ticket}#view=all`, TITLE)
+      await s.page.goBack()
+      await restsOn(linked, TITLE)
     })
   })
 
