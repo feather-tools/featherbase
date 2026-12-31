@@ -2,7 +2,7 @@
   "manifestVersion": 1,
   "platformVersion": "2026-10",
   "name": "tickets",
-  "version": "0.2.39",
+  "version": "0.2.40",
   "title": "Tickets",
   "summary": "Ask for help or a change, and follow it to done",
   "icon": "ticket",
@@ -22,7 +22,17 @@
     {"name": "linked_tables", "required": false}
   ],
   "actions": {"version": 2, "tables": ["tickets.ticket", "tickets.request", "tickets.event", "tickets.open_request", "tickets.open_event", "tickets.progress", "tickets.member", "tickets.ticket_type", "tickets.type_field", "tickets.data_quality_rule"], "operations": {
-    "create": {"policy": {"kind": "table"}, "authorization": {"kind": "generic"}},
+    "create": {"policy": {"kind": "table"}, "authorization": {"kind": "generic"},
+      "description": "Raises a ticket, for your person or for somebody else. Whoever is named as raiser holds the ticket from the start; your person keeps reading it.",
+      "input": {
+        "title": "One line everyone in Tickets sees, so nothing private",
+        "original": "What is asked for, in the words it was asked in",
+        "kind": "The ticket type's key, as the read form lists them. Left out: a general request",
+        "details": "The type's own fields, by name, as the read form lists them",
+        "raiser": "Who asked for it, when that is not your person: a Person's row_id, or an email address. An address nobody in Featherbase has adds that person; they cannot sign in until an administrator lets them",
+        "raiser_name": "The name of the person at that address, if you know it. Used only when they are added",
+        "parent_ticket": "The row_id of the ticket this one is part of"
+      }},
     "edit": {"policy": {"kind": "table"}, "authorization": {"kind": "generic"}},
     "verify": {"policy": {"kind": "table"}, "authorization": {"kind": "generic"}},
     "decide": {"policy": {"kind": "table"}, "authorization": {"kind": "generic"}},
@@ -35,7 +45,15 @@
     "hand_over": {"policy": {"kind": "table"}, "authorization": {"kind": "generic"}},
     "reopen": {"policy": {"kind": "table"}, "authorization": {"kind": "generic"}},
     "cancel": {"policy": {"kind": "table"}, "authorization": {"kind": "generic"}},
-    "change_raiser": {"policy": {"kind": "table"}, "authorization": {"kind": "generic"}},
+    "change_raiser": {"policy": {"kind": "table"}, "authorization": {"kind": "generic"},
+      "description": "Corrects who raised a ticket. Anyone who can read the ticket's details may; seeing only a private ticket's title is not enough. The change stays in the ticket's history.",
+      "input": {
+        "row_id": "The ticket",
+        "updated_at": "The ticket's updated_at, as you last read it",
+        "new_raiser": "A Person's row_id, or an email address. An address nobody in Featherbase has adds that person; they cannot sign in until an administrator lets them",
+        "new_raiser_name": "The name of the person at that address, if you know it. Used only when they are added",
+        "reason": "Why the raiser changes. Required"
+      }},
     "transition": {"policy": {"kind": "table"}, "authorization": {"kind": "generic"}},
     "open_details": {"policy": {"kind": "table"}, "authorization": {"kind": "generic"}},
     "add_rule": {"policy": {"kind": "table"}, "authorization": {"kind": "generic"}},
@@ -175,7 +193,8 @@
     {"id": "one_dropdown", "fromVersion": "0.2.35", "toVersion": "0.2.36", "operations": []},
     {"id": "saved_choice", "fromVersion": "0.2.36", "toVersion": "0.2.37", "operations": []},
     {"id": "ticket_icon", "fromVersion": "0.2.37", "toVersion": "0.2.38", "operations": []},
-    {"id": "open_in_featherbase", "fromVersion": "0.2.38", "toVersion": "0.2.39", "operations": []}
+    {"id": "open_in_featherbase", "fromVersion": "0.2.38", "toVersion": "0.2.39", "operations": []},
+    {"id": "anyone_names_the_raiser", "fromVersion": "0.2.39", "toVersion": "0.2.40", "operations": []}
   ],
   "baseTables": {"read": {"Data Quality Row": ["ticket", "affected_table", "affected_row", "fixed_on", "note"]}},
   "permissions": [
