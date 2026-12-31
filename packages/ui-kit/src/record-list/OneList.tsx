@@ -52,7 +52,7 @@ export function OneList<R extends RecordRow>({ list: given }: { list: RecordList
   useEffect(() => { if (row) memory.current.seen = row.row_id })
   /** The record the list opened by itself: nobody has asked for it until they click it or give it the page. */
   const [unasked, setUnasked] = useState<string | null>(null)
-  useRecordOpened(row && draw && !list.instead && (place.full || unasked !== row.row_id) ? { table: list.starTable ?? list.table, row: row.row_id, name: list.nameOf(row) } : null)
+  useRecordOpened(row && draw && !list.instead && (place.full || unasked !== row.row_id) ? { table: list.starTable ?? list.table, row: row.row_id, name: list.nameOf(row), here: Boolean(list.onMove) } : null)
 
   const cards = opening.now.layout === 'cards', something = Boolean(place.open) || Boolean(list.instead)
   /** Whether a list opens with a record is only for where one fits beside it: a phone says nothing about that. */

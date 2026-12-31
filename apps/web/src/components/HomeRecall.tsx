@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { useGoTo } from './go-to'
+import { useRecentHref } from './OpenInApp'
 import { api, getSessionUser } from '../lib/api'
 import { ago, displayEntry, recentActions, type RecentEntry } from '../lib/recents'
 import { EntryLabel } from '../lib/row-titles'
@@ -30,6 +31,7 @@ function signatureOf(targets: WorkspaceTarget[]): string {
 
 export function ResumeStrip() {
   const go = useGoTo()
+  const recentHref = useRecentHref()
   const user = getSessionUser()
   if (!user) return null
   const entries = recentActions(user.row_id, 40)
@@ -42,7 +44,7 @@ export function ResumeStrip() {
       head: 'Last row',
       entry: lastRow,
       testid: 'resume-tile-row',
-      open: () => go(lastRow.path),
+      open: () => go(recentHref(lastRow)),
     })
   if (lastView)
     tiles.push({
@@ -100,6 +102,7 @@ export function ResumeStrip() {
 
 export function RoutineCard() {
   const go = useGoTo()
+  const recentHref = useRecentHref()
   // While someone is viewed (#1222) the pins would be the tester's, on a page about somebody else: nothing is shown.
   const user = viewedPerson() ? null : getSessionUser()
   const [workspace, pin, known] = useSavedChoice<WorkspaceTarget[]>('home.pinned', [], { valid: isWorkspace })
@@ -123,7 +126,7 @@ export function RoutineCard() {
           <button
             key={t.key}
             type="button"
-            onClick={() => go(t.path)}
+            onClick={() => go(recentHref(t))}
             data-testid="workspace-chip"
             title={displayEntry(t).sub}
             className="max-w-72 truncate rounded-full bg-action-tint px-3 py-1 text-xs font-medium text-action hover:opacity-80"

@@ -50,9 +50,9 @@ export function recordLinkAction(app: { name: string }, link: { table?: string; 
 
 /** #1937: the record a page says was opened, by its row and not by a link: at the page's own address where that names the
  *  record, else where a record without a page of its own is remembered. */
-export function openedRecordAction(app: { name: string }, { table, row, name }: OpenedRecord, mayUseAdmin = false): RecentAction | null {
+export function openedRecordAction(app: { name: string }, { table, row, name, here: leads }: OpenedRecord, mayUseAdmin = false): RecentAction | null {
   const here = withoutOpenRecord(sitePath(window.location.href)!)
-  const names = [...new URL(here, window.location.origin).searchParams.values(), ...here.split(/[/?#&=]/)].some((part) => part === row || part === encodeURIComponent(row))
+  const names = leads || [...new URL(here, window.location.origin).searchParams.values(), ...here.split(/[/?#&=]/)].some((part) => part === row || part === encodeURIComponent(row))
   return recordLinkAction(app, { table, row, name, href: names ? here : withOpenRecord(`/${app.name}/`, { table, row }) }, mayUseAdmin)
 }
 

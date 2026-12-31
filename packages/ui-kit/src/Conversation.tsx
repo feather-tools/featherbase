@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import type { PersonLabel } from 'shared'
+import { AgentMark } from './AgentMark'
 import { DropHere, FileChips, filesAsChanges, useAttaching, type RecordFiles } from './AttachFiles'
 import { Button } from './Button'
 import { Composer } from './Composer'
@@ -35,6 +36,10 @@ export interface ConversationComment {
   mentions?: (ConversationPerson & { text: string; can_open?: boolean })[]
   /** #1469: written by a tester acting as the author. */
   acting?: { tester: string; tester_name?: string; person: string; person_name?: string }
+  /** #1955: the agent that wrote it, by its access token's name then. */
+  agent?: { token_label: string }
+  /** Changed since by the other hand: an agent, or a person where an agent wrote it. */
+  edited?: { agent: { token_label: string } } | { by_hand: true }
   kind: CommentKind
   /** The comment whose thread this is in; threads are one level deep. */
   reply_to: string | null
@@ -149,7 +154,7 @@ function Change({ change, named, people, side }: { change: ConversationChange; n
         {(named || change.did) && (
           <p>
             {named && <><PersonLink person={change.by} people={people} />{change.acting && <ActingMark acting={change.acting} beside={change.by.row_id} people={people} />}{change.did && ' '}</>}
-            {change.did}{change.agent && <>{' '}<span data-testid="activity-via" className="rounded-full bg-subtle px-1.5 py-px text-ink-subtle wrap-anywhere">via {change.agent}</span></>}
+            {change.did}<AgentMark label={change.agent} />
           </p>
         )}
         {change.details}

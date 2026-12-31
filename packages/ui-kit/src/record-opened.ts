@@ -5,7 +5,8 @@ import { useEffect } from 'react'
 
 /** What the platform's bar listens for. */
 export const RECORD_OPENED = 'featherbase:record-opened'
-export interface OpenedRecord { table: string; row: string; name: string }
+/** `here`: the page's address leads back to it, however it writes the record (`/projects/task/86`). */
+export interface OpenedRecord { table: string; row: string; name: string; here?: boolean }
 
 export function sayOpened(record: OpenedRecord) {
   window.dispatchEvent(new CustomEvent<OpenedRecord>(RECORD_OPENED, { detail: record }))
@@ -13,11 +14,11 @@ export function sayOpened(record: OpenedRecord) {
 
 /** Says so once for each record. Null or without a name: none is open, or it is still being read. */
 export function useRecordOpened(record: Partial<OpenedRecord> | null | undefined) {
-  const { table, row, name } = record ?? {}
+  const { table, row, name, here } = record ?? {}
   useEffect(() => {
     if (!table || !row || !name) return
     // Once the page's address has moved on to it: that is where it is opened again.
-    const soon = setTimeout(() => sayOpened({ table, row, name }))
+    const soon = setTimeout(() => sayOpened({ table, row, name, here }))
     return () => clearTimeout(soon)
   }, [table, row, Boolean(name)]) // eslint-disable-line react-hooks/exhaustive-deps -- a new name is not another opening
 }

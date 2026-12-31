@@ -7,6 +7,7 @@ import { discoverPackages } from '../src/runtime-packages'
 import { sql } from '../src/db'
 import { invalidateMeta } from '../src/meta'
 import { tableRelation } from '../src/table-engine'
+import { connectAgent, issueToken } from './agent-driver'
 import { expectRefused } from './fixtures'
 import { getRoles, getRolesMany } from '../src/permissions'
 import { canSignInNow, canSignInNowAmong } from '../src/identities'
@@ -558,5 +559,17 @@ describe('a change proposal made while acting', () => {
     const notes = await sql`select data->'acting' as acting from version where data->>'change_proposal' = ${second.row_id}`
     expect(notes.length).toBeGreaterThan(0)
     for (const note of notes) expect(note.acting).toEqual({ tester: admin.user, person: manager.user, session: 'act_proposal_test_2' })
+  })
+})
+
+// #1955: as any other change an assistant makes.
+describe('a change proposal an assistant approves', () => {
+  test('says so in the history of both rows', async ({ admin, createUser }) => {
+    const { maker, manager } = await setUp(admin, createUser)
+    const proposal = await probe(maker, ask(manager.user))
+    const agent = await connectAgent(await issueToken(manager, 'Desk agent'))
+    await agent.ok('run_app_action', { app: 'proposalproof', action: 'probe', idempotency_key: randomUUID(), payload: { op: 'approve', id: proposal.row_id, decision: approval(manager.user) } })
+    const notes = await sql`select ref_name, data->'agent'->>'token_label' as via from version where data->>'change_proposal' = ${proposal.row_id} order by ref_name`
+    expect(notes.map((note) => [note.ref_name, note.via])).toEqual([['P-1', 'Desk agent'], ['P-2', 'Desk agent']])
   })
 })

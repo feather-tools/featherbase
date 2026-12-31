@@ -20,7 +20,7 @@ import { StatePill, status } from './ticket-state'
 import { RulesCard, type Rule } from './rules'
 import { CoveredRowsCard, coveredFact, type Covered } from './covered-rows'
 import { SubTicketsCard, TicketLink, subTicketsFact, ticketHref } from './sub-tickets'
-import { Comments, Notice, RecordLink, RecordPagesProvider, RecordStar, fmtDate, type ShareWords, ShareButton, SharedWithYou, Dropdown } from '@featherbase/ui-kit'
+import { Comments, Notice, OpenInFeatherbase, RecordLink, RecordPagesProvider, RecordStar, fmtDate, type ShareWords, ShareButton, SharedWithYou, Dropdown } from '@featherbase/ui-kit'
 import { useOpenablePeople } from './record-link'
 
 // State that belongs to one version of the ticket (an open form, a picked name) is put back when the ticket changes.
@@ -632,8 +632,11 @@ export function CaseFile({
   return (
     <>
       <header className="ticket-header" aria-label="Ticket">
-        <div className="ticket-kicker">
-          {short(ticket.row_id)} · {kindLabel(ticket.kind)}
+        <div className="ticket-head">
+          <div className="ticket-kicker">
+            {short(ticket.row_id)} · {kindLabel(ticket.kind)}
+          </div>
+          <OpenInFeatherbase table="tickets.ticket" row={ticket.row_id} />
         </div>
         {/* #1233: the title, with its state beside it where the eye lands first. */}
         <div className="ticket-title-row">

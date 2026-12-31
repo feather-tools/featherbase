@@ -3,7 +3,7 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, expect, vi } from 'vitest'
-import { openRecordIn, rowHref, withOpenRecord } from 'shared'
+import { inAdmin, openRecordIn, rowHref, withOpenRecord } from 'shared'
 import { sql } from 'server/src/db'
 import { scenarioFor } from 'server/test/scenario'
 import { ADMINISTRATOR, pinning, Tickets } from 'server/test/tickets-world'
@@ -284,5 +284,5 @@ test('a record opened in the app is offered in the Admin only to someone who can
   const t = new Tickets(admin, createUser)
   await t.complaint()
   const record = await openHerRecord(t)
-  expect(await record.findByRole('link', { name: 'Open In The Admin' })).toHaveAttribute('href', rowHref('Person', t.ids.Anjali!))
+  expect(await record.findByRole('link', { name: 'Open In The Admin' })).toHaveAttribute('href', inAdmin(rowHref('Person', t.ids.Anjali!)))
 }, 60_000)
