@@ -1,8 +1,8 @@
 // #1385 (slice 2): the platform's sidebar defaults on every page. An app's page
 // (Dash, Tasker, Tickets) shows the notification bell at the top of its sidebar,
 // Recently Opened and Frequent above the app's own rows (#1906) and Saved Views below them, drawn
-// by the platform, not by the app. They list Admin destinations, so someone who
-// cannot use the Admin gets none of them, and the page asks for none of them.
+// by the platform, not by the app. Saved Views are Admin lists, so someone who
+// cannot use the Admin gets none, and the page doesn't ask for them; the bell is everyone's (#1669).
 // Mounted the way an app's served document mounts the bar and its sidebar
 // (app-command-bar.test.tsx).
 import { resolve } from 'node:path'
@@ -152,8 +152,8 @@ function recordCalls(): string[] {
   return urls
 }
 
-// #1549: Recently Opened and Frequent are everyone's (app-recents.test.tsx); the bell and Saved Views are the Admin's.
-scenario('No defaults without the Admin', async ({ admin, createUser }, step) => {
+// #1549: Recently Opened and Frequent are everyone's (app-recents.test.tsx), and so is the bell (#1669); Saved Views are the Admin's.
+scenario('Saved Views need the Admin', async ({ admin, createUser }, step) => {
   let reader!: TestClient, inside!: ReturnType<typeof openAppPage>['inside'], urls!: string[]
   await step('someone who can open only an app', async () => { await installBarProof(admin); reader = await appOnlyReader(admin, createUser) })
   await step('they open its page', async () => {
@@ -163,9 +163,10 @@ scenario('No defaults without the Admin', async ({ admin, createUser }, step) =>
     await inside.findByTestId('command-field', {}, WAIT)
     await new Promise((done) => setTimeout(done, 300))
   })
-  await step(/^its sidebar has no bell and no Saved Views/, () => {
-    for (const id of ['notif-bell', 'sidebar-saved-views']) expect(inside.queryByTestId(id)).not.toBeInTheDocument()
-    expect(urls.filter((u) => /\/api\/(saved_views\/sidebar|unread_count)/.test(u))).toEqual([])
+  await step('its sidebar has the bell and no Saved Views, and the page does not ask for them', () => {
+    expect(inside.getByRole('button', { name: 'Notifications' })).toBeInTheDocument()
+    expect(inside.queryByTestId('sidebar-saved-views')).not.toBeInTheDocument()
+    expect(urls.filter((u) => u.includes('/api/saved_views/sidebar'))).toEqual([])
   })
 })
 

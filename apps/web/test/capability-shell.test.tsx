@@ -97,8 +97,9 @@ test('a person whose role opens no Admin reaches their sign-in methods on the ac
   for (const id of [...ADMIN_ONLY_TESTIDS, 'all-tables-link', 'admin-sidebar']) expect(screen.queryByTestId(id)).not.toBeInTheDocument()
   // #1227: the shared switcher reads the open app catalog on every signed-in page
   // (only the apps this person can open); the closed-app list stays a System Manager's.
-  // #1549: the command bar reads the person's own history; nothing else of the Admin's is asked.
-  expect(urls.filter((u) => /^\/api\/(table|home_pages|app_catalog\/closed|unread_count|events|navigable_tables)/.test(u))).toEqual(['/api/events/summary'])
+  // #1549: the command bar reads the person's own history; nothing else of the Admin's is asked. The bell is everyone's (#1669).
+  expect(await screen.findByRole('button', { name: 'Notifications' })).toBeInTheDocument()
+  expect(urls.filter((u) => /^\/api\/(table|home_pages|app_catalog\/closed|events|navigable_tables)/.test(u))).toEqual(['/api/events/summary'])
 })
 
 test('a person with no Table grant lands on a plain no-access page, which asks for access', async ({ admin, createUser }) => {
@@ -108,7 +109,9 @@ test('a person with no Table grant lands on a plain no-access page, which asks f
   await renderApp('/featherbase/admin/home/home', nobody)
   await screen.findByTestId('no-access')
   for (const id of [...ADMIN_ONLY_TESTIDS, 'admin-sidebar']) expect(screen.queryByTestId(id)).not.toBeInTheDocument()
-  expect(urls.filter((u) => /^\/api\/(table|home_pages|app_catalog\/closed|unread_count|events)/.test(u))).toEqual([])
+  expect(urls.filter((u) => /^\/api\/(table|home_pages|app_catalog\/closed|events)/.test(u))).toEqual([])
+  // #1669: they are told in the bell once they can open something.
+  expect(await screen.findByRole('button', { name: 'Notifications' })).toBeInTheDocument()
   // #489: signing out is in the shared top bar's Account menu.
   await userEvent.click(await screen.findByTestId('session-user'))
   await userEvent.click(screen.getByTestId('logout'))

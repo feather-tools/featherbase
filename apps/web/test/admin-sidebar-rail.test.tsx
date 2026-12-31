@@ -85,7 +85,8 @@ test("the sidebar's top and foot hold the switcher, the command field and the ac
   await userEvent.keyboard('{Escape}')
 
   await userEvent.click(screen.getByTestId('sidebar-collapse'))
-  expect(within(aside()).queryByTestId('notif-bell')).not.toBeInTheDocument()
+  // #1669: the bell and its number stay in the rail.
+  expect(within(aside()).getByRole('button', { name: /^Notifications/ })).toBeInTheDocument()
   expect(within(aside()).queryByTestId('help-button')).not.toBeInTheDocument()
   expect(within(aside()).queryByTestId('theme-button')).not.toBeInTheDocument()
   // The avatar alone: the name stays only as the button's accessible name.
@@ -218,7 +219,7 @@ test('the Data group holds All Tables; New Table is on Settings, also from the r
 // #1385 (slice 5, the owner's choice A): the browser holds the Admin's sidebar still between pages, as an app's.
 test("the Admin's sidebar is the one the browser holds still between Featherbase pages", async ({ admin }) => {
   await renderApp('/featherbase/admin/all-tables', admin)
-  await waitFor(() => expect(aside().style.viewTransitionName).toBe('featherbase-sidebar'))
+  await waitFor(() => expect(aside().parentElement!.style.viewTransitionName).toBe('featherbase-sidebar'))
 })
 
 test('in the rail Starred is an icon with how many are to do, and it opens the Starred page', async ({ admin }) => {
