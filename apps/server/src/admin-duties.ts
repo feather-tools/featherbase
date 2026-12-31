@@ -34,7 +34,8 @@ export const ADMIN_DUTIES: readonly AdminDuty[] = [
     // the names and identity lines the linking list carries, and finds a person by name as anyone signed in can.
     // #1922: or what the login is, when nobody's. #1919: and why an account came or went, never what changed.
     records: { 'MotherDuck Account': { view: 'all', edit: 'all' }, 'MotherDuck Account Change': { view: 'all', edit: 'all' } },
-    columns: { 'MotherDuck Account': ['person', 'outside_kind'], 'MotherDuck Account Change': ['reason', 'details', 'asked_by', 'our_team', 'ticket'] },
+    // Deciding also clears came_back_on (#1945), which is read-only: nobody sets it by hand.
+    columns: { 'MotherDuck Account': ['person', 'outside_kind', 'came_back_on'], 'MotherDuck Account Change': ['reason', 'details', 'asked_by', 'our_team', 'ticket'] },
     routes: ['GET /api/motherduck_accounts/linking', 'GET /api/motherduck_accounts/:id/check', 'POST /api/motherduck_accounts/:id/decide', 'POST /api/motherduck_accounts/sync'],
   },
   {

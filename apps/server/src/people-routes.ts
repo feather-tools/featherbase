@@ -1,6 +1,7 @@
 import { Hono } from 'hono'
 import { sql } from './db'
 import { z } from 'zod'
+import { OUTSIDE_KINDS } from 'shared'
 import { AppError } from './errors'
 import { getDoc } from './document'
 import { assertCanChangeAccess, assertFreshForLinking, getAccessToken, issueAccessToken, listAccessTokens, renameAccessToken, revokeAccessToken } from './auth'
@@ -19,7 +20,7 @@ import { getIdentity, inviteGoogle, linkIdentity, listIdentities, listSignInMeth
 import { standingFor } from './person-standing'
 import { LEAVER_SIGN_IN_JOB, leaverSignInStatus } from './leaver-sign-in'
 import { MOTHERDUCK_ACCOUNT_JOB, unexplainedChanges } from './motherduck-accounts'
-import { OUTSIDE_KINDS, checkedPick, decideAccount, reviewedAccounts, type Decision } from './motherduck-review'
+import { checkedPick, decideAccount, reviewedAccounts, type Decision } from './motherduck-review'
 import { enqueue } from './jobs'
 import { assertSystemManager, getRoles } from './permissions'
 import { mailTransport } from './email'
@@ -89,8 +90,10 @@ peopleRoutes.get('/api/motherduck_accounts/:id/check', async (c) => {
 })
 peopleRoutes.post('/api/motherduck_accounts/:id/decide', async (c) => {
   await assertAdminRequest(who(c), 'POST /api/motherduck_accounts/:id/decide')
-  const said = z.object({ person: z.string().nullish(), outside_kind: z.enum(OUTSIDE_KINDS).nullish(), why: z.string().max(2000).optional(),
-    asked_by: z.string().nullish(), ticket: z.string().max(500).optional(), updated_at: z.string() }).safeParse(await c.req.json().catch(() => null))
+  const said = z.object({ person: z.string().nullish(), outside_kind: z.enum(OUTSIDE_KINDS).nullish(), put_back: z.boolean().optional(), why: z.string().max(2000).optional(),
+    asked_by: z.string().nullish(), ticket: z.string().max(2000, 'Keep it under 2,000 characters').optional(), updated_at: z.string() }).safeParse(await c.req.json().catch(() => null))
+  const long = said.error?.issues.find((issue) => issue.path[0] === 'ticket' && issue.code === 'too_big')
+  if (long) throw new AppError('ValidationError', 'The ticket is too long', { ticket: long.message })
   if (!said.success) throw new AppError('ValidationError', 'That is not a decision about a MotherDuck account')
   return c.json(await decideAccount(who(c), c.req.param('id'), said.data satisfies Decision))
 })

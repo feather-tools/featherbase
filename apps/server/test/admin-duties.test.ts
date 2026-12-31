@@ -50,7 +50,7 @@ describe('the Admin in the list of apps', () => {
     expect(one.duties.find((d) => d.key === LINK)).toMatchObject({
       pages: [{ slug: 'link-motherduck-accounts', title: 'Link MotherDuck Accounts to People' }],
       records: { 'MotherDuck Account': { view: 'all', add: 'no', edit: 'all', delete: 'no' }, 'MotherDuck Account Change': { view: 'all', add: 'no', edit: 'all', delete: 'no' } },
-      columns: { 'MotherDuck Account': ['person', 'outside_kind'], 'MotherDuck Account Change': ['reason', 'details', 'asked_by', 'our_team', 'ticket'] } })
+      columns: { 'MotherDuck Account': ['person', 'outside_kind', 'came_back_on'], 'MotherDuck Account Change': ['reason', 'details', 'asked_by', 'our_team', 'ticket'] } })
 
     const asha = await createUser({ email: 'asha@example.test', roles: [] })
     // The Admin has no levels: it is given job by job.
@@ -138,6 +138,16 @@ describe('someone who holds only Link MotherDuck Accounts', () => {
     expect(await explain({ reason: 'Left', details: 'In June', asked_by: null, our_team: false, ticket: null })).toBe(200)
     expect(await explain({ change_kind: 'Added' })).toBeLessThan(500)
     expect(await sql`select reason, change_kind from motherduck_account_change`).toEqual([{ reason: 'Left', change_kind: 'Removed' }])
+
+    await link(asha, row, { came_back_on: '2026-12-30' })
+    expect((await sql`select came_back_on from motherduck_account where row_id = ${row}`)[0]!.came_back_on).toBeNull()
+    // Resigned also settles what the job can't set by hand: that the account came back, and why it went.
+    const back = await account('came_back', { came_back_on: '2026-12-30', account_status: 'Deprovisioned' })
+    await sql`insert into motherduck_account_change ${sql({ row_id: 'change-2', summary: 'came_back · Switched Off', account: back, change_kind: 'Switched Off' })}`
+    const [{ updated_at }] = await sql`select updated_at from motherduck_account where row_id = ${back}`
+    expect((await send(asha, 'POST', `/api/motherduck_accounts/${back}/decide`, { outside_kind: 'Resigned', updated_at: (updated_at as Date).toISOString() })).status).toBe(200)
+    expect(await sql`select outside_kind, came_back_on from motherduck_account where row_id = ${back}`).toEqual([{ outside_kind: 'Resigned', came_back_on: null }])
+    expect(await sql`select reason from motherduck_account_change where row_id = 'change-2'`).toEqual([{ reason: 'Left' }])
   })
 
   test('reads nothing of people beyond the names and lines the page gives', async ({ admin, createUser }) => {
