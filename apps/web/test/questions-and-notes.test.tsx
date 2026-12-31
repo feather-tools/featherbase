@@ -6,6 +6,7 @@ import { expect, onTestFinished, vi } from 'vitest'
 import { fmtDay } from '@featherbase/ui-kit'
 import { QUESTIONS_AND_NOTES_PATH, rowHref } from 'shared'
 import { ORDER, answer, ask, conversationWorld, follow, one, say } from 'server/test/conversation-world'
+import { connectAgent, issueToken } from 'server/test/agent-driver'
 import { scenarioFor } from 'server/test/scenario'
 import { test, renderApp } from './pg-test'
 import { bridgeRealtime } from './realtime-bridge'
@@ -187,4 +188,28 @@ test('a list that could not be read is asked for again, and a long one shows mor
   await waitFor(async () => expect(await items()).toHaveLength(52))
   expect(screen.queryByRole('button', { name: 'Show More' })).toBeNull()
   wire.mockRestore()
+})
+
+// #1955: in every list, closed or open.
+test('says which of them an assistant wrote', async ({ admin, createUser }) => {
+  const w = await conversationWorld(admin, createUser)
+  const agent = await connectAgent(await issueToken(w.asha, 'Desk agent'))
+  const add = (content: string, more: Record<string, unknown>) => agent.ok('create_row', { table: 'Comment', values: { ref_table: w.racks.table, ref_name: w.racks.row_id, content, ...more } })
+  await add('Which supplier?', { kind: 'Question', asked_of: w.ravi.user })
+  await add('They open at nine', { kind: 'Note' })
+  await add('We buy ten', { kind: 'Decision' })
+  await say(w.asha, w.racks, 'They close at five', { kind: 'Note' })
+  renderApp(QUESTIONS_AND_NOTES_PATH, w.asha)
+  const tab = async (name: RegExp) => userEvent.click(await screen.findByRole('tab', { name }))
+  const line = async (words: string) => (await screen.findByText(words)).closest<HTMLElement>('[data-testid="collected-item"]')!
+  await tab(/^Questions I Asked/)
+  expect(within(await line('Which supplier?')).getByTestId('activity-via')).toHaveTextContent('via Desk agent')
+  await tab(/^My Notes/)
+  expect(within(await line('They open at nine')).getByTestId('activity-via')).toHaveTextContent('via Desk agent')
+  expect(within(await line('They close at five')).queryByTestId('activity-via')).toBeNull()
+  await tab(/^Decisions/)
+  expect(within(await line('We buy ten')).getByTestId('activity-via')).toHaveTextContent('via Desk agent')
+  cleanup()
+  renderApp(QUESTIONS_AND_NOTES_PATH, w.ravi)
+  expect(within(await line('Which supplier?')).getByRole('cell', { name: /^Asha Rao.*via Desk agent$/ })).toBeInTheDocument()
 })

@@ -2,7 +2,7 @@
 // in-process server, on a page of no app's own: the pane belongs to the platform's bar.
 import { act, fireEvent, render, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, vi } from 'vitest'
-import { rowHref, withOpenRecord } from 'shared'
+import { inAdmin, rowHref, withOpenRecord } from 'shared'
 import type { TestClient } from 'feather-testing-postgres'
 import { grantRole, makeTable } from 'server/test/fixtures'
 import { PlatformProvider, RecordPagesProvider, thisPageIsTheAdmin } from '@featherbase/ui-kit'
@@ -213,7 +213,7 @@ test('closing leaves the focus where the person has it on the page', async ({ ad
 test("the record's page in the Admin opens in place of the app, or in a tab of its own", async ({ admin }) => {
   const record = await lakeside(admin)
   const link = await record.findByRole('link', { name: 'Open In The Admin' }, { timeout: 8000 })
-  expect(link).toHaveAttribute('href', rowHref('Store', 'LKS'))
+  expect(link).toHaveAttribute('href', inAdmin(rowHref('Store', 'LKS')))
   // The browser's own: it opens the tab.
   const stop = (e: Event) => { stopped.push(e.defaultPrevented); e.preventDefault() }
   const stopped: boolean[] = []
@@ -222,7 +222,7 @@ test("the record's page in the Admin opens in place of the app, or in a tab of i
   expect([stopped, left]).toEqual([[false], []])
   fireEvent.click(link)
   window.removeEventListener('click', stop)
-  await waitFor(() => expect(left).toEqual([rowHref('Store', 'LKS')]))
+  await waitFor(() => expect(left).toEqual([inAdmin(rowHref('Store', 'LKS'))]))
 }, 30_000)
 
 test('a linked record the person may not read is neutral words, and one the app has a page for opens there', async ({ admin, createUser }) => {

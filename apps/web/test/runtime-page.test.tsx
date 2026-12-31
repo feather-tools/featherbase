@@ -283,7 +283,8 @@ describe('a page\'s own buttons and columns', () => {
     expect(pens).toHaveAttribute('href', record)
     const opened = vi.spyOn(window, 'open').mockReturnValue(null)
     fireEvent.click(pens, { metaKey: true })
-    await waitFor(() => expect(opened).toHaveBeenCalledWith(location.origin + record, '_blank', 'noopener'))
+    // The new tab is told to stay in the Admin (#1954); without those words it would go on to the record's app.
+    await waitFor(() => expect(opened).toHaveBeenCalledWith(`${location.origin}${record}?in_admin=1`, '_blank', 'noopener'))
     fireEvent.click(pens)
     await waitFor(() => expect((router as { state: { location: { pathname: string } } }).state.location.pathname).toBe(record))
   })

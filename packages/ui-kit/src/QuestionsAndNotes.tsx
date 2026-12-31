@@ -2,6 +2,7 @@
 // server decides what is here; a question opens in place, with the same card and buttons as on its record.
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, type Dispatch, type ReactNode, type SetStateAction } from 'react'
 import { fmtCount, fmtDate, fmtDay } from './format'
+import { WrittenVia } from './AgentMark'
 import { Button } from './Button'
 import { COMMENTS_TOPIC, useCommentActions } from './Comments'
 import { ContentTabs } from './ContentTabs'
@@ -110,10 +111,10 @@ function Rows({ list, reach, data, searched, drafts, keepDraft, question, open, 
           const cells: ReactNode[] = [
             <About key="about" record={item.record} />,
             ...(asks ? [
-              <Person key="who" person={list === 'to_me' ? { row_id: item.created_by, name: item.author_name } : item.question!.with} people={data.people} />,
+              <Person key="who" person={list === 'to_me' ? { row_id: item.created_by, name: item.author_name } : item.question!.with} people={data.people} via={list === 'to_me' ? item : undefined} />,
               item.question!.needed_by ? fmtDate(item.question!.needed_by) : '—', <QuestionState key="state" question={item.question!} />,
             ] : list === 'notes' ? [fmtDay(new Date(item.created_at))]
-              : [<Person key="who" person={{ row_id: item.created_by, name: item.author_name }} people={data.people} />, fmtDay(new Date(item.created_at))]),
+              : [<Person key="who" person={{ row_id: item.created_by, name: item.author_name }} people={data.people} via={item} />, fmtDay(new Date(item.created_at))]),
           ]
           return (
             <tbody key={item.row_id} data-testid="collected-item">
@@ -122,7 +123,8 @@ function Rows({ list, reach, data, searched, drafts, keepDraft, question, open, 
                   <div className="flex items-start gap-2">
                     {asks && <button type="button" aria-expanded={shown} aria-label={shown ? 'Close this question' : 'Open this question'} onClick={() => toggle(item.row_id)}
                       className="grid size-6 shrink-0 place-items-center rounded-control text-ink-subtle hover:text-ink focus-visible:outline-2 focus-visible:outline-focus"><Fold aria-hidden size={16} /></button>}
-                    <Words comment={item} />
+                    {/* The reader wrote these, so no column names a writer for the mark to follow. */}
+                    {list === 'asked' || list === 'notes' ? <div><Words comment={item} /><WrittenVia comment={item} alone /></div> : <Words comment={item} />}
                   </div>
                 </th>
                 {/* a record's and a person's name wrap at any letter, so they are given room of their own */}
@@ -147,9 +149,10 @@ function About({ record }: { record: Item['record'] }) {
   return <><RecordLink table={record.table} rowId={record.row_id} name={record.title} /><span className="block text-xs text-ink-muted">{record.table_label}</span></>
 }
 
-function Person({ person, people }: { person: ConversationPerson; people: ConversationPeople }) {
+/** `via`: what they wrote, where the mark of an agent that wrote it follows their name. */
+function Person({ person, people, via }: { person: ConversationPerson; people: ConversationPeople; via?: Item }) {
   const known = people[person.row_id]
-  return <PersonLabel rowId={person.row_id} name={person.name} label={known?.label} canOpen={known?.can_open ?? true} className="[container-type:normal]" />
+  return <><PersonLabel rowId={person.row_id} name={person.name} label={known?.label} canOpen={known?.can_open ?? true} className="[container-type:normal]" />{via && <WrittenVia comment={via} />}</>
 }
 
 /** `asked`: a link named this one, so it is brought into view. */

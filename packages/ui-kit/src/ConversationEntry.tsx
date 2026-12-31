@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { WrittenVia } from './AgentMark'
 import { Button, textButtonClasses } from './Button'
 import { Chip, statusHue } from './Chip'
 import { KIND_LOOK, KindWord } from './CommentKind'
@@ -109,7 +110,7 @@ function Head({ comment, people, timed = false, className }: { comment: Conversa
     <div className={cx('flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5 text-[13px] text-ink-muted', className)}>
       {comment.kind !== 'Comment' && !comment.reply_to && <KindWord kind={comment.kind} />}
       {comment.reply_as === 'Ask Again' && <span className={cx('font-semibold', KIND_LOOK.Question.ink)}>Asked Again</span>}
-      <span data-testid="comment-author"><Who person={{ row_id: comment.created_by, name: comment.author_name }} people={people} acting={comment.acting} /></span>
+      <span data-testid="comment-author"><Who person={{ row_id: comment.created_by, name: comment.author_name }} people={people} acting={comment.acting} /><WrittenVia comment={comment} /></span>
       {question && <span>for <PersonLink person={question.with} people={people} /></span>}
       {/* Only the person it is with may pass it on, so for them it waits. */}
       {question && <Standing question={question} mine={comment.may.includes('pass_on')} asker={comment.may.includes('close') ? undefined : firstName(comment.author_name)} />}

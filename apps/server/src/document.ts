@@ -2,8 +2,8 @@ import { rowInPlaces } from './place-scope'
 import { readOnce, withStablePermissionReads } from './permission-reads'
 import { randomBytes } from 'node:crypto'
 import { opaqueId } from './opaque-id'
-import { DEFAULT_ID_PATTERN, idFromColumn, namingColumn, tableSchemaToZod, zodFieldErrors, type RowCapabilities } from 'shared'
-import { assertMandatoryAccess, hasMandatoryRowAccess } from './mandatory-access'
+import { DEFAULT_ID_PATTERN, MOTHERDUCK_ACCOUNT, type MotherDuckAccountEntry, idFromColumn, namingColumn, tableSchemaToZod, zodFieldErrors, type RowCapabilities } from 'shared'
+import { assertMandatoryAccess, hasMandatoryRowAccess, needsMandatoryRowRead } from './mandatory-access'
 import { sql } from './db'
 import { AppError, orWhenRefused } from './errors'
 import { applyNeededColumns } from './needs-column'
@@ -508,6 +508,10 @@ const attachedRefusal = async (table: string, user: string) =>
   new AppError('PermissionError', `${refusalSubject(user)} have read permission on the row this ${await tableWords(table)} is on.`)
 async function assertAttachedRowReadable(table: string, row: RowValues, user: string) {
   const refused = () => attachedRefusal(table, user)
+  // #1942: an entry about a MotherDuck account linked to a person is told to whoever may open the account, as the list has it.
+  const linked = table === 'Version' && (row.data as { motherduck_account?: MotherDuckAccountEntry } | null)?.motherduck_account
+  if (linked && (!(await isPrivileged(user)) || await needsMandatoryRowRead(MOTHERDUCK_ACCOUNT)))
+    await orWhenRefused(() => getDoc(MOTHERDUCK_ACCOUNT, linked.account, user), async (): Promise<never> => { throw await refused() })
   if (await isPrivileged(user) && !(await hasMandatoryRowAccess(String(row.ref_table ?? ''), String(row.ref_name ?? '')))) return
   const refTable = row.ref_table ? String(row.ref_table) : ''
   const refName = row.ref_name ? String(row.ref_name) : ''
