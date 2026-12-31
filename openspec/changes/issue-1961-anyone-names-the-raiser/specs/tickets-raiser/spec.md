@@ -1,11 +1,10 @@
 # Tickets raiser
 
-## RENAMED Requirements
-
-- FROM: `### Requirement: A System Manager raises a ticket on someone's behalf`
-- TO: `### Requirement: Anyone raises a ticket for somebody else`
-
 ## REMOVED Requirements
+
+### Requirement: A System Manager raises a ticket on someone's behalf
+**Reason**: anyone who may raise a ticket may (#1961).
+**Migration**: "Anyone raises a ticket for somebody else".
 
 ### Requirement: A System Manager corrects who raised a ticket
 **Reason**: anyone who reads the details may (#1961).
@@ -32,6 +31,8 @@ When a System Manager changes the raiser to Colleague because "Anjali only keyed
 And support opens the ticket's activity
 Then the history names Anjali, Colleague and the System Manager, and gives the reason
 ```
+
+## ADDED Requirements
 
 ### Requirement: Anyone raises a ticket for somebody else
 Anyone who may raise a ticket, an automation included, SHALL be able to name somebody else as its raiser. That person SHALL hold everything a raiser holds from the start, on a private ticket too, and whoever typed it in SHALL keep reading it. The ticket's history SHALL say who raised it for whom.
@@ -62,8 +63,6 @@ Given an agent holding System Manager raised a Data Quality Issue for SAP on Anj
 When Bala asks "Which plant?" and the ticket waits for its raiser
 Then Anjali may answer it, and the agent may not
 ```
-
-## ADDED Requirements
 
 ### Requirement: The raiser can be corrected
 A ticket's raiser SHALL be changeable to a different person, with a reason. The new raiser SHALL then hold everything a raiser holds, and the old raiser SHALL lose it, on a private ticket too. Whoever typed the ticket in SHALL keep reading it, whoever its raiser is. Nothing else about the ticket SHALL change.

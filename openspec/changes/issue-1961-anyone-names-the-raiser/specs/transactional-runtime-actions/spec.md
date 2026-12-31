@@ -1,11 +1,28 @@
 # Transactional Runtime Actions
 
-## RENAMED Requirements
+## REMOVED Requirements
 
-- FROM: `### Requirement: A System Manager's action can hand over a row`
-- TO: `### Requirement: An action can hand over a row`
+### Requirement: A System Manager's action can hand over a row
+**Reason**: Tickets names a raiser for anyone who reads the ticket (#1961).
+**Migration**: "An action can hand over a row".
 
 ## MODIFIED Requirements
+
+### Requirement: Only someone who reads the row names its readers
+
+The host SHALL refuse to name readers for a caller who cannot read the row, and SHALL leave alone every share a person gave. When Tickets has just handed over a ticket's request, the readers of that request and of that ticket's history SHALL follow the change though the caller no longer reads them.
+
+#### Scenario: Someone who cannot read the row cannot name its readers
+
+- **WHEN** the action runs for someone who cannot read the row
+- **THEN** it is refused and nobody is named
+
+#### Scenario: A person's share outlives the app's named readers
+
+- **WHEN** a person has shared the row with a colleague, and an action then names other readers
+- **THEN** the colleague still opens the row
+
+## ADDED Requirements
 
 ### Requirement: An action can hand over a row
 
@@ -25,22 +42,6 @@ An action SHALL be able to make an enabled person the creator of one row of a Ta
 
 - **WHEN** Tickets changes a private ticket's raiser for its assignee, who holds no System Manager role
 - **THEN** the request is handed over, and for someone who cannot read it the host refuses, whatever Tickets asks
-
-### Requirement: Only someone who reads the row names its readers
-
-The host SHALL refuse to name readers for a caller who cannot read the row, and SHALL leave alone every share a person gave. When Tickets has just handed over a ticket's request, the readers of that request and of that ticket's history SHALL follow the change though the caller no longer reads them.
-
-#### Scenario: Someone who cannot read the row cannot name its readers
-
-- **WHEN** the action runs for someone who cannot read the row
-- **THEN** it is refused and nobody is named
-
-#### Scenario: A person's share outlives the app's named readers
-
-- **WHEN** a person has shared the row with a colleague, and an action then names other readers
-- **THEN** the colleague still opens the row
-
-## ADDED Requirements
 
 ### Requirement: Only naming a ticket's raiser finds or adds a person
 
