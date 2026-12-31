@@ -5,7 +5,7 @@ import { Button, Notice, PageHeader, Segmented, StatusPill, cardClasses, cx, fmt
 import { adminPageTitle } from 'shared'
 import { api } from '../lib/api'
 import { MotherDuckChanges, type MotherDuckChange } from '../components/MotherDuckChanges'
-import { MotherDuckReview, chipOf, type Account, type Decided } from '../components/MotherDuckReview'
+import { MotherDuckReview, chipOf, statusOf, type Account, type Decided } from '../components/MotherDuckReview'
 
 // #1396, #1922: MotherDuck Accounts › Link to people. A queue of logins, and the one being reviewed beside it: who it may
 // belong to, what speaks against each, and what is decided (MotherDuckReview). The sync then closes the login's ticket, on
@@ -65,7 +65,7 @@ export function LinkMotherDuckAccounts({ account }: { account?: string } = {}) {
     await reread()
     setDecisions((n) => n + 1)
     setChosen(next)
-    setLast({ account: a, words: to.person ? `is linked to ${to.words}` : to.outside_kind ? `is marked ${to.words}` : 'is back under To review' })
+    setLast({ account: a, words: to.person ? `is linked to ${to.words}` : to.outside_kind ? `will not be linked: ${to.words}` : 'is back under To Review' })
   }
 
   return (
@@ -76,15 +76,15 @@ export function LinkMotherDuckAccounts({ account }: { account?: string } = {}) {
         title={adminPageTitle('link-motherduck-accounts')}
         count={list.data && <span>{fmtCount(counts.open)} to review</span>}
         actions={<Button variant="secondary" disabled={sync.isPending} onClick={() => sync.mutate()}>Close their tickets now</Button>}
-        status={<>Once a login is linked or marked, the sync closes its ticket on its daily run, or now with Close their tickets now.
+        status={<>Once a login is linked, or marked Don’t Link, the sync closes its ticket on its daily run, or now with Close their tickets now.
           {sync.isSuccess && <span data-testid="md-sync-queued" className="ml-1 text-positive">The sync is queued; see Jobs for its run.</span>}</>}
       />
       <span data-testid="md-filters">
         <Segmented label="Accounts" value={view} onChange={(to) => { setView(to); setChosen(undefined) }} options={[
-          { value: 'open', label: `To review · ${fmtCount(counts.open)}` },
+          { value: 'open', label: `To Review · ${fmtCount(counts.open)}` },
           { value: 'linked', label: `Linked · ${fmtCount(counts.linked)}` },
-          { value: 'outside', label: `Nobody’s · ${fmtCount(counts.outside)}` },
-          { value: 'service', label: `Service accounts · ${fmtCount(counts.service)}` },
+          { value: 'outside', label: `Not Linked · ${fmtCount(counts.outside)}` },
+          { value: 'service', label: `Service Accounts · ${fmtCount(counts.service)}` },
           { value: 'changes', label: `Needs a reason · ${fmtCount(changes.length)}` },
         ]} />
       </span>
@@ -101,13 +101,14 @@ export function LinkMotherDuckAccounts({ account }: { account?: string } = {}) {
         <div className="flex flex-col gap-4 lg:flex-row lg:items-start">
           <ul aria-label="Logins" className="flex max-h-[40rem] w-full shrink-0 flex-col gap-2 overflow-y-auto lg:w-60">
             {shown.map((a) => {
-              const chip = chipOf(a), here = a === current
+              const chip = chipOf(a), status = a.outside_kind && !a.service_account ? statusOf(a) : null, here = a === current
               return (
                 <li key={a.row_id}>
                   <button type="button" data-testid="md-account" data-account={a.row_id} data-username={a.username} aria-current={here || undefined} onClick={() => setChosen(a.row_id)}
                     className={cx(cardClasses('flex w-full flex-col items-start gap-1 p-3 text-left text-sm hover:bg-hover'), here && 'outline-2 -outline-offset-2 outline-action')}>
                     <span className="font-medium text-ink wrap-anywhere">{a.username}</span>
                     <span className="text-xs text-ink-muted wrap-anywhere">{a.person ? a.person.name : a.outside_kind ?? a.full_name ?? a.email}</span>
+                    {status && <StatusPill tone={status.tone}>{status.words}</StatusPill>}
                     {chip && <StatusPill tone={chip.tone}>{chip.words}</StatusPill>}
                   </button>
                 </li>
