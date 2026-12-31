@@ -1,12 +1,14 @@
 // #1955: a comment an agent writes or changes says so, as its other changes do. agent-access's fenced scenarios about
 // what the server decides; the one a person reads on screen is in apps/web/test/scenarios/agent-access.test.tsx.
-import { describe, expect } from 'vitest'
+import { afterEach, describe, expect } from 'vitest'
 import type { TestClient } from 'feather-testing-postgres'
 import { test } from '../pg-test'
 import { expectRefused, expectStatus, grantRole, makeTable, patchDoc, tableRef } from '../fixtures'
 import { scenarioFor } from '../scenario'
+import { actAsWorld, removeActAsApps, start } from '../act-as-app'
 import { connectAgent, issueToken, type Agent } from '../agent-driver'
-import type { Shaped } from '../conversation-world'
+import { connectByAddress } from '../agent-oauth-driver'
+import { answer, close, passOn, say, seen, type Shaped } from '../conversation-world'
 import { sandboxRequest } from '../pg-test-shared'
 import { sql } from '../../src/db'
 
@@ -89,6 +91,7 @@ describe('agent-access: comments', () => {
 })
 
 describe('#1955 a comment changed later', () => {
+  afterEach(removeActAsApps)
   const only = async (w: Awaited<ReturnType<typeof world>>) => (await context(w.agent, w.acme))[0]!
 
   test('its writer\'s own later change says nothing, by hand or by the same agent', async ({ admin, createUser }) => {
@@ -134,5 +137,85 @@ describe('#1955 a comment changed later', () => {
     await w.agentAdds('I meant this Friday', { reply_to: row_id })
     const { items } = await w.priya.get<{ items: (Shaped & { replies: Shaped[] })[] }>('/api/questions_and_notes?list=to_me')
     expect(marks([items[0]!, ...items[0]!.replies])).toEqual({ 'Is Friday fine?': LABEL, 'I meant this Friday': LABEL })
+  })
+  test('an assistant that signed in is the same one after its key renews', async ({ admin, createUser }) => {
+    const w = await world(admin, createUser)
+    const agent = await connectByAddress(w.user, { clientName: 'Claude Code' })
+    const ok = async (name: string, args: Record<string, unknown>) => {
+      const result = await agent.call(name, args)
+      expect(result.isError, JSON.stringify(result.content)).toBeFalsy()
+      return result.structuredContent as Saved
+    }
+    const written = await ok('comment_on_row', { table: 'Customer', id: w.acme, text: 'Called' })
+    // The hour of its short key is over, so its next call renews.
+    const before = agent.refreshToken
+    await sql`update access_token set expires_at = now() - interval '1 minute' where agent_connection in (select id from agent_connection where person = ${w.user.user!})`
+    await ok('update_row', { table: 'Comment', id: written.row_id, values: { content: 'Called twice' }, updated_at: written.updated_at })
+    expect(agent.refreshToken).not.toBe(before)
+    const keys = await sql`select distinct data->'agent'->>'token_id' as id from version where ref_table = 'Comment' and ref_name = ${written.row_id}`
+    expect(keys).toHaveLength(2)
+    const now = await only(w)
+    expect(now).toMatchObject({ content: 'Called twice', agent: { token_label: 'Claude Code' } })
+    expect(now.edited).toBeUndefined()
+  })
+
+  test('a token renamed since is the same assistant', async ({ admin, createUser }) => {
+    const w = await world(admin, createUser)
+    const written = await w.byAgent('Called')
+    const { tokens } = await w.user.get<{ tokens: { id: string }[] }>('/api/access_tokens')
+    await patchDoc(w.user, `/api/access_tokens/${tokens[0]!.id}`, { label: 'Renamed' })
+    await w.agentEdits(written, 'Called twice')
+    expect((await only(w)).edited).toBeUndefined()
+  })
+
+  test('only its words count: not what it is, a file on the record, an answer, passing it on or closing it', async ({ admin, createUser }) => {
+    const w = await world(admin, createUser)
+    const place = { table: 'Customer', row_id: w.acme }
+    const mine = await w.byHand('Friday is fine')
+    await w.agent.ok('update_row', { table: 'Comment', id: mine.row_id, values: { kind: 'Note' }, updated_at: mine.updated_at })
+    const theirs = await w.byAgent('We deliver on Friday')
+    await patchDoc(w.user, COMMENT.rowUrl(theirs.row_id), { kind: 'Decision', updated_at: theirs.updated_at })
+    const file = new FormData()
+    file.append('file', new File(['made up'], 'gate.txt', { type: 'text/plain' }))
+    file.append('ref_table', 'Customer')
+    file.append('ref_name', w.acme)
+    const uploaded = await (await expectStatus(await admin.fetch('/api/upload_file', { method: 'POST', body: file }), 201)).json() as Saved
+    await say(admin, place, 'The gate', { files: [uploaded.row_id] })
+    await expectStatus(await admin.fetch(tableRef('File').rowUrl(uploaded.row_id), { method: 'DELETE' }), 200)
+    const dev = await createUser({ roles: ['Customer Clerk'], fullName: 'Dev Pillai' })
+    const { row_id: question } = await w.agentAdds('Is Friday fine?', { kind: 'Question', asked_of: w.priya.user })
+    await passOn(w.priya, question, dev)
+    await answer(dev, place, question, 'Yes')
+    await close(w.user, question)
+    const comments = await context(w.agent, w.acme)
+    expect(comments.map((c) => [c.content, c.kind, c.question?.state])).toEqual([
+      ['Friday is fine', 'Note', undefined], ['We deliver on Friday', 'Decision', undefined], ['The gate', 'Comment', undefined], ['Is Friday fine?', 'Question', 'Closed'], ['Yes', 'Comment', undefined]])
+    expect(comments.filter((c) => c.edited)).toEqual([])
+  })
+
+  test('words put back as their writer left them are not edited', async ({ admin, createUser }) => {
+    const w = await world(admin, createUser)
+    const changed = await w.handEdits(await w.byAgent('Called'), 'Not called')
+    expect((await only(w)).edited).toEqual({ by_hand: true })
+    await w.handEdits(changed, 'Called')
+    expect((await only(w)).edited).toBeUndefined()
+  })
+
+  test('nor are those an Act as undo puts back', async ({ admin, createUser }) => {
+    const w = await actAsWorld(admin, createUser)
+    await makeTable(admin, { name: 'Shelf Count', columns: ['note'] })
+    await grantRole(admin, { role: 'All', table: 'Shelf Count', can_read: true, can_create: true })
+    await grantRole(admin, { role: 'All', table: 'Comment', can_read: true, can_create: true, can_write: true })
+    const place = { table: 'Shelf Count', row_id: (await w.meena.post<Saved>('/api/save_row', { table: 'Shelf Count', row: { note: 'Aisle 4' } })).row_id }
+    const agent = await connectAgent(await issueToken(w.meena, LABEL))
+    const written = await agent.ok<Saved>('comment_on_row', { table: place.table, id: place.row_id, text: 'Counted' })
+    await expectStatus(await start(w.priya, w.meena.user), 200)
+    await patchDoc(w.priya, COMMENT.rowUrl(written.row_id), { content: 'Not counted', updated_at: written.updated_at })
+    expect((await seen(w.meena, place))[0]).toMatchObject({ content: 'Not counted', edited: { by_hand: true } })
+    const [session] = await sql`select act_session from view_as_session where ended_at is null`
+    await w.priya.post(`/api/view_as/sessions/${session!.act_session}/undo`, {})
+    const [back] = await seen(w.meena, place)
+    expect(back).toMatchObject({ content: 'Counted', agent: { token_label: LABEL } })
+    expect(back!.edited).toBeUndefined()
   })
 })
