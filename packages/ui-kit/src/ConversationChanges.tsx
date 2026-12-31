@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import type { MotherDuckAccountEntry, ReasonEntry, SharingEntry, TagEntry } from 'shared'
+import { MOTHERDUCK_ACCOUNT, type MotherDuckAccountEntry, type ReasonEntry, type SharingEntry, type TagEntry } from 'shared'
 import { fmtDate, fmtInstant } from './format'
 import type { ConversationChange, ConversationPeople } from './Conversation'
 import { LongValue } from './LongValue'
@@ -24,7 +24,8 @@ export interface RecordVersion {
     sharing?: SharingEntry & { person_name: string }
     tag?: TagEntry
     reason?: ReasonEntry & { ticket_opens?: boolean }
-    motherduck_account?: MotherDuckAccountEntry & { account_name: string }
+    /** Its name, or null where it can't be read: then it is not named, and there is no link to it. */
+    motherduck_account?: MotherDuckAccountEntry & { account_name: string | null }
     agent?: { token_id: string; token_label: string }
     acting?: ActingAs
     undo?: { session: string; by: string; restored: boolean }
@@ -124,7 +125,8 @@ export function besideWords(data: RecordVersion['data'], people: ConversationPeo
   // #1942: said only to whoever may open the account.
   if (data?.motherduck_account) {
     const { action, account, account_name } = data.motherduck_account
-    return <>{action} MotherDuck account <RecordLink table="MotherDuck Account" rowId={account} name={account_name} /></>
+    if (!account_name) return <>{action} a MotherDuck account</>
+    return <>{action} MotherDuck account <RecordLink table={MOTHERDUCK_ACCOUNT} rowId={account} name={account_name} /></>
   }
   return null
 }

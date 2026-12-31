@@ -16,8 +16,8 @@ import { isBeside } from './record-history'
 import { recordFiles } from './record-files'
 import { readsRow } from './runtime-mail'
 import type { ActingMark } from './view-as-context'
-import { readableTitles, recordKey } from './record-titles'
-import type { MotherDuckAccountEntry, ReasonEntry, SharingEntry, TagEntry } from 'shared'
+import { rowTitles } from './row-titles'
+import { MOTHERDUCK_ACCOUNT, type MotherDuckAccountEntry, type ReasonEntry, type SharingEntry, type TagEntry } from 'shared'
 
 // Platform records that name one row by its id in plain text, beside a column
 // naming its Table: its timeline, attachments, shares, assignments, tags,
@@ -48,8 +48,6 @@ export const ROW_ID_HOLDERS = [
   { relation: 'version', tableColumn: 'ref_table', nameColumn: 'ref_name' },
   { relation: 'workflow_action', tableColumn: 'ref_table', nameColumn: 'ref_name' },
 ] as const
-
-const MOTHERDUCK_ACCOUNT = 'MotherDuck Account'
 
 /** Repoint every platform record naming `table` row `oldId` to `newId`.
  *  The caller holds the renamed row's lock inside its transaction. */
@@ -175,8 +173,8 @@ export async function documentActivity(table: string, name: string, user: string
   const hidesSharing = everyVersion.some(isSharing) && !(await countingShares('app', () => readsRow(user, stored, name)))
   // #1942: an account linked to this person is told to whoever may open it, by its name as it is now, and to nobody else.
   const accountOf = (version: Record<string, unknown>) => (version.data as { motherduck_account?: MotherDuckAccountEntry } | null)?.motherduck_account
-  const accounts = await readableTitles(everyVersion.flatMap((version) => accountOf(version)?.account ?? []).map((row_id) => ({ table: MOTHERDUCK_ACCOUNT, row_id })), user)
-  const accountName = (id: string) => accounts.get(recordKey({ table: MOTHERDUCK_ACCOUNT, row_id: id }))
+  const accounts = await rowTitles(user, everyVersion.flatMap((version) => accountOf(version)?.account ?? []).map((row_id) => ({ table: MOTHERDUCK_ACCOUNT, row_id })), { titleColumnOnly: true })
+  const accountName = (id: string) => accounts.find((account) => account.row_id === id)?.title
   const versions = everyVersion.filter((version) => {
     const linked = accountOf(version)
     return !(hidesSharing && isSharing(version)) && !(linked && !accountName(linked.account))

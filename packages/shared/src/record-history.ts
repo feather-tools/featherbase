@@ -9,6 +9,7 @@ export interface ReasonEntry { about: string; why?: string; asked_by?: string; t
 
 /** #1942: a MotherDuck account given to this person, or taken from them. Its name is read when it is shown, by who may. */
 export interface MotherDuckAccountEntry { action: 'linked' | 'unlinked'; account: string }
+export const MOTHERDUCK_ACCOUNT = 'MotherDuck Account'
 
 /** What a record's history says besides changes to its own values. The keys name each kind in `version.data`. */
 export type BesideEntry = { sharing: SharingEntry } | { tag: TagEntry } | { reason: ReasonEntry } | { motherduck_account: MotherDuckAccountEntry }

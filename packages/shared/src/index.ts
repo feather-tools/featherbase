@@ -77,6 +77,7 @@ export {
 } from './page-html'
 export { PAGE_GUIDE, PAGE_STARTER } from './page-guide'
 export type { RecordShare, RecordShares, ShareMay, SharingEntry } from './shares'
+export { MOTHERDUCK_ACCOUNT } from './record-history'
 export type { BesideEntry, MotherDuckAccountEntry, ReasonEntry, TagEntry } from './record-history'
 export { SIDEBAR_ICONS, SIDEBAR_LABEL_MAX, SIDEBAR_DEFAULT_PIECES, SIDEBAR_ROWS_GLOBAL, SIDEBAR_ROWS_EVENT, isSidebarAddress, mergeSidebarSections, namesDefaultPiece, sidebarAddressUnder, sidebarSectionsUnder, type SidebarChildItem, type SidebarDeclaration, type SidebarIcon, type SidebarItem, type SidebarRows, type SidebarSection } from './app-sidebar'
 export { APP_VIEW_ID, APP_VIEW_PATH, VIEW_ENDED_BY, VIEW_READY_BY, type AppViewReport } from './app-view'
