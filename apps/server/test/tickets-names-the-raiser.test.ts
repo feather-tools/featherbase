@@ -270,6 +270,7 @@ describe('an email address names the raiser', () => {
     const account = await admin.post<{ row_id: string }>('/api/service_accounts', { label: 'svc-loader' })
     const before = await all()
     for (const [given, why] of [[{ raiser: 'nobody@staff.invalid' }, /cannot receive mail/], [{ raiser: 'meena@example' }, /not an email address/], [{ raiser: 'two words@example.test' }, /not an email address/],
+      [{ raiser: `<${MEENA}>` }, /not an email address/], [{ raiser: 'mee\u200bna@example.test' }, /not an email address/],
       [{ raiser: `${'m'.repeat(140)}@example.test` }, /not an email address/], [{ raiser: MEENA, raiser_name: 'M'.repeat(141) }, /at most 140/], [{ raiser: account.row_id }, /enabled person/]] as const)
       refusal(await raise('Anjali', given, true), why)
     expect(await all()).toEqual(before)

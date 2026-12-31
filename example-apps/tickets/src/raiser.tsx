@@ -16,7 +16,7 @@ export function raiserPayload(field: 'raiser' | 'new_raiser', raiser: Raiser | n
 
 /** The mark of an address among what the picker offers, whose ids are otherwise people's. */
 const NEW = 'address:'
-const isAddress = (typed: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(typed)
+const isAddress = (typed: string) => /^[^\s@<>(),;:"]+@[^\s@<>(),;:"]+\.[^\s@<>(),;:"]+$/.test(typed)
 /** Whether a found person's line shows this very address, and not a longer one that has it inside. */
 const isTheirs = (line: string, address: string) => line.toLowerCase().split(/[\s·,()<>]+/).includes(address.toLowerCase())
 

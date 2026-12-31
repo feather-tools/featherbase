@@ -37,7 +37,8 @@ export function peopleByAddress(user: string) {
       if (actingAs()) throw new AppError('PermissionError', NOT_WHILE_ACTING)
       if (typeof address !== 'string' || (name !== undefined && typeof name !== 'string')) throw refusedField('An address and a name are text')
       const email = normaliseEmail(address)
-      if (!email || !looksLikeEmail(email) || email.length > LONGEST) throw refusedField('That is not an email address')
+      // Anyone may type one here, so what no address holds (an invisible character, "<meena@…>") is not taken for a new one.
+      if (!email || !looksLikeEmail(email) || email.length > LONGEST || /[\p{C}<>(),;:"\\[\]]/u.test(email)) throw refusedField('That is not an email address')
       // Two tickets for one new address: the second waits here, and then finds the person the first one added.
       await lockAddress(sql, email)
       const known = await personByEmail(email, user)
