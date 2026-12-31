@@ -7,10 +7,11 @@ import { resolve } from 'node:path'
 import { appendFile, cp, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import type { CreateUserFn, TestClient } from 'feather-testing-postgres'
 import { test } from './pg-test'
+import { committedTest } from './pg-test-shared'
 import { appCatalog, discoverPackages } from '../src/runtime-packages'
-import { _setAlertSender } from '../src/waiting-for-access'
+import { _setAlertSender, countWaitingForAccess, requestAccess } from '../src/waiting-for-access'
 import { sql } from '../src/db'
-import { expectStatus } from './fixtures'
+import { expectStatus, makePerson } from './fixtures'
 
 const BAR_PROOF = resolve('../..', 'test-apps/fixtures/bar-proof')
 
@@ -32,7 +33,8 @@ async function gated(access: Record<string, unknown>, roles: string[] | null = [
   if (roles) manifest.roles = roles
   else delete manifest.roles
   manifest.reads.operations = { ...manifest.reads.operations, yes: tableRead, no_note: tableRead, waiting_list: tableRead, approver: tableRead,
-    roles_of: tableRead, roles_of_many: tableRead, names_of: tableRead, role_names: tableRead, own_notes: tableRead }
+    roles_of: tableRead, roles_of_many: tableRead, names_of: tableRead, role_names: tableRead, own_notes: tableRead,
+    by_note: tableRead, asked: tableRead, meet: tableRead }
   manifest.baseTables = { read: { 'barproof.note': ['body'] } }
   manifest.access = access
   await writeFile(file, JSON.stringify(manifest))
@@ -45,6 +47,13 @@ reads.roles_of = ({ people, payload }) => people.rolesOf(payload.person)
 reads.roles_of_many = ({ people, payload }) => people.rolesOfMany(payload.persons)
 reads.names_of = ({ people, payload }) => people.names(payload.ids)
 reads.role_names = ({ people }) => people.roleNames()
+reads.by_note = async ({ authorization, documents }) => {
+  const [note] = (await documents.list('barproof.note', { fields: ['row_id', 'body'] })).filter((row) => row.row_id === authorization.user)
+  if (note?.body === 'broken') throw new Error('The gate broke')
+  return note?.body === 'open'
+}
+reads.asked = ({ authorization }) => { globalThis.gateAsked.push(authorization.user); return true }
+reads.meet = ({ authorization }) => globalThis.gateMeets(authorization.user)
 reads.own_notes = ({ baseTables }) => baseTables.list('barproof.note', { fields: ['body'] })
 `)
   return directory
@@ -186,5 +195,87 @@ describe('an app gate: who opens the app', () => {
     await install(admin, createUser, { gate: 'yes' })
     await admin.post('/api/save_row', { table: 'barproof.note', row: { row_id: 'n1', body: 'kept' } })
     expect((await appRead(admin, 'own_notes')).result).toEqual([expect.objectContaining({ body: 'kept' })])
+  })
+})
+
+// #1938: settling asks only what each request needs, several requests at a time. It deletes requests, so the same ones
+// must go whichever way it runs: on connections of its own, or inside an app's transaction.
+describe('settling requests for a gated app', () => {
+  const waitingIn = async () => (await sql`select p.full_name, r.app_name from access_request r join person p on p.row_id = r.person order by 1, 2`)
+    .map((row) => `${row.full_name}: ${row.app_name}`)
+
+  /** Requests of every kind, more than are checked at once. */
+  async function everyKind(admin: TestClient) {
+    expect(await discoverPackages([await gated({ gate: 'by_note', approvers: ['Bar Approver'] }, ['Bar Reader', 'Bar Approver'])])).toEqual([])
+    await admin.post('/api/install_app', { name: 'barproof' })
+    const asks = async (name: string, { app = 'barproof', role = false, note, declined = false, disabled = false }:
+      { app?: string; role?: boolean; note?: string; declined?: boolean; disabled?: boolean } = {}) => {
+      const person = await makePerson({ full_name: name, email: `${name.toLowerCase().replaceAll(' ', '.')}@example.test` })
+      expect(await requestAccess(person, app)).toMatchObject({ state: 'waiting' })
+      if (role) await sql`insert into has_role (row_id, parent, parenttype, parentfield, role, created_by, updated_by)
+        values (${`hr-${person}`}, ${person}, 'Person', 'roles', 'Bar Reader', 'Administrator', 'Administrator')`
+      if (note) await admin.post('/api/save_row', { table: 'barproof.note', row: { row_id: person, body: note } })
+      if (declined) await sql`update access_request set declined_at = now(), declined_by = 'Administrator' where person = ${person}`
+      if (disabled) await sql`update person set enabled = false where row_id = ${person}`
+    }
+    // First, so that two open gates are checked at the same moment.
+    await asks('Open gate', { role: true, note: 'open' })
+    await asks('Open gate too', { role: true, note: 'open' })
+    await asks('Broken gate', { role: true, note: 'broken' })
+    await asks('Closed gate', { role: true, note: 'closed' })
+    await asks('Declined and closed', { role: true, note: 'closed', declined: true })
+    await asks('Declined but open', { role: true, note: 'open', declined: true })
+    await asks('Disabled', { role: true, note: 'open', disabled: true })
+    await asks('Featherbase with a role', { app: 'featherbase', role: true })
+    await asks('Featherbase without', { app: 'featherbase' })
+    await asks('No role', { note: 'open' })
+  }
+  const STAYING = ['Broken gate: barproof', 'Closed gate: barproof', 'Declined and closed: barproof', 'Featherbase without: featherbase', 'No role: barproof']
+
+  committedTest('by the menu count', async ({ admin }) => {
+    await everyKind(admin)
+    expect(await countWaitingForAccess()).toBe(4)
+    expect(await waitingIn()).toEqual(STAYING)
+  })
+
+  test("by an app's own list of who is waiting, inside its transaction", async ({ admin }) => {
+    await everyKind(admin)
+    expect((await waitingList(admin)).result).toHaveLength(3)
+    expect(await waitingIn()).toEqual(STAYING)
+  })
+
+  test("another app's gate is not asked", async ({ admin, createUser }) => {
+    const asked: string[] = []
+    Object.assign(globalThis, { gateAsked: asked })
+    expect(await discoverPackages([await gated({ gate: 'asked' }), resolve('../..', 'test-apps/other')])).toEqual([])
+    for (const name of ['barproof', 'other']) await admin.post('/api/install_app', { name })
+    await sql`delete from permission where ref_table = 'other.task' and role = 'All'`
+    const reader = await createUser({ email: 'other-asker@example.test', fullName: 'Other Asker', roles: ['Bar Reader'] })
+    await requestAccess(reader.user!, 'other')
+    asked.length = 0
+    expect(await countWaitingForAccess()).toBe(1)
+    expect(await waitingIn()).toEqual(['Other Asker: other'])
+    expect(asked).toEqual([])
+  })
+
+  committedTest('two requests are checked at the same time', async ({ admin, createUser }) => {
+    // Opens only once two people are at the gate together; one at a time, the first gives up.
+    const here = new Set<string>()
+    let both!: () => void
+    const met = new Promise<boolean>((done) => { both = () => done(true) })
+    let meeting = false
+    Object.assign(globalThis, { gateMeets: async (person: string) => {
+      if (!meeting) return false
+      if (here.add(person).size === 2) both()
+      return Promise.race([met, new Promise<boolean>((done) => setTimeout(() => done(false), 3000))])
+    } })
+    expect(await discoverPackages([await gated({ gate: 'meet' })])).toEqual([])
+    await admin.post('/api/install_app', { name: 'barproof' })
+    for (const name of ['one', 'two']) {
+      const reader = await createUser({ email: `meets-${name}@example.test`, roles: ['Bar Reader'] })
+      await requestAccess(reader.user!, 'barproof')
+    }
+    meeting = true
+    expect(await countWaitingForAccess()).toBe(0)
   })
 })
