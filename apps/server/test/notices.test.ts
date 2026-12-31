@@ -1,12 +1,15 @@
 // #1669: what the platform writes in the bell, for each thing that happens, and what the list makes of it.
+import { readFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { describe, expect } from 'vitest'
 import { listed, notices, read, runDailyJobs, shiftsWorld, unread } from './bell-world'
-import { ORDER, answer, ask, conversationWorld, passOn, say, yesterday } from './conversation-world'
+import { ORDER, answer, ask, conversationWorld, loseAccess, passOn, say, yesterday } from './conversation-world'
 import { preview, remove, switchOff } from './app-removal-world'
 import { grantRole, makeTable } from './fixtures'
 import { test } from './pg-test'
+import { actionTransaction } from '../src/action-transaction'
 import { sql } from '../src/db'
+import { introductionOf } from '../src/introductions'
 import { drainJobs, enqueue } from '../src/jobs'
 import { onEvent } from '../src/realtime'
 import { discoverPackages } from '../src/runtime-packages'
@@ -53,6 +56,18 @@ describe('what each thing that happens says', () => {
   })
 })
 
+describe('notices from before', () => {
+  test('a newcomer who named someone still says so, who they are, and whom they told', async ({ admin, createUser }) => {
+    const [ravi, meera] = [await createUser({ roles: [] }), await createUser({ fullName: 'Meera New', roles: [] })]
+    await sql`insert into introduction ${sql({ row_id: 'intro', person: meera.user, they_are: 'Consultant', what_they_do: 'Tills' } as never)}`
+    await sql`insert into notification_log ${sql({ row_id: 'was', created_by: meera.user, for_user: ravi.user, ref_table: 'Person', ref_name: meera.user,
+      subject: 'Named you when asking for an account: Meera New · Consultant, Tills at Outside Example' } as never)}`
+    await sql.unsafe(await readFile(resolve(import.meta.dirname, '../migrations/0232_notice_parts.sql'), 'utf8'))
+    expect(await listed(ravi)).toEqual(['Meera New: Named you when asking for an account | Consultant, Tills at Outside Example'])
+    expect((await introductionOf(meera.user!, admin.user!))!.told.map((t) => t.id)).toEqual([ravi.user])
+  })
+})
+
 describe('the list', () => {
   test('is newest first, a page at a time, and says whether there are earlier ones', async ({ createUser }) => {
     const ravi = await createUser({ roles: [] })
@@ -86,15 +101,45 @@ describe('what an app names', () => {
     expect((await notices(outsider)).map((n) => n.link)).toEqual([{ page: { label: 'My Day', href: null } }])
   })
 
+  test('once the record is closed to them, the app\'s own words stay and its second line goes', async ({ admin, createUser }) => {
+    const w = await conversationWorld(admin, createUser)
+    await writeNotices([{ to: w.ravi.user!, by: w.asha.user!, kind: 'App', subject: 'Approved your order', more: 'For Lakeside', record: w.racks, app: 'shifts' }])
+    expect(await listed(w.ravi)).toEqual(['Asha Rao: Approved your order | For Lakeside | [Racks]'])
+    await loseAccess(w.ravi)
+    expect(await listed(w.ravi)).toEqual(['Asha Rao: Approved your order | You can no longer open the record it is about.'])
+  })
+
+  test('a page of the Admin is a link only for someone who may open it', async ({ createUser }) => {
+    const manager = await createUser({ roles: ['System Manager'] })
+    await writeNotices([{ to: manager.user!, by: 'Administrator', kind: 'Access Asked', app: 'featherbase', page: '/featherbase/admin/waiting-for-access' }])
+    const link = async () => (await notices(manager))[0]!.link
+    expect(await link()).toEqual({ page: { label: 'Waiting for access', href: '/featherbase/admin/waiting-for-access' } })
+    await sql`delete from has_role where parent = ${manager.user!}`
+    expect(await link()).toEqual({ page: { label: 'Waiting for access', href: null } })
+  })
+
   test('removing the app leaves its notices, which no longer name it', async ({ admin, createUser }) => {
     const { ravi } = await shiftsWorld(admin, createUser)
     await runDailyJobs()
+    await writeNotices([{ to: ravi.user!, by: 'Administrator', from: null, kind: 'Access Given', app: 'shifts', page: '/shifts/' }])
     await switchOff(admin, 'shifts')
     expect((await preview(admin, 'shifts')).blockers).toEqual([])
     await remove(admin, 'shifts')
-    expect(await listed(ravi)).toEqual(['An app that was removed: Nothing running since 9:00 am | Start something, or log the time.'])
+    expect((await listed(ravi)).sort()).toEqual(['An app that was removed: Nothing running since 9:00 am | Start something, or log the time.', 'Featherbase: You can now open an app that was removed.'])
     expect(await sql`select 1 from notification_log n where n::text like '%shifts%'`).toEqual([])
   })
+})
+
+test('the live event waits for whatever the notice is saved with, and says nothing of it', async ({ createUser }) => {
+  const ravi = await createUser({ roles: [] })
+  const heard: unknown[] = []
+  const stop = onEvent((e) => { if (e.channel === `user:${ravi.user}`) heard.push([e.event, e.payload]) })
+  await actionTransaction(async () => {
+    await writeNotices([{ to: ravi.user!, by: 'Administrator', from: null, kind: 'App', subject: 'Later' }])
+    expect(heard).toEqual([])
+  })
+  stop()
+  expect(heard).toEqual([['notification', undefined]])
 })
 
 test('the live event goes out once the notice is there to count', async ({ admin, createUser }) => {

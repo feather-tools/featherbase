@@ -66,6 +66,19 @@ describe('who hears of it', () => {
     expect(await listed(ravi)).toEqual(['Featherbase: You can now open [Shifts].'])
   })
 
+  test('declined twice, told once; a request that goes for another reason tells nobody', async ({ admin, createUser }) => {
+    await shiftsWorld(admin, createUser)
+    const [ravi, gone] = [await createUser({ roles: [] }), await createUser({ roles: [] })]
+    const id = await ask(ravi)
+    for (const reason of ['Not his work', 'Still not']) await decide(admin, id, 'decline', { reason })
+    expect(await listed(ravi)).toHaveLength(1)
+    await ask(gone)
+    await sql`update person set enabled = false where row_id = ${gone.user!}`
+    await admin.get('/api/people/waiting_for_access/count')
+    expect(await sql`select 1 from access_request where person = ${gone.user!}`).toEqual([])
+    expect(await sql`select 1 from notification_log where for_user = ${gone.user!}`).toEqual([])
+  })
+
   test("the app's own approvers are told, once each, and sent to the page where they give access", async ({ admin, createUser }) => {
     await shiftsWorld(admin, createUser)
     const { accessApprovers } = await import('../../src/runtime-packages')

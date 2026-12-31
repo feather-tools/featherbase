@@ -60,6 +60,15 @@ describe('marking', () => {
     stop()
     expect(heard).toEqual([`user:${ravi.user} notification undefined`])
   })
+
+  test("somebody else's among one's own, or older than the newest shown, stays unread", async ({ createUser }) => {
+    const [ravi, asha] = [await createUser({ roles: [] }), await createUser({ roles: [] })]
+    await write(asha, 'a1', 'a2')
+    await write(ravi, 'r1', 'r2', 'r3')
+    expect(await mark(ravi, { ids: ['r1', 'a1'], read: true })).toEqual({ ids: ['r1'] })
+    expect((await mark(ravi, { up_to: 'r3', read: true })).ids.sort()).toEqual(['r2', 'r3'])
+    expect(await unreadIds(asha)).toEqual(['a1', 'a2'])
+  })
 })
 
 describe('what settles a question', () => {
@@ -70,6 +79,11 @@ describe('what settles a question', () => {
     await passOn(w.ravi, question, w.dev)
     expect(await unread(w.ravi)).toBe(1)
     expect(await unread(w.dev)).toBe(1)
+    // Not the asker's reminder: her question still waits.
+    await sql`insert into notification_log ${sql({ row_id: 'late', for_user: w.asha.user, kind: 'Not Answered', question, subject: 'Late' } as never)}`
+    await passOn(w.dev, question, w.ravi)
+    expect(await unread(w.asha)).toBe(1)
+    await passOn(w.ravi, question, w.dev)
     await say(w.dev, w.racks, 'Looking', {})
     expect(await unread(w.dev)).toBe(1)
     await answer(w.dev, w.racks, question, 'The second one')
