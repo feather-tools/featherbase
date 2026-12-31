@@ -5,7 +5,7 @@
 // reminder a day later. A request goes once the person can open that app,
 // however they came to.
 import { FEATHERBASE_ADMIN_DESTINATION, appHref } from 'shared'
-import { sql, withTransaction } from './db'
+import { onOneConnection, sql, withTransaction } from './db'
 import { nameIn } from './person-name'
 import { logActivity } from './audit'
 import { acceptIntroduction } from './introductions'
@@ -15,8 +15,8 @@ import { writeNotices } from './notices'
 import { addresses, recipient, recordUndeliveredNotice, systemManagerEmails, systemManagers, type Recipient } from './system-notice'
 import { config } from './config'
 import { adminLinkOrigin } from './instance-addresses'
-import { canOpenApp, canUseAdmin } from './landing'
-import { accessApprovers, appCatalog, servedApp } from './runtime-packages'
+import { canUseAdmin } from './landing'
+import { accessApprovers, appCatalog, appsUserMayOpen, canOpenApp, servedApp } from './runtime-packages'
 import { errorMessage } from './errors'
 
 export const ALERT_SUBJECT = 'Someone is waiting for access'
@@ -53,42 +53,54 @@ export async function canOpen(person: string, app: string): Promise<boolean> {
   return canUseAdmin(person)
 }
 
-/** What `person` is told instead of waiting for `target`, or null when they
- *  are waiting for it. One rule for asking and for settling (#1204): a request
- *  goes once this answers. */
-async function notWaiting(person: string, target: AccessTarget): Promise<AccessAnswer | null> {
-  if (await canOpen(person, target.name)) return { state: 'open', title: target.title }
-  if (target.name === FEATHERBASE_APP.name) {
-    // Only apps open to everyone (a grant to All earns no Admin): shown them, and nobody is told.
-    const apps = (await appCatalog(person)).map(({ name, title, href }) => ({ name, title, href }))
-    if (apps.length) return { state: 'apps', title: target.title, apps }
-  }
+/** Why `person` is not waiting for `app`, or null when they are: they can open
+ *  it, or it is Featherbase and they can open some app. One rule for asking and
+ *  for settling (#1204): a request goes once this answers. */
+async function whyNotWaiting(person: string, app: string): Promise<'open' | 'apps' | null> {
+  if (await canOpen(person, app)) return 'open'
+  // Only apps open to everyone (a grant to All earns no Admin): shown them, and nobody is told.
+  if (app === FEATHERBASE_APP.name && (await appsUserMayOpen(person)).size) return 'apps'
   return null
 }
+
+/** What `person` is told instead of waiting for `target`, or null when they
+ *  are waiting for it. */
+async function notWaiting(person: string, target: AccessTarget): Promise<AccessAnswer | null> {
+  const state = await whyNotWaiting(person, target.name)
+  if (state !== 'apps') return state && { state, title: target.title }
+  const apps = (await appCatalog(person)).map(({ name, title, href }) => ({ name, title, href }))
+  return { state, title: target.title, apps }
+}
+
+/** #1938: how many requests are checked at once. An app's gate runs in a
+ *  transaction, and only five may be open at once (db.ts), so saves keep a place. */
+const CHECKED_AT_ONCE = 3
 
 /** Removes every request whose person is no longer waiting for its app, or
  *  who can no longer sign in. Run before the list is counted, so the count,
  *  the list and the reminder agree with what each person can open right now. */
 export async function settleAccessRequests(): Promise<void> {
   const rows = await sql`
-    select r.row_id, r.person, r.app, r.app_name,
+    select r.row_id, r.person, r.app_name,
       coalesce(p.enabled and p.replaced_by is null, false) as live
     from access_request r left join person p on p.row_id = r.person`
   const settled: string[] = []
-  const opens = new Set<string>()
-  for (const row of rows) {
-    const answer = row.live && await notWaiting(String(row.person), { name: String(row.app_name), title: String(row.app) })
-    if (row.live && !answer) continue
+  const letIn = new Map<string, string>()
+  const check = async (row: (typeof rows)[number]) => {
+    const why = row.live ? await whyNotWaiting(String(row.person), String(row.app_name)) : null
+    if (row.live && !why) return
     settled.push(String(row.row_id))
-    if (!answer || answer.state !== 'open') continue
-    opens.add(String(row.row_id))
-    // Given on their Person, or by the app itself: somebody has let them in, as an approval does.
-    await acceptIntroduction(String(row.person), 'Administrator')
+    if (why === 'open') letIn.set(String(row.row_id), String(row.person))
   }
+  // Inside a transaction (an app listing who waits for it) they take turns.
+  const together = onOneConnection() ? 1 : CHECKED_AT_ONCE
+  for (let at = 0; at < rows.length; at += together) await Promise.all(rows.slice(at, at + together).map(check))
+  // Given on their Person, or by the app itself: somebody has let them in, as an approval does.
+  for (const person of letIn.values()) await acceptIntroduction(person, 'Administrator')
   // #1669: told by whoever's removal it was, so once, however they came to have it.
   if (settled.length) await actionTransaction(async () => {
     const gone = await sql`delete from access_request where row_id in ${sql(settled)} returning row_id, person, app_name`
-    await writeNotices(gone.filter((row) => opens.has(String(row.row_id))).map((row) => {
+    await writeNotices(gone.filter((row) => letIn.has(String(row.row_id))).map((row) => {
       const app = String(row.app_name)
       return { to: String(row.person), by: 'Administrator', from: null, kind: 'Access Given', app, page: app === FEATHERBASE_APP.name ? FEATHERBASE_ADMIN_DESTINATION.href : appHref(app) }
     }))
