@@ -189,7 +189,7 @@ describe('files a comment is about', () => {
     expect(files).toMatchObject([{ row_id: quote!.row_id, file_name: 'quote.txt', author_name: expect.any(String) }])
   })
 
-  test('must be on the same record, and stay as written', async ({ admin }) => {
+  test('must be on the same record, and only its writer changes them (#1936)', async ({ admin, createUser }) => {
     await orders(admin)
     await order(admin, 'O-1')
     await order(admin, 'O-2')
@@ -197,7 +197,16 @@ describe('files a comment is about', () => {
     const [other] = await filesOf(admin, 'O-2')
     for (const files of [[other!.row_id], ['none'], 'other.txt', [7]]) await expectStatus(await comment(admin, 'O-1', files), 417)
     const saved = await (await comment(admin, 'O-2', [])).json() as { row_id: string; updated_at: string }
-    await expectStatus(await comment(admin, 'O-2', [other!.row_id], { row_id: saved.row_id, updated_at: saved.updated_at }), 417)
+    const change = async (who: typeof admin, files: unknown) => {
+      const { updated_at } = await admin.get<{ updated_at: string }>(`/api/table/Comment/${saved.row_id}`)
+      return comment(who, 'O-2', files, { row_id: saved.row_id, updated_at })
+    }
+    await expectStatus(await change(await createUser({ email: 'manager-1936@example.test', roles: ['System Manager'] }), [other!.row_id]), 403)
+    await expectStatus(await change(admin, ['none']), 417)
+    await attach(admin, 'O-1', 'elsewhere.txt')
+    await expectStatus(await change(admin, [(await filesOf(admin, 'O-1'))[0]!.row_id]), 417)
+    await expectStatus(await change(admin, [other!.row_id]), 201)
+    expect((await activityOf(admin, 'O-2')).comments[0]).toMatchObject({ files: [other!.row_id] })
   })
   test('are never those in a column: they have readers of their own, and the history has them as that column\'s change', async ({ admin }) => {
     await admin.post('/api/table_def', { name: TABLE, id_pattern: 'prompt', columns: [{ column_name: 'customer', column_type: 'Data' }, { column_name: 'slip', column_type: 'Attach' }] })
