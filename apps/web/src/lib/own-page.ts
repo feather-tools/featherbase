@@ -1,6 +1,6 @@
 import { adminRecordAt, tableSlug } from 'shared'
 import { adminIsShown, hasShownAdmin } from './admin-shown'
-import { ApiError, api } from './api'
+import { ApiError, api, landingPath } from './api'
 import { fetchAppCatalog, type CatalogApp } from './app-catalog'
 import { decodePath } from './nav-path'
 import type { Capabilities } from './session'
@@ -19,7 +19,8 @@ import type { Capabilities } from './session'
 // 5. For someone who can use the Admin it also stays when the record is missing or retired, which the app may not show and
 //    the Admin says; and when the address was sent on moments ago in this tab and is here again: never back and forth.
 //    Someone who can't use the Admin has nothing to stay for: the app says what it has.
-// 6. It stays when the server hasn't answered all this in three seconds, rather than leave the page empty.
+// 6. It stays when the server hasn't answered all this in three seconds (fifteen for someone who lands in an app), rather than
+//    leave the page empty.
 //
 // On an app's page none of this applies: a record opens inside the app the person is in (#1744).
 
@@ -60,9 +61,9 @@ const TIMES = { canStay: 1, cannot: 5 }
 function goesOn(address: string, times: number): boolean {
   try {
     const last = JSON.parse(sessionStorage.getItem(SENT_ON) ?? 'null') as { address: string; at: number; times: number } | null
-    const before = last?.address === address && Date.now() - last.at < MOMENTS ? last.times : 0
+    const again = last?.address === address && Date.now() - last.at < MOMENTS ? last : undefined, before = again?.times ?? 0
     if (before >= times) return false
-    sessionStorage.setItem(SENT_ON, JSON.stringify({ address, at: Date.now(), times: before + 1 }))
+    sessionStorage.setItem(SENT_ON, JSON.stringify({ address, at: again?.at ?? Date.now(), times: before + 1 }))
     return true
   } catch {
     // With no storage a return can't be told from a first visit: stay.
@@ -83,7 +84,8 @@ async function askPage(record: AdminRecord): Promise<{ page: string; times: numb
   if (await isThere(own.table, record.row)) return { page: own.page, times: TIMES.canStay }
 }
 
-const PATIENCE = 3_000
+/** Someone who lands in an app has nothing in the Admin to wait less for. */
+const patience = () => (landingPath().startsWith('/featherbase/admin') ? 3_000 : 15_000)
 const within = <T>(ms: number, answer: Promise<T>): Promise<T | undefined> => {
   let timer: number
   return Promise.race([answer.catch(() => undefined), new Promise<undefined>((done) => { timer = window.setTimeout(done, ms) })]).finally(() => clearTimeout(timer))
@@ -94,7 +96,7 @@ export async function pageToGoOnTo(address: string): Promise<string | undefined>
   const record = adminRecordAt(address)
   // Only an app's own Table has a dot in its name, so no other address waits for the server.
   if (record?.slug.includes('.') && !hasShownAdmin() && !onlyInTheAdmin(record) && !cameBack(address)) {
-    const own = await within(PATIENCE, askPage(record))
+    const own = await within(patience(), askPage(record))
     if (own && goesOn(address, own.times)) return own.page.includes('#') ? own.page : own.page + record.hash
   }
   adminIsShown()

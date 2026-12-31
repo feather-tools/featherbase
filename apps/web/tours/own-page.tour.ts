@@ -123,7 +123,7 @@ tour('Leela follows a ticket from wherever she finds it', async ({ story, reques
         await (title ? expect(s.page.locator('.ticket-header h2')).toHaveText(title) : expect(s.page.locator('.ticket-header')).toHaveCount(0))
       }
       await look()
-      await s.page.waitForTimeout(900)
+      await s.page.waitForTimeout(450)
       await look()
     }
     for (const [named, title] of [[ticket, TITLE], [access, ACCESS], [wrong, null]] as const) {

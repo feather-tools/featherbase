@@ -78,6 +78,8 @@ function App() {
   // #1954: the ticket an address asked for, and the list shown then. It stays open, whatever that list holds, and no other
   // takes its place; once the person chooses another list, that list's first ticket may.
   const list = JSON.stringify([search, kind, state, view])
+  // The list `tickets` answers: until the chosen one is read, the last one's tickets decide nothing.
+  const [listed, setListed] = useState('')
   const [asked, setAsked] = useState(() => ({ id: ticketInAddress(), list }))
   const changed = usePlatformChange()
   // #1233: at phone width the list and a ticket show one at a time; an emailed link opens the ticket.
@@ -121,6 +123,7 @@ function App() {
           if (sequence === queueSequence.current) {
             learnNames((result as { names?: unknown }).names)
             setTickets(result.tickets)
+            setListed(list)
             setUnder(result.under ?? {})
             setSelected((id) => id || result.tickets[0]?.row_id || '')
           }
@@ -220,35 +223,37 @@ function App() {
   // a filter that hides it moves to the first ticket shown, or to none.
   const visibleIds = visible.map((ticket) => ticket.row_id).join(' ')
   useEffect(() => {
-    if (loading || (asked.id && asked.id === selected && asked.list === list)) return
+    if (loading || listed !== list || (asked.id && asked.id === selected && asked.list === list)) return
     setSelected((id) =>
       visible.some((ticket) => ticket.row_id === id || ticket.row_id === under[id]) ? id : (visible[0]?.row_id ?? ''),
     )
-  }, [visibleIds, loading, asked, list])
+  }, [visibleIds, loading, asked, list, listed])
   // #1744: the address names the open ticket, so a reload, a copied link and the way back from a record find it.
   // An address that names none (a recent view, #1768) keeps the open ticket, and names it from then on.
+  // The address leads: Back, Forward, a link and a row of the sidebar move it, and the page follows. One listener reads the
+  // ticket, the view and the type together: in two, the list came first and put its own ticket in the place of the one
+  // named (#1954). Each address is marked once shown, which tells going back to it from choosing its list.
   useEffect(() => {
     const name = () => {
-      if (selected === ticketInAddress()) return
       const address = new URL(window.location.href)
       if (selected) address.searchParams.set('ticket', selected)
       else address.searchParams.delete('ticket')
-      window.history.replaceState(window.history.state, '', address)
+      if (selected === ticketInAddress() && window.history.state?.shown) return
+      window.history.replaceState({ ...window.history.state, shown: true }, '', selected === ticketInAddress() ? window.location.href : address)
     }
     name()
-    const back = () => {
-      const named = ticketInAddress()
-      if (named && named !== selected) {
-        // The list the same address names is followed below, in the same step.
-        const { view, kind } = listInHash()
+    const follow = () => {
+      const named = ticketInAddress(), { view, kind } = listInHash()
+      if (named && (named !== selected || window.history.state?.shown)) {
         setAsked({ id: named, list: JSON.stringify([search, kind, state, view]) })
         setSelected(named)
-      }
-      if (named) return
-      name()
+      } else name()
+      setView(view)
+      setKind(kind)
     }
-    window.addEventListener('popstate', back)
-    return () => window.removeEventListener('popstate', back)
+    // Every such move says popstate, a changed hash too; hashchange comes after it, when the address is already marked.
+    window.addEventListener('popstate', follow)
+    return () => window.removeEventListener('popstate', follow)
   }, [selected, search, state])
   // Sidebar counts: one unfiltered queue read, counted here.
   const inView = (ticket: Ticket, name: string) =>
@@ -285,7 +290,10 @@ function App() {
   // A state the chosen type can't hold would leave the list empty with nothing
   // on screen to explain it.
   useEffect(() => {
-    if (state && !stateOptions.includes(state)) setState('')
+    if (!state || stateOptions.includes(state)) return
+    setState('')
+    // The page cleared it, not the person: a ticket held open stays so.
+    setAsked((held) => (held.list === list ? { ...held, list: JSON.stringify([search, kind, '', view]) } : held))
   }, [kind])
   const connections =
     session?.connections && typeof session.connections === 'object'
@@ -294,18 +302,6 @@ function App() {
   const unconfigured = Object.entries(connections)
     .filter(([, status]) => status !== 'configured')
     .map(([key]) => connectionNames[key] ?? stateLabel(key))
-  // The address leads: a row's link moves it, and the list follows (a type's row again clears the type).
-  useEffect(() => {
-    const follow = () => {
-      const named = listInHash()
-      setView(named.view)
-      setKind(named.kind)
-    }
-    // Going back between two addresses that name different tickets says popstate alone.
-    window.addEventListener('hashchange', follow)
-    window.addEventListener('popstate', follow)
-    return () => { window.removeEventListener('hashchange', follow); window.removeEventListener('popstate', follow) }
-  }, [])
   const viewRows: SidebarItem[] = views.map(([key, name]) => ({
     id: key,
     label: name,

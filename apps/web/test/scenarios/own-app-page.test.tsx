@@ -1,7 +1,7 @@
 // app-navigation (#1954): a record opens on its app's own page, for a System Manager too, and the Admin's address of one
 // goes on to it. Proved with the real Tickets, which has a page for its tickets.
 // why pretend server: two app catalogs no app in this repository gives: one that has a page for a Person, and one without
-// Tickets for someone who can use the Admin; one that never answers; and the hand-off to an Admin at another web address,
+// Tickets for someone who can use the Admin; one that is slow or never answers; and the hand-off to an Admin at another web address,
 // which only a site with two addresses has. Everything else each test reads is the real server's.
 import { act, cleanup, configure, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import type { TestClient } from 'feather-testing-postgres'
@@ -194,6 +194,29 @@ describe("the Admin's address, from outside", () => {
     }
     expect(sentOn).toHaveBeenCalledTimes(5)
   })
+
+  test('someone without the Admin who comes back to a link now and then is never given up', async ({ admin, createUser }) => {
+    const t = await aTicket(admin, createUser)
+    const now = Date.now.bind(Date)
+    let later = 0
+    vi.spyOn(Date, 'now').mockImplementation(() => now() + later)
+    for (let times = 1; times <= 7; times++, later += 3_000) {
+      await load(ticketInAdmin(t), t.people.Anjali!)
+      await waitFor(() => expect(sentOn).toHaveBeenCalledTimes(times))
+    }
+  }, 30_000)
+
+  test('someone who lands in an app waits for a slow server, and goes on', async ({ admin, createUser }) => {
+    const t = await aTicket(admin, createUser)
+    const real = globalThis.fetch
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      if (input === '/api/app_catalog') await new Promise((done) => setTimeout(done, 4_000))
+      return real(input, init)
+    })
+    forgetAdminShown()
+    await renderApp(ticketInAdmin(t), t.people.Anjali!, { user: { row_id: t.people.Anjali!.user!, landing: '/tickets/' } as never })
+    await waitFor(() => expect(sentOn.mock.calls).toEqual([[ticketPage(t)]]), { timeout: 8_000 })
+  }, 30_000)
 
   scenario('The server does not answer', async ({ admin, createUser }, step) => {
     let t!: Tickets
