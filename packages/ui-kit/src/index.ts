@@ -70,6 +70,7 @@ export { AttachControl, ColumnControl, ColumnField, type ColumnControlProps, typ
 export { pickerFor } from './pickers'
 export { Sentence, sentenceText, type SentencePart } from './Sentence'
 export { Comments, COMMENTS_TOPIC, activityPath, useRecordChanged, type RecordActivity } from './Comments'
+export { AgentMark, WrittenVia } from './AgentMark'
 export { commentAnchor } from './ConversationEntry'
 export { forgetUnsentWords } from './unsent-words'
 export { QuestionsAndNotes, WAITING_QUESTIONS_PATH, questionsAndNotesPath } from './QuestionsAndNotes'

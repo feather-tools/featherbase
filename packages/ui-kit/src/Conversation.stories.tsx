@@ -103,6 +103,19 @@ export const ThreadOpen: Story = {
   },
 }
 
+/** #1955: written through an agent, changed by one, and an agent's changed by hand; the change below says it the same way. */
+export const ThroughAnAgent: Story = {
+  args: {
+    ...empty,
+    comments: [
+      said('A1', ARUN, '2026-12-21T10:00', 'The roller arrives on Friday.', { agent: { token_label: 'Claude on my laptop' } }),
+      said('A2', ARUN, '2026-12-21T10:20', 'Friday before noon is fine.', { edited: { agent: { token_label: 'Claude on my laptop' } } }),
+      said('A3', ARUN, '2026-12-21T10:40', 'I called the service desk twice.', { agent: { token_label: 'Claude on my laptop' }, edited: { by_hand: true } }),
+    ],
+    changes: [{ key: 'v1', by: ARUN, at: '2026-12-21T10:50:00', did: 'edited', agent: 'Claude on my laptop', details: change('Status', 'New', 'In progress') }],
+  },
+}
+
 /** The server says this viewer may read here and not write. */
 export const OnlyReading: Story = {
   args: { ...empty, mayComment: false },
