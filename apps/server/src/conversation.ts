@@ -136,13 +136,14 @@ export async function checkEditedComment({ row, old, user, tx }: HookContext): P
   if (asks) {
     if (!mine) throw new AppError('PermissionError', 'Only its writer changes what a comment is')
     if (given(was.reply_to)) throw wrong('A reply is a plain comment', asks)
+    // As with passing on and closing: nobody withdraws or moves a question in another's name.
+    if (was.kind === 'Question') notWhileActing()
     // Held, so that an answer on its way is either before this or after it.
     await tx`select 1 from comment where row_id = ${String(was.row_id)} for update`
     if (was.kind === 'Question' && !(await untouched([String(was.row_id)], tx)).size)
       throw wrong('Someone has answered this question or passed it on, so only its words can change', asks)
     // What it no longer is asks nobody anything.
     if (was.kind === 'Question' && row.kind !== 'Question') Object.assign(row, { asked_of: null, needed_by: null, question_state: null })
-    row.reminded_at = null
     await checkAsked(row, user, tx, was)
   }
   if (row.ref_table !== was.ref_table || row.ref_name !== was.ref_name) {
@@ -155,6 +156,8 @@ export async function checkEditedComment({ row, old, user, tx }: HookContext): P
 export async function settleEditedComment({ row, old, user, tx }: HookContext): Promise<void> {
   if (!old || !differs(row, old, ['kind', 'asked_of', 'needed_by'])) return
   const [before, now] = [plain(old.asked_of), plain(row.asked_of)]
+  // Asked another way, it is reminded of again. The Table's own columns do not have this one, so a save leaves it.
+  await tx`update comment set reminded_at = null where row_id = ${String(row.row_id)}`
   if (now && now !== before) await tell(new Map([[now, `${await writerName(user, tx)} has a question for you`]]), recordOf(row), user, tx)
   await questionMoved([before, now].filter(Boolean), user)
 }
@@ -163,9 +166,15 @@ export async function settleEditedComment({ row, old, user, tx }: HookContext): 
 export async function checkDeletedComment({ row, user, tx }: HookContext): Promise<void> {
   const [replies] = await tx`select count(*)::int as n from comment where reply_to = ${String(row.row_id)}`
   if (replies!.n > 0) throw wrong(`This comment can't be deleted: it has ${replies!.n} ${replies!.n === 1 ? 'reply' : 'replies'}`)
-  if (row.kind === 'Question') await questionMoved([row.asked_of], user)
+  if (row.kind === 'Question') {
+    notWhileActing()
+    await questionMoved([row.asked_of], user)
+  }
   if (row.reply_as !== 'Answer') return
   notWhileActing()
+  const [settled] = await tx`select 1 from comment q where row_id = ${String(row.reply_to)} and question_state = 'Closed' and no_longer_needed is null
+    and not exists (select 1 from comment a where a.reply_to = q.row_id and a.reply_as = 'Answer' and a.row_id <> ${String(row.row_id)})`
+  if (settled) throw wrong('This is the answer to a question that was marked as answered, so it stays. You can still edit it.')
   const [reopened] = await tx`update comment q set question_state = 'Open' where row_id = ${String(row.reply_to)} and question_state = 'Answered'
     and not exists (select 1 from comment a where a.reply_to = q.row_id and a.reply_as = 'Answer' and a.row_id <> ${String(row.row_id)})
     returning asked_of, created_by`
@@ -374,7 +383,7 @@ export async function shapeComments(rows: readonly Row[], user: string) {
   const remover = await orWhenRefused(async () => { await assertPermission(user, 'Comment', 'delete'); return true }, () => false)
   const waiting = await untouched(questions)
   const may = (row: Row) => {
-    const mine = String(row.created_by) === user
+    const mine = String(row.created_by) === user, ownName = row.kind !== 'Question' || !actingAs()
     const is = (state: string) => row.kind === 'Question' && row.question_state === state && !actingAs()
     return [
       // `answer` says that this person's reply is the answer, which nobody gives in another's name.
@@ -382,8 +391,8 @@ export async function shapeComments(rows: readonly Row[], user: string) {
       ...(!looking && is('Open') && String(row.asked_of) === user ? ['pass_on'] : []),
       ...(!looking && is('Open') && mine && commenter ? ['close_unanswered'] : []),
       ...(!looking && is('Answered') && mine ? ['close', ...(commenter ? ['ask_again'] : [])] : []),
-      ...(editor && mine ? ['edit', ...(!row.reply_to && (row.kind !== 'Question' || waiting.has(String(row.row_id))) ? ['change_kind'] : [])] : []),
-      ...(remover && mine ? ['delete'] : []),
+      ...(editor && mine ? ['edit', ...(!row.reply_to && ownName && (row.kind !== 'Question' || waiting.has(String(row.row_id))) ? ['change_kind'] : [])] : []),
+      ...(remover && mine && ownName ? ['delete'] : []),
       ...(ticketer ? ['make_ticket'] : []),
     ]
   }

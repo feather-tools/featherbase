@@ -81,11 +81,12 @@ export async function repointRowActivity(tx: typeof sql, table: string, oldId: s
 // A row with any of these is refused deletion, so no one's work is lost
 // (#321; app rows have always been). #1661: that it was once shared is no one's work, and anyone who opens a row
 // may share it, so neither that history nor a share that has ended holds it back; a share in force does.
+// #1936: nor does the history of a comment's own edits: its writer takes back all of it, or an edited one could never go.
 export async function retainedActivityCounts(tx: typeof sql, table: string, rowId: string) {
   const [counts] = await tx`
     select (select count(*)::int from comment where ref_table = ${table} and ref_name = ${rowId}) as comments,
            (select count(*)::int from version where ref_table = ${table} and ref_name = ${rowId}
-              and data->>'created' is distinct from 'true' and not ${isBeside()}) as versions,
+              and data->>'created' is distinct from 'true' and not ${isBeside()} and ref_table <> 'Comment') as versions,
            (select count(*)::int from file where ref_table = ${table} and ref_name = ${rowId}) as files,
            (select count(*)::int from share_in_force where share_table = ${table} and share_name = ${rowId}) as shares`
   return { comments: Number(counts.comments), versions: Number(counts.versions),

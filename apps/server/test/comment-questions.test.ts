@@ -194,6 +194,38 @@ test('a comment becomes a question for someone, who is told, and a reply never d
   expect((await one(w.asha, w.racks, 'Who pays?'))!.question!.state).toBe('Answered')
 })
 
+test('a question asked another way is reminded of again, and both lists hear of it at once (#1936)', async ({ admin, createUser }) => {
+  const w = await conversationWorld(admin, createUser)
+  const { remindUnansweredQuestions } = await import('../src/conversation')
+  const question = await ask(w.asha, w.racks, w.ravi, 'Which?', { needed_by: yesterday() })
+  expect([await remindUnansweredQuestions(), await remindUnansweredQuestions()]).toEqual([1, 0])
+  const heard = async (move: () => Promise<unknown>) => {
+    const people = new Set<string>(), stop = onEvent((e) => { if (e.channel.startsWith('user:') && e.event === 'conversation') people.add(e.channel.slice(5)) })
+    try { await move() } finally { stop() }
+    return [...people].sort()
+  }
+  expect(await heard(() => edit(w.asha, question, { asked_of: w.dev.user }))).toEqual([w.ravi.user!, w.dev.user!].sort())
+  expect(await remindUnansweredQuestions()).toBe(1)
+  expect((await toldOf(w.dev)).filter((told) => told.includes('still waits'))).toHaveLength(1)
+  expect(await heard(() => w.asha.delete(`/api/table/Comment/${question}`))).toEqual([w.dev.user!])
+  expect(await waiting(w.dev)).toBe(0)
+  // It had been edited: that history went with it.
+  expect(await sql`select 1 from version where ref_table = 'Comment' and ref_name = ${question}`).toHaveLength(0)
+})
+
+test('the answer to a question marked as answered stays, unless there is another (#1936)', async ({ admin, createUser }) => {
+  const w = await conversationWorld(admin, createUser)
+  const question = await ask(w.asha, w.racks, w.ravi, 'Which?'), only = await answer(w.ravi, w.racks, question, 'This')
+  await close(w.asha, question)
+  await expectRefused(w.ravi.delete(`/api/table/Comment/${only}`), 417, 'marked as answered')
+  const other = await ask(w.asha, w.racks, w.ravi, 'When?'), first = await answer(w.ravi, w.racks, other, 'Now')
+  await say(w.asha, w.racks, 'More?', { reply_to: other, reply_as: 'Ask Again' })
+  await answer(w.ravi, w.racks, other, 'Today')
+  await close(w.asha, other)
+  await w.ravi.delete(`/api/table/Comment/${first}`)
+  expect(await one(w.asha, w.racks, 'Now')).toBeUndefined()
+})
+
 test('only a question is passed on or closed', async ({ admin, createUser }) => {
   const w = await conversationWorld(admin, createUser)
   const comment = await say(w.asha, w.racks, 'We buy two')

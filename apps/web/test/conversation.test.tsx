@@ -1,6 +1,6 @@
 // #1654: the comments and history panel, as any page draws it: plain props, no server.
 // What a press sends, what the person may do, and what stays when the server refuses.
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, test, vi } from 'vitest'
 import { rowHref } from 'shared'
@@ -478,6 +478,59 @@ describe('under any comment', () => {
     await press('Save')
     expect(onEdit).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ row_id: 'C' }), { files: ['bill'] })
     expect(remove).not.toHaveBeenCalled()
+  })
+
+  test('a file dropped on its box is its own, not the new comment\u2019s', async () => {
+    const files: never[] = []
+    const on = { files, open: vi.fn(async () => {}), attach: vi.fn(async () => { files.push({ row_id: 'bill', file_name: 'bill.pdf', file_url: '/f', created_by: PRIYA.row_id, author_name: PRIYA.name, created_at: '2026-12-21T09:40:00' } as never); return { row_id: 'bill' } }) }
+    const { onEdit } = draw({ comments: [said('C', PRIYA, 'See this', { may: ['edit'] })], files: on })
+    await change('Edit')
+    const box = screen.getByRole('textbox', { name: 'Your Comment' }), dataTransfer = { types: ['Files'], files: [new File(['x'], 'bill.pdf')] }
+    fireEvent.dragOver(box, { dataTransfer })
+    expect(screen.getAllByTestId('drop-here')).toHaveLength(1)
+    expect(entry('Comment by Priya Raman')).toContainElement(screen.getByTestId('drop-here'))
+    fireEvent.drop(box, { dataTransfer })
+    expect(await within(entry('Comment by Priya Raman')).findByText(/bill\.pdf/)).toBeInTheDocument()
+    expect(on.attach).toHaveBeenCalledTimes(1)
+    expect(writing().queryByRole('textbox')).toBeNull()
+    await press('Save')
+    expect(onEdit).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ row_id: 'C' }), { files: ['bill'] })
+  })
+
+  test('answered while it was being made a note: it says so, and Save does not pretend', async () => {
+    const q = said('Q', PRIYA, 'Which floor?', { kind: 'Question', may: ['edit', 'change_kind'], question: open })
+    const { again, onEdit } = draw({ comments: [q], mayComment: false })
+    await change('Edit')
+    await press('Note', screen.getByRole('group', { name: 'Kind' }))
+    again({ comments: [{ ...q, may: ['edit'], question: { ...open, state: 'Answered' } }] })
+    expect(screen.getByText(/only its words and files can still change/)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled()
+    await userEvent.type(screen.getByTestId('comment-input'), ' Now?')
+    await press('Save')
+    expect(onEdit).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ row_id: 'Q' }), { content: 'Which floor? Now?' })
+  })
+
+  test('an edit not saved is there again: the kind, the person, the day and the files, and a reply\u2019s too', async () => {
+    const kept = new Map<string, unknown>()
+    const unsent = { of: (box: string) => kept.get(box) as never, keep: (box: string, words: object | null) => { if (words) kept.set(box, words); else kept.delete(box) } }
+    const file = { row_id: 'bill', file_name: 'bill.pdf', file_url: '/f', created_by: PRIYA.row_id, author_name: PRIYA.name, created_at: '2026-12-21T09:40:00' } as never
+    const page = { comments: [said('C', PRIYA, 'Who pays?', { may: ['edit', 'change_kind'], files: ['bill'] }), said('R', ARUN, 'We do.', { reply_to: 'C', may: ['edit'] })], files: { files: [file], open: vi.fn(async () => {}) }, unsent, mayComment: false }
+    draw(page)
+    await change('Edit')
+    await press('Question', screen.getByRole('group', { name: 'Kind' }))
+    await userEvent.type(screen.getByRole('combobox', { name: 'Who Is It For?' }), 'aru')
+    await userEvent.click(await screen.findByRole('option', { name: 'Arun Das · Head Office' }))
+    fireEvent.change(screen.getByLabelText('Needed By (Optional)'), { target: { value: '2099-01-05' } })
+    await press('Leave bill.pdf out of this comment')
+    await waitFor(() => expect(kept.get('C')).toMatchObject({ edit: { files: [] } }))
+    kept.set('R', { now: { kind: 'Comment', text: 'We do not.', person: null, neededBy: '' }, was: 'We do.', files: [] })
+    cleanup()
+    const { onEdit } = draw(page)
+    expect(screen.getByRole('textbox', { name: 'Your Reply' })).toHaveValue('We do not.')
+    expect(screen.getByRole('textbox', { name: 'Your Question' })).toHaveValue('Who pays?')
+    // The reply's box comes first, under the question's words.
+    await userEvent.click(screen.getAllByRole('button', { name: 'Save' })[1]!)
+    expect(onEdit).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ row_id: 'C' }), { kind: 'Question', asked_of: 'psn_arun', needed_by: '2099-01-05', files: [] })
   })
 
   test('nothing changed is nothing sent', async () => {

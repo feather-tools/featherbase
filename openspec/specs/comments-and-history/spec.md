@@ -544,7 +544,7 @@ And the question is not on "Racks"
 
 ### Requirement: Attach files where people comment
 
-Whoever may add a file to a record SHALL be able to drop it anywhere on the record's comments and history, paste it into the box to write in, or pick it there. The file SHALL be on the record at once, and the box SHALL open to write about it. The comment then sent SHALL show the files it is about. A comment SHALL name only files on its own record, and which ones SHALL NOT change once it is written.
+Whoever may add a file to a record SHALL be able to drop it anywhere on the record's comments and history, paste it into the box to write in, or pick it there. The file SHALL be on the record at once, and the box SHALL open to write about it. The comment then sent SHALL show the files it is about. A comment SHALL name only files on its own record, and only its writer changes which.
 
 #### Scenario: Asha comments on a file she drops
 
@@ -613,7 +613,7 @@ Then it is refused because Ravi has answered, and the question and its answer st
 
 ### Requirement: Delete one's own comment
 
-A comment's writer who may delete comments SHALL delete it, or a reply of theirs, from its own menu, after being asked once. A comment with replies says why it stays instead of being deleted.
+A comment's writer who may delete comments SHALL delete it, or a reply of theirs, from its own menu, after being asked once. One with replies stays and says why, and so does the answer to a question marked as answered. One edited before goes with the history of its edits.
 
 #### Scenario: Asha takes her comment back
 

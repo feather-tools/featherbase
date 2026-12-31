@@ -303,12 +303,13 @@ export function ConversationEntry({ comment, replies, people, actions, hidden = 
   const [form, setForm] = useState<FormKind | null>(draft?.form ?? null)
   // Opened again as it was left, once the server has said the person may still use it.
   if (!form && left && comment.may.includes(NEEDS[left.form])) setForm(left.form)
-  const [threadOpen, setThreadOpen] = useState(false)
   const closing = useCall()
   const { question, may } = comment
   // An answer, and what was still missing from it, are the question's own; anything else said is folded.
   const answers = replies.filter((r) => r.reply_as)
   const rest = replies.filter((r) => !r.reply_as)
+  // One with an edit not saved yet is not left folded away.
+  const [threadOpen, setThreadOpen] = useState(() => rest.some((r) => r.may.includes('edit') && unsent?.of(r.row_id)))
   useEffect(() => { if (repliesBy && rest.some((r) => r.created_by === repliesBy || r.acting?.tester === repliesBy)) setThreadOpen(true) }, [repliesBy]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const start = (kind: FormKind) => { onSaid(null); setForm(kind) }

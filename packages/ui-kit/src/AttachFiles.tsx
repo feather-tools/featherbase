@@ -54,7 +54,7 @@ export function useAttaching(on: RecordFiles | undefined, mayComment: boolean, u
     }
   }
   return {
-    ids: held.map((file) => file.row_id), held, uploading, stays: Boolean(written), problem, may: Boolean(on?.attach), add,
+    ids: held.map((file) => file.row_id), held, uploading, stays: Boolean(written), named: ids, problem, may: Boolean(on?.attach), add,
     open: (file: RecordFile) => void run(on!.open(file)),
     /** Out of the comment, and off the record where this person may remove it. */
     letGo(file: RecordFile) {
@@ -66,9 +66,10 @@ export function useAttaching(on: RecordFiles | undefined, mayComment: boolean, u
     over,
     /** For the part of the page that takes a dropped file. */
     drop: on?.attach ? {
-      onDragOver: (e: DragEvent) => { if (carriesFiles(e)) { e.preventDefault(); setOver(true) } },
+      // A box inside this one that takes the file itself has said so already.
+      onDragOver: (e: DragEvent) => { if (e.defaultPrevented) setOver(false); else if (carriesFiles(e)) { e.preventDefault(); setOver(true) } },
       onDragLeave: (e: DragEvent) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setOver(false) },
-      onDrop: (e: DragEvent) => { if (!carriesFiles(e)) return; e.preventDefault(); setOver(false); void add([...e.dataTransfer.files]) },
+      onDrop: (e: DragEvent) => { setOver(false); if (e.defaultPrevented || !carriesFiles(e)) return; e.preventDefault(); void add([...e.dataTransfer.files]) },
     } : {},
     /** A picture on the clipboard. Cells copied from a sheet are words and a picture of them: the words are meant. */
     paste(e: ClipboardEvent) {
