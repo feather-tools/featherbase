@@ -16,7 +16,8 @@ import { isBeside } from './record-history'
 import { recordFiles } from './record-files'
 import { readsRow } from './runtime-mail'
 import type { ActingMark } from './view-as-context'
-import type { ReasonEntry, SharingEntry, TagEntry } from 'shared'
+import { rowTitles } from './row-titles'
+import { MOTHERDUCK_ACCOUNT, type MotherDuckAccountEntry, type ReasonEntry, type SharingEntry, type TagEntry } from 'shared'
 
 // Platform records that name one row by its id in plain text, beside a column
 // naming its Table: its timeline, attachments, shares, assignments, tags,
@@ -74,6 +75,10 @@ export async function repointRowActivity(tx: typeof sql, table: string, oldId: s
     await tx`
       update ${tx(`${PLATFORM_SCHEMA}.${relation}`)} set ${tx(nameColumn)} = ${newId}
       where ${tx(tableColumn)} = ${table} and ${tx(nameColumn)} = ${oldId}`
+  // #1942: what people's histories say of an account names it by its id.
+  if (table === MOTHERDUCK_ACCOUNT)
+    await tx`update version set data = jsonb_set(data, '{motherduck_account,account}', to_jsonb(${newId}::text))
+      where ref_table = 'Person' and data->'motherduck_account'->>'account' = ${oldId}`
 }
 
 // Internal callers must authorize and lock the source row first. Counts may
@@ -165,8 +170,15 @@ export async function documentActivity(table: string, name: string, user: string
   ])
   // #1661: someone who opens the row only because a person shared it with them isn't told who else has it.
   const isSharing = (version: Record<string, unknown>) => Boolean((version.data as { sharing?: unknown } | null)?.sharing)
-  const versions = everyVersion.some(isSharing) && !(await countingShares('app', () => readsRow(user, stored, name)))
-    ? everyVersion.filter((version) => !isSharing(version)) : everyVersion
+  const hidesSharing = everyVersion.some(isSharing) && !(await countingShares('app', () => readsRow(user, stored, name)))
+  // #1942: an account linked to this person is told to whoever may open it, by its name as it is now, and to nobody else.
+  const accountOf = (version: Record<string, unknown>) => (version.data as { motherduck_account?: MotherDuckAccountEntry } | null)?.motherduck_account
+  const accounts = await rowTitles(user, everyVersion.flatMap((version) => accountOf(version)?.account ?? []).map((row_id) => ({ table: MOTHERDUCK_ACCOUNT, row_id })), { titleColumnOnly: true })
+  const accountName = (id: string) => accounts.find((account) => account.row_id === id)?.title
+  const versions = everyVersion.filter((version) => {
+    const linked = accountOf(version)
+    return !(hidesSharing && isSharing(version)) && !(linked && !accountName(linked.account))
+  })
   // #1896: the files put on the record are part of its history. One chosen for a column is there as that column's change.
   const files = (await recordFiles(table, name, user)).filter((file) => !file.in_column)
   // Only authors of this already-authorized row's activity are resolved.
@@ -189,7 +201,7 @@ export async function documentActivity(table: string, name: string, user: string
   const reasons = versions.flatMap((version) => (version.data as { reason?: ReasonEntry } | null)?.reason ?? [])
   const tickets = await openTickets(reasons.flatMap((reason) => reason.ticket ?? []), user)
   const visibleVersions = versions.map((version) => {
-    const data = version.data as { changed?: [string, unknown, unknown][]; created?: boolean; import_run?: string; resolution?: { field: string; decision: string; incoming: unknown }; retirement?: { action: string; reason?: string }; sharing?: SharingEntry; tag?: TagEntry; reason?: ReasonEntry; agent?: { token_id: string; token_label: string }; acting?: ActingMark; undo?: { session: string; by: string; restored: boolean } } | null
+    const data = version.data as { changed?: [string, unknown, unknown][]; created?: boolean; import_run?: string; resolution?: { field: string; decision: string; incoming: unknown }; retirement?: { action: string; reason?: string }; sharing?: SharingEntry; tag?: TagEntry; reason?: ReasonEntry; motherduck_account?: MotherDuckAccountEntry; agent?: { token_id: string; token_label: string }; acting?: ActingMark; undo?: { session: string; by: string; restored: boolean } } | null
     return {
       ...withAuthor(version),
       data: {
@@ -207,6 +219,7 @@ export async function documentActivity(table: string, name: string, user: string
         ...(data?.tag ? { tag: data.tag } : {}),
         // #1922: why it was done; who asked reads by name, below, and the ticket is a link where the viewer may open it.
         ...(data?.reason ? { reason: { ...data.reason, ...(tickets.has(data.reason.ticket ?? '') ? { ticket_opens: true } : {}) } } : {}),
+        ...(data?.motherduck_account ? { motherduck_account: { ...data.motherduck_account, account_name: accountName(data.motherduck_account.account)! } } : {}),
         ...(data?.resolution && visibleFields.has(data.resolution.field) ? { resolution: data.resolution } : {}),
         changed: (data?.changed ?? []).filter(([field]) => visibleFields.has(field)),
       },
