@@ -8,7 +8,7 @@ import { RecentSub } from './RecentSub'
 import { useSignOut } from './TopBar'
 import { useGoTo } from './go-to'
 import { useBarAddress } from '../lib/bar-address'
-import { useRecentHref, useRecordWayHere } from './OpenInApp'
+import { useOwnRecordPages, useRecentHref, useRecordWayHere } from './OpenInApp'
 import { api, getSessionUser } from '../lib/api'
 import { ago, displayEntry, frequentActions, recentActions, recentSearches, recordAction, uniqueByDisplay, type RecentEntry } from '../lib/recents'
 import { useNavigationHistory } from '../lib/navigation-history'
@@ -102,6 +102,7 @@ export function CommandPalette({ open: barFocused, onOpenChange: setBarFocused, 
   const go = useGoTo()
   const onAppPage = useBarAddress() !== null
   const wayHere = useRecordWayHere()
+  const ownPages = useOwnRecordPages()
   const recentHref = useRecentHref()
 
   // ⌘K / Ctrl+K focuses the command bar (PR-2-style command palette entry).
@@ -580,7 +581,7 @@ export function CommandPalette({ open: barFocused, onOpenChange: setBarFocused, 
                   <a
                     key={`${h.table}/${h.row_id}`}
                     {...resultProps(`record-${h.table}/${h.row_id}`)}
-                    href={wayHere(h.table, h.row_id) ?? rowHref(h.table, h.row_id)}
+                    href={wayHere(h.table, h.row_id) ?? ownPages(h.table, h.row_id) ?? rowHref(h.table, h.row_id)}
                     onClick={(e) => {
                       if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return
                       e.preventDefault()

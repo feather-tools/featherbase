@@ -79,6 +79,25 @@ scenario('Someone without the Admin opens a starred ticket', async ({ admin, cre
   })
 })
 
+scenario('A System Manager opens a starred ticket', async ({ admin, createUser }, step) => {
+  const t = new Tickets(admin, createUser)
+  await step(/has starred the ticket/, async () => {
+    await t.create('freshness', { complaint: 'It rings all night' }, ALARM)
+    await makeTable(admin, { name: 'Star Errand', id_pattern: 'prompt', title_column: 'title', columns: ['title'] })
+    await admin.post('/api/save_row', { table: 'Star Errand', row: { row_id: 'E-1', title: CALL } })
+    await admin.put('/api/stars', { table: 'tickets.ticket', row_id: t.ticket.row_id })
+    await admin.put('/api/stars', { table: 'Star Errand', row_id: 'E-1' })
+  })
+  await step('they open their starred records', async () => { await renderApp(STARRED_PATH, admin) })
+  const page = async () => within(await screen.findByTestId('starred-page'))
+  await step('"Freezer alarm" leads to its page in Tickets', async () => {
+    const link = await (await page()).findByRole('link', { name: ALARM })
+    await waitFor(() => expect(link).toHaveAttribute('href', `/tickets/?ticket=${t.ticket.row_id}`))
+  })
+  await step(/leads to its page in the Admin/, async () =>
+    expect((await page()).getByRole('link', { name: CALL })).toHaveAttribute('href', expect.stringContaining('/admin/table/')))
+})
+
 scenario('Open a starred errand while in an app', async ({ admin, createUser }, step) => {
   const t = new Tickets(admin, createUser)
   await step("the user can't use the Admin", async () => {

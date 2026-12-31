@@ -38,6 +38,8 @@ const ALLOWED: Record<string, number> = {
   'apps/web/src/pages/Glossary.tsx': 1,
   'apps/web/src/pages/SourceBrowser.tsx': 1,
   'apps/web/src/router.tsx': 2,
+  // #1954: the platform's one way from an app's page to the Admin's page of the same record, which RecordLink never leads to.
+  'packages/ui-kit/src/OpenInFeatherbase.tsx': 1,
 }
 
 function screens(): string[] {
