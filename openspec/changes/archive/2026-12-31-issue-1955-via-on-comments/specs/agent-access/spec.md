@@ -36,9 +36,9 @@ Then the first is still not marked as written through an agent
 And the second still is
 ```
 
-### Requirement: A comment changed by the other hand says that too
+### Requirement: Words changed by the other hand say that too
 
-The mark says who wrote the comment, whatever happens to it later. When an agent changes a comment the user wrote, or the user changes one an agent wrote, the comment SHALL say that it was edited, and by which of the two.
+The mark says who wrote the comment, whatever happens to it later. When an agent changes the words of a comment the user wrote, or the user changes the words of one an agent wrote, the comment SHALL say that it was edited, and by which of the two. Only its words count: making it a note, answering it or closing it is no edit, nor are words put back as their writer left them. An agent that signs in again is the same agent.
 
 #### Scenario: The agent rewords the user's comment
 

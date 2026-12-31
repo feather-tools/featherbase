@@ -7,6 +7,7 @@ import { randomUUID } from 'node:crypto'
 import { z } from 'zod'
 import { canRetire } from 'shared'
 import type { ActionListArgs, ActionRow, ApprovalMode, ApproverRequest, BaseTablesHelper, ChangeProposal, ChangeProposalsHelper, ChangeProposalsReader, ChangeProposalState, DecisionApproval, DecisionNote, ProposalFilter, ProposalRequest, ReviewConfirmation, ReviewUndo } from 'shared'
+import { agentMark } from './agent-context'
 import { anyTableLinkCount } from './any-table-link'
 import { sql } from './db'
 import { nameOfPerson } from './person-name'
@@ -446,7 +447,7 @@ export function proposalsWriter(app: string, declaration: BaseTablesDeclaration 
   }
 
   const note = (id: string, table: string, row: string, data: Record<string, unknown>) => saveSystemRow('Version', { ref_table: table, ref_name: row,
-    data: { changed: [], change_proposal: id, ...data, ...(actingMark() ? { acting: actingMark() } : {}) } }, user)
+    data: { changed: [], change_proposal: id, ...data, ...(agentMark() ? { agent: agentMark() } : {}), ...(actingMark() ? { acting: actingMark() } : {}) } }, user)
 
   /** The day and the new row's stamp, as an approval or an apply-now names them. */
   function checkedApplication(declared: Declared, value: { effectiveOn?: unknown; newRow?: unknown } | undefined) {

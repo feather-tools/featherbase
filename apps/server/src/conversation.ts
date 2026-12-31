@@ -316,19 +316,34 @@ async function ticketsFrom(comments: string[], user: string) {
   return found
 }
 
-/** #1955: which comments an agent wrote (`agent`), and which the other hand changed since (`edited`): an agent one written
- *  by hand or by another agent, or a person one an agent wrote. Read from each comment's own history, which the server
- *  alone writes and marks as it does any change (document.ts, #1083 D8), so nobody can set or clear it. */
+/** #1955: whether two entries of a history were made by one hand: both by a person, or both by the same agent. An agent
+ *  is told by its token's label, since one that signed in gets a new token, with a new id, every hour (agent-auth.ts);
+ *  the id only adds a token whose owner renamed it. */
+const sameHand = (a: AgentMark | null | undefined, b: AgentMark | null | undefined) =>
+  a && b ? a.token_label === b.token_label || a.token_id === b.token_id : !a && !b
+
+/** #1955: which comments an agent wrote (`agent`), and whose words the other hand changed since (`edited`): an agent those
+ *  written by hand or by another agent, or a person those an agent wrote. Words back as their writer left them are not
+ *  edited. Read from each comment's own history, which the server alone writes and marks as it does any change
+ *  (document.ts, #1083 D8), so nobody can set or clear it. */
 async function writtenVia(comments: string[]) {
-  const entries = comments.length ? await sql<{ ref_name: string; created: boolean; agent: AgentMark | null }[]>`
-    select ref_name, coalesce(data->>'created' = 'true', false) as created, data->'agent' as agent from version
-    where ref_table = 'Comment' and ref_name = any(${comments}) and (data->>'created' = 'true' or jsonb_array_length(data->'changed') > 0)
-    order by created_at` : []
+  const entries = comments.length ? await sql<{ ref_name: string; created: boolean; changed: [string, unknown, unknown][] | null; agent: AgentMark | null }[]>`
+    select ref_name, coalesce(data->>'created' = 'true', false) as created, data->'changed' as changed, data->'agent' as agent from version
+    where ref_table = 'Comment' and ref_name = any(${comments}) order by created_at` : []
   const found = new Map<string, { agent?: AgentMark; edited?: { agent: AgentMark } | { by_hand: true } }>()
   for (const { ref_name, agent } of entries.filter((entry) => entry.created)) if (agent) found.set(ref_name, { agent })
-  for (const { ref_name, agent } of entries.filter((entry) => !entry.created)) {
-    const wrote = found.get(ref_name)
-    if (agent?.token_id !== wrote?.agent?.token_id) found.set(ref_name, { ...wrote, edited: agent ? { agent } : { by_hand: true } })
+  /** Each comment's words as its writer last left them. */
+  const left = new Map<string, unknown>()
+  for (const { ref_name, agent, changed } of entries.filter((entry) => !entry.created)) {
+    const words = changed?.find(([column]) => column === 'content')
+    if (!words) continue
+    const [, from, to] = words
+    if (!left.has(ref_name)) left.set(ref_name, from)
+    const agentWrote = found.get(ref_name)?.agent
+    const wrote = agentWrote ? { agent: agentWrote } : {}
+    if (to === left.get(ref_name)) found.set(ref_name, wrote)
+    else if (sameHand(agent, agentWrote)) left.set(ref_name, to)
+    else found.set(ref_name, { ...wrote, edited: agent ? { agent } : { by_hand: true } })
   }
   return found
 }
