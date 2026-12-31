@@ -1,4 +1,4 @@
-import type { SharingEntry, TagEntry } from 'shared'
+import type { MotherDuckAccountEntry, SharingEntry, TagEntry } from 'shared'
 import { useMeta } from './meta'
 import { formatValue, useSettings } from './settings'
 
@@ -15,6 +15,8 @@ export interface ChangeData {
   /** Beside the row's own values: whom it was shared with, a tag added or removed. */
   sharing?: SharingEntry
   tag?: TagEntry
+  /** #1942: a MotherDuck account linked to the person, or unlinked. */
+  motherduck_account?: MotherDuckAccountEntry
 }
 
 // #421, #825: a changed value reads the way the rest of the Admin shows it (a
