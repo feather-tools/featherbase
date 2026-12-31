@@ -19,11 +19,13 @@ const EDGE = 8
 /** Places the box under its anchor, and again whenever what is in it changes or the window does: higher up where there
  *  is too little room below, and scrolling where the window is not as tall as it is. It is only moved, never drawn anew,
  *  so what is typed in it and the focus stay. */
-function keepInWindow(box: HTMLElement, anchor: Anchor, width: number): () => void {
+function keepInWindow(box: HTMLElement, anchor: Anchor, least: number, grows = false): () => void {
+  let width = least
   const { style } = box
   let lowest = Infinity
   function place() {
     const room = window.innerHeight - 2 * EDGE, read = box.scrollTop
+    if (grows) { style.width = 'max-content'; width = Math.max(least, Math.ceil(box.getBoundingClientRect().width)) }
     style.width = `${Math.min(width, window.innerWidth - 2 * EDGE)}px`
     style.left = `${Math.max(EDGE, Math.min(anchor.left, window.innerWidth - width - 2 * EDGE))}px`
     // As tall as it wants to be, with a list that floats out of it, as a picker's does.
@@ -48,9 +50,9 @@ function keepInWindow(box: HTMLElement, anchor: Anchor, width: number): () => vo
  *  in it, so a press elsewhere does not throw that away. `scrolls`: it may be taller than the window; a picker's list
  *  inside it then has to float. `opener`: the button that opens and closes it, so a press on that is not a press
  *  away, and Escape goes back to it. */
-export function PickMenu({ anchor, label, width = 320, held = false, scrolls = false, opener, onClose, children }: { anchor: Anchor; label: string; /** In pixels. */ width?: number; held?: boolean; scrolls?: boolean; opener?: HTMLElement | null; onClose: () => void; children: ReactNode }) {
+export function PickMenu({ anchor, label, width = 320, grows = false, held = false, scrolls = false, opener, onClose, children }: { anchor: Anchor; label: string; /** In pixels. */ width?: number; /** As wide as its longest line needs, and at least `width`. */ grows?: boolean; held?: boolean; scrolls?: boolean; opener?: HTMLElement | null; onClose: () => void; children: ReactNode }) {
   const box = useRef<HTMLDivElement>(null)
-  useLayoutEffect(() => keepInWindow(box.current!, anchor, width), [anchor, width])
+  useLayoutEffect(() => keepInWindow(box.current!, anchor, width, grows), [anchor, width, grows])
   useEffect(() => {
     const key = (e: KeyboardEvent) => { if (e.key === 'Escape') { onClose(); opener?.focus() } }
     const away = (e: PointerEvent) => {
@@ -80,7 +82,7 @@ export function ChoiceMenu({ anchor, label, options, width = 192, onPick, onClos
   const first = useRef<HTMLButtonElement>(null)
   useEffect(() => first.current?.focus(), [])
   return (
-    <PickMenu anchor={anchor} onClose={onClose} label={label} width={width}>
+    <PickMenu anchor={anchor} onClose={onClose} label={label} width={width} grows>
       <div role="menu" aria-label={label} className="flex flex-col"
         onKeyDown={(e) => {
           if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return

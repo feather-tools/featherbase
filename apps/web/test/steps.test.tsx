@@ -68,8 +68,11 @@ test('a tick is sent once, also when pressed twice, and a refusal is said', asyn
   await userEvent.click(tick)
   await userEvent.click(tick)
   expect(onTick).toHaveBeenCalledExactlyOnceWith(STEPS[1])
+  // It shows as pressed at once, and goes back when it is refused.
+  expect(tick).toBeChecked()
   answer(new Error('Someone else changed it.'))
   expect(await screen.findByRole('alert')).toHaveTextContent('Someone else changed it.')
+  expect(tick).not.toBeChecked()
 })
 
 test('to someone who only looks: nothing to tick or add; with no steps, nothing at all', () => {

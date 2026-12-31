@@ -79,7 +79,8 @@ export function Steps<S extends Step>({ table, steps, label = 'Steps', noun = 's
       {steps.length > 0 && <ol className="m-0 flex list-none flex-col p-0">
         {steps.map((step) => (
           <li key={step.id} data-testid="step" data-row={step.id} className="flex min-h-9 min-w-0 items-center gap-3 rounded-control px-1 hover:bg-hover">
-            <Writes><RoundTick checked={step.done} label={`${step.done ? 'Not done' : 'Mark done'}: ${step.name}`} disabled={!onTick} saving={ticking === step.id} onChange={() => void tick(step)} testid="step-tick" /></Writes>
+            <Writes>{/* As pressed, at once; a refusal puts it back. */}
+            <RoundTick checked={ticking === step.id ? !step.done : step.done} label={`${step.done ? 'Not done' : 'Mark done'}: ${step.name}`} disabled={!onTick} saving={ticking === step.id} onChange={() => void tick(step)} testid="step-tick" /></Writes>
             <span className={cx('min-w-0 flex-1 py-1 text-sm wrap-anywhere [&_a]:font-normal [&_a]:text-ink [&_a:hover]:text-action', step.done && 'line-through [&_a]:!text-ink-subtle')}>
               <RecordLink table={table} rowId={step.id} name={step.name} canOpen={step.canOpen ?? true} onNavigate={onOpen && (() => onOpen(step))} />
             </span>
