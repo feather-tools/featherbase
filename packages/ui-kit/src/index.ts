@@ -159,6 +159,7 @@ export { AddBox, type AddBoxProps, type AddEntry, type AddMark, type AddMatch } 
 // The panel a list draws for its open record, for a page whose rows are not the record itself: one row for each store a
 // subcategory is missing from, say, opens the subcategory.
 export { RecordPanel } from './record-list/RecordPanel'
+export { Steps, stepLines, type Step } from './Steps'
 // The next three lines are the list's own insides, here only for the two apps it was taken from, whose pages are drawn
 // with them. They may change with the list: a new page uses the kit's own controls.
 export { ChangeSaid, changeRows, useChanges, type DoneChange } from './record-list/changes'

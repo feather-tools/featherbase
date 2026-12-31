@@ -1,0 +1,97 @@
+// #1963: the kit's list of steps, as any app draws it: no server, only what a press sends and what stays when it is refused.
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { afterEach, expect, test, vi } from 'vitest'
+import { LookOnly, RecordPagesProvider, Steps, stepLines, type Step } from '@featherbase/ui-kit'
+
+afterEach(() => { cleanup(); vi.unstubAllGlobals() })
+const STEPS: Step[] = [{ id: 'T-1', name: 'Read the meter', done: true }, { id: 'T-2', name: 'Check the filters', done: false }]
+const box = () => screen.getByRole<HTMLInputElement>('textbox', { name: 'Add A Step' })
+
+test('says how many are done, and each is a link to its own record', () => {
+  render(<RecordPagesProvider pageFor={(table, row) => `/chores/${table}/${row}`}><Steps table="chore" steps={STEPS} after={(step) => <i>{step.id}</i>} /></RecordPagesProvider>)
+  const list = within(screen.getByRole('region', { name: 'Steps' }))
+  expect(list.getByTestId('steps-done')).toHaveTextContent('1 of 2')
+  expect(list.getByRole('link', { name: 'Check the filters' })).toHaveAttribute('href', '/chores/chore/T-2')
+  expect(list.getAllByRole('listitem')[1]).toHaveTextContent('Check the filtersT-2')
+})
+
+test('one the viewer may not open is plain text', () => {
+  render(<Steps table="chore" steps={[{ ...STEPS[0]!, canOpen: false }]} />)
+  expect(screen.queryByRole('link')).toBeNull()
+  expect(screen.getByText('Read the meter')).toBeInTheDocument()
+})
+
+test('Enter adds one, and the box is ready for the next', async () => {
+  const onAdd = vi.fn(async () => true)
+  render(<Steps table="chore" steps={STEPS} onAdd={onAdd} />)
+  await userEvent.type(box(), '  Lock up {Enter}')
+  expect(onAdd).toHaveBeenCalledExactlyOnceWith(['Lock up'])
+  await waitFor(() => expect(box()).toHaveValue(''))
+  expect(box()).toHaveFocus()
+  await userEvent.type(box(), '   {Enter}')
+  expect(onAdd).toHaveBeenCalledTimes(1)
+})
+
+test('several pasted lines are one step each, after what was typed; one line is only words', async () => {
+  const onAdd = vi.fn(async () => true)
+  render(<Steps table="chore" steps={[]} onAdd={onAdd} />)
+  await userEvent.type(box(), 'First')
+  fireEvent.paste(box(), { clipboardData: { getData: () => '- Read the meter\n\n2. Check the filters\r\n[ ] Lock up' } })
+  expect(onAdd).toHaveBeenCalledExactlyOnceWith(['First', 'Read the meter', 'Check the filters', 'Lock up'])
+  expect(fireEvent.paste(box(), { clipboardData: { getData: () => 'Only one' } })).toBe(true)
+  expect(stepLines('3 filters\n-5 degrees\n[x] Done one')).toEqual(['3 filters', '-5 degrees', 'Done one'])
+})
+
+test('one refused, or too long, keeps its words and says why', async () => {
+  const onAdd = vi.fn(async () => { throw new Error('This task is archived.') })
+  render(<Steps table="chore" steps={STEPS} onAdd={onAdd} maxLength={20} />)
+  await userEvent.type(box(), 'Lock up{Enter}')
+  expect(await screen.findByRole('alert')).toHaveTextContent('This task is archived.')
+  expect(box()).toHaveValue('Lock up')
+  await userEvent.type(box(), ' and then go home{Enter}')
+  expect(screen.getByRole('alert')).toHaveTextContent('too long')
+  expect(onAdd).toHaveBeenCalledTimes(1)
+  // Escape empties the box before it closes anything round it.
+  const outside = vi.fn()
+  document.body.addEventListener('keydown', outside, { once: true })
+  await userEvent.type(box(), '{Escape}')
+  expect([box().value, outside.mock.calls.length]).toEqual(['', 0])
+  document.body.removeEventListener('keydown', outside)
+})
+
+test('a tick is sent once, also when pressed twice, and a refusal is said', async () => {
+  let answer!: (err: Error) => void
+  const onTick = vi.fn(() => new Promise((_, reject) => { answer = reject }))
+  render(<Steps table="chore" steps={STEPS} onTick={onTick} />)
+  const tick = screen.getByRole('checkbox', { name: 'Mark done: Check the filters' })
+  await userEvent.click(tick)
+  await userEvent.click(tick)
+  expect(onTick).toHaveBeenCalledExactlyOnceWith(STEPS[1])
+  answer(new Error('Someone else changed it.'))
+  expect(await screen.findByRole('alert')).toHaveTextContent('Someone else changed it.')
+})
+
+test('to someone who only looks: nothing to tick or add; with no steps, nothing at all', () => {
+  const { rerender } = render(<Steps table="chore" steps={STEPS} />)
+  expect(screen.getAllByRole('checkbox').every((tick) => (tick as HTMLInputElement).disabled)).toBe(true)
+  expect(screen.queryByRole('textbox')).toBeNull()
+  rerender(<Steps table="chore" steps={[]} />)
+  expect(screen.queryByTestId('steps')).toBeNull()
+})
+
+test('while viewing as someone, ticking explains instead', async () => {
+  vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ may: true, viewing: { acting: false, person: 'p', name: 'Asha' } }))))
+  const onTick = vi.fn()
+  render(<><LookOnly /><Steps table="chore" steps={STEPS} onTick={onTick} onAdd={async () => true} /></>)
+  await screen.findByText(/viewing/i, {}, { timeout: 5000 })
+  await userEvent.click(screen.getByRole('checkbox', { name: 'Mark done: Check the filters' }))
+  expect(onTick).not.toHaveBeenCalled()
+})
+
+test('a page that opens records in place is told which', async () => {
+  const onOpen = vi.fn()
+  render(<RecordPagesProvider pageFor={() => '/x'}><Steps table="chore" steps={STEPS} onOpen={onOpen} /></RecordPagesProvider>)
+  await userEvent.click(screen.getByRole('link', { name: 'Check the filters' }))
+  expect(onOpen).toHaveBeenCalledExactlyOnceWith(STEPS[1])
+})
