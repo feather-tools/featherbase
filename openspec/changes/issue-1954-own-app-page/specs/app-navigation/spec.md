@@ -31,7 +31,7 @@ Then it leads to its page in Tickets
 
 ### Requirement: A record opens on its app's own page
 
-Off an app's page, a record found by search, a star, Recently Opened, a question or a comment SHALL open on the own page of the app its Table belongs to, for everyone who may open that app, a System Manager included. Where the app has no page for it, is switched off, or is closed to the person, it SHALL open in the Admin for someone who can use the Admin. A record that is not the app's own, though the app has a page for it, SHALL open in the Admin for a System Manager.
+Off an app's page, a record found by search, a star, Recently Opened, a question or a comment SHALL open on the own page of the app its Table belongs to, for everyone who may open that app, a System Manager included. Where the app has no page for it, is switched off, or is closed to the person, it SHALL open in the Admin for someone who can use the Admin, which says so when the app is switched off and its records rest. A record that is not the app's own, though the app has a page for it, SHALL open in the Admin for a System Manager.
 
 #### Scenario: A System Manager finds a ticket by search
 
@@ -62,7 +62,6 @@ Then the Admin's page for it shows, with no error
 Examples:
   | case                                  |
   | a Table whose app has no page for it  |
-  | an app that is switched off           |
   | an app the person may not open        |
 ```
 

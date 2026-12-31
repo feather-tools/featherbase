@@ -1,5 +1,5 @@
 // questions-and-notes (#1654): where the record opens for someone who can't use the Admin, as a starred one does (#1683).
-import { configure, fireEvent, screen, within } from '@testing-library/react'
+import { configure, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { expect } from 'vitest'
 import { QUESTIONS_AND_NOTES_PATH } from 'shared'
 import { grantRole, makeTable } from 'server/test/fixtures'
@@ -40,5 +40,22 @@ scenario("Someone without the Admin finds a note they made on a ticket", async (
   await step(/is plain text/, async () => {
     expect(await page().findByText(CALL)).toBeInTheDocument()
     expect(page().queryByRole('link', { name: CALL })).toBeNull()
+  })
+})
+
+scenario('A System Manager finds a note they made on a ticket', async ({ admin, createUser }, step) => {
+  const t = new Tickets(admin, createUser)
+  await step(/has a note on the ticket/, async () => {
+    await t.create('freshness', { complaint: 'It rings all night' }, ALARM)
+    await admin.post('/api/save_row', { table: 'Metadata Override', row: { table_name: 'tickets.ticket', property: 'enable_discussion', value: 'true' } })
+    await say(admin, { table: 'tickets.ticket', row_id: t.ticket.row_id }, 'It rang twice', { kind: 'Note' })
+  })
+  await step('they open their notes', async () => {
+    await renderApp(QUESTIONS_AND_NOTES_PATH, admin)
+    fireEvent.click(await screen.findByRole('tab', { name: 'My Notes 1' }))
+  })
+  await step('"Freezer alarm" leads to its page in Tickets', async () => {
+    const link = await within(screen.getByTestId('questions-and-notes-page')).findByRole('link', { name: ALARM })
+    await waitFor(() => expect(link).toHaveAttribute('href', `/tickets/?ticket=${t.ticket.row_id}`))
   })
 })

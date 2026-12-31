@@ -2,6 +2,7 @@ import '@testing-library/jest-dom/vitest'
 import { afterEach, vi } from 'vitest'
 import { forgetPlatformReads } from '@featherbase/ui-kit'
 import { act, cleanup, configure } from '@testing-library/react'
+import { forgetAdminShown } from '../src/lib/admin-shown'
 import { unmountPages } from './page-roots'
 import { thisPageIsTheAdmin } from '@featherbase/ui-kit'
 
@@ -79,6 +80,7 @@ afterEach(() => {
   // fresh QueryClient, one test's answers must not be drawn first by the next, whose Table may share a name (#1663).
   forgetPlatformReads()
   thisPageIsTheAdmin()
+  forgetAdminShown() // #1954
   // A spy one test leaves on would be the next test's "real" function, and
   // Vitest 4+ re-spies a spy in place instead of wrapping it, so a pass-through
   // spy (`real = globalThis.fetch; spyOn(...)(() => real(...))`) calls itself.
