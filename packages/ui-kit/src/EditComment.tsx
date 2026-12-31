@@ -57,7 +57,7 @@ export function EditComment({ comment, files, onEdit, findPeople, findMentions, 
       <WritingBox now={now} onChange={setNow} kinds={mayAsk} label={`Your ${comment.reply_to ? 'Reply' : kind}`} autoFocus={!draft} attaching={files && attaching}
         tells={person?.row_id !== comment.question?.with.row_id} findPeople={findPeople} findMentions={findMentions} busy={busy} refusal={refusal} button="Save" verb="save"
         onSend={async () => { if (!changed || await run(() => onEdit(comment, edit))) onDone() }} onCancel={onCancel}>
-        {!busy && comment.content !== was && <Notice tone="caution">This {comment.kind.toLowerCase()} was changed after you began. Save puts your words in place of the ones above.</Notice>}
+        {!busy && comment.content !== was && <Notice tone="caution">This {comment.kind.toLowerCase()} was changed after you began. Save puts your words in place of these: “{comment.content}”</Notice>}
       </WritingBox>
       {files && attaching.input}
     </div>

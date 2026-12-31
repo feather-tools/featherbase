@@ -139,7 +139,7 @@ function Reply({ reply, people, actions, unsent, onSaid }: { reply: Conversation
   return (
     <div ref={line} role="group" aria-label={`${reply.reply_as === 'Answer' ? 'Answer' : 'Reply'} by ${reply.author_name}`} className="group/reply relative flex flex-col gap-0.5">
       <Head comment={reply} people={people} className={items.length ? 'pr-8' : undefined} />
-      <Words comment={reply} />
+      {form !== 'edit' && <Words comment={reply} />}
       {form === 'edit' ? <Writes><EditComment comment={reply} onEdit={actions.onEdit} findPeople={actions.findPeople} findMentions={actions.findMentions} draft={left}
         onDraft={(draft, changed) => unsent?.keep(reply.row_id, changed ? draft : null)} onDone={() => leave()} onCancel={cancel} /></Writes>
         : form === 'delete' ? <Writes><DeleteForm comment={reply} replies={0} onDelete={() => actions.onDelete(reply)} onDone={() => leave('Deleted.')} onCancel={cancel} /></Writes>
@@ -363,8 +363,9 @@ export function ConversationEntry({ comment, replies, people, actions, hidden = 
       <div className={cx('group/entry relative flex min-w-0 flex-col gap-0.5', KIND_LOOK[comment.kind].frame)}>
         {/* Its first line leaves room for what shows at its end. */}
         <Head comment={comment} people={people} timed={!!time} className={form ? undefined : replyFloats ? 'pointer-fine:pr-22' : 'pointer-fine:pr-8'} />
-        {question ? <div className="text-[13px]"><LongValue className=""><Words comment={comment} /></LongValue></div> : <Words comment={comment} strong={comment.kind === 'Decision'} />}
-        {files && <div className="py-1">{files}</div>}
+        {/* Its box takes the place of its words. */}
+        {form !== 'edit' && (question ? <div className="text-[13px]"><LongValue className=""><Words comment={comment} /></LongValue></div> : <Words comment={comment} strong={comment.kind === 'Decision'} />)}
+        {files && form !== 'edit' && <div className="py-1">{files}</div>}
         {question && <QuestionLines question={question} people={people} />}
         {answers.length > 0 && <Replies replies={answers} {...under} />}
         {comment.became?.map((record) => (
