@@ -216,7 +216,7 @@ Then it is refused, and "ravi_md" is still to be reviewed
 
 ### Requirement: Resigned answers why the account went
 
-Marking a login Resigned SHALL give the reason Left to each unexplained change since the account last came that says it was switched off or removed, with who asked and the ticket where given. An answer somebody gave SHALL never be changed. A login already marked Resigned that is switched off or removed later SHALL get the reason Left by itself, and the reviewer SHALL not be asked.
+Marking a login Resigned SHALL give the reason Left to each unexplained change since the account last came that says it was switched off or removed, with who asked and the ticket where given. Nothing somebody already entered on a change SHALL be replaced or emptied. A login already marked Resigned that is switched off or removed later SHALL get the reason Left by itself, and the reviewer SHALL not be asked.
 
 #### Scenario: Somebody who resigned
 
@@ -236,13 +236,13 @@ Then that change has the reason Left, and the reviewer is not told of it
 
 ### Requirement: A resigned person's login is watched
 
-While the account of a login marked Resigned is Active, the list SHALL warn that it still works. When the sync finds such an account back, it SHALL put the login back to review and say so in its history. The other reasons SHALL stay.
+While the account of a login marked Resigned is Active, the list SHALL warn that it still works. When the sync finds such an account back, it SHALL put the login back to review with a ticket, say so in its history and in the review, and link it to nobody, not even by email, until a System Manager decides. The other reasons SHALL stay.
 
 #### Scenario: A resigned person's account comes back
 
 ```gherkin
-Given "ravi_md", marked Resigned, and "nilar", marked Consultant, were both switched off
-When MotherDuck switches both on again, and the sync runs
-Then "ravi_md" is to be reviewed again, with a new ticket, and its history says why
+Given "ravi_md", marked Resigned, with the email of Ravi Nair, and "nilar", marked Consultant, were both switched off
+When MotherDuck switches both on again, and the sync runs twice
+Then "ravi_md" is to be reviewed again, linked to nobody, with one new ticket, and the review and its history say why
 And "nilar" is still not linked, as a Consultant's
 ```
