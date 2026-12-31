@@ -13,6 +13,7 @@ import { screen, waitFor, within } from '@testing-library/react'
 import { fireEvent } from '@testing-library/dom'
 import { vi } from 'vitest'
 import type { Sql } from 'postgres'
+import { sql } from 'server/src/db'
 import { test, expect, renderApp } from './pg-test'
 import { commentBox, nothingWritten } from './comment-box'
 
@@ -139,17 +140,10 @@ test('a stored mention links to the person it names, and notifies', async ({ adm
   expect(within(screen.getByTestId('comment-content')).getAllByRole('link')).toHaveLength(1)
   expect(screen.getByTestId('comment-content')).toHaveTextContent('cc @Ravi Menon and @ghost please review')
 
-  const notifs = (await admin.get(
-    `/api/table/Notification%20Log?filters=${encodeURIComponent(
-      JSON.stringify([
-        ['for_user', '=', ravi],
-        ['ref_table', '=', DT],
-        ['ref_name', '=', rowId],
-      ]),
-    )}&fields=${encodeURIComponent(JSON.stringify(['subject']))}`,
-  )) as { data: { subject: string }[] }
-  expect(notifs.data).toHaveLength(1)
-  expect(notifs.data[0].subject).toContain('mentioned you')
+  // Nobody but Ravi may read his notices (#1669), so the database says it.
+  const notifs = await sql`select subject from notification_log where for_user = ${ravi} and ref_table = ${DT} and ref_name = ${rowId}`
+  expect(notifs).toHaveLength(1)
+  expect(notifs[0]!.subject).toContain('mentioned you')
 })
 
 test('a person with no name is never offered, so a mention never carries an id (Codex review on #384)', async ({ admin }) => {
