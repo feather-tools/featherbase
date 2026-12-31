@@ -2,12 +2,8 @@ import { createRequire } from 'node:module'
 import '@testing-library/jest-dom/vitest'
 import { afterEach, vi } from 'vitest'
 import { forgetPlatformReads } from '@featherbase/ui-kit'
-<<<<<<< HEAD
-import { act, cleanup, configure } from '@testing-library/react'
-import { forgetAdminShown } from '../src/lib/admin-shown'
-=======
 import { act, cleanup, configure, getConfig } from '@testing-library/react'
->>>>>>> origin/main
+import { forgetAdminShown } from '../src/lib/admin-shown'
 import { unmountPages } from './page-roots'
 import { thisPageIsTheAdmin } from '@featherbase/ui-kit'
 
