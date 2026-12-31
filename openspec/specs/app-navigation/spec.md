@@ -326,7 +326,7 @@ On an app's page the platform SHALL record the page the app's open sidebar rows 
 
 ### Requirement: A record opened inside an app is a recent place
 
-A click on a record link that opens on the app's own page SHALL record that record, under the identity the Admin gives it. A record SHALL have one entry. On an app's page it SHALL open inside that app; elsewhere, on the app's own page where it was last opened on one, else in the Admin for someone who can use it. A link to the Admin or another site SHALL be left to where it goes. A record the server gives no title SHALL be listed under the name its link showed (#1549).
+A record a person opens on the app's own page SHALL be recorded, by its link or by its row in a shared list, under the identity the Admin gives it. One a list opens by itself SHALL NOT be. A record SHALL have one entry. On an app's page it SHALL open inside that app; elsewhere, on the app's page it was last opened on, else in the Admin for someone who can use it. A link to the Admin or another site is left alone. A record without a title SHALL have the name its link showed (#1549).
 
 #### Scenario: A record opened inside an app
 
@@ -342,6 +342,14 @@ A click on a record link that opens on the app's own page SHALL record that reco
 
 - **WHEN** someone opens a record in the Admin, then clicks its link inside an app
 - **THEN** Recently Opened has one entry for the record, which opens the app's page for it
+
+#### Scenario: A record opened by its row in a list
+
+```gherkin
+Given someone is on an app page with a list
+When they click a row and its record opens beside the list
+Then Recently Opened lists the record by its title, and choosing it opens the app's page for it
+```
 
 ### Requirement: A recent place is offered only where the person may open it
 

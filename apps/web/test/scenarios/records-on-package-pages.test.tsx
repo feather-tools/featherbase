@@ -132,7 +132,7 @@ scenario('Read a person on the whole page', async ({ admin, createUser }, step) 
   let record!: Awaited<ReturnType<typeof recordOpen>>
   await step("a System Manager has opened Anjali's record from her ticket in Tickets", async () => { await t.complaint(); record = await openHerRecord(t) })
   const ticket = document.querySelector('.ticket-kicker')
-  await step('they give the record the whole page', async () => { await userEvent.click(await record.findByRole('button', { name: 'Full Page' })) })
+  await step('they give the record the whole page', async () => { await userEvent.click(await record.findByRole('button', { name: 'Open Full Page' })) })
   await step("Anjali's record has the page, still in Tickets", async () => {
     await waitFor(() => expect(onTheWholePage()).toBe(true))
     record = await recordOpen('Anjali')

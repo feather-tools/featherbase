@@ -118,6 +118,28 @@ test('A record opened inside an app', async ({ admin }) => {
   expect(leave).toHaveBeenCalledWith('/barproof/?person=Administrator')
 })
 
+scenario('A record opened by its row in a list', async ({ admin }, step) => {
+  let inside!: ReturnType<typeof openAppPage>['inside'], recents!: HTMLElement
+  const opened = () => act(() => { window.dispatchEvent(new CustomEvent('featherbase:record-opened', { detail: { table: 'Person', row: 'Administrator', name: 'Administrator' } })) })
+  await step('someone is on an app page with a list', async () => {
+    await installBarProof(admin)
+    ;({ inside } = openAppPage(admin))
+    recents = await inside.findByTestId('sidebar-recents', {}, WAIT)
+  })
+  await step('they click a row and its record opens beside the list', () => {
+    window.history.replaceState(null, '', '/barproof/?inbox&person=Administrator')
+    opened()
+  })
+  await step("Recently Opened lists the record by its title, and choosing it opens the app's page for it", async () => {
+    expect(await within(recents).findByRole('link', { name: /Administrator/ }, WAIT)).toHaveAttribute('href', '/barproof/?inbox&person=Administrator')
+  })
+  // A page whose address says nothing of the record: it opens where any record without a page does.
+  window.history.replaceState(null, '', '/barproof/')
+  await new Promise((done) => setTimeout(done, 1100))
+  opened()
+  await waitFor(() => expect(within(recents).getByRole('link', { name: /Administrator/ })).toHaveAttribute('href', withOpenRecord('/barproof/', { table: 'Person', row: 'Administrator' })), WAIT)
+}, 30_000)
+
 test('One entry per record', async ({ admin }) => {
   await installBarProof(admin)
   await admin.post('/api/events', { events: [openedAt('row:Person/Administrator', 'row', 'Administrator', rowHref('Person', 'Administrator'), Date.now() - 60_000, 'Person')] })

@@ -15,7 +15,8 @@ import { RecordStar } from '../RecordStar'
 import { recordPath } from '../Retirement'
 import { tablePath } from '../table-views'
 import { Tags } from '../Tags'
-import { IconButton, smallButtonClasses } from './parts'
+import { FullPageButton } from '../FullPageButton'
+import { IconButton } from './parts'
 import type { PlainRow, RecordAt } from './types'
 import { useValues } from './values'
 
@@ -46,7 +47,7 @@ export function RecordPanel({ table, row, at }: { table: string; row: string; at
     <>
       <div className="flex min-h-[3.25rem] shrink-0 items-center gap-2 px-5 pt-1">
         <span className="min-w-0 flex-1 truncate text-sm text-ink-subtle"><RecordLink table={table} rowId={row} name={row} /></span>
-        {!at.phone && <button type="button" className={smallButtonClasses('shrink-0', 'quiet')} data-testid={at.full ? 'half' : 'full'} onClick={() => at.setFull(!at.full)}>{at.full ? 'Back To The List' : 'Open Full Page'}</button>}
+        {!at.phone && <FullPageButton at={at} />}
         <IconButton label="Close" testid="close" onClick={at.close}><X size={17} aria-hidden /></IconButton>
       </div>
       <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-auto px-5 pb-5" data-testid="record-panel"><div className={at.full ? 'mx-auto flex w-full max-w-4xl flex-col gap-4' : 'contents'}>{body}</div></div>

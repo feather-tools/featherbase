@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react'
 import { FEATHERBASE_ADMIN_DESTINATION, openRecordIn, rowHref, withOpenRecord, withoutOpenRecord } from 'shared'
+import { RECORD_OPENED, type OpenedRecord } from '@featherbase/ui-kit/record-opened'
 import { getSessionUser } from './api'
 import { recordAction, type RecentAction } from './recents'
 import { useCapabilities } from './session'
@@ -47,6 +48,14 @@ export function recordLinkAction(app: { name: string }, link: { table?: string; 
     path: !openRecordIn(path) ? path : mayUseAdmin ? rowHref(link.table, link.row) : withOpenRecord(`${root}/`, { table: link.table, row: link.row }) }
 }
 
+/** #1937: the record a page says was opened, by its row and not by a link: at the page's own address where that names the
+ *  record, else where a record without a page of its own is remembered. */
+export function openedRecordAction(app: { name: string }, { table, row, name }: OpenedRecord, mayUseAdmin = false): RecentAction | null {
+  const here = withoutOpenRecord(sitePath(window.location.href)!)
+  const names = [...new URL(here, window.location.origin).searchParams.values(), ...here.split(/[/?#&=]/)].some((part) => part === row || part === encodeURIComponent(row))
+  return recordLinkAction(app, { table, row, name, href: names ? here : withOpenRecord(`/${app.name}/`, { table, row }) }, mayUseAdmin)
+}
+
 /** Tell every list of recents on the page (the sidebar's, the command bar's) to read again. */
 const announce = () => window.dispatchEvent(new Event('navigation-history-updated'))
 
@@ -71,16 +80,23 @@ export function useAppVisits(app: { name: string; title: string }, open: readonl
 
   useEffect(() => {
     if (!user) return
-    const clicked = (event: MouseEvent) => {
-      const link = event.composedPath().find((el): el is HTMLAnchorElement => el instanceof HTMLAnchorElement && el.dataset.recordLink === 'link')
-      if (!link) return
-      const action = recordLinkAction(app, { table: link.dataset.table, row: link.dataset.row, href: link.href, name: link.firstElementChild?.textContent ?? undefined }, mayUseAdmin)
-      if (!action) return
+    // A click on a name in a list says the record twice, as a link and as the row it is in: one visit.
+    let last = { key: '', at: 0 }
+    const remember = (action: RecentAction | null) => {
+      if (!action || (action.key === last.key && Date.now() - last.at < 1000)) return
+      last = { key: action.key, at: Date.now() }
       recordAction(user, action)
       announce()
     }
+    const clicked = (event: MouseEvent) => {
+      const link = event.composedPath().find((el): el is HTMLAnchorElement => el instanceof HTMLAnchorElement && el.dataset.recordLink === 'link')
+      if (!link) return
+      remember(recordLinkAction(app, { table: link.dataset.table, row: link.dataset.row, href: link.href, name: link.firstElementChild?.textContent ?? undefined }, mayUseAdmin))
+    }
+    const opened = (event: Event) => remember(openedRecordAction(app, (event as CustomEvent<OpenedRecord>).detail, mayUseAdmin))
     // Capture: the page may stop the click on its way up (a single-page app opening the record in place).
     document.addEventListener('click', clicked, true)
-    return () => document.removeEventListener('click', clicked, true)
+    window.addEventListener(RECORD_OPENED, opened)
+    return () => { document.removeEventListener('click', clicked, true); window.removeEventListener(RECORD_OPENED, opened) }
   }, [user, app.name, mayUseAdmin]) // eslint-disable-line react-hooks/exhaustive-deps -- an app's name is its identity
 }

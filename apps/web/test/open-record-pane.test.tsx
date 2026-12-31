@@ -114,7 +114,7 @@ test('choosing the page the person is already on closes the record over it', asy
   // The record's own link leaves it open; the page's does not.
   choose(open)
   await recordOpen(/^Lakeside/)
-  fireEvent.click(await record.findByRole('button', { name: 'Full Page' }))
+  fireEvent.click(await record.findByRole('button', { name: 'Open Full Page' }))
   choose('#view=all')
   await noRecordOpen()
   expect(window.location.hash).toBe('#view=all')
@@ -170,7 +170,7 @@ test('a read that fails later leaves the record as it was', async ({ admin }) =>
 
 test('Escape still closes the record after a button that went away took the focus with it', async ({ admin }) => {
   const record = await lakeside(admin)
-  const full = record.getByRole('button', { name: 'Full Page' })
+  const full = record.getByRole('button', { name: 'Open Full Page' })
   full.focus()
   fireEvent.click(full)
   const shadow = document.querySelector('featherbase-record')!.shadowRoot!

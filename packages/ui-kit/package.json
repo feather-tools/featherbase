@@ -13,6 +13,7 @@
     "./icons": "./src/icons.ts",
     "./hierarchy": "./hierarchy/index.ts",
     "./sidebar": "./src/sidebar.ts",
+    "./record-opened": "./src/record-opened.ts",
     "./tab-memory": "./src/tab-memory.ts",
     "./import": "./src/import/index.ts"
   },

@@ -3,7 +3,7 @@
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { useState } from 'react'
 import { afterEach, expect, test, vi } from 'vitest'
-import { PlatformProvider, RecordList, ToastProvider, groupedBy, installFinishKeys, noGroups, type ListPlace, type PlatformCalls, type RecordListPieces } from '@featherbase/ui-kit'
+import { FullPageButton, PlatformProvider, RecordList, ToastProvider, groupedBy, installFinishKeys, noGroups, type ListPlace, type PlatformCalls, type RecordListPieces } from '@featherbase/ui-kit'
 
 type Job = { row_id: string; title: string; stage: string }
 const JOBS: Job[] = [['J-1', 'Paint the fence', 'Open'], ['J-2', 'Fix the gate', 'Done'], ['J-3', 'Sweep the yard', 'Open']].map(([row_id, title, stage]) => ({ row_id, title, stage }) as Job)
@@ -369,4 +369,37 @@ test('Cmd+Enter in the search of a list presses nothing of the record open besid
   await press('/')
   await act(async () => { fireEvent.keyDown(screen.getByTestId('search-box'), { key: 'Enter', metaKey: true }) })
   expect(done).not.toHaveBeenCalled()
+})
+
+test('says which record somebody opened, and not the one it opened by itself (#1937)', async () => {
+  const said: string[] = [], hear = (event: Event) => { const { table, row, name } = (event as CustomEvent).detail; said.push(`${table}/${row} ${name}`) }
+  window.addEventListener('featherbase:record-opened', hear)
+  const soon = () => act(() => new Promise((done) => setTimeout(done, 20)))
+  await draw(<RecordList {...pieces({ start: { beside: true } })} />)
+  await soon()
+  expect(screen.getByTestId('beside')).toHaveTextContent('Paint the fence')
+  await press('ArrowDown')
+  await soon()
+  expect([screen.getByTestId('beside').textContent, said]).toEqual([expect.stringContaining('Fix the gate'), []])
+  // Clicked where it is open already, it is asked for.
+  await click(row('Fix the gate'))
+  await soon()
+  await click(row('Sweep the yard'))
+  await soon()
+  expect(said).toEqual(['planner.job/J-2 Fix the gate', 'planner.job/J-3 Sweep the yard'])
+  cleanup()
+  // By its address.
+  await draw(<RecordList {...pieces({ place: { open: 'J-1', full: false, layout: null, group: null } })} />)
+  await soon()
+  expect(said.at(-1)).toBe('planner.job/J-1 Paint the fence')
+  window.removeEventListener('featherbase:record-opened', hear)
+})
+
+test('one button gives the record the page and takes it back (#1937)', async () => {
+  const at = { full: false, setFull: vi.fn() }
+  const { rerender } = render(<FullPageButton at={at} />)
+  fireEvent.click(screen.getByRole('button', { name: 'Open Full Page' }))
+  rerender(<FullPageButton at={{ ...at, full: true }} />)
+  fireEvent.click(screen.getByRole('button', { name: 'Back To The List' }))
+  expect(at.setFull.mock.calls).toEqual([[true], [false]])
 })
