@@ -15,6 +15,14 @@ export function displayName(r: Record<string, unknown>): string {
   return nameIn(r) || (r.username ? `@${String(r.username)}` : UNNAMED)
 }
 
+/** A new person's starting name: the one given, or the part of the address before the @, never the address itself (#429).
+ *  An administrator can correct it. */
+export function starterName(given: string | null | undefined, email: string | null): string | null {
+  const shown = given?.trim() || ''
+  if (shown && !shown.includes('@')) return shown
+  return (shown || email || '').split('@')[0] || null
+}
+
 /** The names of these people, whoever they are now: someone switched off or merged away keeps their name on old records.
  *  A person without one maps to "". */
 export async function shownNames(ids: string[], db: typeof sql = sql): Promise<Map<string, string>> {

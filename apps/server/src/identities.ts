@@ -471,6 +471,12 @@ export async function assertAddressFree(
   )
 }
 
+/** One at a time for an address, to the end of the caller's transaction: whoever gives it to somebody (a link, an invite,
+ *  a person added with it, #1961) waits for whoever is doing so now. */
+export async function lockAddress(db: Sql | TxSql, address: string): Promise<void> {
+  await db`select pg_advisory_xact_lock(hashtext(${`sign-in-address:${foldName(address)}`}))`
+}
+
 /** assertAddressFree under a lock on the address, held to the end of the
  *  caller's transaction: two claims of one address (a link for one person, an
  *  invite for another) can no longer both see it free (Codex review). */
@@ -479,7 +485,7 @@ async function claimAddress(
   as: 'sign_in_name' | 'pending_email' | 'email', edit: { identity?: string } = {},
 ): Promise<void> {
   if (!value || !looksLikeEmail(value)) return
-  await db`select pg_advisory_xact_lock(hashtext(${`sign-in-address:${foldName(value)}`}))`
+  await lockAddress(db, value)
   await assertAddressFree(user, method, value, as, edit, db)
 }
 

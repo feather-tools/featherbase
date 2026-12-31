@@ -7,6 +7,7 @@
 import { sql, withTransaction } from './db'
 import { AppError } from './errors'
 import { saveDoc } from './document'
+import { starterName } from './person-name'
 import { runAsSystemActor } from './system-actor'
 import { signInActor } from 'shared'
 import { writeThroughIdentity } from './person-identifiers'
@@ -257,15 +258,6 @@ async function claimExpectedSignIn(method: SignInMethod, v: VerifiedIdentity): P
   }
 }
 
-/** A new person's starting name: their display name, or the part of the
- *  address before the @ — never the address itself (#429). An administrator
- *  can correct it. */
-function starterName(v: VerifiedIdentity, email: string | null): string | null {
-  const shown = v.display_name?.trim() || ''
-  if (shown && !shown.includes('@')) return shown
-  return (shown || email || '').split('@')[0] || null
-}
-
 async function newPerson(method: SignInMethod, v: VerifiedIdentity): Promise<Found> {
   const kind = KINDS[method.kind]
   let admitted = false
@@ -296,7 +288,7 @@ async function newPerson(method: SignInMethod, v: VerifiedIdentity): Promise<Fou
       const actor = signInActor(method.kind)
       const created = await runAsSystemActor(actor, () => saveDoc(
         'Person',
-        { email, full_name: starterName(v, email), enabled: true, roles: [] },
+        { email, full_name: starterName(v.display_name, email), enabled: true, roles: [] },
         actor,
         'insert',
       ))

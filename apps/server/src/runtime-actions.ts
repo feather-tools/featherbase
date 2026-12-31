@@ -3,6 +3,7 @@ import { nameIn } from './person-name'
 import { appCopyTables } from './read-only-copy'
 import { enabledPeople, ownDisplayName, principalNames, tableMembers } from './people-directory'
 import { appActorNames } from './actor-names'
+import { HISTORY, REQUEST, namesARaiser, peopleByAddress } from './raised-for-others'
 import { z } from 'zod'
 import type { ActionRow, AppAuthorizationContext, RuntimeActionContext, RuntimeActionHandler, RuntimeReadContext, RuntimeReadHandler } from 'shared'
 import { inAppTransaction, sql } from './db'
@@ -61,10 +62,16 @@ export function linkedTables(settings: Readonly<Record<string, string>>): string
   } catch { return [] }
 }
 
+async function notHere(): Promise<never> {
+  throw new AppError('PermissionError', 'Only naming who raised a ticket finds or adds a person by their address')
+}
+
 /** #912, #1771: people, for an app acting for the caller: named and checked by the people directory, whatever the
- *  caller may read of Person. */
-function callerPeople(user: string, app: string): RuntimeActionContext['people'] {
+ *  caller may read of Person. `byAddress`: #1961, in the two actions that name a ticket's raiser and nowhere else. */
+function callerPeople(user: string, app: string, byAddress?: ReturnType<typeof peopleByAddress>): RuntimeActionContext['people'] {
   return Object.freeze({
+    findOrAdd: byAddress?.findOrAdd ?? notHere,
+    addedFor: byAddress?.addedFor ?? notHere,
     names: (ids: string[]) => principalNames(ids, user),
     actorNames: async (ids: string[]) => Object.freeze(await appActorNames(app, ids)),
     enabled: (ids: string[]) => enabledPeople(ids, user),
@@ -115,9 +122,11 @@ function tellingOnce(): TellChanged {
   }
 }
 
-/** `changed` hears of each Table a row was changed in. */
-export function callerDocuments(app: string, allowed: string[], user: string, linked: string[] = [], changed: TellChanged = tellingOnce()) {
+/** `changed` hears of each Table a row was changed in. `raising`: #1961, the action names a ticket's raiser. */
+export function callerDocuments(app: string, allowed: string[], user: string, linked: string[] = [], changed: TellChanged = tellingOnce(), raising = false) {
   let open = true
+  // The ticket whose request this action's caller, who could read it, gave to its new raiser.
+  let givenAway: string | undefined
   const readOnly = (table: string) => !allowed.includes(table) && linked.includes(table)
   let pending: Promise<unknown> | undefined
   let failure: unknown
@@ -145,13 +154,23 @@ export function callerDocuments(app: string, allowed: string[], user: string, li
       reject(`Table ${table} is not supported by transactional actions`)
     return meta
   }
-  async function locked(table: string, rowId: string) {
+  async function lockRow(table: string, rowId: string) {
     const meta = await metaFor(table)
     if (typeof rowId !== 'string' || !rowId) reject('A row ID is required')
     // #693: the pre-row locks the later saveDoc or deleteDoc takes, first.
     await holdBeforeRowLock(sql, meta, user, { [meta.row_key]: rowId })
     await sql`select 1 from ${sql(await tableRelation(table))} where ${sql(meta.row_key)} = ${rowId} for update`
+  }
+  async function locked(table: string, rowId: string) {
+    await lockRow(table, rowId)
     return getDoc(table, rowId, user)
+  }
+  /** #1961: whether this row went with the request just given away: the request itself, or that ticket's history. Its
+   *  readers then follow, though whoever gave it may no longer read it. */
+  async function wentAlong(table: string, rowId: string): Promise<boolean> {
+    if (givenAway === undefined) return false
+    if (table === REQUEST) return rowId === givenAway
+    return table === HISTORY && (await sql`select 1 from ${sql(HISTORY)} where row_id = ${rowId} and ticket = ${givenAway}`).length > 0
   }
   async function state(table: string, rowId: string) {
     await locked(table, rowId)
@@ -215,13 +234,16 @@ export function callerDocuments(app: string, allowed: string[], user: string, li
     // #963: an own-rows grant follows a row's creator, which no save can set.
     // The privilege is judged here, so an app's bug cannot hand a row away for
     // an ordinary caller. Saves' validators don't run: the row's fields stay.
+    // #1961: a ticket's request goes to the raiser being named for whoever reads it (`locked`, below).
     handOver: (table, id, person) => operation(async () => {
       // #1469: who owns a row and who reads it decide access, so neither changes while acting as someone.
       if (actingAs()) throw new AppError('PermissionError', NOT_WHILE_ACTING)
       const meta = await metaFor(table, false, true)
-      await assertSystemManager(user)
+      const request = raising && table === REQUEST
+      if (!request) await assertSystemManager(user)
       if (!(await enabledPeople([person], user)).length) reject('A row is handed over only to an enabled person')
       await locked(table, id)
+      if (request) givenAway = id
       await sql`update ${sql(await tableRelation(table))} set created_by = ${person}, updated_by = ${user}, updated_at = now() where ${sql(meta.row_key)} = ${id}`
       await changed(table)
     }),
@@ -240,7 +262,7 @@ export function callerDocuments(app: string, allowed: string[], user: string, li
       if (actingAs()) throw new AppError('PermissionError', NOT_WHILE_ACTING)
       await metaFor(table, false, true)
       if (!Array.isArray(people) || people.some(person => typeof person !== 'string' || !person)) reject('Readers are a list of Person IDs')
-      await locked(table, id)
+      await (await wentAlong(table, id) ? lockRow(table, id) : locked(table, id))
       const asked = [...new Set(people)]
       const wanted = asked.length ? (await sql`select row_id from person where row_id in ${sql(asked)}
         and enabled and replaced_by is null and not coalesce(built_in, false)`).map(row => String(row.row_id)) : []
@@ -304,15 +326,17 @@ export function executeRuntimeAction(app: string, name: string, input: unknown, 
       const { settings, secrets, kept } = await readyAppSetup(app, await (contribution.setup?.() ?? NO_SETUP), contribution.operations.get(name)?.declaration.needs)
       // #1418: the app's read-only copies read like a linked Table: the current load, never written.
       const changed = tellingOnce()
-      const context = callerDocuments(app, contribution.tables, user, [...linkedTables(settings), ...appCopyTables(app)], changed)
+      const byAddress = namesARaiser(app, name) ? peopleByAddress(user) : undefined
+      const context = callerDocuments(app, contribution.tables, user, [...linkedTables(settings), ...appCopyTables(app)], changed, !!byAddress)
       const base = baseTablesReader(app, contribution.baseTables, linkedTables(settings))
       const proposals = proposalsWriter(app, contribution.baseTables, linkedTables(settings), user, contribution.entryTable, changed)
       // Serialized inside the guard (Codex round 2 on #670): a getter on the
       // result is the app's code running, and may log or throw a secret.
       const json = await withSecretsKept(kept, async () => {
-        try { return canonicalJson(await handler(Object.freeze({ user, userName: await ownDisplayName(user), roles: await callerRoles(user), people: callerPeople(user, app), payload: normalized, authorization, settings, secrets, mail: callerMail(app, contribution.tables), documents: context.documents, baseTables: base.helper, changeProposals: proposals.helper, reject }))) }
+        try { return canonicalJson(await handler(Object.freeze({ user, userName: await ownDisplayName(user), roles: await callerRoles(user), people: callerPeople(user, app, byAddress), payload: normalized, authorization, settings, secrets, mail: callerMail(app, contribution.tables), documents: context.documents, baseTables: base.helper, changeProposals: proposals.helper, reject }))) }
         finally { await context.close(); await base.close(); await proposals.close() }
       })
+      byAddress?.close()
       assertNoSecret(kept, JSON.parse(json))
       await sql`insert into runtime_action_result (caller, app, action, idempotency_key, payload, result, "authorization")
         values (${user}, ${app}, ${name}, ${idempotencyKey}, ${canonicalJson(normalized)}, ${sql.json(JSON.parse(json))}, ${sql.json(JSON.parse(JSON.stringify(metadata)))})`
