@@ -34,9 +34,9 @@ export function NoticeRow({ notice, brief = false, visit, opened, tick }: { noti
       {dot}
       {!brief && <When at={notice.at} className="text-[13px] whitespace-nowrap text-ink-subtle" />}
       <div className="min-w-0">
-        <div className={cx('text-ink-muted', brief ? 'truncate text-xs' : 'text-[13px]')}>
-          <span data-part="who"><From from={notice.from} brief={brief} visit={visit} /></span>
-          {brief && <> · <When at={notice.at} withDay /></>}
+        <div className={cx('text-ink-muted', brief ? 'flex text-xs' : 'text-[13px]')}>
+          <span data-part="who" className={brief ? 'min-w-0 truncate' : undefined}><From from={notice.from} brief={brief} visit={visit} /></span>
+          {brief && <span className="shrink-0 whitespace-pre"> · <When at={notice.at} withDay /></span>}
         </div>
         <div className={cx('mt-0.5', brief ? 'truncate' : 'wrap-anywhere', tone)}>
           {kind}<span data-part="words">{words}</span>{brief && after === undefined && about && <> · {about}</>}

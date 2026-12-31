@@ -49,7 +49,7 @@ export function NoticeList({ bell, brief = false, noneLeft, ...actions }: { bell
   const pageFor = useRecordPagesInTheFrame()
   const rows = useRef<HTMLDivElement>(null)
   const { list } = bell
-  if (bell.failed) return (
+  if (bell.failed === true) return (
     <div className="p-3"><Message tone="negative">Your notifications could not be read. <Button onClick={bell.again}>Try Again</Button></Message></div>
   )
   if (!list) return <Skeleton label="Loading your notifications" lines={brief ? 5 : 8} className="px-4 py-3" />
@@ -82,6 +82,7 @@ export function NoticeList({ bell, brief = false, noneLeft, ...actions }: { bell
             <ul>{notices.map(row)}</ul>
           </section>
         ))}
+        {bell.failed === 'rest' && <div className="p-3"><Message tone="negative">The rest could not be read. <Button onClick={bell.again}>Try Again</Button></Message></div>}
       </div>
     </RecordPagesProvider>
   )

@@ -2,7 +2,10 @@
 // one who asks: the words, the record's name today, and whether what it is about opens for them.
 import { FEATHERBASE_ADMIN_DESTINATION, NOTICES_AT_ONCE, NOTICES_MOST, adminPageNeedsManage, adminPathTitle, appHref, sidebarAddressUnder, type Notice, type Notices } from 'shared'
 import { actorNames } from './actor-names'
+import { orWhenAppUnavailable, withInstalledAppVersions } from './app-lifecycle'
 import { sql } from './db'
+import { AppError } from './errors'
+import { getMeta } from './meta'
 import { canUseAdmin } from './landing'
 import { APP_SAYS, ASKS, WORDS, type NoticeKind } from './notices'
 import { openablePeople } from './people-directory'
@@ -25,7 +28,8 @@ export async function noticesOf(user: string, asked?: string): Promise<Notices> 
       where for_user = ${user} order by created_at desc, row_id desc limit ${limit + 1}`,
     unreadNotices(user),
   ])
-  return { notices: await shape(rows.slice(0, limit), user), unread, earlier: rows.length > limit, may_mark: !viewingAs() }
+  // The bell is the platform's, on every app's page: a page loaded before an upgrade names the records too.
+  return { notices: await withInstalledAppVersions(() => shape(rows.slice(0, limit), user)), unread, earlier: rows.length > limit, may_mark: !viewingAs() }
 }
 
 export async function unreadNotices(user: string): Promise<number> {
@@ -33,6 +37,8 @@ export async function unreadNotices(user: string): Promise<number> {
   return Number(row!.n)
 }
 
+/** A Table that is gone is closed to everyone; any other refusal is its caller's. */
+const notThere = (error: unknown) => { if (error instanceof AppError && error.type === 'NotFoundError') return false; throw error }
 const recordOf = (row: Row): RecordRef | null => row.ref_table && row.ref_name ? { table: String(row.ref_table), row_id: String(row.ref_name) } : null
 
 async function shape(rows: readonly Row[], user: string): Promise<Notice[]> {
@@ -44,11 +50,14 @@ async function shape(rows: readonly Row[], user: string): Promise<Notice[]> {
   ])
   // Only what this person may open has a title.
   const titles = new Map(found.titles.map((row) => [recordKey(row), row.title]))
+  const unknown = new Set(found.late)
+  for (const table of new Set(records.filter((record) => !titles.has(recordKey(record))).map((record) => record.table)))
+    if (!unknown.has(table) && await orWhenAppUnavailable(() => getMeta(table).then(() => false, notThere), () => true)) unknown.add(table)
   const person = (id: string) => ({ id, name: names.get(id) ?? 'Unknown person', can_open: openable.has(id) })
   return rows.map((row) => {
     const record = recordOf(row)
     const title = record ? titles.get(recordKey(record)) : undefined
-    const closed = record !== null && title === undefined && (found.late.includes(record.table) ? 'unknown' : 'closed')
+    const closed = record !== null && title === undefined && (unknown.has(record.table) ? 'unknown' : 'closed')
     const page = pageOf(row)
     const id = row.from_id ? String(row.from_id) : undefined
     return {
@@ -61,7 +70,8 @@ async function shape(rows: readonly Row[], user: string): Promise<Notice[]> {
   })
 }
 
-/** `unknown`: a connected database has not said in time whether they may open it, so nothing of it is told. */
+/** `unknown`: a connected database has not said in time whether they may open it, or its app is switched off, so nothing of
+ *  it is told. */
 type Closed = false | 'closed' | 'unknown'
 
 /** The words, in two where what it is about stands between them. */

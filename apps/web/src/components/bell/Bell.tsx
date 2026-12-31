@@ -55,8 +55,9 @@ export function Bell({ place }: { place: 'sidebar' | 'rail' | 'bar' }) {
   const open = () => {
     peek(false)
     bell.forget()
-    // An app that names no row of its sidebar says what its page is in its own title.
-    openPanel({ href: here(), name: title ?? (onAppPage ? document.title || undefined : undefined) })
+    // An app that names no row of its sidebar says what its page is in its own title; an Admin page, in its heading, which
+    // is also a record's own name.
+    openPanel({ href: here(), name: onAppPage ? title ?? (document.title || undefined) : document.querySelector('main h1')?.textContent?.trim() || title })
   }
   const close = () => { bell.forget(); closePanel(); button.current?.focus() }
   const visit = (href: string) => {
@@ -163,7 +164,8 @@ function Panel({ panel, bell, floats, visit, onBack, onClose }: {
           </button>
         </div>
       </NoticeHead>
-      <div ref={body} className="min-h-0 flex-1 overflow-y-auto px-2 pb-3">
+      {/* `relative`: a row's words for a screen reader stand where the row does, or they would lengthen the page itself. */}
+      <div ref={body} className="relative min-h-0 flex-1 overflow-y-auto px-2 pb-3">
         <NoticeList bell={bell} visit={visit} noneLeft={() => box.current?.focus()} />
         {bell.list?.earlier && (
           <div className="flex justify-center pt-2">

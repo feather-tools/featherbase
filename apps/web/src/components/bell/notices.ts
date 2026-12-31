@@ -15,8 +15,8 @@ export interface Bell {
   unread: number
   /** Undefined until it is first read. */
   list?: { notices: Notice[]; earlier: boolean; mayMark: boolean }
-  /** The list could not be read. */
-  failed: boolean
+  /** The list could not be read; or `rest`, only what was asked for since. */
+  failed: boolean | 'rest'
   again: () => void
   markRead: (notice: Notice) => void
   markAll: () => void
@@ -56,10 +56,10 @@ export function useNotices(limit: number | null): Bell {
   // While more are read, those already there stay.
   const last = useRef<Notices>(undefined)
   if (read.data) last.current = read.data
-  const failed = read.error !== undefined && last.current === undefined
+  const failed = read.error !== undefined && (last.current === undefined || 'rest' as const)
   const here = last.current && { ...last.current, notices: last.current.notices.map((n) => (!n.read && going.includes(n.id) ? { ...n, read: true } : n)) }
   const kept = useRemembered('notices', here && { ...here, notices: here.notices.slice(0, REMEMBERED) })
-  const list = limit === null || failed ? undefined : here ?? kept
+  const list = limit === null || failed === true ? undefined : here ?? kept
   const unread = useRemembered('unread', count && Math.max(0, count.count - (less.than === count ? less.by : 0))) ?? 0
 
   async function mark(body: { ids: string[]; read: boolean } | { up_to: string; read: true }, shown: string[], by: number): Promise<string[] | undefined> {

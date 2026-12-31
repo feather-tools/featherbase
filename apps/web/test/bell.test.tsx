@@ -160,9 +160,9 @@ describe('The panel', () => {
     expect(button).toHaveFocus()
   })
 
-  test('Back To names an Admin page by its heading, a record by its own name', async ({ admin, createUser }) => {
+  test('Back To names an Admin page by its heading: a record by its Table and its name', async ({ admin, createUser }) => {
     const { racks } = await conversationWorld(admin, createUser)
-    for (const [path, name] of [['/featherbase/admin/waiting-for-access', 'Waiting for access'], [rowHref(racks.table, racks.row_id), 'Racks']] as const) {
+    for (const [path, name] of [['/featherbase/admin/waiting-for-access', 'Waiting for access'], [rowHref(racks.table, racks.row_id), 'Conv Order: Racks']] as const) {
       const { session } = await renderSession(path, admin)
       await shows(session.until('the page has its heading', () => document.querySelector('main h1')?.textContent?.includes(name) === true).clickButton(bell()), PANEL, { text: `Back To ${name}` })
       leave()
