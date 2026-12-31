@@ -21,37 +21,6 @@
 
 ## MODIFIED Requirements
 
-### Requirement: The raiser can be corrected
-A ticket's raiser SHALL be changeable to a different person, with a reason. The new raiser SHALL then hold everything a raiser holds, and the old raiser SHALL lose it, on a private ticket too. Whoever typed the ticket in SHALL keep reading it, whoever its raiser is. Nothing else about the ticket SHALL change.
-
-#### Scenario: The new raiser reads a private ticket, and so does whoever typed it in
-
-```gherkin
-Given the Data Quality Issue type is private
-And Anjali raised a Data Quality Issue for SAP, assigned to Bala
-When Bala changes the raiser to Colleague because "Anjali only keyed it in"
-Then Colleague reads the ticket's details, and Anjali, who typed it in, still does
-And the ticket is still assigned to Bala and in "Raised"
-```
-
-#### Scenario: A replaced raiser who did not type it in stops reading it
-
-```gherkin
-Given the Data Quality Issue type is private
-And Support raised a Data Quality Issue for SAP on Anjali's behalf, assigned to Bala
-When Bala changes the raiser to Colleague because "Colleague asked, not Anjali"
-Then Colleague reads the ticket's details, and Anjali no longer does
-```
-
-#### Scenario: The raiser's step moves to the new raiser
-
-```gherkin
-Given Anjali raised a Data Quality Issue for SAP, assigned to Bala
-When Bala asks "Which plant?" and the ticket waits for its raiser
-And Anjali changes the raiser to Colleague because "Anjali only keyed it in"
-Then Colleague may answer it, and Anjali may not
-```
-
 ### Requirement: The change of raiser reads by name in the ticket's history
 A change of raiser SHALL be one event in the ticket's history. It SHALL name the old raiser, the new raiser and who changed it, say when, and give the reason. On a private ticket it SHALL be read by the raiser, the assignee, whoever typed the ticket in, and support.
 
@@ -96,13 +65,36 @@ Then Anjali may answer it, and the agent may not
 
 ## ADDED Requirements
 
-### Requirement: The raiser can be corrected`
-- FROM: `### Requirement: Only a System Manager changes the raiser`
-- TO: `### Requirement: Whoever reads a ticket's details may change its raiser`
-- FROM: `### Requirement: A System Manager raises a ticket on someone's behalf`
-- TO: `### Requirement: Anyone raises a ticket for somebody else`
-- FROM: `### Requirement: Only a System Manager names someone else as raiser`
-- TO: `### Requirement: A named raiser is an enabled person`
+### Requirement: The raiser can be corrected
+A ticket's raiser SHALL be changeable to a different person, with a reason. The new raiser SHALL then hold everything a raiser holds, and the old raiser SHALL lose it, on a private ticket too. Whoever typed the ticket in SHALL keep reading it, whoever its raiser is. Nothing else about the ticket SHALL change.
+
+#### Scenario: The new raiser reads a private ticket, and so does whoever typed it in
+
+```gherkin
+Given the Data Quality Issue type is private
+And Anjali raised a Data Quality Issue for SAP, assigned to Bala
+When Bala changes the raiser to Colleague because "Anjali only keyed it in"
+Then Colleague reads the ticket's details, and Anjali, who typed it in, still does
+And the ticket is still assigned to Bala and in "Raised"
+```
+
+#### Scenario: A replaced raiser who did not type it in stops reading it
+
+```gherkin
+Given the Data Quality Issue type is private
+And Support raised a Data Quality Issue for SAP on Anjali's behalf, assigned to Bala
+When Bala changes the raiser to Colleague because "Colleague asked, not Anjali"
+Then Colleague reads the ticket's details, and Anjali no longer does
+```
+
+#### Scenario: The raiser's step moves to the new raiser
+
+```gherkin
+Given Anjali raised a Data Quality Issue for SAP, assigned to Bala
+When Bala asks "Which plant?" and the ticket waits for its raiser
+And Anjali changes the raiser to Colleague because "Anjali only keyed it in"
+Then Colleague may answer it, and Anjali may not
+```
 
 ### Requirement: Whoever reads a ticket's details may change its raiser
 The server SHALL refuse a change of raiser from anyone who cannot read the ticket's details, such as someone who sees only a private ticket's title. It SHALL refuse any other write of the raiser, except when the ticket is raised.
