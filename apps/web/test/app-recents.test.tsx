@@ -20,6 +20,7 @@ import { clearSession } from '../src/lib/api'
 import { pageLoad } from '../src/lib/page-load'
 import { useNavigationSettings } from '../src/lib/nav-settings'
 import { appPageAction, useAppVisits } from '../src/lib/app-visits'
+import { clearVisitJournal, flushPendingEvents } from '../src/lib/recents'
 import { setSidebarRows } from '@featherbase/ui-kit/sidebar'
 
 if (!customElements.get('featherbase-sidebar')) customElements.define('featherbase-sidebar', FeatherbaseSidebar)
@@ -250,6 +251,41 @@ test("a page keeps one entry when the app rewrites its row's address", async ({ 
   act(() => setSidebarRows({ current: '/barproof/?store=9&report=sales', sections: [{ id: 'notes', items: [{ label: 'Notes', address: '/barproof/?store=9&report=sales', icon: 'list' }] }] }))
   await new Promise((done) => setTimeout(done, 300))
   expect(within(recents).getAllByRole('link', { name: /Notes/ })).toHaveLength(1)
+})
+
+scenario('A renamed page', async ({ admin }, step) => {
+  const at = '/barproof/?project=PRJ-005', now = Date.now()
+  /** The page open, under the name its sidebar row has now. */
+  const openProject = (label: string) => {
+    const opened = openAppPage(admin, { at, row: at })
+    act(() => setSidebarRows({ sections: [{ id: 'projects', items: [{ label, address: at, icon: 'folder' }] }] }))
+    return opened
+  }
+  const names = (entries: HTMLElement[]) => entries.map((entry) => entry.textContent)
+  let shown!: ReturnType<typeof openAppPage>
+  await step(/^Asha often opens the project "Shop Move"/, async () => {
+    await installBarProof(admin)
+    await admin.post('/api/events', { events: [3, 2, 1].map((ago) => openedAt('page:/barproof/|Shop Move', 'page', 'Shop Move', at, now - ago * 60_000, 'Bar proof')) })
+  })
+  await step(/renamed "Shop Move 2027" and she opens it again/, () => { shown = openProject('Shop Move 2027') })
+  await step(/list it once, as "Shop Move 2027", with all her visits$/, async () => {
+    const recents = await shown.inside.findByTestId('sidebar-recents', {}, WAIT)
+    await within(recents).findAllByRole('link', { name: /Shop Move/ }, WAIT)
+    expect(names(within(recents).getAllByRole('link'))).toEqual([expect.stringContaining('Shop Move 2027')])
+    fireEvent.click(shown.inside.getByTestId('command-field'))
+    await waitFor(() => expect(names(shown.bar.getAllByTestId('awesomebar-recent'))).toEqual([expect.stringContaining('Shop Move 2027')]), WAIT)
+    // In a browser that remembers nothing, once five other places are the latest: what the server kept.
+    flushPendingEvents()
+    await waitFor(async () => expect((await admin.get<{ entries: { label: string }[] }>('/api/events/summary')).entries.map((e) => e.label)).toContain('Shop Move 2027'), WAIT)
+    await admin.post('/api/events', { events: ['Person', 'Role', 'Permission', 'Table', 'Saved View'].map((table) => openedAt(`list:${table}?`, 'list', table, `/featherbase/admin/table/${table.toLowerCase().replace(/ /g, '-')}`, Date.now())) })
+    leavePage()
+    clearVisitJournal()
+    localStorage.clear()
+    const { inside } = openAppPage(admin, { at: '/barproof/?view=unnamed' })
+    const frequent = await inside.findAllByTestId('sidebar-frequent', {}, WAIT)
+    expect(names(frequent)).toEqual([expect.stringMatching(/Shop Move 2027.*4×/)])
+    expect(inside.queryAllByRole('link', { name: /Shop Move/ })).toHaveLength(1)
+  })
 })
 
 test("a record the server titles for no one is listed under the name its link showed", async ({ admin, createUser }) => {

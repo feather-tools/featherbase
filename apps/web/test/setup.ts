@@ -1,8 +1,13 @@
+import { createRequire } from 'node:module'
 import '@testing-library/jest-dom/vitest'
 import { afterEach, vi } from 'vitest'
 import { forgetPlatformReads } from '@featherbase/ui-kit'
+<<<<<<< HEAD
 import { act, cleanup, configure } from '@testing-library/react'
 import { forgetAdminShown } from '../src/lib/admin-shown'
+=======
+import { act, cleanup, configure, getConfig } from '@testing-library/react'
+>>>>>>> origin/main
 import { unmountPages } from './page-roots'
 import { thisPageIsTheAdmin } from '@featherbase/ui-kit'
 
@@ -24,6 +29,24 @@ vi.mock('react-dom/client', async (importOriginal) => {
 // so every find*/waitFor waits up to 10 s. A missing element still fails then.
 // A call that passes its own shorter `timeout` opts out of this.
 configure({ asyncUtilTimeout: 10_000 })
+
+// #1474: the forms tell a person's click and typing from a script's by `isTrusted`, which jsdom leaves false on every
+// dispatched event. user-event and fireEvent stand for the person, so theirs are trusted, as a browser's would be. An
+// event a test dispatches itself stays a script's. (dispatchEvent clears the mark, so it is set as the event arrives.)
+// The page can't write the mark, so it is set on jsdom's own object behind the event.
+const { implForWrapper } = createRequire(import.meta.url)('jsdom/lib/generated/idl/utils.js') as { implForWrapper(e: Event): { isTrusted: boolean } }
+let byThePerson = false
+const { eventWrapper } = getConfig()
+configure({
+  eventWrapper: (dispatch) => eventWrapper(() => {
+    byThePerson = true
+    try { return dispatch() } finally { byThePerson = false }
+  }),
+})
+for (const type of ['pointerdown', 'keydown', 'input'])
+  window.addEventListener(type, (e) => {
+    if (byThePerson) implForWrapper(e).isTrusted = true
+  }, true)
 
 // The Admin opens a realtime WebSocket on mount. In jsdom that would attempt
 // a real TCP connection (refused → close → 1s reconnect loop). This stub
