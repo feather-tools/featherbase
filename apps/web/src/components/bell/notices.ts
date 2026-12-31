@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import type { Notice, Notices } from 'shared'
+import { NOTICES_MOST, type Notice, type Notices } from 'shared'
 import { usePlatform, usePlatformChange, usePlatformRead } from '@featherbase/ui-kit'
 import { getSessionUser } from '../../lib/api'
 import { useRemembered } from '../../lib/frame-memory'
@@ -8,9 +8,6 @@ import { useRemembered } from '../../lib/frame-memory'
 // what they say and what may be marked; this keeps the number and the list drawn from the same answers.
 
 const TOPICS = ['notices']
-/** How many are shown at first, how many more Show Earlier adds, and the most the platform gives. */
-export const PAGE = 50
-const MOST = 1000
 /** As many as the next page draws at once from the tab's memory. */
 const REMEMBERED = 100
 
@@ -87,7 +84,7 @@ export function useNotices(limit: number | null): Bell {
 
   return {
     unread, failed, refused,
-    list: list && { notices: list.notices, earlier: list.earlier && (limit ?? 0) < MOST, mayMark: list.may_mark },
+    list: list && { notices: list.notices, earlier: list.earlier && (limit ?? 0) < NOTICES_MOST, mayMark: list.may_mark },
     again: () => void refresh(),
     markRead: (notice) => { if (list?.may_mark && !notice.read) void mark({ ids: [notice.id], read: true }, [notice.id], 1) },
     // Up to the newest one shown, so that one arriving meanwhile stays unread.

@@ -1,5 +1,8 @@
 import type { PersonLabel } from './person-label'
 
+/** How many notices are shown at first, how many more Show Earlier adds, and the most the platform gives. */
+export const NOTICES_AT_ONCE = 50, NOTICES_MOST = 1000
+
 /** #1669: one notice in the bell, ready to draw: the server has decided the words, and whether what it is about opens. */
 export interface Notice {
   id: string

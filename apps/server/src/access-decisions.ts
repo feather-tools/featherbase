@@ -239,10 +239,11 @@ export async function declineAccessRequest(id: string, user: string, body: unkno
   if (reason.length > 500) reject('Keep the reason under 500 characters')
   const row = await requestRow(id)
   await actionTransaction(async () => {
+    const [was] = await sql`select declined_at from access_request where row_id = ${id} for update`
     await sql`update access_request set declined_at = now(), declined_by = ${user}, declined_reason = ${reason},
       updated_at = now(), updated_by = ${user} where row_id = ${id}`
     // Never the reason, as on the app's own address (DECLINED_LINE); once, though the reason may be written again.
-    if (!row.declined_at) await writeNotices([{ to: String(row.person), by: user, from: null, kind: 'Access Declined', app: String(row.app_name), more: 'Ask your manager if you need it.' }])
+    if (was && !was.declined_at) await writeNotices([{ to: String(row.person), by: user, from: null, kind: 'Access Declined', app: String(row.app_name), more: 'Ask your manager if you need it.' }])
   })
   await logActivity(user, fitActivity(`access_declined for ${row.person} in ${row.app_name}: ${reason}`))
   return { declined: id }

@@ -1,6 +1,6 @@
 // #1669: a person's notices as they are shown (notices.ts says how they are kept). The server decides it all here, for the
 // one who asks: the words, the record's name today, and whether what it is about opens for them.
-import { FEATHERBASE_ADMIN_DESTINATION, adminPageNeedsManage, adminPathTitle, appHref, sidebarAddressUnder, type Notice, type Notices } from 'shared'
+import { FEATHERBASE_ADMIN_DESTINATION, NOTICES_AT_ONCE, NOTICES_MOST, adminPageNeedsManage, adminPathTitle, appHref, sidebarAddressUnder, type Notice, type Notices } from 'shared'
 import { actorNames } from './actor-names'
 import { sql } from './db'
 import { canUseAdmin } from './landing'
@@ -13,15 +13,13 @@ import { rowTitlesWithin } from './row-titles'
 import { appCatalog, packageTitle, sidebarLabel } from './runtime-packages'
 import { viewingAs } from './view-as-context'
 
-const PAGE = 50
-const MOST = 1000
 /** How long a connected database is waited for. */
 const OUTSIDE_WAIT_MS = 1500
 type Row = Record<string, unknown>
 
 /** A person's notices, newest first. Only ever their own: `user` is who the request runs as. */
 export async function noticesOf(user: string, asked?: string): Promise<Notices> {
-  const limit = Math.min(MOST, Math.max(1, Math.trunc(Number(asked)) || PAGE))
+  const limit = Math.min(NOTICES_MOST, Math.max(1, Math.trunc(Number(asked)) || NOTICES_AT_ONCE))
   const [rows, unread] = await Promise.all([
     sql`select row_id, created_at, created_by, kind, subject, body, ref_table, ref_name, app, page, from_id, acted_by, read from notification_log
       where for_user = ${user} order by created_at desc, row_id desc limit ${limit + 1}`,
@@ -79,7 +77,8 @@ function wordsOf(row: Row, closed: Closed): Notice['words'] {
     const bare = words.replace('{link}', 'a record')
     return [closed === 'unknown' ? bare : `${bare.replace(/\.$/, '')}. You can no longer open it.`]
   }
-  const [before, after] = words.replace('{app}', appTitle(row)).split('{link}')
+  // Removing an app takes its page away, so its name stands where the link was.
+  const [before, after] = (row.page || row.ref_table ? words : words.replace('{link}', '{app}')).replace('{app}', appTitle(row)).split('{link}')
   return after === undefined ? [before!] : [before!, after]
 }
 

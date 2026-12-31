@@ -1,5 +1,5 @@
 -- #1669: a notice keeps what happened in parts (notices.ts), so that its record is called by its name today, and is left
--- out for someone who can no longer open it. Notices already there keep their words, and get no kind.
+-- out for someone who can no longer open it. Notices already there keep their words, and get no kind but one.
 alter table featherbase.notification_log
   add column if not exists kind character varying(140),
   add column if not exists body text,
@@ -13,6 +13,10 @@ alter table featherbase.notification_log alter column read set default false, al
 -- What an app's job told: its actor is `<app>.<job>`.
 update featherbase.notification_log n set app = i.name from featherbase.installed_app i
   where n.app is null and starts_with(n.created_by, i.name || '.');
+-- A newcomer who named someone (#1213): who told whom is read from the notice itself, which was about their Person, a
+-- record few of those named may open.
+update featherbase.notification_log set kind = 'Named', from_id = created_by, body = substr(subject, strpos(subject, ' · ') + 3), ref_table = null, ref_name = null
+  where kind is null and ref_table = 'Person' and ref_name = created_by and starts_with(subject, 'Named you when asking for an account: ');
 
 create index if not exists notification_log_newest on featherbase.notification_log (for_user, created_at desc, row_id desc);
 create index if not exists notification_log_unread on featherbase.notification_log (for_user) where not read;

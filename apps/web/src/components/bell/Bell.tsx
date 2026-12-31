@@ -1,13 +1,14 @@
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { useRouter } from '@tanstack/react-router'
+import { NOTICES_AT_ONCE } from 'shared'
 import { Bell as BellIcon, ChevronLeft, X, buttonClasses, cx, fmtCount, iconButtonClasses, panelClasses, raisedClasses, useMediaQuery, useTopLayer, useTopLayerCover } from '@featherbase/ui-kit'
 import { useBarAddress } from '../../lib/bar-address'
 import { useCurrentPageTitle } from '../../lib/page-title'
 import { SIDEBAR_DRAWER_QUERY, setSidebarDrawerOpen, useSidebar, useSidebarSlots } from '../../lib/sidebar-collapsed'
 import { useGoTo } from '../go-to'
 import { NoticeHead, NoticeList } from './NoticeList'
-import { PAGE, useNotices, type Bell as BellState } from './notices'
+import { useNotices, type Bell as BellState } from './notices'
 import { PANEL_FLOATS_QUERY, PANEL_WIDTH, closePanel, keepInPanel, openPanel, useOpenPanel, type OpenPanel } from './panel-place'
 
 /** Resting on the bell for this long opens the card, and it stays this long after the pointer has left both. */
@@ -21,7 +22,7 @@ const OPENS_AFTER = 200, CLOSES_AFTER = 350
 export function Bell({ place }: { place: 'sidebar' | 'rail' | 'bar' }) {
   const panel = useOpenPanel()
   const [peeking, setPeeking] = useState(false)
-  const bell = useNotices(panel ? panel.limit ?? PAGE : peeking ? PAGE : null)
+  const bell = useNotices(panel ? panel.limit ?? NOTICES_AT_ONCE : peeking ? NOTICES_AT_ONCE : null)
   const button = useRef<HTMLButtonElement>(null)
   const go = useGoTo()
   const title = useCurrentPageTitle()
@@ -166,7 +167,7 @@ function Panel({ panel, bell, floats, visit, onBack, onClose }: {
         <NoticeList bell={bell} visit={visit} noneLeft={() => box.current?.focus()} />
         {bell.list?.earlier && (
           <div className="flex justify-center pt-2">
-            <button type="button" onClick={() => keepInPanel({ limit: (panel.limit ?? PAGE) + PAGE })} className={buttonClasses({ variant: 'quiet' })}>Show Earlier</button>
+            <button type="button" onClick={() => keepInPanel({ limit: (panel.limit ?? NOTICES_AT_ONCE) + NOTICES_AT_ONCE })} className={buttonClasses({ variant: 'quiet' })}>Show Earlier</button>
           </div>
         )}
       </div>
