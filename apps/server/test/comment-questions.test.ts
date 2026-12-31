@@ -226,6 +226,30 @@ test('the answer to a question marked as answered stays, unless there is another
   expect(await one(w.asha, w.racks, 'Now')).toBeUndefined()
 })
 
+test('nobody loses a reply through a new id, or by retiring what may not be deleted (#1936)', async ({ admin, createUser }) => {
+  const w = await conversationWorld(admin, createUser)
+  const question = await ask(w.asha, w.racks, w.ravi, 'Which?'), only = await answer(w.ravi, w.racks, question, 'This')
+  await expectRefused(w.asha.post(`/api/table/Comment/${question}:rename`, { new_name: 'mine-now' }), 417, 'keeps its id')
+  await expectRefused(w.asha.post(`/api/table/Comment/${question}:retire`, { reason: 'Gone' }), 417, 'has 1 reply')
+  await close(w.asha, question)
+  await expectRefused(w.ravi.post(`/api/table/Comment/${only}:retire`, { reason: 'Gone' }), 417, 'marked as answered')
+  expect((await one(w.asha, w.racks, 'This'))!.reply_to).toBe(question)
+})
+
+test('being named on a comment is not having written it (#1936)', async ({ admin, createUser }) => {
+  const w = await conversationWorld(admin, createUser)
+  await sql`delete from permission where ref_table = 'Comment' and operation not in ('read', 'create')`
+  const id = await say(w.asha, w.racks, 'Wrong order')
+  const [create] = await sql`update permission set scope_mode = 'creator' where ref_table = 'Comment' and operation = 'create' returning row_id`
+  // As a site does that adds a person to its comments.
+  const [asked] = await sql`update column_def set column_type = 'Reference', reference_table = 'Person' where parent = 'Comment' and column_name = 'asked_of' returning row_id`
+  await sql`insert into featherbase.permission_column (row_id, parent, parenttype, parentfield, target_column) values ('named-1936', ${create!.row_id}, 'Permission', 'person_columns', ${asked!.row_id})`
+  await sql`update comment set asked_of = ${w.ravi.user!} where row_id = ${id}`
+  await expectRefused(w.ravi.delete(`/api/table/Comment/${id}`), 403)
+  await expectRefused(edit(w.ravi, id, { content: 'Mine' }), 403)
+  await w.asha.delete(`/api/table/Comment/${id}`)
+})
+
 test('only a question is passed on or closed', async ({ admin, createUser }) => {
   const w = await conversationWorld(admin, createUser)
   const comment = await say(w.asha, w.racks, 'We buy two')

@@ -171,7 +171,8 @@ async function permissionGrantsHolding(roles: string[], table: string, action: P
     if (!row || seen.has(id) || !['all', 'creator'].includes(String(row.scope_mode))) return
     seen.add(id)
     let scope: PermissionGrant['scope'] = row.scope_mode === 'creator' || (ownComments && row.operation === 'create') ? 'own_rows' : 'all'
-    let people = scope === 'own_rows' ? row.people as string[] : []
+    // To change or take back a comment one has to have written it: being named on it, where a site adds that, is not enough.
+    let people = scope === 'own_rows' && !(ownComments && row.operation === 'create') ? row.people as string[] : []
     if (row.requires_permission) {
       const prerequisite = resolve(String(row.requires_permission), seen)
       if (!prerequisite) return
