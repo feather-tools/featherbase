@@ -79,6 +79,33 @@ tour('Leela follows a ticket from wherever she finds it', async ({ story, reques
     })
   })
 
+  await s.chapter('She follows a link with a wrong number', 20_000, async () => {
+    const wrong = 'FT-99999'
+    const noTicket = async () => {
+      await expect(s.page.locator('.ticket-header')).toHaveCount(0)
+      await expect(s.page.getByTestId('comment-input')).toHaveCount(0)
+    }
+    await s.step('The Admin says it has no such ticket, and she stays there', async () => {
+      await s.page.goto(inTheAdmin.replace(ticket, wrong))
+      await expect(s.page.getByText(`No Ticket has the ID “${wrong}”`)).toBeVisible()
+      await expect(s.page).toHaveURL(inTheAdmin.replace(ticket, wrong))
+    })
+    await s.step("Tickets says it isn't here, beside a queue that has another", async () => {
+      await s.page.goto(`/tickets/?ticket=${wrong}`)
+      await expect(s.page.getByRole('heading', { name: "This Ticket Isn't Here" })).toBeVisible()
+      await expect(s.page.locator('.ticket-list')).toContainText(TITLE)
+      await noTicket()
+      await expect(s.page).toHaveURL(`/tickets/?ticket=${wrong}`)
+      await s.page.reload()
+      await expect(s.page.getByRole('heading', { name: "This Ticket Isn't Here" })).toBeVisible()
+      await noTicket()
+    })
+    await s.step('She goes back to the list', async () => {
+      await s.page.getByRole('button', { name: 'Back To The List' }).click()
+      await inTickets()
+    })
+  })
+
   await s.chapter('She comes back to it', 25_000, async () => {
     await s.step('By search, from the Admin', async () => {
       await s.page.goto('/featherbase/admin')

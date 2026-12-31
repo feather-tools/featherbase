@@ -1,11 +1,13 @@
 // app-navigation (#1954): a record opens on its app's own page, for a System Manager too, and the Admin's address of one
 // goes on to it. Proved with the real Tickets, which has a page for its tickets.
 // why pretend server: two app catalogs no app in this repository gives: one that has a page for a Person, and one without
-// Tickets for someone who can use the Admin. Everything else each test reads is the real server's.
+// Tickets for someone who can use the Admin; one that never answers; and the hand-off to an Admin at another web address,
+// which only a site with two addresses has. Everything else each test reads is the real server's.
 import { act, cleanup, configure, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import type { TestClient } from 'feather-testing-postgres'
 import { afterEach, beforeEach, describe, expect, vi } from 'vitest'
 import { STARRED_PATH, rowHref, tableHref } from 'shared'
+import { sql } from 'server/src/db'
 import { pageCalls, platformCallsForThisPage, platformCallsOf } from '@featherbase/ui-kit'
 import { pinning, Tickets } from 'server/test/tickets-world'
 import { makeTable } from 'server/test/fixtures'
@@ -154,6 +156,59 @@ describe("the Admin's address, from outside", () => {
     })
   })
 
+  scenario('A record the app would not show', async ({ admin, createUser }, step, { record }) => {
+    let address = ''
+    await step(/the Admin's address of/, async () => {
+      const t = await aTicket(admin, createUser)
+      address = ticketInAdmin(t)
+      if (record!.includes('retired')) await sql`update tickets.ticket set retired_at = now(), retired_reason = 'Raised twice' where row_id = ${t.ticket.row_id}`
+      else address = rowHref('tickets.ticket', 'FT-99999')
+    })
+    await step(/opens it from outside/, () => load(address, admin))
+    await step(/they stay in the Admin/, async () => {
+      await waitFor(() => expect(document.querySelector('main')).toHaveTextContent(record!.includes('retired') ? /Retired.*Raised twice/ : /No Ticket has the ID “FT-99999”/))
+      expect(sentOn).not.toHaveBeenCalled()
+    })
+  })
+
+  scenario('The same link twice, without the Admin', async ({ admin, createUser }, step) => {
+    let t!: Tickets
+    await step(/address of their ticket/, async () => {
+      t = await aTicket(admin, createUser)
+      expect(await t.people.Anjali!.get('/api/whoami')).toMatchObject({ capabilities: { admin: false } })
+    })
+    await step(/open it twice/, async () => {
+      for (const times of [1, 2]) {
+        await load(ticketInAdmin(t), t.people.Anjali!)
+        await waitFor(() => expect(sentOn).toHaveBeenCalledTimes(times))
+      }
+    })
+    await step(/both times/, () => expect(sentOn.mock.calls).toEqual([[ticketPage(t)], [ticketPage(t)]]))
+  })
+
+  test("a page that keeps leading someone without the Admin back is given up in the end", async ({ admin, createUser }) => {
+    const t = await aTicket(admin, createUser)
+    for (let i = 0; i < 8; i++) {
+      await load(ticketInAdmin(t), t.people.Anjali!)
+      await act(() => new Promise((done) => setTimeout(done, 300)))
+    }
+    expect(sentOn).toHaveBeenCalledTimes(5)
+  })
+
+  scenario('The server does not answer', async ({ admin, createUser }, step) => {
+    let t!: Tickets
+    await step(/never says which apps/, async () => {
+      t = await aTicket(admin, createUser)
+      const real = globalThis.fetch
+      vi.spyOn(globalThis, 'fetch').mockImplementation((input, init) => (input === '/api/app_catalog' ? new Promise(() => {}) : real(input, init)))
+    })
+    await step(/opens the Admin's address/, () => load(ticketInAdmin(t), admin))
+    await step(/the Admin's page for it shows/, async () => {
+      await adminForm()
+      expect(sentOn).not.toHaveBeenCalled()
+    })
+  })
+
   test('an address that names a tab of the form stays', async ({ admin, createUser }) => {
     const t = await aTicket(admin, createUser)
     const path = { steps: [{ screen: 'row', table: 'tickets.ticket', row: t.ticket.row_id, view: 'links' }], at: 0 }
@@ -238,6 +293,35 @@ describe('the Admin on purpose', () => {
       await adminForm()
       expect(sentOn).not.toHaveBeenCalled()
     })
+  }, 60_000)
+
+  test("on an app's own web address, Open in Featherbase in a new tab leads to the record through the hand-off", async ({ admin, createUser }) => {
+    const t = await aTicket(admin, createUser)
+    const real = globalThis.fetch
+    const asked = vi.fn()
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      if (input === '/api/brand') return Response.json({ app_name: 'Featherbase', opens: 'tickets' })
+      if (input !== '/api/open_admin') return real(input, init)
+      asked(JSON.parse(String(init!.body)))
+      return Response.json({ handoff: 'https://admin.example/api/handoff/start?ticket=T' })
+    })
+    const tab = { opener: window, location: { href: 'about:blank' }, close: vi.fn() }
+    vi.spyOn(window, 'open').mockReturnValue(tab as never)
+    platformCallsForThisPage(pageCalls)
+    const { session } = await openTickets(admin)
+    barOver({ name: 'tickets', title: 'Tickets' }, admin)
+    await ticketOpens(selectTicket(session, t.ticket.row_id))
+    const link = await screen.findByRole('link', { name: 'Open in Featherbase' })
+    await act(() => new Promise((done) => setTimeout(done, 300))) // the bar has read which app this address opens
+    for (const [how, init] of [['click', { metaKey: true }], ['auxclick', { button: 1 }]] as const) {
+      asked.mockClear()
+      tab.location.href = 'about:blank'
+      const event = new MouseEvent(how, { bubbles: true, cancelable: true, composed: true, ...init })
+      act(() => { link.dispatchEvent(event) })
+      await waitFor(() => expect(tab.location.href).toBe('https://admin.example/api/handoff/start?ticket=T'))
+      expect([event.defaultPrevented, tab.opener, asked.mock.calls.at(-1)]).toEqual([true, null, [{ next: `${ticketInAdmin(t)}?in_admin=1` }]])
+    }
+    expect(left).toEqual([])
   }, 60_000)
 
   scenario('Open in Featherbase is not offered without the Admin', async ({ admin, createUser }, step) => {
