@@ -25,11 +25,12 @@ const DECLINED_COLUMNS = ['declined_at', 'declined_by', 'declined_reason']
 export const WAITING_COUNT_QUERY_KEY = ['waiting-for-access-count'] as const
 
 /** Saving or deleting a person or a role assignment can change who is
- *  waiting, so the Person list and the menu count are asked again. */
-export async function refreshWaitingAfterSave(queryClient: QueryClient, table: string): Promise<void> {
+ *  waiting, so the waiting list and the menu count are asked again. Nothing
+ *  waits for them (#1938): the count can take long, and the save is done. */
+export function refreshWaitingAfterSave(queryClient: QueryClient, table: string): void {
   if (table !== 'Person' && table !== 'Has Role') return
-  await queryClient.invalidateQueries({ queryKey: ['list', 'Access Request'] })
-  await queryClient.invalidateQueries({ queryKey: WAITING_COUNT_QUERY_KEY })
+  void queryClient.invalidateQueries({ queryKey: ['list', 'Access Request'] })
+  void queryClient.invalidateQueries({ queryKey: WAITING_COUNT_QUERY_KEY })
 }
 
 /** The one request a filter names by its id, if it names exactly one. */

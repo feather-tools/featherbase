@@ -132,7 +132,7 @@ const lockHolders = postgres(config.databaseUrl, { max: CONNECTIONS, onnotice: i
  * for ever while an app is installed, since each then waits for the app lock held by a request that waits for a place.
  */
 export async function whileLocked<T>(name: string, work: () => Promise<T>): Promise<T> {
-  const holder = (transactions.getStore() ?? delegate) === root ? lockHolders : sql
+  const holder = onOneConnection() ? sql : lockHolders
   return await holder.begin(async (lock) => {
     await lock`select pg_advisory_xact_lock(hashtext(${name}))`
     return work()
@@ -251,6 +251,12 @@ export function _getUnqualifiedSql(): Sql {
   // statement, which the pool may run on another connection.
   if (!tx) throw new Error('_getUnqualifiedSql needs a transaction (withTransaction)')
   return tx
+}
+
+/** Whether everything `sql` runs here goes over one connection: a transaction's, whose nested transactions must be
+ *  awaited one after another. Otherwise work started together runs on connections of its own. */
+export function onOneConnection(): boolean {
+  return (transactions.getStore() ?? delegate) !== root
 }
 
 /** #625: is this async context inside an app transaction? While it is, `sql`
