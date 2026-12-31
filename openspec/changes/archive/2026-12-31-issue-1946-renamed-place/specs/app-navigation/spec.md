@@ -4,7 +4,7 @@
 
 ### Requirement: An app's pages are recent places
 
-On an app's page the platform SHALL record the page the app's open sidebar rows name, with nothing declared by the app: the rows' words, the app's title and the row's address. It SHALL stay one entry, under its newest name and with all its visits, when the app rewrites the row's address and when the row is renamed (#1946). Pages that several open rows name, or that share only the app's bare address, SHALL stay apart. A page no sidebar row names SHALL NOT be recorded. Recently Opened, Frequent and the command bar SHALL offer it like any other place (#1549).
+On an app's page the platform SHALL record the page the app's open sidebar rows name, with nothing declared by the app: the rows' words, the app's title and the row's address. It SHALL stay one entry, under its newest name and with all its visits, when a row's address or name changes. Pages several rows name, or that share the app's bare address, SHALL stay apart. A page no row names SHALL NOT be recorded. Recently Opened, Frequent and the command bar SHALL offer it (#1549, #1946).
 
 #### Scenario: An app's page is recorded
 
