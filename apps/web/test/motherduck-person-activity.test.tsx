@@ -1,5 +1,6 @@
 // #1942: every screen that shows a record's history says that a MotherDuck account was linked or unlinked, in the same
 // words, with the account as a link: the record's Activity, the comments and history panel, and the change's own record.
+// why raw: each line is read whole, with who, when and the link in it, which the Session has no word for.
 process.env.TZ = 'Asia/Kolkata'
 
 import { screen, waitFor, within } from '@testing-library/react'
