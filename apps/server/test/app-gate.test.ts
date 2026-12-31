@@ -218,6 +218,9 @@ describe('settling requests for a gated app', () => {
       if (declined) await sql`update access_request set declined_at = now(), declined_by = 'Administrator' where person = ${person}`
       if (disabled) await sql`update person set enabled = false where row_id = ${person}`
     }
+    // First, so that two open gates are checked at the same moment.
+    await asks('Open gate', { role: true, note: 'open' })
+    await asks('Open gate too', { role: true, note: 'open' })
     await asks('Broken gate', { role: true, note: 'broken' })
     await asks('Closed gate', { role: true, note: 'closed' })
     await asks('Declined and closed', { role: true, note: 'closed', declined: true })
@@ -226,8 +229,6 @@ describe('settling requests for a gated app', () => {
     await asks('Featherbase with a role', { app: 'featherbase', role: true })
     await asks('Featherbase without', { app: 'featherbase' })
     await asks('No role', { note: 'open' })
-    await asks('Open gate', { role: true, note: 'open' })
-    await asks('Open gate too', { role: true, note: 'open' })
   }
   const STAYING = ['Broken gate: barproof', 'Closed gate: barproof', 'Declined and closed: barproof', 'Featherbase without: featherbase', 'No role: barproof']
 
