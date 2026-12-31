@@ -18,7 +18,7 @@ export function NoticeHead({ bell, brief = false, end, children }: { bell: Bell;
   }, [bell.marked, mayMark])
   return (
     <div ref={head} className="shrink-0">
-      <div className={brief ? 'flex items-center gap-2 pt-2 pr-2 pb-1 pl-4' : 'flex min-h-[3.375rem] items-center gap-2 pt-3 pr-3 pb-2 pl-5'}>
+      <div className={brief ? 'flex items-center gap-2 pt-2 pr-2 pb-1 pl-4' : 'flex min-h-14 items-center gap-2 pt-3 pr-3 pb-2 pl-5'}>
         <h2 className={brief ? 'text-sm font-semibold' : 'text-base font-semibold'}>Notifications</h2>
         {bell.unread > 0 && <span className="text-[13px] whitespace-nowrap text-ink-muted">{fmtCount(bell.unread)} unread</span>}
         <span className="ml-auto" />
