@@ -1,18 +1,23 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { action, type RecordData } from './api'
 import { short } from './ticket-words'
+import { RaisedBy, raiserPayload, type Raiser } from './raiser'
 import { Label, Structured, TypeSelect } from './ticket-fields'
 
 export function CreateTicket({
+  me,
   close,
   created,
 }: {
+  /** The person writing it in, who raises it unless they name somebody else. */
+  me: string
   close: () => void
   created: (id: string) => Promise<void>
 }) {
   const dialog = useRef<HTMLDialogElement>(null)
   const [kind, setKind] = useState('generic'),
-    [details, setDetails] = useState<RecordData>({})
+    [details, setDetails] = useState<RecordData>({}),
+    [raiser, setRaiser] = useState<Raiser | null>({ id: me })
   const [pending, setPending] = useState(false),
     [error, setError] = useState('')
   useEffect(() => {
@@ -29,6 +34,7 @@ export function CreateTicket({
         original: data.get('original'),
         kind,
         details,
+        ...raiserPayload('raiser', raiser),
       })
       await created(result.ticket.row_id)
       close()
@@ -66,6 +72,7 @@ export function CreateTicket({
           Choose a request type, or simply tell us what happened. Add only what
           you know.
         </p>
+        <RaisedBy title="Raised By" value={raiser} onChange={setRaiser} />
         <Label title="Request type">
           <TypeSelect value={kind} onChange={setKind} />
         </Label>
@@ -94,8 +101,8 @@ export function CreateTicket({
           change={(key, value) => setDetails((d) => ({ ...d, [key]: value }))}
         />
         <p className="fine">
-          Original message and structured details are private to you and
-          authorized support. The original message is preserved after
+          Original message and structured details are private to you, whoever
+          raised it and authorized support. The original message is preserved after
           submission.
         </p>
         {error && (

@@ -495,6 +495,7 @@ function App() {
       </main>
       {create && (
         <CreateTicket
+          me={userId}
           close={() => setCreate(false)}
           created={async (id) => {
             setSelected(id)

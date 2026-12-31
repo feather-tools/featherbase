@@ -50,6 +50,10 @@ body { margin: 0; background: var(--color-canvas); color: var(--color-ink); font
   @supports (field-sizing: content) { textarea { resize: none; } }
   label { display: block; margin-bottom: 12px; font-size: 12px; color: var(--color-ink-muted); }
   label > span { display: block; margin-bottom: 5px; font-weight: 600; }
+  /* #1961: the platform's person box under a label of Tickets' own. */
+  .raised-by { margin-bottom: 12px; }
+  .raised-by > label { margin-bottom: 0; }
+  .raised-by > .fine { margin: 5px 0 0; }
 fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
 .form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 0 14px; }
 .actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: flex-end; margin-top: 14px; }

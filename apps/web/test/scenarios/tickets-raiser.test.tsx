@@ -23,11 +23,11 @@ describe('tickets-raiser', () => {
       await ticketOpens(selectTicket(session, t.ticket.row_id)).clickButton('Activity')
     })
     await step('the history names Anjali, Colleague and the System Manager, and gives the reason', async () => {
-      // The Change Raiser event, found by its text: the DSL scopes by selector only.
-      const event = () => [...document.querySelectorAll('.event')].find(el => el.textContent?.includes('Change Raiser'))
-      await session.until('a Change Raiser event is listed', event)
+      // The event, found by its text: the DSL scopes by selector only.
+      const event = () => [...document.querySelectorAll('.event')].find(el => el.textContent?.includes('Raiser changed'))
+      await session.until('a change of raiser is listed', event)
       const text = event()!.textContent ?? ''
-      for (const expected of ['Old Raiser', 'New Raiser', 'Anjali', 'Colleague', 'Manager', REASON]) expect(text).toContain(expected)
+      for (const expected of ['Raiser changed from Anjali to Colleague', 'Manager', REASON]) expect(text).toContain(expected)
       for (const id of [t.ids.Anjali, t.ids.Colleague, t.ids.Manager]) expect(text, 'a raw id is shown').not.toContain(id)
     })
   })
