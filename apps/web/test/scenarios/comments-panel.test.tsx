@@ -78,7 +78,7 @@ scenario("A question asked on an app's page is answered in the Admin", async ({ 
     await asked.findByText('Yes, since noon', {}, LONG)
   })
   await step('the app\'s page shows the question as answered with "Yes, since noon"', async () =>
-    expect(await question(await onThePage(admin, row))).toHaveTextContent(/Answered.*Yes, since noon/))
+    expect(await question(await onThePage(admin, row))).toHaveTextContent(/Replied.*Yes, since noon/))
 }, 90_000)
 
 scenario('Discussion is switched off', async ({ admin }, step) => {
@@ -103,9 +103,9 @@ scenario('Discussion is switched off', async ({ admin }, step) => {
 
 scenario('A change to a long description', async ({ admin }, step) => {
   const STORE = 'Long Change Store'
-  const description = ['Opens at nine.', 'Closes at eight.', 'The lift is at the back.', 'Deliveries come on Mondays.', 'Parking is behind the shop.', 'Ask for the keys at the desk.'].join('\n')
+  const description = ['Opens at nine.', 'Closes at eight.', 'The lift is at the back.', 'Deliveries come on Mondays.', 'Parking is behind the shop.', 'Ask for the keys at the desk.', 'Ring twice.'].join('\n')
   let row = ''
-  await step('a store\'s short description changed to one of six lines, and then its city from "Kochi" to "Kollam"', async () => {
+  await step('a store\'s short description changed to one of seven lines, and then its city from "Kochi" to "Kollam"', async () => {
     await admin.post('/api/table_def', { name: STORE, columns: [{ column_name: 'description', label: 'Description', column_type: 'Text' }, { column_name: 'city', label: 'City', column_type: 'Data' }] })
     let saved = await admin.post<{ row_id: string; updated_at: string }>('/api/save_row', { table: STORE, row: { description: 'A small shop.', city: 'Kochi' } })
     row = saved.row_id
@@ -117,17 +117,17 @@ scenario('A change to a long description', async ({ admin }, step) => {
     expect(changes).toHaveLength(2)
   })
   const text = () => within(changes[1]!).getByText(/Opens at nine/)
-  await step('the long description is folded to two lines and offers to show more', async () => {
+  await step('the long description is folded to five lines and offers to show more', async () => {
     expect(changes[1]).toHaveTextContent(/description\s*From\s*A small shop\.\s*To\s*Opens at nine/i)
-    expect(text()).toHaveClass('line-clamp-2')
+    expect(text()).toHaveClass('line-clamp-5')
     expect(within(changes[1]!).getByRole('button', { name: 'Show more' })).toHaveAttribute('aria-expanded', 'false')
   })
   await step('showing more opens all of it, and it can be folded again', async () => {
     await userEvent.click(within(changes[1]!).getByRole('button', { name: 'Show more' }))
-    expect(text()).not.toHaveClass('line-clamp-2')
+    expect(text()).not.toHaveClass('line-clamp-5')
     expect(text().textContent).toBe(description)
     await userEvent.click(within(changes[1]!).getByRole('button', { name: 'Show less' }))
-    expect(text()).toHaveClass('line-clamp-2')
+    expect(text()).toHaveClass('line-clamp-5')
   })
   await step('the change of city reads "Kochi → Kollam", with nothing to open', async () => {
     expect(changes[0]).toHaveTextContent(/city\s*Kochi → Kollam/i)

@@ -55,6 +55,11 @@ export async function checkNewComment({ row, user, tx }: HookContext): Promise<v
   row.files = await filesNamed(row, tx)
   if (given(row.reply_to)) await checkReply(row, user, tx)
   else if (given(row.reply_as)) throw wrong('Asking again names the question', 'reply_to')
+  await checkAsked(row, user, tx)
+}
+
+/** What a question says of whom it is for and when. Anything else says neither. A day it had already may have passed. */
+async function checkAsked(row: Row, user: string, tx: Db, was?: Row): Promise<void> {
   if (row.kind !== 'Question') {
     if (given(row.asked_of) || given(row.needed_by)) throw wrong('Only a question names a person and a date', 'kind')
     return
@@ -62,8 +67,8 @@ export async function checkNewComment({ row, user, tx }: HookContext): Promise<v
   if (!given(row.asked_of)) throw wrong('Say who the question is for', 'asked_of')
   if (String(row.asked_of) === user) throw wrong('A question is for someone else', 'asked_of')
   await assertCanBeAsked(String(row.asked_of), recordOf(row), 'asked_of')
-  if (given(row.needed_by)) {
-    const [day] = await tx`select ${String(row.needed_by)}::date < ${today()} as passed`
+  if (given(row.needed_by) && plain(row.needed_by) !== plain(was?.needed_by)) {
+    const [day] = await tx`select ${plain(row.needed_by)}::date < ${today()} as passed`
     if (day!.passed) throw wrong('That day has passed. Choose today or a later day.', 'needed_by')
   }
   row.question_state = 'Open'
@@ -104,22 +109,41 @@ async function checkReply(row: Row, user: string, tx: Db) {
   notWhileActing()
   if (first.kind !== 'Question') throw wrong('Only a question can be asked again', 'reply_as')
   if (String(first.created_by) !== user) throw new AppError('PermissionError', 'Only the person who asked can ask again')
-  if (first.question_state !== 'Answered') throw new AppError('ConflictError', 'Only an answered question can be asked again')
+  if (first.question_state !== 'Answered') throw new AppError('ConflictError', 'Only a question somebody replied to can be asked again')
 }
 
-const SETTLED = ['reply_to', 'reply_as', 'asked_of', 'needed_by', 'question_state'] as const
 const plain = (value: unknown) => value instanceof Date ? value.toISOString().slice(0, 10) : given(value) ? String(value) : ''
+const differs = (row: Row, was: Row, columns: readonly string[]) => columns.find((column) => plain(row[column]) !== plain(was[column]))
 
-/** An edit changes a comment's words, and its writer may change what it is; the rest is settled when it is written. */
+/** Whether anybody has done something with a question yet. Until then its writer may ask it another way (#1936). */
+export const untouched = async (ids: string[], tx: Db = sql): Promise<Set<string>> => new Set(!ids.length ? [] : (await tx`
+  select row_id from comment q where row_id = any(${ids}) and kind = 'Question' and question_state = 'Open'
+    and not exists (select 1 from question_pass p where p.comment = q.row_id)
+    and not exists (select 1 from comment r where r.reply_to = q.row_id and r.reply_as is not null)`).map((q) => String(q.row_id)))
+
+/** An edit changes a comment's words. Its writer may also change the files it is about, what it is, and whom a question is
+ *  for and by when, as long as nobody has answered it or passed it on; the rest is settled when it is written. */
 export async function checkEditedComment({ row, old, user, tx }: HookContext): Promise<void> {
   const was = old!
-  for (const column of SETTLED)
-    if (plain(row[column]) !== plain(was[column])) throw wrong('This can\'t be changed once the comment is written', column)
-  if (JSON.stringify(row.files ?? null) !== JSON.stringify(was.files ?? null)) throw wrong('This can\'t be changed once the comment is written', 'files')
-  if (row.kind !== was.kind) {
-    if (String(was.created_by) !== user) throw new AppError('PermissionError', 'Only its writer changes what a comment is')
-    if (was.kind === 'Question' || row.kind === 'Question') throw wrong('A question stays a question, and nothing becomes one later', 'kind')
-    if (given(was.reply_to)) throw wrong('A reply is a plain comment', 'kind')
+  const settled = differs(row, was, ['reply_to', 'reply_as', 'question_state'])
+  if (settled) throw wrong('This can\'t be changed once the comment is written', settled)
+  const mine = String(was.created_by) === user
+  if (JSON.stringify(row.files ?? null) !== JSON.stringify(was.files ?? null)) {
+    if (!mine) throw new AppError('PermissionError', 'Only its writer changes the files a comment is about')
+    row.files = await filesNamed(row, tx)
+  }
+  const asks = differs(row, was, ['kind', 'asked_of', 'needed_by'])
+  if (asks) {
+    if (!mine) throw new AppError('PermissionError', 'Only its writer changes what a comment is')
+    if (given(was.reply_to)) throw wrong('A reply is a plain comment', asks)
+    // Held, so that an answer on its way is either before this or after it.
+    await tx`select 1 from comment where row_id = ${String(was.row_id)} for update`
+    if (was.kind === 'Question' && !(await untouched([String(was.row_id)], tx)).size)
+      throw wrong('Someone has answered this question or passed it on, so only its words can change', asks)
+    // What it no longer is asks nobody anything.
+    if (was.kind === 'Question' && row.kind !== 'Question') Object.assign(row, { asked_of: null, needed_by: null, question_state: null })
+    row.reminded_at = null
+    await checkAsked(row, user, tx, was)
   }
   if (row.ref_table !== was.ref_table || row.ref_name !== was.ref_name) {
     const [reply] = await tx`select 1 from comment where reply_to = ${String(was.row_id)} limit 1`
@@ -127,10 +151,19 @@ export async function checkEditedComment({ row, old, user, tx }: HookContext): P
   }
 }
 
+/** Once an edit is written: whoever a question is for now is told, as with a new one, and it leaves the list it was in. */
+export async function settleEditedComment({ row, old, user, tx }: HookContext): Promise<void> {
+  if (!old || !differs(row, old, ['kind', 'asked_of', 'needed_by'])) return
+  const [before, now] = [plain(old.asked_of), plain(row.asked_of)]
+  if (now && now !== before) await tell(new Map([[now, `${await writerName(user, tx)} has a question for you`]]), recordOf(row), user, tx)
+  await questionMoved([before, now].filter(Boolean), user)
+}
+
 /** A thread never loses its start. Removing a question's only answer opens it again. */
 export async function checkDeletedComment({ row, user, tx }: HookContext): Promise<void> {
   const [replies] = await tx`select count(*)::int as n from comment where reply_to = ${String(row.row_id)}`
   if (replies!.n > 0) throw wrong(`This comment can't be deleted: it has ${replies!.n} ${replies!.n === 1 ? 'reply' : 'replies'}`)
+  if (row.kind === 'Question') await questionMoved([row.asked_of], user)
   if (row.reply_as !== 'Answer') return
   notWhileActing()
   const [reopened] = await tx`update comment q set question_state = 'Open' where row_id = ${String(row.reply_to)} and question_state = 'Answered'
@@ -215,7 +248,7 @@ export function passQuestionOn(id: string, input: { to?: unknown; words?: unknow
   if (!to) throw wrong('Say who to pass the question to', 'to')
   return onQuestion(id, user, async (question) => {
     if (String(question.asked_of) !== user) throw new AppError('PermissionError', 'Only the person the question is with can pass it on')
-    if (question.question_state === 'Closed') throw new AppError('ConflictError', 'This question was closed')
+    if (question.question_state === 'Closed') throw new AppError('ConflictError', 'This question needs no answer any more')
     if (question.question_state !== 'Open') throw new AppError('ConflictError', 'This question is already answered')
     if (to === user) throw wrong('The question is already with you', 'to')
     if (to === String(question.created_by)) throw wrong('That person asked the question. Reply to them instead.', 'to')
@@ -233,15 +266,15 @@ export function closeQuestion(id: string, input: { no_longer_needed?: unknown },
   const unanswered = typeof input.no_longer_needed === 'string'
   const words = unanswered ? String(input.no_longer_needed).trim() : null
   return onQuestion(id, user, async (question) => {
-    if (String(question.created_by) !== user) throw new AppError('PermissionError', 'Only the person who asked can close the question')
-    if (question.question_state === 'Closed') throw new AppError('ConflictError', 'This question is already closed')
+    if (String(question.created_by) !== user) throw new AppError('PermissionError', 'Only the person who asked can say it is answered or no longer needed')
+    if (question.question_state === 'Closed') throw new AppError('ConflictError', 'This question is already settled')
     if (unanswered) await assertPermission(user, 'Comment', 'create')
-    if (unanswered && question.question_state !== 'Open') throw new AppError('ConflictError', 'This question has an answer now. Read it, then close the question.')
-    if (!unanswered && question.question_state !== 'Answered') throw new AppError('ConflictError', 'This question has no answer yet')
+    if (unanswered && question.question_state !== 'Open') throw new AppError('ConflictError', 'Someone has replied to this question now. Read it, then mark it as answered.')
+    if (!unanswered && question.question_state !== 'Answered') throw new AppError('ConflictError', 'Nobody has replied to this question yet')
     await sql`update comment set question_state = 'Closed', no_longer_needed = ${words} where row_id = ${id}`
     const [record, asked] = [recordOf(question), String(question.asked_of)]
     if (unanswered && await readsRow(asked, record.table, record.row_id))
-      await tell(new Map([[asked, `${await writerName(user, sql)} closed a question to you. No answer is needed${words ? `: ${words}` : '.'}`]]), record, user, sql)
+      await tell(new Map([[asked, `${await writerName(user, sql)} no longer needs an answer from you${words ? `: ${words}` : '.'}`]]), record, user, sql)
   })
 }
 
@@ -338,6 +371,8 @@ export async function shapeComments(rows: readonly Row[], user: string) {
   const commenter = await mayComment(user)
   const [ticketer, became] = await Promise.all([mayMakeTickets(user), ticketsFrom(rows.map((row) => String(row.row_id)), user)])
   const editor = await orWhenRefused(async () => { await assertPermission(user, 'Comment', 'write'); return true }, () => false)
+  const remover = await orWhenRefused(async () => { await assertPermission(user, 'Comment', 'delete'); return true }, () => false)
+  const waiting = await untouched(questions)
   const may = (row: Row) => {
     const mine = String(row.created_by) === user
     const is = (state: string) => row.kind === 'Question' && row.question_state === state && !actingAs()
@@ -347,7 +382,8 @@ export async function shapeComments(rows: readonly Row[], user: string) {
       ...(!looking && is('Open') && String(row.asked_of) === user ? ['pass_on'] : []),
       ...(!looking && is('Open') && mine && commenter ? ['close_unanswered'] : []),
       ...(!looking && is('Answered') && mine ? ['close', ...(commenter ? ['ask_again'] : [])] : []),
-      ...(editor && mine ? ['edit'] : []),
+      ...(editor && mine ? ['edit', ...(!row.reply_to && (row.kind !== 'Question' || waiting.has(String(row.row_id))) ? ['change_kind'] : [])] : []),
+      ...(remover && mine ? ['delete'] : []),
       ...(ticketer ? ['make_ticket'] : []),
     ]
   }

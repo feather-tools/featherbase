@@ -23,7 +23,7 @@ afterEach(() => { vi.useRealTimers(); signPageCallsAs({}); history.replaceState(
 
 const nothing = async () => {}
 const props = (more: Partial<ConversationProps>): ConversationProps => ({
-  comments: [], changes: [], follow: 'Following', mayComment: true, onComment: nothing, onReply: nothing, onPassOn: nothing, onClose: nothing, onEdit: nothing, onFollow: nothing, onMakeTicket: nothing,
+  comments: [], changes: [], follow: 'Following', mayComment: true, onComment: nothing, onReply: nothing, onPassOn: nothing, onClose: nothing, onEdit: nothing, onDelete: nothing, onFollow: nothing, onMakeTicket: nothing,
   findPeople: async () => [], ...more,
 })
 const draw = (more: Partial<ConversationProps>) => render(<Conversation {...props(more)} />)
@@ -210,8 +210,8 @@ test('two long changes in one save each have their old and new words, and Show m
   expect(folds()).toEqual(['Show more', 'Show more', 'Show more'])
   await userEvent.click(under('Terms').getAllByRole('button', { name: 'Show more' })[1]!)
   expect(folds()).toEqual(['Show more', 'Show less', 'Show more'])
-  expect(under('Terms').getByText(long('new'))).not.toHaveClass('line-clamp-2')
-  expect(under('Terms').getByText(long('old'))).toHaveClass('line-clamp-2')
+  expect(under('Terms').getByText(long('new'))).not.toHaveClass('line-clamp-5')
+  expect(under('Terms').getByText(long('old'))).toHaveClass('line-clamp-5')
   await userEvent.click(under('Terms').getByRole('button', { name: 'Show less' }))
   expect(folds()).toEqual(['Show more', 'Show more', 'Show more'])
 })

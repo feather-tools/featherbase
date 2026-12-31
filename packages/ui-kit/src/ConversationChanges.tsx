@@ -62,7 +62,7 @@ function Value({ column, value, format, people }: { column: string; value: unkno
   if (person?.name) return person.can_open ? <RecordLink table="Person" rowId={String(value)} name={person.name} /> : <>{person.name}</>
   const wraps = format.type(column) === 'JSON' ? 'break-all' : 'whitespace-pre-wrap wrap-anywhere'
   const words = format.value(column, value)
-  return isLong(words) ? <LongValue lines={2} className={wraps}>{words}</LongValue> : <span className={wraps}>{words}</span>
+  return isLong(words) ? <LongValue className={wraps}>{words}</LongValue> : <span className={wraps}>{words}</span>
 }
 
 /** Each changed column in a row of its own, lined up with the others: its name, the old value, the new. A long one has the

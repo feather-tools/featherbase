@@ -6,7 +6,7 @@ import { Button } from './Button'
 import { COMMENTS_TOPIC, useCommentActions } from './Comments'
 import { ContentTabs } from './ContentTabs'
 import type { ConversationComment, ConversationPeople, ConversationPerson } from './Conversation'
-import { ConversationEntry, Words, type Draft } from './ConversationEntry'
+import { ConversationEntry, Words, questionWords, type Draft } from './ConversationEntry'
 import { EmptyState } from './EmptyState'
 import { SearchInput } from './Field'
 import { ChevronDown, ChevronRight } from './icons'
@@ -138,8 +138,8 @@ function Rows({ list, reach, data, searched, drafts, keepDraft, question, open, 
 }
 
 function QuestionState({ question }: { question: NonNullable<Item['question']> }) {
-  if (question.state === 'Closed') return <StatusPill tone="missing">{question.no_longer_needed ? 'Closed without an answer' : 'Closed'}</StatusPill>
-  if (question.state === 'Answered') return <StatusPill tone="positive">Answered</StatusPill>
+  if (question.state === 'Closed') return <StatusPill tone={question.no_longer_needed ? 'missing' : 'positive'}>{questionWords(question)}</StatusPill>
+  if (question.state === 'Answered') return <StatusPill tone="caution">{questionWords(question)}</StatusPill>
   return question.overdue ? <StatusPill tone="negative">Overdue</StatusPill> : <StatusPill tone="caution">Waiting for an answer</StatusPill>
 }
 

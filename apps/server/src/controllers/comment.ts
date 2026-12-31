@@ -1,5 +1,5 @@
 import type { TableController } from '../controllers'
-import { checkDeletedComment, checkEditedComment, checkNewComment, settleNewComment } from '../conversation'
+import { checkDeletedComment, checkEditedComment, checkNewComment, settleEditedComment, settleNewComment } from '../conversation'
 import { getDoc } from '../document'
 import { mentionedPeople } from '../mentions'
 
@@ -19,6 +19,7 @@ const controller: TableController = {
       await (ctx.isNew ? checkNewComment(ctx) : checkEditedComment(ctx))
     },
     after_insert: async (ctx) => settleNewComment(ctx, [...new Set((await mentionedPeople([String(ctx.row.content)], ctx.tx)).values())]),
+    on_update: async (ctx) => { if (!ctx.undo) await settleEditedComment(ctx) },
     on_trash: checkDeletedComment,
   },
 }

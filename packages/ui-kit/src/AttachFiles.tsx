@@ -23,16 +23,17 @@ const KEPT = 'new-files'
 const TOGETHER = 5 * 60_000
 const carriesFiles = (e: DragEvent) => [...e.dataTransfer.types].includes('Files')
 
-/** The files the next comment is about: those just added and not yet commented on. */
-export function useAttaching(on: RecordFiles | undefined, mayComment: boolean, unsent: UnsentWords | undefined) {
-  const [ids, setIds] = useState<string[]>(() => unsent?.of<{ ids: string[] }>(KEPT)?.ids ?? [])
+/** The files the next comment is about: those just added and not yet commented on. `written`: those of a comment being
+ *  edited, which has them already; one left out of it stays on the record. */
+export function useAttaching(on: RecordFiles | undefined, mayComment: boolean, unsent: UnsentWords | undefined, written?: string[]) {
+  const [ids, setIds] = useState<string[]>(() => written ?? unsent?.of<{ ids: string[] }>(KEPT)?.ids ?? [])
   const [uploading, setUploading] = useState(0)
   const [problem, setProblem] = useState<string | null>(null)
   const [over, setOver] = useState(false)
   const picker = useRef<HTMLInputElement>(null)
   /** Which comment files are being added for. One that arrives after its comment was sent or cancelled is the history's. */
   const round = useRef(0)
-  useEffect(() => { unsent?.keep(KEPT, ids.length ? { ids } : null) }, [unsent, ids])
+  useEffect(() => { if (!written) unsent?.keep(KEPT, ids.length ? { ids } : null) }, [unsent, ids]) // eslint-disable-line react-hooks/exhaustive-deps -- a box is for a new comment or for one written, for its life
   // Whether this person may comment can be known later than what they had put on: until then the files are only kept.
   const held = mayComment ? (on?.files ?? []).filter((file) => ids.includes(file.row_id)) : []
   const run = async (work: Promise<unknown>) => { setProblem(null); try { await work } catch (err) { setProblem((err as Error).message) } }
@@ -53,12 +54,12 @@ export function useAttaching(on: RecordFiles | undefined, mayComment: boolean, u
     }
   }
   return {
-    ids: held.map((file) => file.row_id), held, uploading, problem, may: Boolean(on?.attach), add,
+    ids: held.map((file) => file.row_id), held, uploading, stays: Boolean(written), problem, may: Boolean(on?.attach), add,
     open: (file: RecordFile) => void run(on!.open(file)),
     /** Out of the comment, and off the record where this person may remove it. */
     letGo(file: RecordFile) {
       setIds((was) => was.filter((id) => id !== file.row_id))
-      if (file.may_remove && on?.remove) void run(on.remove(file))
+      if (!written && file.may_remove && on?.remove) void run(on.remove(file))
     },
     clear() { round.current++; setIds([]); setUploading(0) },
     pick: () => picker.current?.click(),
@@ -98,11 +99,11 @@ export function FileChips({ files, onOpen, onRemove }: { files: RecordFile[]; on
 }
 
 /** The files the comment being written is about, and those still on their way. */
-export function AttachedFiles({ attaching: { held, uploading, open, letGo }, alone }: { attaching: Attaching; /** Nothing is written beside them. */ alone: boolean }) {
+export function AttachedFiles({ attaching: { held, uploading, open, letGo, stays }, alone }: { attaching: Attaching; /** Nothing is written beside them. */ alone: boolean }) {
   if (!held.length && !uploading) return null
   return (
     <div className="flex flex-col gap-1.5">
-      <FileChips files={held} onOpen={open} onRemove={letGo} />
+      <FileChips files={stays ? held.map((file) => ({ ...file, may_remove: false })) : held} onOpen={open} onRemove={letGo} />
       <p role="status" className="flex items-center gap-1.5 text-xs text-ink-muted">
         {uploading > 0 ? <><LoaderCircle aria-hidden size={14} className="animate-spin motion-reduce:animate-none" />Uploading {uploading === 1 ? 'a file' : `${uploading} files`}…</>
           : alone && <>On the record now. Write about {held.length === 1 ? 'it' : 'them'}, or leave it at that.</>}

@@ -28,13 +28,13 @@ scenario('Ravi answered first', async ({ admin, createUser }, step) => {
     setSession(w.asha.token!, { row_id: w.asha.user!, email: null, full_name: null })
     signPageCallsAs({ storedSignIn: true })
     render(<PlatformProvider calls={pageCalls}><Comments table={w.racks.table} row={w.racks.row_id} /></PlatformProvider>)
-    await userEvent.click(await screen.findByRole('button', { name: 'Close Question' }, LONG))
+    await userEvent.click(await screen.findByRole('button', { name: 'No Longer Needed' }, LONG))
     await userEvent.type(why(), 'Found it on the bill')
   })
   await step(/^Ravi answers/, () => answer(w.ravi, w.racks, question, 'The second one'))
-  await step('Asha closes the question', () => userEvent.click(screen.getByRole('button', { name: 'Close Question' })))
-  await step(/^it is refused because the question has an answer now/, async () => {
-    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('This question has an answer now'), LONG)
+  await step('Asha says that it is no longer needed', () => userEvent.click(screen.getByRole('button', { name: 'No Longer Needed' })))
+  await step(/^it is refused because somebody has replied/, async () => {
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Someone has replied to this question now'), LONG)
     expect(why()).toHaveValue('Found it on the bill')
     expect((await one(w.asha, w.racks, 'Which supplier?'))!.question!.state).toBe('Answered')
   })

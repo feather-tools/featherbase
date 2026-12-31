@@ -300,7 +300,7 @@ test('a question is edited, passed on, closed and made a ticket through the plat
   await userEvent.click(screen.getByRole('menuitemradio', { name: /^Following/ }))
   await waitFor(() => expect(post).toHaveBeenLastCalledWith('/api/conversation/Order/A%2F1/follow', { mode: 'Following' }))
 
-  await press('Close Question')
+  await press('Mark As Answered')
   await waitFor(() => expect(post).toHaveBeenLastCalledWith('/api/questions/Q%201/close', { no_longer_needed: undefined }))
 
   await pickMore('Pass On')
