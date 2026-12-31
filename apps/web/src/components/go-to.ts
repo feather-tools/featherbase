@@ -1,6 +1,6 @@
 import { useRouter } from '@tanstack/react-router'
 import type { MouseEvent } from 'react'
-import { APP_ROOT_PATTERN, rowHref } from 'shared'
+import { APP_ROOT_PATTERN, inAdmin, rowHref } from 'shared'
 import { api } from '../lib/api'
 import { useOnAppAddress } from './TopBar'
 import { useBarAddress } from '../lib/bar-address'
@@ -30,10 +30,23 @@ export function useGoTo(): (href: string) => void {
   }
 }
 
+/** #1954: an Admin address opened in a new tab from an app's own web address, where only the hand-off leads to the Admin.
+ *  The tab opens in the click itself, or the browser would stop it. Undefined where the address leads there by itself. */
+export function useAdminInATab(): ((href: string) => void) | undefined {
+  if (!useOnAppAddress()) return undefined
+  return (href) => {
+    const tab = window.open('', '_blank')
+    if (!tab) return
+    tab.opener = null
+    void api.post<{ handoff?: string; landing?: string }>('/api/open_admin', { next: href })
+      .then((to) => { tab.location.href = to.handoff ?? to.landing ?? href }, () => tab.close())
+  }
+}
+
 /** #1744: the one way from a record open inside an app to its page in the Admin, as a link's attributes. */
 export function useOpenInTheAdmin(table: string, row: string) {
   const go = useGoTo()
-  const href = rowHref(table, row)
+  const href = inAdmin(rowHref(table, row))
   return {
     href,
     onClick: (event: MouseEvent) => {

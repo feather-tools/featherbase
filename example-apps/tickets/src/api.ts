@@ -14,6 +14,7 @@ export type Ticket = {
   public_update?: string
   updated_at: string
   owner: string
+  retired_at?: string | null
   // #1397: the ticket it sits under, and (on a parent's queue row) how many sit under it.
   parent_ticket?: string | null
   sub_tickets?: { count: number; open: number }

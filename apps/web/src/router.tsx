@@ -12,7 +12,7 @@ import {
   defaultParseSearch,
   useLocation,
 } from '@tanstack/react-router'
-import { QUESTIONS_AND_NOTES_PATH, STARRED_PATH, UNAVAILABLE_PATH, parseFilters, tableHref, tableSlug, type ListLayout } from 'shared'
+import { QUESTIONS_AND_NOTES_PATH, STARRED_PATH, UNAVAILABLE_PATH, meansAdmin, parseFilters, tableHref, tableSlug, withoutMeansAdmin, type ListLayout } from 'shared'
 import { LoginPage } from './pages/Login'
 import { ResetPasswordPage } from './pages/ResetPassword'
 import { SetPasswordPage } from './pages/SetPassword'
@@ -27,6 +27,10 @@ import { UnavailablePage } from './pages/Unavailable'
 import { ThemeChoiceProvider } from './lib/theme-choice'
 import { useCapabilities } from './lib/session'
 import { ApiError, api, getToken, landingPath, loginHref } from './lib/api'
+import { useAdminLinks } from './lib/admin-links'
+import { adminIsShown } from './lib/admin-shown'
+import { pageToGoOnTo } from './lib/own-page'
+import { pageLoad } from './lib/page-load'
 import { isListLayout, useListLayout } from './lib/list-layout'
 import { rememberFilters, useRememberedFilters } from './lib/remembered-filters'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
@@ -278,6 +282,9 @@ function AdminRouteLayout() {
   const fillHeight = useRouterState({ select: (state) => state.matches.some((match) =>
     match.routeId === sourceBrowserRoute.id || match.routeId === copySetupRoute.id,
   ) })
+  // #1954: from here on the person is working in the Admin, and its links to its own pages of records stay in it.
+  useEffect(adminIsShown, [])
+  useAdminLinks(() => true)
   return <AdminLayout fillHeight={fillHeight} />
 }
 
@@ -1140,6 +1147,17 @@ const docRoute = createRoute({
   validateSearch: (search: Record<string, unknown>) => withPath(search, {
     prefill: parsePrefill(search.prefill),
   }),
+  // #1954: a record its app has a page for goes on to it, when opened from outside the Admin (lib/own-page.ts).
+  beforeLoad: async ({ location, preload }) => {
+    if (preload) return
+    const page = await pageToGoOnTo(location.href)
+    if (page) {
+      pageLoad.replace(page)
+      return new Promise<never>(() => {}) // nothing is drawn while the app's page loads
+    }
+    // Said once, on the way in: the address shown is the plain one, so what is copied from it goes on like any other.
+    if (meansAdmin(location.href)) throw redirect({ href: withoutMeansAdmin(location.href), replace: true })
+  },
   component: tablePage(TableFormPage),
 })
 

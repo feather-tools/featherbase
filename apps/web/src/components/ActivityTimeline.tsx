@@ -1,12 +1,11 @@
 import { useMemo, type ReactNode } from 'react'
 import { ActorName, isOpaqueId, usePrincipalName } from '../lib/people'
-import { COMMENTS_TOPIC, activityPath, besideWords, cardClasses, fmtInstant, usePlatformRead, type RecordActivity, type RecordVersion as VersionRow } from '@featherbase/ui-kit'
+import { AgentMark, COMMENTS_TOPIC, WrittenVia, activityPath, besideWords, cardClasses, fmtInstant, usePlatformRead, type RecordActivity, type RecordVersion as VersionRow } from '@featherbase/ui-kit'
 import { useChangeFormat } from '../lib/change-format'
-import { AgentMark } from './AgentMark'
 import { ActingBy, type ActingMark } from './ActAs'
 
 type Entry =
-  | { kind: 'comment'; at: string; who: string; whoName?: string; content: string; acting?: ActingMark }
+  | { kind: 'comment'; at: string; who: string; whoName?: string; content: string; acting?: ActingMark; via: RecordActivity['comments'][number] }
   | { kind: 'version'; at: string; who: string; whoName?: string; changes: [string, unknown, unknown][]; created?: boolean; importRun?: string; resolution?: NonNullable<VersionRow['data']>['resolution']; retirement?: NonNullable<VersionRow['data']>['retirement']; beside?: ReactNode; agent?: string; acting?: ActingMark; undo?: boolean }
 
 // UI-019: activity timeline interleaving comments and versions (edits with
@@ -26,7 +25,7 @@ export function ActivityTimeline({ table, name, bare = false, latest }: {
   const entries = useMemo<Entry[]>(() => {
     const out: Entry[] = []
     for (const c of activity.data?.comments ?? [])
-      out.push({ kind: 'comment', at: c.created_at, who: c.created_by, whoName: c.author_name, content: c.content, acting: c.acting })
+      out.push({ kind: 'comment', at: c.created_at, who: c.created_by, whoName: c.author_name, content: c.content, acting: c.acting, via: c })
     for (const v of activity.data?.versions ?? []) {
       // #1101: a row an agent created gets a created entry with no changes,
       // only to carry the mark; it reads in the "created this" line instead.
@@ -99,7 +98,7 @@ export function ActivityTimeline({ table, name, bare = false, latest }: {
                 <span className="font-medium text-ink" data-testid={e.kind === 'comment' ? 'comment-author' : undefined}><ActorName id={e.who} name={e.whoName} /></span>
                 <ActingBy mark={e.acting} beside={e.who} />{' '}
                 {e.kind === 'comment' ? 'commented' : e.undo ? 'undid what was changed while acting' : e.retirement ? (e.retirement.action === 'retired' ? 'retired this' : 'reactivated this') : e.beside ? e.beside : e.resolution ? (e.resolution.decision === 'keep' ? 'kept their correction' : 'adopted the import value') : e.importRun ? 'imported' : e.created ? 'created' : 'edited'}
-                {e.kind === 'version' && <AgentMark label={e.agent} />} ·{' '}
+                {e.kind === 'version' ? <AgentMark label={e.agent} /> : <WrittenVia comment={e.via} />} ·{' '}
                 <span className="whitespace-nowrap" data-testid="activity-time">{fmtInstant(e.at)}</span>
               </div>
               {e.kind === 'comment' ? (

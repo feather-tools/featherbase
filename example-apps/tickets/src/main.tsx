@@ -6,7 +6,7 @@ import {
   useState,
 } from 'react'
 import { createRoot } from 'react-dom/client'
-import { RecordStar, STARS_TOPIC, THEME_CHANGE_EVENT, paintTheme, usePlatformChange, useSidebarRows, type SidebarIcon, type SidebarItem, Dropdown } from '@featherbase/ui-kit'
+import { OpenInFeatherbase, RecordStar, STARS_TOPIC, THEME_CHANGE_EVENT, paintTheme, usePlatformChange, useSidebarRows, type SidebarIcon, type SidebarItem, Dropdown } from '@featherbase/ui-kit'
 import {
   action,
   read,
@@ -69,10 +69,18 @@ function App() {
   const [error, setError] = useState(''),
     [loading, setLoading] = useState(true),
     [detailLoading, setDetailLoading] = useState(false),
+    // #1954: the ticket asked for that isn't there, is retired, or isn't this person's to read.
+    [notHere, setNotHere] = useState(''),
     [busy, setBusy] = useState(false),
     [create, setCreate] = useState(false),
     [notice, setNotice] = useState('')
   const [reload, setReload] = useState(0)
+  // #1954: the ticket an address asked for, and the list shown then. It stays open, whatever that list holds, and no other
+  // takes its place; once the person chooses another list, that list's first ticket may.
+  const list = JSON.stringify([search, kind, state, view])
+  // The list `tickets` answers: until the chosen one is read, the last one's tickets decide nothing.
+  const [listed, setListed] = useState('')
+  const [asked, setAsked] = useState(() => ({ id: ticketInAddress(), list }))
   const changed = usePlatformChange()
   // #1233: at phone width the list and a ticket show one at a time; an emailed link opens the ticket.
   const [phone, setPhone] = useState<'list' | 'ticket'>(() => (ticketInAddress() ? 'ticket' : 'list'))
@@ -115,6 +123,7 @@ function App() {
           if (sequence === queueSequence.current) {
             learnNames((result as { names?: unknown }).names)
             setTickets(result.tickets)
+            setListed(list)
             setUnder(result.under ?? {})
             setSelected((id) => id || result.tickets[0]?.row_id || '')
           }
@@ -159,13 +168,17 @@ function App() {
     setDetailLoading(true)
     read<Detail>('detail', { row_id: selected })
       .then((value) => {
-        if (sequence === detailSequence.current) {
-          learnNames(value.names)
-          setDetail(value)
-        }
+        if (sequence !== detailSequence.current) return
+        learnNames(value.names)
+        const retired = Boolean(value.ticket.retired_at)
+        setNotHere(retired ? selected : '')
+        setDetail(retired ? null : value)
       })
       .catch((e) => {
-        if (sequence === detailSequence.current) report(e)
+        if (sequence !== detailSequence.current) return
+        if (!(e instanceof ApiError && (e.status === 403 || e.status === 404))) return report(e)
+        setDetail(null)
+        setNotHere(selected)
       })
       .finally(() => {
         if (sequence === detailSequence.current) setDetailLoading(false)
@@ -210,30 +223,38 @@ function App() {
   // a filter that hides it moves to the first ticket shown, or to none.
   const visibleIds = visible.map((ticket) => ticket.row_id).join(' ')
   useEffect(() => {
-    if (loading) return
+    if (loading || listed !== list || (asked.id && asked.id === selected && asked.list === list)) return
     setSelected((id) =>
       visible.some((ticket) => ticket.row_id === id || ticket.row_id === under[id]) ? id : (visible[0]?.row_id ?? ''),
     )
-  }, [visibleIds, loading])
+  }, [visibleIds, loading, asked, list, listed])
   // #1744: the address names the open ticket, so a reload, a copied link and the way back from a record find it.
   // An address that names none (a recent view, #1768) keeps the open ticket, and names it from then on.
+  // The address leads: Back, Forward, a link and a row of the sidebar move it, and the page follows. One listener reads the
+  // ticket, the view and the type together: in two, the list came first and put its own ticket in the place of the one
+  // named (#1954). Each address is marked once shown, which tells going back to it from choosing its list.
   useEffect(() => {
     const name = () => {
-      if (selected === ticketInAddress()) return
       const address = new URL(window.location.href)
       if (selected) address.searchParams.set('ticket', selected)
       else address.searchParams.delete('ticket')
-      window.history.replaceState(window.history.state, '', address)
+      if (selected === ticketInAddress() && window.history.state?.shown) return
+      window.history.replaceState({ ...window.history.state, shown: true }, '', selected === ticketInAddress() ? window.location.href : address)
     }
     name()
-    const back = () => {
-      const named = ticketInAddress()
-      if (named) setSelected(named)
-      else name()
+    const follow = () => {
+      const named = ticketInAddress(), { view, kind } = listInHash()
+      if (named && (named !== selected || window.history.state?.shown)) {
+        setAsked({ id: named, list: JSON.stringify([search, kind, state, view]) })
+        setSelected(named)
+      } else name()
+      setView(view)
+      setKind(kind)
     }
-    window.addEventListener('popstate', back)
-    return () => window.removeEventListener('popstate', back)
-  }, [selected])
+    // Every such move says popstate, a changed hash too; hashchange comes after it, when the address is already marked.
+    window.addEventListener('popstate', follow)
+    return () => window.removeEventListener('popstate', follow)
+  }, [selected, search, state])
   // Sidebar counts: one unfiltered queue read, counted here.
   const inView = (ticket: Ticket, name: string) =>
     name === 'mine'
@@ -269,7 +290,10 @@ function App() {
   // A state the chosen type can't hold would leave the list empty with nothing
   // on screen to explain it.
   useEffect(() => {
-    if (state && !stateOptions.includes(state)) setState('')
+    if (!state || stateOptions.includes(state)) return
+    setState('')
+    // The page cleared it, not the person: a ticket held open stays so.
+    setAsked((held) => (held.list === list ? { ...held, list: JSON.stringify([search, kind, '', view]) } : held))
   }, [kind])
   const connections =
     session?.connections && typeof session.connections === 'object'
@@ -278,18 +302,6 @@ function App() {
   const unconfigured = Object.entries(connections)
     .filter(([, status]) => status !== 'configured')
     .map(([key]) => connectionNames[key] ?? stateLabel(key))
-  // The address leads: a row's link moves it, and the list follows (a type's row again clears the type).
-  useEffect(() => {
-    const follow = () => {
-      const named = listInHash()
-      setView(named.view)
-      setKind(named.kind)
-    }
-    // Going back between two addresses that name different tickets says popstate alone.
-    window.addEventListener('hashchange', follow)
-    window.addEventListener('popstate', follow)
-    return () => { window.removeEventListener('hashchange', follow); window.removeEventListener('popstate', follow) }
-  }, [])
   const viewRows: SidebarItem[] = views.map(([key, name]) => ({
     id: key,
     label: name,
@@ -450,7 +462,16 @@ function App() {
           </div>
           <article className="detail" aria-busy={detailLoading || busy}>
             <button type="button" className="link-button back-to-list" onClick={() => setPhone('list')}>← All tickets</button>
-            {detailLoading && !detail ? (
+            {notHere && notHere === selected ? (
+              <div className="empty detail-empty not-here" role="status">
+                <h3>This Ticket Isn't Here</h3>
+                <p>{short(notHere)} doesn't exist, is no longer in use, or isn't open to you.</p>
+                <p className="ticket-head">
+                  <button type="button" onClick={() => { setAsked({ id: '', list: '' }); setNotHere(''); setSelected(''); setPhone('list') }}>Back To The List</button>
+                  <OpenInFeatherbase table="tickets.ticket" row={notHere} />
+                </p>
+              </div>
+            ) : (detailLoading || (selected && !session && !error)) && !detail ? (
               <div className="empty" role="status">
                 Loading ticket…
               </div>

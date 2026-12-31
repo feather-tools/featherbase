@@ -13,6 +13,9 @@ export interface Shaped {
   row_id: string; content: string; created_by: string; author_name: string; kind: string; reply_to: string | null; reply_as: string | null
   question: null | { state: string; no_longer_needed: null | { words: string | null }; with: { row_id: string; name: string }; needed_by: string | null; overdue: boolean; passes: { from: { name: string }; to: { name: string }; words: string | null }[] }
   may: string[]
+  /** #1955: the agent that wrote it, and who of the two others changed it since. */
+  agent?: { token_id: string; token_label: string }
+  edited?: { agent: { token_id: string; token_label: string } } | { by_hand: true }
 }
 export interface Collected { total: number; counts: Record<'to_me' | 'asked' | 'notes' | 'decisions', number>; people: Record<string, { can_open: boolean }>; items: (Shaped & { record: { table: string; row_id: string; title: string }; replies: Shaped[] })[] }
 
