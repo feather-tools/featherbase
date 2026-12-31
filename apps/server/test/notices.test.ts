@@ -1,4 +1,5 @@
 // #1669: what the platform writes in the bell, for each thing that happens, and what the list makes of it.
+import { resolve } from 'node:path'
 import { describe, expect } from 'vitest'
 import { listed, notices, read, runDailyJobs, shiftsWorld, unread } from './bell-world'
 import { ORDER, answer, ask, conversationWorld, passOn, say, yesterday } from './conversation-world'
@@ -8,6 +9,8 @@ import { test } from './pg-test'
 import { sql } from '../src/db'
 import { drainJobs, enqueue } from '../src/jobs'
 import { onEvent } from '../src/realtime'
+import { discoverPackages } from '../src/runtime-packages'
+import { writeNotices } from '../src/notices'
 
 describe('what each thing that happens says', () => {
   test('a question, passed on, asked again, answered; a mention, a comment, and a reminder of a day that passed', async ({ admin, createUser }) => {
@@ -69,6 +72,13 @@ describe('the list', () => {
 })
 
 describe('what an app names', () => {
+  test('access given is to the app, by its title, even where a row of its sidebar is its first page', async ({ admin }) => {
+    expect(await discoverPackages([resolve(import.meta.dirname, '../../..', 'test-apps/errands')])).toEqual([])
+    await admin.post('/api/install_app', { name: 'errands' })
+    await writeNotices([{ to: admin.user!, by: 'Administrator', from: null, kind: 'Access Given', app: 'errands', page: '/errands/' }])
+    expect(await listed(admin)).toEqual(['Featherbase: You can now open [Errands].'])
+  })
+
   test('a person who can\'t open the app reads its page\'s name with nothing to open', async ({ admin, createUser }) => {
     await shiftsWorld(admin, createUser)
     const outsider = await createUser({ roles: [] })

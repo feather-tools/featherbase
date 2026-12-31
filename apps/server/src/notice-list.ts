@@ -110,6 +110,6 @@ async function pages(rows: readonly Row[], user: string): Promise<(row: Row) => 
     const app = path(href).split('/')[1]!
     if (app === 'featherbase') return { page: { label: 'Featherbase', href } }
     const entry = catalog.find((found) => found.name === app)
-    return { page: { label: sidebarLabel(app, href) ?? packageTitle(app) ?? 'a page that is gone', href: entry ? href : null } }
+    return { page: { label: (row.kind === 'Access Given' ? undefined : sidebarLabel(app, href)) ?? packageTitle(app) ?? 'a page that is gone', href: entry ? href : null } }
   }
 }
