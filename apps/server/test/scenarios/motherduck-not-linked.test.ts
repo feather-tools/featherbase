@@ -228,3 +228,30 @@ test('0239 on a database that has External Consultants: they are Consultants, a 
   await expect(sql`savepoint old`.then(() => login('md-old', 'old', { outside_kind: 'External Consultant' }))).rejects.toThrow(/outside_kind_check/)
   await sql`rollback to savepoint old`
 })
+
+/** What a person's Activity says of their accounts (#1942), oldest first. */
+const toldOn = async (admin: TestClient, person: string) => (await admin.get<{ versions: { data: { motherduck_account?: { action: string; account_name: string } } }[] }>(`/api/activity/Person/${person}`))
+  .versions.flatMap(({ data }) => (data.motherduck_account ? [`${data.motherduck_account.action} ${data.motherduck_account.account_name}`] : []))
+
+test('a linked login marked Resigned is taken from its person, who is told once, and its change is answered', async ({ admin }) => {
+  const person = await makePerson({ full_name: 'Ravi Nair' })
+  await login('md-ravi', 'ravi_md', { account_status: 'Removed', person })
+  await change('c1', 'md-ravi', 'Removed', 1)
+  expect((await decide(admin, 'md-ravi', { outside_kind: 'Resigned', ticket: 'HR-12' })).status).toBe(200)
+  expect(await row('md-ravi')).toEqual({ person: null, outside_kind: 'Resigned' })
+  expect(await toldOn(admin, person)).toEqual(['unlinked ravi_md'])
+  expect(await answers('md-ravi')).toEqual([{ change_kind: 'Removed', reason: 'Left', asked_by: null, ticket: 'HR-12' }])
+})
+
+test('the sync clearing Resigned tells nobody, though a person has the email; linking the login by hand then tells them once', async ({ admin }) => {
+  await synced({ ...ravi, is_deprovisioned: true })
+  const person = await makePerson({ full_name: 'Ravi Nair', email: ravi.email })
+  expect((await decide(admin, 'md-ravi', { outside_kind: 'Resigned' })).status).toBe(200)
+  await synced(ravi)
+  expect(await row('md-ravi')).toEqual({ person: null, outside_kind: null })
+  // On anybody at all, not only on him.
+  expect(await sql`select 1 from version where ref_table = 'Person' and data ? 'motherduck_account'`).toEqual([])
+  expect((await decide(admin, 'md-ravi', { person })).status).toBe(200)
+  await synced(ravi)
+  expect(await toldOn(admin, person)).toEqual(['linked ravi_md'])
+})
