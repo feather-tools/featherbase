@@ -5,6 +5,7 @@
 import { randomBytes } from 'node:crypto'
 import { actingNames } from './acting-note'
 import { actionTransaction, afterDocumentCommit } from './action-transaction'
+import type { AgentMark } from './agent-context'
 import { actorNames, namesFor } from './actor-names'
 import { withAppIdentity } from './app-lifecycle'
 import type { HookContext } from './controllers'
@@ -315,6 +316,23 @@ async function ticketsFrom(comments: string[], user: string) {
   return found
 }
 
+/** #1955: which comments an agent wrote (`agent`), and which the other hand changed since (`edited`): an agent one written
+ *  by hand or by another agent, or a person one an agent wrote. Read from each comment's own history, which the server
+ *  alone writes and marks as it does any change (document.ts, #1083 D8), so nobody can set or clear it. */
+async function writtenVia(comments: string[]) {
+  const entries = comments.length ? await sql<{ ref_name: string; created: boolean; agent: AgentMark | null }[]>`
+    select ref_name, coalesce(data->>'created' = 'true', false) as created, data->'agent' as agent from version
+    where ref_table = 'Comment' and ref_name = any(${comments}) and (data->>'created' = 'true' or jsonb_array_length(data->'changed') > 0)
+    order by created_at` : []
+  const found = new Map<string, { agent?: AgentMark; edited?: { agent: AgentMark } | { by_hand: true } }>()
+  for (const { ref_name, agent } of entries.filter((entry) => entry.created)) if (agent) found.set(ref_name, { agent })
+  for (const { ref_name, agent } of entries.filter((entry) => !entry.created)) {
+    const wrote = found.get(ref_name)
+    if (agent?.token_id !== wrote?.agent?.token_id) found.set(ref_name, { ...wrote, edited: agent ? { agent } : { by_hand: true } })
+  }
+  return found
+}
+
 /** Comments the user may read, as every screen gets them: what each is, its question, and what this user may do. While
  *  only viewing as someone that is nothing, as for every Table (#1222). */
 export async function shapeComments(rows: readonly Row[], user: string) {
@@ -334,6 +352,7 @@ export async function shapeComments(rows: readonly Row[], user: string) {
   const nameOf = (id: string) => actedNames.get(id) ?? 'Unknown person'
   const acting = new Map(acted.map((mark) => [String(mark.ref_name), { tester: String(mark.tester), tester_name: nameOf(String(mark.tester)), person: String(mark.person), person_name: nameOf(String(mark.person)) }]))
   const person = (id: unknown) => ({ row_id: String(id), name: names.get(String(id)) ?? 'Unknown person' })
+  const via = await writtenVia(rows.map((row) => String(row.row_id)))
   const looking = viewingAs() !== null && !actingAs()
   const commenter = await mayComment(user)
   const [ticketer, became] = await Promise.all([mayMakeTickets(user), ticketsFrom(rows.map((row) => String(row.row_id)), user)])
@@ -366,6 +385,7 @@ export async function shapeComments(rows: readonly Row[], user: string) {
     may: may(row),
     ...(became.has(String(row.row_id)) ? { became: became.get(String(row.row_id)) } : {}),
     ...(acting.has(String(row.row_id)) ? { acting: acting.get(String(row.row_id)) } : {}),
+    ...via.get(String(row.row_id)),
   }))
 }
 

@@ -1,9 +1,8 @@
 import { Link as RouterLink } from '@tanstack/react-router'
 import { PrincipalLink, principalLabel, usePrincipalNameState } from '../lib/people'
 import { useCapabilities } from '../lib/session'
-import { besideWords, cardClasses, fmtInstant } from '@featherbase/ui-kit'
+import { AgentMark, besideWords, cardClasses, fmtInstant } from '@featherbase/ui-kit'
 import { useChangeFormat, type ChangeData } from '../lib/change-format'
-import { AgentMark } from './AgentMark'
 import { ActingBy } from './ActAs'
 
 // #825: a Version row is one change to one row of another Table. It reads as

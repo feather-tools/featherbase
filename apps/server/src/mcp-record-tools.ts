@@ -74,8 +74,8 @@ export function registerRecordTools(tool: RegisterTool, api: Api) {
 
   tool('get_row_context',
     'What a row\'s page shows beside its values, for a row you can open: "may" (what you may do with it now: write, delete, retire, reactivate, assign, tag, comment), '
-    + 'who it is assigned to, its tags, its files, who it is shared with, whether you follow it, its comments and its history (who changed what, '
-    + 'and which changes were made through an agent). Where an app describes the row, "app" holds what it says. '
+    + 'who it is assigned to, its tags, its files, who it is shared with, whether you follow it, its comments and its history (who changed what). '
+    + '"agent" on a comment or a change names the agent that made it, and "edited" on a comment says who else changed it since. Where an app describes the row, "app" holds what it says. '
     + `The newest ${MCP_CONTEXT_DEFAULT} comments and changes unless limit says otherwise (at most ${MCP_CONTEXT_CAP}); the totals say how many there are. `
     + 'A part you may not see says so and the rest still answers.',
     { table: tableArg, id: idArg, limit: z.number().int().min(1).optional().describe(`How many comments and changes, newest kept, at most ${MCP_CONTEXT_CAP}`) }, READS,
@@ -107,7 +107,7 @@ export function registerRecordTools(tool: RegisterTool, api: Api) {
     ({ q, limit }) => api('GET', `/api/people/pick?${new URLSearchParams({ q, ...(limit ? { limit: String(limit) } : {}) })}`))
 
   tool('comment_on_row',
-    'Add a comment to a row\'s conversation, as you: everyone who can open the row reads it. '
+    'Add a comment to a row\'s conversation, as you: everyone who can open the row reads it, marked as written through you. '
     + 'To name someone so that they are told, write @[Full Name]; where find_people says "Known As (Full Name)", that is the name in brackets. @name on its own may reach nobody. Refused where you could not comment on the row\'s page.',
     { table: tableArg, id: idArg, text: z.string().min(1).describe('The comment') }, ADDS,
     ({ table, id, text }) => api('POST', tablePath('Comment'), { ref_table: table, ref_name: id, content: text }))
