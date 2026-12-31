@@ -64,3 +64,14 @@ test('the change\'s own record says it in the same words', async ({ admin }) => 
     shown.unmount()
   }
 })
+
+test('the change\'s own record never shows an account\'s id in place of its name, nor a link that would be refused', async ({ admin }) => {
+  const kavya = await linkedThenUnlinked()
+  const [{ row_id }] = await sql`select row_id from version where ref_table = 'Person' and ref_name = ${kavya} and data ? 'motherduck_account' order by created_at limit 1` as unknown as [{ row_id: string }]
+  await sql`delete from motherduck_account where row_id = 'md-kavya'`
+  await renderApp(rowHref('Version', row_id), admin)
+  const words = await screen.findByTestId('change-beside', {}, LONG)
+  await waitFor(() => expect(words).toHaveTextContent('Administrator linked a MotherDuck account'))
+  expect(words).not.toHaveTextContent('md-kavya')
+  expect(within(words).queryByRole('link', { name: /md-kavya|account/i })).toBeNull()
+})

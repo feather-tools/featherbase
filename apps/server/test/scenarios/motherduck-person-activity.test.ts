@@ -1,10 +1,11 @@
 // motherduck-accounts (#1942): what a person's Activity says of the MotherDuck accounts linked to them, whoever and
 // whatever linked them, and who is told. Made-up people throughout.
 import { afterEach, expect } from 'vitest'
-import type { TestClient } from 'feather-testing-postgres'
+import type { CreateUserFn, TestClient } from 'feather-testing-postgres'
 import { test } from '../pg-test'
 import { scenarioFor } from '../scenario'
-import { grantRole, makePerson } from '../fixtures'
+import { grantRole, makePerson, tableRef } from '../fixtures'
+import { connectAgent, issueToken } from '../agent-driver'
 import { sql } from '../../src/db'
 import { overrideVariable } from '../../src/env'
 import { deleteDoc, renameDoc, saveDoc } from '../../src/document'
@@ -96,6 +97,99 @@ scenario('Someone who may open the person but not the account', async ({ admin, 
     await grantRole(admin, { role: 'People Reader 1942', table: ACCOUNT, can_read: true })
     expect(await lines(bala, kavya)).toEqual(['linked kavya_reports'])
   })
+})
+
+const VERSION = tableRef('Version')
+type Entries = { data: { row_id: string; data: { motherduck_account?: { account: string } } }[]; total: number }
+/** The accounts the recorded changes name to someone, read every way they can be. */
+async function recorded(as: TestClient) {
+  const list = (filters: unknown[]) => as.get<Entries>(VERSION.listUrl({ filters, fields: ['row_id', 'data'], limit_page_length: 100 }))
+  const accountsIn = ({ data }: Entries) => data.flatMap((v) => v.data.motherduck_account?.account ?? []).sort()
+  const onPeople = [['ref_table', '=', 'Person']]
+  const [named, any] = [await list(onPeople), await list([])]
+  // Whether or not the list names its Table, and with every total beside it.
+  expect(accountsIn(any)).toEqual(accountsIn(named))
+  expect(named.total).toBe(named.data.length)
+  const filters = encodeURIComponent(JSON.stringify(onPeople))
+  const counted = [(await as.get<{ count: number }>(`${VERSION.url}:count?filters=${filters}`)).count,
+    (await as.get<{ count: number }>(`${VERSION.url}:aggregate?filters=${filters}`)).count,
+    (await as.get<{ count: number }>(`${VERSION.url}:summary?filters=${filters}`)).count]
+  expect(counted).toEqual([named.total, named.total, named.total])
+  const agent = await connectAgent(await issueToken(as))
+  const page = await agent.ok<{ rows: Entries['data']; total: number }>('query_rows', { table: 'Version', filters: onPeople, fields: ['row_id', 'data'] })
+  expect([accountsIn({ data: page.rows, total: 0 }), page.total]).toEqual([accountsIn(named), named.total])
+  return accountsIn(named)
+}
+const opening = async (as: TestClient, account: string) => {
+  const [entry] = await sql`select row_id from version where ref_table = 'Person' and data->'motherduck_account'->>'account' = ${account}`
+  const answer = await as.fetch(VERSION.rowUrl(String(entry!.row_id)))
+  return [answer.status, (await answer.text()).includes(account)]
+}
+async function twoAccounts(admin: TestClient) {
+  const kavya = await makePerson({ full_name: 'Kavya Menon' })
+  await login()
+  await login('md-ravi', 'ravi_reports')
+  for (const id of ['md-kavya', 'md-ravi']) await onTheForm(admin, { person: kavya }, id)
+  return kavya
+}
+const historyReader = async (admin: TestClient, createUser: CreateUserFn) => {
+  await grantRole(admin, { role: 'History Reader 1942', table: ['Person', 'Version'], can_read: true })
+  return createUser({ email: 'bala-1942@example.test', roles: ['History Reader 1942'] })
+}
+const limitTo = async (admin: TestClient, person: string, account: string) => {
+  await grantRole(admin, { role: 'History Reader 1942', table: ACCOUNT, can_read: true })
+  await admin.post('/api/save_row', { table: 'Data Scope', row: { person, allow_table: ACCOUNT, for_value: account } })
+}
+const share = (person: string, table: string, name: string) =>
+  sql`insert into share ${sql({ row_id: `shr-${name}`, share_table: table, share_name: name, person, read: true, write: false } as never)}`
+
+scenario('The recorded changes tell no more than the person\'s Activity', async ({ admin, createUser }, step) => {
+  let bala!: TestClient, found!: string[]
+  await step(/^Bala Kumar, who may read people and recorded changes/, async () => {
+    bala = await historyReader(admin, createUser)
+  })
+  await step(/^"kavya_reports" and "ravi_reports", both linked/, async () => {
+    await twoAccounts(admin)
+    await limitTo(admin, bala.user!, 'md-ravi')
+  })
+  await step(/^Bala Kumar lists/, async () => { found = await recorded(bala) })
+  await step(/^he finds the one about "ravi_reports" alone/, async () => {
+    expect(found).toEqual(['md-ravi'])
+    expect(await opening(bala, 'md-ravi')).toEqual([200, true])
+  })
+  await step(/^opening the one about "kavya_reports" is refused/, async () => expect(await opening(bala, 'md-kavya')).toEqual([403, false]))
+  await step(/^a System Manager finds and opens both/, async () => {
+    expect(await recorded(admin)).toEqual(['md-kavya', 'md-ravi'])
+    expect([await opening(admin, 'md-kavya'), await opening(admin, 'md-ravi')]).toEqual([[200, true], [200, true]])
+  })
+})
+
+test('someone with no right to the accounts finds none of them recorded, however the person is open to them', async ({ admin, createUser }) => {
+  const kavya = await twoAccounts(admin)
+  const bala = await historyReader(admin, createUser)
+  expect(await recorded(bala)).toEqual([])
+  expect(await opening(bala, 'md-kavya')).toEqual([403, false])
+  // Kavya's record shared with them, as well as open by their role.
+  await share(bala.user!, 'Person', kavya)
+  expect(await recorded(bala)).toEqual([])
+  expect(await opening(bala, 'md-kavya')).toEqual([403, false])
+})
+
+test('an account shared with someone is told to them, in the recorded changes and on the person', async ({ admin, createUser }) => {
+  const kavya = await twoAccounts(admin)
+  const bala = await historyReader(admin, createUser)
+  await share(bala.user!, ACCOUNT, 'md-ravi')
+  expect(await recorded(bala)).toEqual(['md-ravi'])
+  expect([await opening(bala, 'md-ravi'), await opening(bala, 'md-kavya')]).toEqual([[200, true], [403, false]])
+  expect(await lines(bala, kavya)).toEqual(['linked ravi_reports'])
+})
+
+test('a System Manager still finds what was recorded of an account that is gone', async ({ admin }) => {
+  const kavya = await makePerson({ full_name: 'Kavya Menon' })
+  await saveDoc(ACCOUNT, { row_id: 'md-kavya', person: kavya }, 'Administrator', 'insert', { managedValues: { username: 'kavya_reports', account_status: 'Active' } })
+  await deleteDoc(ACCOUNT, 'md-kavya', 'Administrator')
+  expect(await recorded(admin)).toEqual(['md-kavya'])
+  expect(await opening(admin, 'md-kavya')).toEqual([200, true])
 })
 
 scenario('Deleting a person whose only history is an account linked and unlinked', async ({ admin }, step) => {

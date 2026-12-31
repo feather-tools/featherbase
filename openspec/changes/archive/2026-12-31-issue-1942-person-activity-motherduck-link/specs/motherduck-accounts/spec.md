@@ -27,7 +27,7 @@ And when a later sync changes only the account's roles, her Activity has nothing
 
 ### Requirement: An account in a person's Activity is told to whoever may open it
 
-The line SHALL name the account as it is named now, as a link to it. Someone who may not open the account SHALL not be told of it: neither its name, nor its id, nor that there was one. The lines SHALL not hold back the deletion of the person.
+The line SHALL name the account as it is named now, as a link to it. Someone who may not open the account SHALL not be told of it: neither its name, nor its id, nor that there was one. This SHALL hold wherever recorded changes are read: listed, counted, or opened one at a time. The lines SHALL not hold back the deletion of the person.
 
 #### Scenario: Someone who may open the person but not the account
 
@@ -36,6 +36,17 @@ Given Bala Kumar, who may open people but not MotherDuck Accounts
 And the account "kavya_reports", linked to Kavya Menon
 When Bala Kumar opens Kavya Menon's Activity
 Then nothing he is sent holds the account's name, its id or the link
+```
+
+#### Scenario: The recorded changes tell no more than the person's Activity
+
+```gherkin
+Given Bala Kumar, who may read people and recorded changes, and of the MotherDuck accounts only "ravi_reports"
+And "kavya_reports" and "ravi_reports", both linked to Kavya Menon
+When Bala Kumar lists the recorded changes, counts them and opens each
+Then he finds the one about "ravi_reports" alone, and every count says one
+And opening the one about "kavya_reports" is refused
+And a System Manager finds and opens both
 ```
 
 #### Scenario: Deleting a person whose only history is an account linked and unlinked
