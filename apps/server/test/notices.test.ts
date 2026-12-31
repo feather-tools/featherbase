@@ -2,11 +2,13 @@
 import { readFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { describe, expect } from 'vitest'
-import { listed, notices, read, runDailyJobs, shiftsWorld, unread } from './bell-world'
+import type { Notices } from 'shared'
+import { approve, listed, notices, read, runDailyJobs, shiftsWorld, unread } from './bell-world'
 import { ORDER, answer, ask, conversationWorld, loseAccess, passOn, say, yesterday } from './conversation-world'
 import { preview, remove, switchOff } from './app-removal-world'
 import { grantRole, makeTable } from './fixtures'
 import { test } from './pg-test'
+import { sandboxRequest } from './pg-test-shared'
 import { actionTransaction } from '../src/action-transaction'
 import { sql } from '../src/db'
 import { introductionOf } from '../src/introductions'
@@ -107,6 +109,16 @@ describe('what an app names', () => {
     expect(await listed(w.ravi)).toEqual(['Asha Rao: Approved your order | For Lakeside | [Racks]'])
     await loseAccess(w.ravi)
     expect(await listed(w.ravi)).toEqual(['Asha Rao: Approved your order | You can no longer open the record it is about.'])
+  })
+
+  test('its record is still named to a page loaded before the app was upgraded, and is not called closed while the app is off', async ({ admin, createUser }) => {
+    const { asha, ravi, swap } = await shiftsWorld(admin, createUser)
+    await approve(asha, { swap })
+    await sql`update installed_app set migration_ledger = '[{"id":"one"}]' where name = 'shifts'`
+    const old = await sandboxRequest('/api/notices', { headers: { Authorization: `Bearer ${ravi.token}`, 'X-Featherbase-App-Version': 'shifts@0.0.0' } })
+    expect(((await old.json()) as Notices).notices.map(read)).toEqual(['Asha Rao: Approved your swap | See you on Friday. | [Friday, 10 am to 12 noon]'])
+    await switchOff(admin, 'shifts')
+    expect(await listed(ravi)).toEqual(['Asha Rao: Approved your swap'])
   })
 
   test('a page of the Admin is a link only for someone who may open it', async ({ createUser }) => {

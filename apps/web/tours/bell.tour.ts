@@ -73,6 +73,11 @@ tour('Ravi hears of his swaps from the bell, whichever app he is in', async ({ s
     await s.step('He presses the bell, and opens Friday: it opens in Shifts, and the list stays beside it', async () => {
       await s.session.clickButton('Notifications, 2 unread')
       await besideThePage(s.page)
+      // In a window too low for the list, only the list scrolls: the bell and the way back never leave the screen.
+      const size = s.page.viewportSize()!
+      await s.page.setViewportSize({ ...size, height: 240 })
+      expect(await s.page.evaluate(() => document.documentElement.scrollHeight - window.innerHeight)).toBeLessThanOrEqual(0)
+      await s.page.setViewportSize(size)
       await s.session.within(PANEL, (list) => list.clickLink(FRIDAY))
       await s.session.assertHas('[data-testid="open-record"]', { text: FRIDAY }).assertHas('[data-testid="unread-count"]', { text: '1' }).assertHas(PANEL, { text: 'Back To Swaps' })
     })

@@ -6,7 +6,7 @@ import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-libra
 import userEvent from '@testing-library/user-event'
 import type { CreateUserFn, TestClient } from 'feather-testing-postgres'
 import { afterAll, afterEach, beforeEach, describe, vi } from 'vitest'
-import { ACCOUNT_CONNECTED_APPS_PATH, ACCOUNT_SIGN_IN_METHODS_PATH, SIDEBAR_ROWS_GLOBAL, withOpenRecord } from 'shared'
+import { ACCOUNT_CONNECTED_APPS_PATH, ACCOUNT_SIGN_IN_METHODS_PATH, SIDEBAR_ROWS_GLOBAL, rowHref, withOpenRecord } from 'shared'
 import { thisPageIsTheAdmin } from '@featherbase/ui-kit'
 import { actAsWorld, removeActAsApps, start } from 'server/test/act-as-app'
 import { approve, runDailyJobs, shiftsWorld, unread as unreadOf } from 'server/test/bell-world'
@@ -158,6 +158,16 @@ describe('The panel', () => {
     expect(document.querySelector(PANEL)!.contains(document.activeElement)).toBe(true)
     await isGone(session.pressKey('Escape'), PANEL)
     expect(button).toHaveFocus()
+  })
+
+  test('Back To names an Admin page by its heading, a record by its own name', async ({ admin, createUser }) => {
+    const { racks } = await conversationWorld(admin, createUser)
+    for (const [path, name] of [['/featherbase/admin/waiting-for-access', 'Waiting for access'], [rowHref(racks.table, racks.row_id), 'Racks']] as const) {
+      const { session } = await renderSession(path, admin)
+      await shows(session.until('the page has its heading', () => document.querySelector('main h1')?.textContent?.includes(name) === true).clickButton(bell()), PANEL, { text: `Back To ${name}` })
+      leave()
+      sessionStorage.clear()
+    }
   })
 
   test('Back To leads to the page it was opened on, whatever was opened since; the cross only closes', async ({ createUser }) => {
@@ -358,6 +368,17 @@ describe('When it goes wrong', () => {
     await shows(session, PANEL, { text: 'Your notifications could not be read.' })
     get.mockRestore()
     await shows(session.clickButton('Try Again'), PANEL, { text: 'The first' }).refuteText('could not be read')
+  })
+
+  test('Show Earlier that fails says so, keeps what is there, and Try Again adds them', async ({ createUser }) => {
+    const ravi = await someone(createUser)
+    await told(ravi, Array.from({ length: 53 }, (_, i) => ({ words: `Number ${i + 1}` })))
+    const get = vi.spyOn(api, 'get').mockImplementation(((path: string) => (path === '/api/notices?limit=100' ? Promise.reject(new Error('Failed to fetch')) : real.get(path))) as typeof api.get)
+    const { session } = await open(ravi)
+    await shows(session.clickButton(bell(53)), PANEL, { text: 'Number 50' })
+    await shows(shows(session.clickButton('Show Earlier'), PANEL, { text: 'The rest could not be read.' }), PANEL, { text: 'Number 50' })
+    get.mockRestore()
+    await shows(session.clickButton('Try Again'), PANEL, { text: 'Number 53' }).refuteText('could not be read')
   })
 
   test("a refused tick comes back, with the platform's words", async ({ createUser }) => {
