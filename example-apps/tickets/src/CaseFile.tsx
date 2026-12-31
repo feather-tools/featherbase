@@ -632,8 +632,11 @@ export function CaseFile({
   return (
     <>
       <header className="ticket-header" aria-label="Ticket">
-        <div className="ticket-kicker">
-          {short(ticket.row_id)} · {kindLabel(ticket.kind)}
+        <div className="ticket-top">
+          <div className="ticket-kicker">
+            {short(ticket.row_id)} · {kindLabel(ticket.kind)}
+          </div>
+          <OpenInFeatherbase table="tickets.ticket" row={ticket.row_id} />
         </div>
         {/* #1233: the title, with its state beside it where the eye lands first. */}
         <div className="ticket-title-row">
@@ -642,7 +645,6 @@ export function CaseFile({
           <StatePill ticket={ticket} />
           {/* #1661: a private ticket is shared to be read; the platform says who may share it. */}
           {detail.private === true && <div className="share-ticket"><ShareButton table="tickets.request" row={ticket.row_id} words={shareWords(ticket)} onChange={refresh} /></div>}
-          <div className="kit-in-title"><OpenInFeatherbase table="tickets.ticket" row={ticket.row_id} /></div>
         </div>
         {/* #1233 (UX spec 3): who raised it, who has it, when it last moved; people link to their record. */}
         <dl className="ticket-facts">
