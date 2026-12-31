@@ -6,6 +6,7 @@ Editing a comment was less than writing one: a small box for the words, the kind
 
 - Edit opens the box a comment is written in. It can become a question, and a question nobody has answered or passed on can be asked another way.
 - Its writer can delete it, a reply too, after being asked once.
+- Editing and deleting one's own needs no grant beyond writing comments (Siraj, 31-Dec-2026). Before, only a System Manager could.
 - A long value folds after five lines, not two or three, and only where it has more.
 - A question somebody replied to reads "Replied" until its asker presses Mark As Answered. One not needed any more says so.
 
@@ -20,4 +21,4 @@ Editing a comment was less than writing one: a small box for the words, the kind
 
 ## Impact
 
-- Nothing stored changes. What may be changed after writing is wider for the writer, and no one else's.
+- Nothing stored changes. What may be changed after writing is wider for the writer, and no one else's. Whoever may write comments on a site can edit and delete their own from this update on.

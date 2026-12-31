@@ -151,15 +151,17 @@ export async function permissionGrants(user: string, table: string, action: Perm
 }
 
 async function permissionGrantsHolding(roles: string[], table: string, action: PermAction, parentPermission?: string, parentColumn?: string): Promise<PermissionGrant[]> {
+  // #1936: whoever may write comments may change and take back their own, with nothing to grant for it.
+  const ownComments = table === 'Comment' && (action === 'write' || action === 'delete')
   const rows = await readOnce(JSON.stringify(['grants', roles, table, action]), () => sql`
-    select p.row_id, p.scope_mode, p.column_rule, p.owner_app, p.requires_permission, p.parent_permission, p.parent_column,
+    select p.row_id, p.operation, p.scope_mode, p.column_rule, p.owner_app, p.requires_permission, p.parent_permission, p.parent_column,
       coalesce(array_agg(c.target_column) filter (where c.target_column is not null), '{}') as columns,
       -- Checked on every read: a column that no longer links to a person of this Table counts for nobody.
       array(select d.column_name from featherbase.permission_column n join column_def d on d.row_id = n.target_column
         where n.parent = p.row_id and n.parentfield = 'person_columns' and d.parent = p.ref_table
           and d.column_type = 'Reference' and d.reference_table = 'Person' order by d.column_name) as people
     from permission p left join featherbase.permission_column c on c.parent = p.row_id and c.parentfield = 'columns'
-    where p.ref_table = ${table} and p.operation = ${action === 'write' ? 'update' : action}
+    where p.ref_table = ${table} and p.operation in ${sql([action === 'write' ? 'update' : action, ...(ownComments ? ['create'] : [])])}
       and p.role in ${sql(roles)}
     group by p.row_id`)
   const active = new Map(rows.filter((row) => row.owner_app == null || activeApps.has(String(row.owner_app)))
@@ -168,7 +170,7 @@ async function permissionGrantsHolding(roles: string[], table: string, action: P
     const row = active.get(id)
     if (!row || seen.has(id) || !['all', 'creator'].includes(String(row.scope_mode))) return
     seen.add(id)
-    let scope: PermissionGrant['scope'] = row.scope_mode === 'creator' ? 'own_rows' : 'all'
+    let scope: PermissionGrant['scope'] = row.scope_mode === 'creator' || (ownComments && row.operation === 'create') ? 'own_rows' : 'all'
     let people = scope === 'own_rows' ? row.people as string[] : []
     if (row.requires_permission) {
       const prerequisite = resolve(String(row.requires_permission), seen)

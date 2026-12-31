@@ -2,6 +2,7 @@
 import { describe, expect } from 'vitest'
 import { test } from '../pg-test'
 import { scenarioFor } from '../scenario'
+import { sql } from '../../src/db'
 import { expectRefused, patchDoc } from '../fixtures'
 import { answer, ask, close, closeUnanswered, collected, conversationWorld, one, passOn, say, seen, toldOf, waiting } from '../conversation-world'
 
@@ -182,6 +183,13 @@ describe('comments-and-history', () => {
     return patchDoc(who, `/api/table/Comment/${id}`, { ...change, updated_at })
   }
 
+  /** Everyone reads and writes comments, and nobody is given to edit or delete them, as sites are set up. */
+  const onlyWriting = async (admin: Parameters<typeof conversationWorld>[0], createUser: Parameters<typeof conversationWorld>[1]) => {
+    const w = await conversationWorld(admin, createUser)
+    await sql`delete from permission where ref_table = 'Comment' and operation not in ('read', 'create')`
+    return w
+  }
+
   scenario('A comment becomes a question', async ({ admin, createUser }, step) => {
     let w!: World, comment!: string
     await step('Asha commented "Which supplier?" on the order "Racks"', async () => { w = await conversationWorld(admin, createUser); comment = await say(w.asha, w.racks, 'Which supplier?') })
@@ -212,7 +220,7 @@ describe('comments-and-history', () => {
 
   scenario('Asha takes her comment back', async ({ admin, createUser }, step) => {
     let w!: World, comment!: string
-    await step(/^Asha, who may delete comments/, async () => { w = await conversationWorld(admin, createUser); comment = await say(w.asha, w.racks, 'Wrong order') })
+    await step(/^Asha, who may only read and write comments/, async () => { w = await onlyWriting(admin, createUser); comment = await say(w.asha, w.racks, 'Wrong order') })
     await step('she deletes the comment', async () => {
       expect((await one(w.asha, w.racks, 'Wrong order'))!.may).toContain('delete')
       await w.asha.delete(`/api/table/Comment/${comment}`)
@@ -222,8 +230,16 @@ describe('comments-and-history', () => {
 
   scenario("Ravi can't delete what Asha wrote", async ({ admin, createUser }, step) => {
     let w!: World, may!: string[]
-    await step(/^Asha, who may delete comments/, async () => { w = await conversationWorld(admin, createUser); await say(w.asha, w.racks, 'Wrong order') })
+    await step(/^Asha, who may only read and write comments/, async () => { w = await onlyWriting(admin, createUser); await say(w.asha, w.racks, 'Wrong order') })
     await step('Ravi reads "Racks"', async () => { may = (await one(w.ravi, w.racks, 'Wrong order'))!.may })
     await step('he is not offered to delete or edit "Wrong order"', async () => expect(may).toEqual(['reply']))
+    // Nor by asking the server directly; and what is his own he may change.
+    const id = (await one(w.asha, w.racks, 'Wrong order'))!.row_id
+    await expectRefused(w.ravi.delete(`/api/table/Comment/${id}`), 403)
+    await expectRefused(edit(w.ravi, id, { content: 'Right order' }), 403)
+    const his = await say(w.ravi, w.racks, 'I see')
+    await edit(w.ravi, his, { content: 'I see it' })
+    await w.ravi.delete(`/api/table/Comment/${his}`)
+    expect((await seen(w.asha, w.racks)).map((c) => c.content)).toEqual(['Wrong order'])
   })
 })

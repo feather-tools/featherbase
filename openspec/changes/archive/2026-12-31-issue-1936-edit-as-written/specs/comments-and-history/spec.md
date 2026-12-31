@@ -105,7 +105,7 @@ And looking at the files alone still shows it
 
 ### Requirement: Edit a comment as it was written
 
-A comment's writer SHALL edit it in the box it was written in, with all it offers: its kind, its words, its files and, for a question, whom it is for and by when. A comment may become a question, which tells the person it is for. Once somebody has answered a question or passed it on, only its words and files change. A reply stays a reply.
+Whoever may write comments SHALL edit their own, with nothing more to grant, in the box it was written in, with all it offers: its kind, its words, its files and, for a question, whom it is for and by when. A comment may become a question, which tells the person it is for. Once somebody has answered a question or passed it on, only its words and files change. A reply stays a reply.
 
 #### Scenario: A comment becomes a question
 
@@ -133,12 +133,12 @@ Then it is refused because Ravi has answered, and the question and its answer st
 
 ### Requirement: Delete one's own comment
 
-A comment's writer who may delete comments SHALL delete it, or a reply of theirs, from its own menu, after being asked once. One with replies stays and says why, and so does the answer to a question marked as answered. One edited before goes with the history of its edits.
+Whoever may write comments SHALL delete their own, replies too, from its menu, after being asked once, with nothing more to grant. Nobody deletes another's without a grant for that. One with replies stays and says why, and so does the answer to a question marked as answered. One edited before goes with the history of its edits.
 
 #### Scenario: Asha takes her comment back
 
 ```gherkin
-Given Asha, who may delete comments, commented "Wrong order" on the order "Racks"
+Given Asha, who may only read and write comments, commented "Wrong order" on the order "Racks"
 When she deletes the comment
 Then nobody sees "Wrong order" on "Racks"
 ```
@@ -146,7 +146,7 @@ Then nobody sees "Wrong order" on "Racks"
 #### Scenario: Ravi can't delete what Asha wrote
 
 ```gherkin
-Given Asha, who may delete comments, commented "Wrong order" on the order "Racks"
+Given Asha, who may only read and write comments, commented "Wrong order" on the order "Racks"
 When Ravi reads "Racks"
 Then he is not offered to delete or edit "Wrong order"
 ```
