@@ -15,6 +15,8 @@
 //   email or by hand, the sync resolves that ticket.
 // - #1919: an account the sync finds added, switched off, removed or back is a change (MotherDuck Account Change), and the
 //   reviewer is told, once a run, to say who asked and why.
+// - #1945: an account that will never have a Person says why (`outside_kind`), and is settled like a linked one. Resigned
+//   also says why the account went, and holds only until MotherDuck has it active again.
 import { createHash, randomBytes } from 'node:crypto'
 import { z } from 'zod'
 import { sql } from './db'
@@ -28,6 +30,7 @@ import { actionTransaction } from './action-transaction'
 import { createServiceAccount } from './service-accounts'
 import { personLines, type FoundPerson } from './people-directory'
 import { DESCRIBE_MS } from './person-standing'
+import { recordBeside } from './record-history'
 import { publishUserEvent } from './realtime'
 
 export const MOTHERDUCK_ACCOUNT_TABLE = 'MotherDuck Account'
@@ -122,8 +125,9 @@ export async function syncMotherDuckAccounts(): Promise<MotherDuckSyncResult> {
     // The first run finds everyone, which says nothing about why any of them is there.
     const happened = async (account: string, username: string, change_kind: ChangeKind) => {
       if (!stored.size) return
-      const { row_id } = await saveDoc(MOTHERDUCK_CHANGE_TABLE, {}, actor, 'insert', { managedValues: { summary: `${username} · ${change_kind}`, account, change_kind, found_on: on } })
-      result.changes.push(String(row_id))
+      const answered = change_kind !== 'Back' && stored.get(account)?.outside_kind === 'Resigned'
+      const { row_id } = await saveDoc(MOTHERDUCK_CHANGE_TABLE, answered ? { reason: 'Left' } : {}, actor, 'insert', { managedValues: { summary: `${username} · ${change_kind}`, account, change_kind, found_on: on } })
+      if (!answered) result.changes.push(String(row_id))
     }
     for (const u of users) {
       const row = stored.get(u.id)
@@ -144,8 +148,11 @@ export async function syncMotherDuckAccounts(): Promise<MotherDuckSyncResult> {
       // Nothing is written for an account that is as it was, so its Last Updated and history tell of real changes only.
       const changed = Object.entries(fields).some(([k, v]) => k === 'removed_on' ? row[k] != null : String(row[k] ?? '') !== String(v ?? ''))
       if (changed) {
+        const back = row.account_status !== statusOf(u) && !u.is_deprovisioned, reopened = back && row.outside_kind === 'Resigned'
         await actionTransaction(async () => {
-          await saveDoc(MOTHERDUCK_ACCOUNT_TABLE, { row_id: u.id, updated_at: row.updated_at }, actor, 'upsert', { managedValues: fields })
+          // #1945: to be reviewed again, with a ticket of its own: the one before was settled.
+          await saveDoc(MOTHERDUCK_ACCOUNT_TABLE, { row_id: u.id, updated_at: row.updated_at }, actor, 'upsert', { managedValues: { ...fields, ...(reopened ? { outside_kind: null, review_ticket: null } : {}) } })
+          if (reopened) await recordBeside(actor, MOTHERDUCK_ACCOUNT_TABLE, u.id, { reason: { about: 'Put back to review', why: 'MotherDuck has the account active again, though it was marked Resigned' } })
           if (row.account_status !== statusOf(u)) await happened(u.id, u.username, u.is_deprovisioned ? 'Switched Off' : 'Back')
         })
         result.updated++
@@ -194,6 +201,17 @@ export async function unexplainedChanges(): Promise<UnexplainedChange[]> {
     from motherduck_account_change c join motherduck_account a on a.row_id = c.account
     where c.reason is null and c.retired_at is null order by c.found_on desc nulls last, lower(a.username), c.created_at`
   return rows.map((r) => ({ ...r, updated_at: iso(r.updated_at) }) as unknown as UnexplainedChange)
+}
+
+/** #1945: somebody resigned, which is why their account was switched off or removed: says so on every such change since it
+ *  last came that nobody has explained. What somebody said stays. */
+export async function answerLeft(user: string, account: string, said: { asked_by?: string | null; ticket?: string } = {}): Promise<void> {
+  const open = await sql`select c.row_id, c.updated_at from motherduck_account_change c
+    where c.account = ${account} and c.change_kind in ('Switched Off', 'Removed') and c.reason is null and c.retired_at is null
+      and not exists (select 1 from motherduck_account_change later where later.account = c.account and later.change_kind in ('Added', 'Back') and later.created_at > c.created_at)
+    order by c.created_at, c.row_id`
+  for (const change of open)
+    await saveDoc(MOTHERDUCK_CHANGE_TABLE, { row_id: change.row_id, updated_at: change.updated_at, reason: 'Left', asked_by: said.asked_by || null, ticket: said.ticket || null }, user)
 }
 
 /** Exactly one person with the account's email (a leaver too; never one merged into
@@ -283,7 +301,7 @@ async function openUmbrella(actor: string, assignee: string | null): Promise<str
   if (!umbrella) {
     const original = [
       'Every MotherDuck user the daily sync could not link to a person by email has a ticket under this one.',
-      'Link each by setting Person on its MotherDuck Account; its ticket then closes itself, and this one closes when none is left.',
+      'Link each by setting Person on its MotherDuck Account, or say why it will not be linked; its ticket then closes itself, and this one closes when none is left.',
     ].join('\n\n')
     // A stopped run that raised it is found again above, so the key only guards a replay within a run.
     await ticketAction(actor, 'create', { title: UMBRELLA_TITLE, original, details: { motherduck_umbrella: 'accounts', open: openLink() }, ...(assignee ? { raiser: assignee } : {}) },
@@ -297,7 +315,7 @@ async function openUmbrella(actor: string, assignee: string | null): Promise<str
   return String(umbrella.row_id)
 }
 
-/** One ticket per account a person uses that has no Person; resolved once it has one. */
+/** One ticket per account a person uses that has no Person; resolved once it has one, or a reason why not. */
 async function reviewTickets(actor: string, result: MotherDuckSyncResult): Promise<void> {
   const assignee = await reviewerNow()
   // Every account no ticket is recorded on: a ticket a stopped run raised is
@@ -331,7 +349,7 @@ async function reviewTickets(actor: string, result: MotherDuckSyncResult): Promi
         `MotherDuck user ${String(a.username)} is not linked to a person in Featherbase.`,
         `Email in MotherDuck: ${a.email ? String(a.email) : '(none)'}. Status: ${String(a.account_status)}.`,
         people.length ? `People whose name it reads as:\n${people.join('\n')}` : 'No person\'s name reads as this username.',
-        `Link it by setting Person on the MotherDuck Account ${String(a.username)}; this ticket then closes itself.`,
+        `Link it by setting Person on the MotherDuck Account ${String(a.username)}, or say on the Link MotherDuck Accounts screen why it will not be linked. This ticket then closes itself.`,
       ].join('\n\n')
       // Raised for the reviewer: a ticket's request is private to the person it is
       // raised for and Tickets support, and the reviewer must read who it may be.
@@ -339,7 +357,7 @@ async function reviewTickets(actor: string, result: MotherDuckSyncResult): Promi
       const payload = { title, original, details: { motherduck_account: String(a.row_id), open: openLink(String(a.row_id)) }, ...(assignee ? { raiser: assignee } : {}),
         ...(umbrella ? { parent_ticket: umbrella } : {}) }
       const ticket = orphan ? String(orphan.row_id) : String((await ticketAction<{ ticket: { row_id: string } }>(actor, 'create', payload,
-        `motherduck-account-${String(a.row_id)}-${createHash('sha256').update(JSON.stringify(payload)).digest('hex').slice(0, 16)}`)).ticket.row_id)
+        `motherduck-account-${String(a.row_id)}-${createHash('sha256').update(JSON.stringify([payload, iso(a.updated_at)])).digest('hex').slice(0, 16)}`)).ticket.row_id)
       await runAsSystemActor(actor, () => saveDoc(MOTHERDUCK_ACCOUNT_TABLE, { row_id: a.row_id, updated_at: a.updated_at }, actor, 'upsert',
         { managedValues: { review_ticket: ticket } }))
       if (!orphan) result.tickets_raised.push(ticket)
@@ -369,7 +387,7 @@ async function reviewTickets(actor: string, result: MotherDuckSyncResult): Promi
   for (const a of linked) {
     await attempt(result, a.username, async () => {
       await ticketAction(actor, 'resolve', { row_id: String(a.review_ticket), updated_at: iso(a.updated_at),
-        reason: `MotherDuck user ${String(a.username)} ${a.outside_kind ? `is nobody's here: ${String(a.outside_kind)}` : 'is now linked to a person'}.`, reference: `MotherDuck Account ${String(a.username)}` },
+        reason: `MotherDuck user ${String(a.username)} ${a.outside_kind ? `will not be linked to a person: ${String(a.outside_kind)}` : 'is now linked to a person'}.`, reference: `MotherDuck Account ${String(a.username)}` },
         `motherduck-account-resolve-${String(a.review_ticket)}-${iso(a.updated_at)}`)
       result.tickets_resolved.push(String(a.review_ticket))
     })
@@ -393,7 +411,7 @@ async function reviewTickets(actor: string, result: MotherDuckSyncResult): Promi
   if (left.n > 0) return
   await attempt(result, UMBRELLA_TITLE, async () => {
     await ticketAction(actor, 'resolve', { row_id: String(open.row_id), updated_at: iso(open.updated_at),
-      reason: 'Every MotherDuck user under it is linked to a person.', reference: 'MotherDuck Accounts' },
+      reason: 'Every MotherDuck user under it is linked to a person, or will not be.', reference: 'MotherDuck Accounts' },
       `motherduck-umbrella-resolve-${String(open.row_id)}-${iso(open.updated_at)}`)
     result.tickets_resolved.push(String(open.row_id))
   })

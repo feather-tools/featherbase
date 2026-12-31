@@ -2,19 +2,16 @@
 // alike, though its email was at another company. So each person it may belong to comes with checks in plain words, made
 // here, and a pick the checks disagree with is saved only with a reason. What is decided is the account's own row; why is
 // told in its history (record-history.ts), beside the change.
-import type { PersonLabel } from 'shared'
+import { OUTSIDE_KINDS, type OutsideKind, type PersonLabel } from 'shared'
 import { actionTransaction } from './action-transaction'
 import { sql } from './db'
 import { getDoc, saveDoc } from './document'
 import { AppError } from './errors'
-import { MOTHERDUCK_ACCOUNT_TABLE, nameKey } from './motherduck-accounts'
+import { MOTHERDUCK_ACCOUNT_TABLE, answerLeft, nameKey } from './motherduck-accounts'
 import { nameIn } from './person-name'
 import { personLabels } from './person-labels'
 import { peopleDescriberState } from './person-standing'
 import { recordBeside } from './record-history'
-
-export const OUTSIDE_KINDS = ['External Consultant', 'Shared Login', 'Service Account'] as const
-export type OutsideKind = (typeof OUTSIDE_KINDS)[number]
 
 /** One check, in words. `wrong`: it speaks against the pick; `unsure`: nothing speaks for it. */
 export interface Check { tone: 'wrong' | 'unsure'; words: string }
@@ -151,21 +148,24 @@ export async function checkedPick(viewer: string, id: string, person: string): P
   return checked({ full_name: login.full_name, email: login.email, roles: row.roles as string | null, domain: domainOf(login.email, set) }, { ...who, ...(labels.has(person) ? { label: labels.get(person)! } : {}) }, all, set)
 }
 
-export interface Decision { person?: string | null; outside_kind?: OutsideKind | null; why?: string; asked_by?: string | null; ticket?: string; updated_at: string }
+/** A person, or why it will never have one, or `put_back`: neither, to be reviewed again. */
+export interface Decision { person?: string | null; outside_kind?: OutsideKind | null; put_back?: boolean; why?: string; asked_by?: string | null; ticket?: string; updated_at: string }
 
-/** Saves whose login it is (a person, or what it is when nobody's; neither takes back what was decided), with why, who
- *  asked and the ticket in the account's history. */
+/** Saves whose login it is, or why it is not linked, with why, who asked and the ticket in the account's history. */
 export async function decideAccount(user: string, id: string, decision: Decision): Promise<{ updated_at: string }> {
   const { person = null, outside_kind = null, updated_at } = decision
   const [why, ticket] = [decision.why?.trim(), decision.ticket?.trim()]
-  if (person && outside_kind) throw new AppError('ValidationError', 'A login has a person or is nobody\'s, not both')
-  if (outside_kind && !OUTSIDE_KINDS.includes(outside_kind)) throw new AppError('ValidationError', 'Say what the login is', { outside_kind: 'Say what the login is' })
+  if ([person, outside_kind, decision.put_back].filter(Boolean).length > 1) throw new AppError('ValidationError', 'A login has a person, is not linked, or is put back to review: one of them')
+  if (!person && !decision.put_back && !(outside_kind && OUTSIDE_KINDS.includes(outside_kind)))
+    throw new AppError('ValidationError', 'Say why it will not be linked', { outside_kind: 'Say why it will not be linked' })
   // Asked with a reason too: it refuses somebody who is not there, or was replaced.
   const checks = person ? (await checkedPick(user, id, person)).checks : []
   if (!why && checks.length)
     throw new AppError('ValidationError', 'The checks don\'t all agree with this pick. Say why it is right.', { why: 'Say why it is right' })
   return actionTransaction(async () => {
     const before = await getDoc(MOTHERDUCK_ACCOUNT_TABLE, id, user)
+    // Before the save, which answers it too, not knowing who asked.
+    if (outside_kind === 'Resigned') await answerLeft(user, id, { asked_by: decision.asked_by, ticket })
     const saved = await saveDoc(MOTHERDUCK_ACCOUNT_TABLE, { row_id: id, updated_at, person, outside_kind }, user)
     const about = person ? 'Linked' : outside_kind ? `Marked ${outside_kind}` : before.person ? 'Unlinked' : 'Put back to review'
     if (why || decision.asked_by || ticket)
