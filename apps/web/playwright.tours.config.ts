@@ -92,8 +92,8 @@ export default defineConfig({
           // Offered, not installed: a tour installs what its story needs.
           FEATHERBASE_APP_PATHS: JSON.stringify(
             // Visits: a made-up app with a page of its own, for what any app's page can do. Errands: one whose page only
-            // names its Table, for what the platform brings by itself.
-            ['example-apps/tickets', 'test-apps/visits', 'test-apps/errands'].map((app) => fileURLToPath(new URL(`../../${app}`, import.meta.url)))),
+            // names its Table, for what the platform brings by itself. Shifts: one that tells people things (#1669).
+            ['example-apps/tickets', 'test-apps/visits', 'test-apps/errands', 'test-apps/shifts'].map((app) => fileURLToPath(new URL(`../../${app}`, import.meta.url)))),
         },
       },
 })

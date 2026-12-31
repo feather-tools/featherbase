@@ -230,6 +230,26 @@ describe('A notice', () => {
     expect(rowOf('a record').querySelector('[data-about] a')).toBeNull()
   })
 
+  test('one a tester made while acting as someone says both; a person the reader may open is a link to them', async ({ admin, createUser }) => {
+    const { asha, dev, racks } = await conversationWorld(admin, createUser)
+    await sql`insert into notification_log ${sql({ row_id: 'acted', for_user: admin.user, kind: 'Mentioned', from_id: asha.user, acted_by: dev.user, subject: 'Mentioned', ref_table: racks.table, ref_name: racks.row_id } as never)}`
+    const { session } = await open(admin)
+    await reads(session.clickButton(bell(1)), 'Dev Pillai, acting as Asha Rao | Mentioned you in a comment on Racks')
+    expect(within(rowOf('Racks')).getByRole('link', { name: 'Asha Rao' })).toHaveAttribute('data-row', asha.user)
+  })
+
+  test('in a narrow window the list lies over the page, and goes once something is opened', async ({ createUser }) => {
+    vi.spyOn(window, 'matchMedia').mockImplementation((query: string) => ({
+      matches: query === '(width < 64rem)', media: query, onchange: null,
+      addEventListener: () => {}, removeEventListener: () => {}, addListener: () => {}, removeListener: () => {}, dispatchEvent: () => false,
+    }) as MediaQueryList)
+    const ravi = await someone(createUser)
+    await told(ravi, [{ words: 'Starred is new', page: '/featherbase/starred' }])
+    const { session } = await open(ravi)
+    await shows(session.clickButton(bell(1)), PANEL, { text: 'Starred is new' })
+    await isGone(isAt(session.within(PANEL, (panel) => panel.clickLink('Featherbase')), 'Starred'), PANEL)
+  })
+
   test('pressing anywhere on it opens what it is about and marks it as read, and only it', async ({ admin, createUser }) => {
     const { asha, ravi, swap } = await shiftsWorld(admin, createUser)
     await runDailyJobs()
