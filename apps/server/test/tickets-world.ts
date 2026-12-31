@@ -318,11 +318,14 @@ export class TicketTransitions {
     expect(this.t.ticket.assigned_to).toBe(this.t.ids.Bala)
   }
   /** #1193: `actor` raises the Data Quality Issue for SAP naming `person` as its raiser; refused or not when `attempt`. */
-  async raiseFor(actor: string, person: string, attempt = false) {
+  raiseFor(actor: string, person: string, attempt = false) { return this.raiseNaming(actor, () => ({ raiser: this.t.ids[person] }), attempt) }
+  /** #1961: the same, naming the raiser by an email address. */
+  raiseForAddress(actor: string, raiser: string, raiser_name?: string, attempt = false) { return this.raiseNaming(actor, () => ({ raiser, raiser_name }), attempt) }
+  private async raiseNaming(actor: string, named: () => { raiser: string; raiser_name?: string }, attempt: boolean) {
     await this.configure()
     if (actor === 'Agent') await this.t.agent()
     return this.t.action('create', { title: 'Plant address is wrong', original: 'Two plants carry both door numbers', kind: this.types.key,
-      details: { urgency: 'Now', source_system: this.types.systems.SAP, current_value: '78/499/1' }, raiser: this.t.ids[person] }, actor, attempt)
+      details: { urgency: 'Now', source_system: this.types.systems.SAP, current_value: '78/499/1' }, ...named() }, actor, attempt)
   }
   take(actor: string, action: string, values?: Record<string, unknown>, attempt = false) {
     return this.t.action('transition', { action, ...(values ? { values } : {}) }, actor, attempt)
