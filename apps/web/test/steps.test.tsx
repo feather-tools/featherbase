@@ -36,6 +36,8 @@ test('Enter adds one, and the box is ready for the next', async () => {
 test('several pasted lines are one step each, after what was typed; one line is only words', async () => {
   const onAdd = vi.fn(async () => true)
   render(<Steps table="chore" steps={[]} onAdd={onAdd} />)
+  // With none yet it is one line: the box.
+  expect(screen.queryByRole('heading')).toBeNull()
   await userEvent.type(box(), 'First')
   fireEvent.paste(box(), { clipboardData: { getData: () => '- Read the meter\n\n2. Check the filters\r\n[ ] Lock up' } })
   expect(onAdd).toHaveBeenCalledExactlyOnceWith(['First', 'Read the meter', 'Check the filters', 'Lock up'])

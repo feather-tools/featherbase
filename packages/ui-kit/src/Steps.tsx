@@ -1,6 +1,6 @@
 // #1963: the parts of a piece of work, on its open record: a task's steps, a ticket's sub-tickets. As quick as a checklist,
 // and each is a record of its own, so what the app says after it (a person, a comment) can be there when it is needed.
-import { useId, useRef, useState, type ClipboardEvent, type KeyboardEvent, type ReactNode } from 'react'
+import { useRef, useState, type ClipboardEvent, type KeyboardEvent, type ReactNode } from 'react'
 import { cx } from './cx'
 import { inputClasses } from './Field'
 import { Writes } from './LookOnly'
@@ -34,7 +34,7 @@ export function Steps<S extends Step>({ table, steps, label = 'Steps', noun = 's
   menu?: ReactNode
   maxLength?: number
 }) {
-  const heading = useId(), box = useRef<HTMLInputElement>(null)
+  const box = useRef<HTMLInputElement>(null)
   const [words, setWords] = useState(''), [busy, setBusy] = useState(false), [refusal, setRefusal] = useState<string | null>(null), [ticking, setTicking] = useState<string | null>(null)
   const done = steps.filter((step) => step.done).length
 
@@ -70,12 +70,13 @@ export function Steps<S extends Step>({ table, steps, label = 'Steps', noun = 's
 
   if (!steps.length && !onAdd) return null
   return (
-    <section aria-labelledby={heading} data-testid="steps" className="flex min-w-0 flex-col gap-1">
-      <div className="flex min-h-8 items-center gap-2">
-        <h2 id={heading} className="m-0 text-sm font-semibold text-ink">{label}</h2>
-        {steps.length > 0 && <span className="text-[13px] text-ink-subtle" data-testid="steps-done">{done} of {steps.length}</span>}
+    <section aria-label={label} data-testid="steps" className="flex min-w-0 flex-col gap-1">
+      {/* With none yet, only the box: most work has no steps. */}
+      {steps.length > 0 && <div className="flex min-h-8 items-center gap-2">
+        <h2 className="m-0 text-sm font-semibold text-ink">{label}</h2>
+        <span className="text-[13px] text-ink-subtle" data-testid="steps-done">{done} of {steps.length}</span>
         {menu}
-      </div>
+      </div>}
       {steps.length > 0 && <ol className="m-0 flex list-none flex-col p-0">
         {steps.map((step) => (
           <li key={step.id} data-testid="step" data-row={step.id} className="flex min-h-9 min-w-0 items-center gap-3 rounded-control px-1 hover:bg-hover">
