@@ -31,4 +31,4 @@
 
 ## 7. Checks
 
-- [ ] 7.1 The migration on a restored copy; an independent check of the screen; an independent review of who may read and change what
+- [x] 7.1 The migration on a restored copy; an independent check of the screen; an independent review of who may read and change what
