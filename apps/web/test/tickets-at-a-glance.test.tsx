@@ -39,16 +39,16 @@ describe('the ticket page reads at a glance (#1233)', () => {
 
   // #1492: the status moves are one control at the row's start (the state, New ▾, holding Start and Resolve ticket) and the red
   // ✕ Cancel ticket (140) stands at its end; neither goes under More. The rest fit in what they leave:
-  // Add note 84, Edit request 116, Correct the wording 172, Record evidence 140, Link work 92, More ▾ 68, 6px between.
+  // Add note 84, Edit request 116, Change Raiser 124 (#1961), Correct the wording 172, Record evidence 140, Link work 92, More ▾ 68, 6px between.
   const STATUS = ['Status:New']
-  const REST = ['Add note', 'Edit request', 'Correct the wording', 'Record evidence', 'Link work']
+  const REST = ['Add note', 'Edit request', 'Change Raiser', 'Correct the wording', 'Record evidence', 'Link work']
   const CANCEL = '✕ Cancel ticket'
   test('#1252: as many actions as fit show as buttons, in order; only the rest go under More, and a resize recounts', async ({ admin, createUser }) => {
     const t = new Tickets(admin, createUser)
     await t.complaint()
-    const { resize } = layout(1000)
+    const { resize } = layout(1130)
     await open(t, 'Support')
-    resize(1000)
+    resize(1130)
     expect(shownActions()).toEqual([...STATUS, ...REST, CANCEL])
     expect(within(actions()).queryByRole('button', { name: 'More ▾' })).toBeNull()
     expect(within(actions()).getByRole('button', { name: 'Cancel ticket' })).toHaveClass('danger')
@@ -63,21 +63,21 @@ describe('the ticket page reads at a glance (#1233)', () => {
     expect(shownActions()).toEqual([...STATUS, 'Add note', 'Edit request', 'More ▾', CANCEL])
     fireEvent.click(within(actions()).getByRole('button', { name: 'More ▾' }))
     const menu = within(actions()).getByRole('menu', { name: 'More actions' })
-    expect(within(menu).getAllByRole('menuitem').map(b => b.textContent)).toEqual(['Correct the wording', 'Record evidence', 'Link work'])
+    expect(within(menu).getAllByRole('menuitem').map(b => b.textContent)).toEqual(['Change Raiser', 'Correct the wording', 'Record evidence', 'Link work'])
     fireEvent.click(within(menu).getByRole('menuitem', { name: 'Link work' }))
     expect(within(actions()).queryByRole('menu')).toBeNull()
     await waitFor(() => expect(screen.getByRole('tab', { name: 'Evidence' })).toHaveAttribute('aria-selected', 'true'))
     expect(document.getElementById('action-link')).not.toBeNull()
-    resize(800)
+    resize(930)
     expect(shownActions()).toEqual([...STATUS, ...REST, CANCEL])
   })
 
   test('#1492: a move\'s form opens in the Workflow tab only when it is chosen', async ({ admin, createUser }) => {
     const t = new Tickets(admin, createUser)
     await t.complaint()
-    const { resize } = layout(1000)
+    const { resize } = layout(1130)
     await open(t, 'Support')
-    resize(1000)
+    resize(1130)
     fireEvent.click(screen.getByRole('tab', { name: 'Workflow' }))
     expect(document.getElementById('action-resolve')).toBeNull()
     expect(document.getElementById('action-cancel')).toBeNull()
