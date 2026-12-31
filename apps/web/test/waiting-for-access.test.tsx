@@ -1,13 +1,16 @@
 // #429, #835, #955: System Managers see who is waiting for access, per app,
 // from a nav item with a count (#1623: the count on the sidebar's Settings entry, the link on Settings), as the standard Access Request list. Someone
 // who opens Featherbase without access is told an admin has been told.
-import { afterEach, vi } from 'vitest'
+import { afterEach, describe, vi } from 'vitest'
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import type { TestClient } from 'feather-testing-postgres'
+import { rowHref } from 'shared'
 import { sql } from 'server/src/db'
 import { requestAccess } from 'server/src/waiting-for-access'
-import { test, expect, renderApp } from './pg-test'
+import { test, expect, renderApp, renderSession, byTestId } from './pg-test'
 import { grantRole } from 'server/test/fixtures'
+import { holdResponses } from './held-requests'
 import { chooseTreeOfAll, openSettings } from './list-menus'
 
 afterEach(() => vi.restoreAllMocks())
@@ -115,22 +118,60 @@ test('someone who is not a System Manager gets no link, no count call and no pag
   expect(urls.filter((u) => u.includes('waiting_for_access') || u.includes('access_request'))).toEqual([])
 })
 
-test('saving a Person refreshes the count, so someone given a role leaves the badge', async ({ admin }) => {
-  const a = await waitingPerson('First Waiting', 'first.waiting@staff.example.com')
-  const b = await waitingPerson('Second Waiting', 'second.waiting@staff.example.com')
-  await renderApp(`/featherbase/admin/table/person/row/${encodeURIComponent(a)}`, admin)
-  const link = await screen.findByTestId('settings-link')
-  await waitFor(() => expect(within(link).getByTestId('settings-waiting-count')).toHaveTextContent('2'))
+describe('saving or deleting a person does not wait for the count (#1938)', () => {
+  const COUNT = '/api/people/waiting_for_access/count'
+  const badge = () => within(screen.getByTestId('settings-link')).getByTestId('settings-waiting-count')
 
-  // Someone else gives the second person a role; this form's save asks again.
-  await sql`insert into has_role (row_id, parent, parenttype, parentfield, role, created_by, updated_by)
-    values ('hr_wfa_web', ${b}, 'Person', 'roles', 'System Manager', 'Administrator', 'Administrator')`
-  const form = await screen.findByTestId('form-view')
-  const field = form.querySelector('[data-field=full_name]') as HTMLInputElement
-  await userEvent.clear(field)
-  await userEvent.type(field, 'First Renamed')
-  await userEvent.click(within(form).getByTestId('form-save'))
-  await waitFor(() => expect(within(link).getByTestId('settings-waiting-count')).toHaveTextContent('1'))
+  /** Two people waiting, and the first one's page open with the count in the sidebar. */
+  async function openFirstOfTwo(admin: TestClient) {
+    const first = await waitingPerson('First Waiting', 'first.waiting@staff.example.com')
+    const second = await waitingPerson('Second Waiting', 'second.waiting@staff.example.com')
+    const { session } = await renderSession(rowHref('Person', first), admin)
+    await session.assertText('First Waiting').step('the count is in the sidebar', () => waitFor(() => expect(badge()).toHaveTextContent('2')))
+    return { session, second }
+  }
+
+  test('a saved person says Saved while the count is still out, and the badge catches up', async ({ admin }) => {
+    const { session, second } = await openFirstOfTwo(admin)
+    // Someone else gives the second person a role; this form's save asks again.
+    await sql`insert into has_role (row_id, parent, parenttype, parentfield, role, created_by, updated_by)
+      values ('hr_wfa_web', ${second}, 'Person', 'roles', 'System Manager', 'Administrator', 'Administrator')`
+    const count = holdResponses(COUNT)
+    await session.fillIn('Full Name', 'First Renamed').clickButton('Save')
+      .step('the save says it is done', () => waitFor(() => expect(screen.getByTestId('form-banner')).toHaveTextContent('Saved')))
+    await count.asked
+    expect(badge()).toHaveTextContent('2')
+    count.release()
+    await waitFor(() => expect(badge()).toHaveTextContent('1'))
+  })
+
+  test('a deleted person leaves for the list while the count is still out', async ({ admin, seed }) => {
+    const { row_id } = await seed('Person', { full_name: 'Made By Mistake', enabled: true })
+    const { session } = await renderSession(rowHref('Person', row_id), admin)
+    await session.assertText('Made By Mistake')
+    const count = holdResponses(COUNT)
+    await session.clickButton('Record actions').clickButton('Delete')
+      .within(byTestId('delete-row-dialog'), (dialog) => dialog.clickButton('Delete'))
+      .step('the list is back', () => screen.findByTestId('list-view', {}, { timeout: 8000 }))
+    await count.asked
+    count.release()
+  })
+
+  // why pretend server: the count must fail just after a save that went through
+  test('a count that fails leaves the save saved', async ({ admin }) => {
+    const { session } = await openFirstOfTwo(admin)
+    const real = globalThis.fetch
+    let failed = 0
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      if (!String(input).includes(COUNT)) return real(input, init)
+      failed++
+      return Response.json({ error: { type: 'InternalError', message: 'The count broke' } }, { status: 500 })
+    })
+    await session.fillIn('Full Name', 'First Renamed').clickButton('Save')
+      .step('the count was asked and failed', () => waitFor(() => expect(failed).toBeGreaterThan(0)))
+      .step('the save says it is done', () => waitFor(() => expect(screen.getByTestId('form-banner')).toHaveTextContent('Saved')))
+      .refuteText('The count broke')
+  })
 })
 
 test('opening Featherbase with no access tells them an admin has been told, and lists them', async ({ admin, createUser }) => {

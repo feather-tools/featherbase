@@ -302,7 +302,7 @@ more than eight nested rows SHALL show the first eight and the open one, then Sh
 
 ### Requirement: An app's pages are recent places
 
-On an app's page the platform SHALL record the page the app's open sidebar rows name, with nothing declared by the app: the rows' words, the app's title and the row's address. Its identity SHALL be the app and those words, so it stays one entry when the app rewrites the row's address. A page no sidebar row names SHALL NOT be recorded. Recently Opened, Frequent and the command bar SHALL offer it like any other place (#1549).
+On an app's page the platform SHALL record the page the app's open sidebar rows name, with nothing declared by the app: the rows' words, the app's title and the row's address. It SHALL stay one entry, under its newest name and with all its visits, when a row's address or name changes. Pages several rows name, or that share the app's bare address, SHALL stay apart. A page no row names SHALL NOT be recorded. Recently Opened, Frequent and the command bar SHALL offer it (#1549, #1946).
 
 #### Scenario: An app's page is recorded
 
@@ -323,6 +323,14 @@ On an app's page the platform SHALL record the page the app's open sidebar rows 
 
 - **WHEN** someone opens an app page that no sidebar row names
 - **THEN** nothing is added to Recently Opened
+
+#### Scenario: A renamed page
+
+```gherkin
+Given Asha often opens the project "Shop Move", which an app's sidebar lists
+When the project is renamed "Shop Move 2027" and she opens it again
+Then Recently Opened, Frequent and the command bar list it once, as "Shop Move 2027", with all her visits
+```
 
 ### Requirement: A record opened inside an app is a recent place
 

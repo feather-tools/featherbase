@@ -12,7 +12,7 @@ import { SENSITIVE_COLUMNS } from './sensitive-columns'
 import { ROW_ATTACHED_TABLES, SENSITIVE_HISTORY_TABLES, childColumns, seesEveryColumn } from './row-readers'
 import { boundCountDocs, boundGetList, boundGroupCount, isBound } from './sources/dispatch'
 import { mandatoryWhere, needsMandatoryRowRead } from './mandatory-access'
-import { MAX_RELATED_DEPTH, RELATED_OPS, TAGGED } from 'shared'
+import { MAX_RELATED_DEPTH, MOTHERDUCK_ACCOUNT, RELATED_OPS, TAGGED } from 'shared'
 import { MAX_RELATED_HOPS, parseRelatedSpec, type Filter } from './related-filter'
 import { linksTo } from './any-table-link'
 import { hasWord } from './tags-in-use'
@@ -641,7 +641,27 @@ export async function attachedRowScopeCond(
     }
   }
   if (!branches.length) return { frag: sql`false` }
-  return { frag: sql`(${branches.reduce((acc, b) => sql`${acc} or ${b}`)})` }
+  const attached: ReturnType<typeof sql> = sql`(${branches.reduce((acc, b) => sql`${acc} or ${b}`)})`
+  // It narrows every branch above, so it is asked of them all at once.
+  return table === 'Version' && (pinned === undefined || pinned === 'Person')
+    ? { frag: sql`${attached} and ${(await toldOfAccount(user, privileged)).frag}` } : { frag: attached }
+}
+
+/** #1942: a person's history names the MotherDuck accounts linked to them. Whoever may not open an account isn't told of
+ *  it, though they may read the person: of these entries, only those about an account they may open, by their role and
+ *  scopes or by a share. */
+async function toldOfAccount(user: string, privileged: boolean): Promise<{ frag: ReturnType<typeof sql> }> {
+  if (privileged && !(await needsMandatoryRowRead(MOTHERDUCK_ACCOUNT))) return { frag: sql`true` }
+  const rel = sql(await tableRelation('Version'))
+  const account = sql`${rel}.data->'motherduck_account'->>'account'`
+  let told: ReturnType<typeof sql> = sql`${rel}.ref_table is distinct from 'Person' or ${rel}.data->'motherduck_account' is null`
+  if (!(await getMeta(MOTHERDUCK_ACCOUNT)).access_policy) told = sql`${told} or ${account} in (
+    select share_name from share_in_force where share_table = ${MOTHERDUCK_ACCOUNT} and read = true and (person = ${user} or service_account = ${user}))`
+  if ((await permissionScope(user, MOTHERDUCK_ACCOUNT, 'read')) !== 'none') {
+    const scoped = await scopedWhere(MOTHERDUCK_ACCOUNT, user, [])
+    told = sql`${told} or ${account} in (select ${sql(scoped.meta.row_key)} from ${sql(scoped.table)} where ${scoped.where})`
+  }
+  return { frag: sql`(${told})` }
 }
 
 // DASH: count of matching rows (number card). Same permission scoping as

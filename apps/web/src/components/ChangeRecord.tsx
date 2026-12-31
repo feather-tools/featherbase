@@ -1,7 +1,9 @@
 import { Link as RouterLink } from '@tanstack/react-router'
+import { MOTHERDUCK_ACCOUNT } from 'shared'
 import { PrincipalLink, principalLabel, usePrincipalNameState } from '../lib/people'
 import { useCapabilities } from '../lib/session'
 import { AgentMark, besideWords, cardClasses, fmtInstant } from '@featherbase/ui-kit'
+import { useRowTitle } from '../lib/row-titles'
 import { useChangeFormat, type ChangeData } from '../lib/change-format'
 import { ActingBy } from './ActAs'
 
@@ -19,7 +21,10 @@ export function ChangeRecord({ values }: { values: Record<string, unknown> }) {
   const sharedWith = data.sharing?.person ?? ''
   const { name, loading } = usePrincipalNameState(sharedWith)
   const caps = useCapabilities()
-  const beside = besideWords({ tag: data.tag, ...(data.sharing ? { sharing: { ...data.sharing, person_name: principalLabel(sharedWith, name, loading) } } : {}) },
+  // So is an account linked to a person. Without its name (still being read, or the account is gone) it is not named.
+  const linked = data.motherduck_account
+  const accountName = useRowTitle(linked && MOTHERDUCK_ACCOUNT, linked?.account)
+  const beside = besideWords({ tag: data.tag, ...(linked ? { motherduck_account: { ...linked, account_name: accountName } } : {}), ...(data.sharing ? { sharing: { ...data.sharing, person_name: principalLabel(sharedWith, name, loading) } } : {}) },
     { [sharedWith]: { can_open: Boolean(name && caps && (caps.manage || caps.tables.includes('Person'))) } })
   const source = data.import_revert ? `Undo of import ${data.import_revert}` : data.import_run ? `Import ${data.import_run}` : null
   return (

@@ -5,12 +5,14 @@
 // The Google sign-in runs through the dev mock provider on the server
 // (server/test/google-mock): the browser's hops between hosts and the consent
 // page's form are what a real browser alone proves.
-import { screen, within } from '@testing-library/react'
+import { screen, waitFor, within } from '@testing-library/react'
 import { describe, vi } from 'vitest'
 import { rowHref } from 'shared'
 import { scenarioFor } from 'server/test/scenario'
 import { googleSignIn, redeemSession } from 'server/test/google-mock'
+import { requestAccess } from 'server/src/waiting-for-access'
 import { test, expect, renderSession, byTestId, type Session } from '../pg-test'
+import { holdResponses } from '../held-requests'
 
 const scenario = scenarioFor(test, 'sign-in-and-accounts')
 const ACCOUNT_NUMBER = '104116711844961612173'
@@ -51,6 +53,32 @@ describe('sign-in-and-accounts', () => {
       expect(google().getByText(ACCOUNT_NUMBER, { exact: false })).not.toBeVisible()
       await session.within(byTestId(row), (method) => method.click('Details'))
       expect(google().getByText(`Google account number: ${ACCOUNT_NUMBER}`)).toBeVisible()
+    })
+  })
+
+  scenario('A new person opens while the waiting list is still being worked out', async ({ admin, createUser }, step) => {
+    let count!: ReturnType<typeof holdResponses>
+    let session!: Session
+    const badge = () => within(screen.getByTestId('settings-link')).queryByTestId('settings-waiting-count')
+    await step('one person is waiting for access, and working out who is waiting takes a long time', async () => {
+      const waiting = await createUser({ email: 'waits.1938@example.com', roles: [] })
+      ;({ session } = await renderSession('/featherbase/admin/table/person/new', admin))
+      await session.assertText('Full Name')
+      await waitFor(() => expect(badge()).not.toBeInTheDocument())
+      await requestAccess(waiting.user!, 'featherbase')
+      count = holdResponses('/api/people/waiting_for_access/count')
+    })
+    await step('a System Manager adds the person "Asha Rao"', () =>
+      session.fillIn('Email', 'asha.rao.1938@example.com').fillIn('Full Name', 'Asha Rao').clickButton('Save'))
+    await step("Asha Rao's page opens while that is still going on", async () => {
+      await screen.findByTestId('person-standing', {}, { timeout: 8000 })
+      await session.assertText('Asha Rao')
+      await count.asked
+      expect(badge()).not.toBeInTheDocument()
+    })
+    await step('how many are waiting is brought up to date once it is worked out', async () => {
+      count.release()
+      await waitFor(() => expect(badge()).toHaveTextContent('1'))
     })
   })
 })

@@ -532,6 +532,61 @@ describe('a list remembered unfiltered and with an empty filter list', () => {
   })
 })
 
+describe("an app's page renamed (#1946)", () => {
+  /** A page of an app as its open sidebar rows name it (app-visits.ts). */
+  const page = (words: string | string[], path: string, app = 'planner') => {
+    const rows = [words].flat()
+    return { kind: 'page' as const, key: `page:/${app}/|${rows.join('|')}`, label: rows.join(' \u00b7 '), sub: 'Planner', path }
+  }
+  const named = (user: string) => recentActions(user, 20).map((e) => [e.label, e.visits.length])
+  const project = '/planner/?project=PRJ-005'
+
+  it('is one place under its newest name, with the visits of every name it had', () => {
+    const owner = 'renamed-here'
+    for (const [i, name] of ['Shop Move', 'Shop Move', 'Shop | Move', 'Shop Move 2027'].entries()) recordAction(owner, page(name, project), NOW + i)
+    expect(named(owner)).toEqual([['Shop Move 2027', 4]])
+    expect(frequentActions(owner, 5, NOW + 9)).toEqual([{ ...page('Shop Move 2027', project), visits: [NOW, NOW + 1, NOW + 2, NOW + 3] }])
+  })
+
+  it("is one place in a fresh browser too, from the server's history", () => {
+    const owner = 'renamed-elsewhere'
+    replaceServerEntries(owner, [
+      { ...page('Shop Move', project), visits: [NOW, NOW + 1] },
+      { ...page('Shop Move 2027', project), visits: [NOW + 5] },
+      { ...page('Shop Relocation', project), visits: [NOW + 3] },
+    ])
+    expect(named(owner)).toEqual([['Shop Move 2027', 4]])
+    expect(frequentActions(owner, 5, NOW + 9).map((e) => e.label)).toEqual(['Shop Move 2027'])
+  })
+
+  it('takes back a name it had before', () => {
+    const owner = 'renamed-back'
+    for (const [i, name] of ['Shop Move', 'Shop Relocation', 'Shop Move'].entries()) recordAction(owner, page(name, project), NOW + i)
+    expect(named(owner)).toEqual([['Shop Move', 3]])
+  })
+
+  it('joins its old name at the address the app rewrote the row to', () => {
+    const owner = 'renamed-rewritten'
+    recordAction(owner, page('Sales', '/planner/?report=sales'), NOW)
+    recordAction(owner, page('Sales', '/planner/?report=sales&store=9'), NOW + 1)
+    expect(named(owner)).toEqual([['Sales', 2]])
+    recordAction(owner, page('Sales By Day', '/planner/?report=sales&store=9'), NOW + 2)
+    expect(named(owner)).toEqual([['Sales By Day', 3]])
+  })
+
+  it.each([
+    ['at two addresses', page('Shelves', '/planner/?page=shelves'), page('Boxes', '/planner/?page=boxes')],
+    ["that share the app's bare address", page('Shelves', '/planner/'), page('Boxes', '/planner/')],
+    ['that several open rows name', page(['All Tickets', 'Backfill'], '/planner/#view=all'), page(['All Tickets', 'Access'], '/planner/#view=all')],
+    ['of which one is named by more rows', page('All Tickets', '/planner/#view=all'), page(['All Tickets', 'Backfill'], '/planner/#view=all')],
+  ])('leaves two pages apart %s', (how, one, other) => {
+    const owner = `apart-${how}`
+    recordAction(owner, one, NOW)
+    recordAction(owner, other, NOW + 1)
+    expect(named(owner)).toEqual([[other.label, 1], [one.label, 1]])
+  })
+})
+
 describe('sharedNames', () => {
   it('names the lists two entries share, never a row', () => {
     const filtered = actionForLocation('/featherbase/admin/table/job-assignment', { filters: '[["site","=","Head Office"]]' }, 'Job Assignment')!
