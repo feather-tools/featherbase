@@ -1,0 +1,95 @@
+// A manager's morning with one ticket (#1954). Leela can use the Admin, and works on tickets in Tickets. However she comes to
+// the ticket, it opens there; the Admin's form is there when she asks for it. Only a real browser has what this is about: its
+// history, a reload, a second tab, and one page handing over to another.
+//
+// Which link leads where, who is sent on and what stays is tested in apps/web/test/scenarios/own-app-page.test.tsx.
+import { randomUUID } from 'node:crypto'
+import type { Page } from '@playwright/test'
+import tickets from '../../../example-apps/tickets/featherbase.json' with { type: 'json' }
+import { ADMIN, ensureApp, ensurePerson, expect, tour, type Person } from './tour'
+
+const LEELA: Person = { user: 'leela@tickets.example', password: 'tour-leela-pw', fullName: 'Leela Das' }
+const TITLE = 'The freezer alarm rings all night'
+
+tour('Leela follows a ticket from wherever she finds it', async ({ story, request, context }) => {
+  await ensureApp(request, 'tickets')
+  await ensurePerson(request, { ...LEELA, roles: ['System Manager', 'Tickets Support'] })
+  const { token } = await (await request.post('/api/login', { data: { usr: ADMIN.user, pwd: ADMIN.password } })).json() as { token: string }
+  const made = await request.post('/api/app_actions/tickets/create', {
+    headers: { Authorization: `Bearer ${token}`, 'X-Featherbase-App-Version': `tickets@${tickets.version}` },
+    data: { idempotencyKey: randomUUID(), payload: { title: TITLE, original: TITLE, kind: 'freshness', details: { complaint: TITLE } } },
+  })
+  expect(made.ok(), await made.text()).toBe(true)
+  const ticket = ((await made.json()) as { result: { ticket: { row_id: string } } }).result.ticket.row_id
+  const page = `/tickets/?ticket=${ticket}`, inTheAdmin = `/featherbase/admin/table/tickets.ticket/row/${ticket}`
+
+  const s = await story(LEELA)
+  const inTickets = async (tab: Page = s.page) => {
+    await expect(tab).toHaveURL(page)
+    await expect(tab.locator('.ticket-header h2')).toHaveText(TITLE)
+  }
+  const inAdmin = async (tab: Page = s.page) => {
+    await expect(tab.getByTestId('form-view').getByRole('heading', { level: 1 })).toContainText(TITLE)
+    await expect(tab).toHaveURL(new RegExp(`${inTheAdmin}(\\?path=.*)?$`))
+  }
+
+  await s.chapter('Somebody sends her its Admin address', 25_000, async () => {
+    await s.step('Pasted, it opens the ticket in Tickets, and the form never shows', async () => {
+      await s.page.goto('/featherbase/starred')
+      const drawn: string[] = []
+      s.page.on('framenavigated', () => void s.page.getByTestId('form-view').count().then((n) => { if (n) drawn.push(s.page.url()) }, () => {}))
+      await s.page.goto(inTheAdmin, { waitUntil: 'commit' })
+      await inTickets()
+      expect(drawn).toEqual([])
+    })
+    await s.step('Back is where she was before', async () => {
+      await s.page.goBack()
+      await expect(s.page).toHaveURL('/featherbase/starred')
+      await s.page.goForward()
+      await inTickets()
+    })
+  })
+
+  await s.chapter('She asks for the Admin', 30_000, async () => {
+    await s.step('Open in Featherbase leads to the form, and a reload keeps her there', async () => {
+      await s.page.getByRole('link', { name: 'Open in Featherbase' }).click()
+      await inAdmin()
+      await s.page.reload()
+      await inAdmin()
+    })
+    await s.step('Back is the ticket, and Forward the form', async () => {
+      await s.page.goBack()
+      await inTickets()
+      await s.page.goForward()
+      await inAdmin()
+    })
+    await s.step("In the Admin's own list, a click stays in the Admin, in a new tab too", async () => {
+      await s.page.goto('/featherbase/admin/table/tickets.ticket')
+      const row = s.page.getByTestId('list-rows').getByRole('link', { name: TITLE }).first()
+      const [tab] = await Promise.all([context.waitForEvent('page'), row.click({ modifiers: ['ControlOrMeta'] })])
+      await inAdmin(tab)
+      await tab.close()
+      await row.click()
+      await expect(s.page.getByText(TITLE).first()).toBeVisible()
+      await expect(s.page).toHaveURL(/\/featherbase\/admin\//)
+    })
+  })
+
+  await s.chapter('She comes back to it', 25_000, async () => {
+    await s.step('By search, from the Admin', async () => {
+      await s.page.goto('/featherbase/admin')
+      await s.page.getByTestId('command-field').click()
+      await s.page.getByTestId('awesomebar').getByRole('textbox').or(s.page.getByTestId('awesomebar').getByRole('combobox')).fill('freezer alarm')
+      await s.page.getByTestId('awesomebar-doc').filter({ hasText: TITLE }).first().click()
+      await inTickets()
+    })
+    await s.step('From her stars and what she opened lately', async () => {
+      await s.page.locator('.ticket-header').getByRole('button', { name: `Star: ${TITLE}` }).click()
+      await expect(s.page.locator('.ticket-header').getByRole('button', { name: `Star: ${TITLE}` })).toHaveAttribute('aria-pressed', 'true')
+      await s.page.goto('/featherbase/starred')
+      await expect(s.page.getByTestId('sidebar-recent').filter({ hasText: TITLE })).toHaveAttribute('href', page)
+      await s.page.getByTestId('starred-page').getByRole('link', { name: TITLE }).click()
+      await inTickets()
+    })
+  })
+})
