@@ -39,6 +39,7 @@ interface ReadContext {
 /** #1661: what the platform's history says of a share. */
 interface Sharing { action: 'shared' | 'changed' | 'stopped'; person: string; person_name: string; may: string; ends_on: string | null }
 interface Context extends ReadContext {
+  people: ReadContext['people'] & { notify(person: string, notice: { subject: string; body: string; ref_table?: string; reference_name?: string }): Promise<unknown> }
   mail: {
     mayRead(person: string, table: string, rowId: string): Promise<boolean>
     toPerson(person: string, message: { subject: string; body: string; path?: string; ref_table?: string; reference_name?: string }): Promise<void>
@@ -426,8 +427,21 @@ async function parentFor(ctx: Context, value: unknown, self?: Row): Promise<stri
   return id
 }
 async function bump(ctx: Context, ticket: Row, values: Row = {}) {
-  return ctx.documents.update('tickets.ticket', { row_id: ticket.row_id, updated_at: ticket.updated_at, ...values })
+  const saved = await ctx.documents.update('tickets.ticket', { row_id: ticket.row_id, updated_at: ticket.updated_at, ...values })
+  await tellRaiser(ctx, ticket, saved)
+  return saved
 }
+/** #1669: whoever raised a ticket reads in the bell that someone else closed it. */
+async function tellRaiser(ctx: Context, was: Row, saved: Row) {
+  if (saved.ticket_state === was.ticket_state || !saved.owner || saved.owner === ctx.user) return
+  const types = await configuredTypes(ctx)
+  if (isDone(was, types) || !isDone(saved, types)) return
+  const state = String(saved.ticket_state)
+  await inBell(ctx, String(saved.owner), CLOSED.includes(state) ? `${state} your ticket` : `Closed your ticket: ${state}`, saved)
+}
+/** The bell names the ticket itself, by its title today, to whoever may open it: so never in these words. */
+const inBell = (ctx: Context, person: string, subject: string, ticket: Row) =>
+  ctx.people.notify(person, { subject, body: '', ref_table: 'tickets.ticket', reference_name: String(ticket.row_id) })
 function restricted(ctx: ReadContext, structured: Row) {
   const rules = configured(ctx, 'restricted_resources')
   if (!Array.isArray(rules) || rules.some(value => typeof value !== 'string' || !value.trim())) return true
@@ -490,6 +504,7 @@ function available(ctx: ReadContext, ticket: Row, type: TicketType | undefined, 
 // goes in only when the ticket screen would show it to them.
 async function tellAssignee(ctx: Context, ticket: Row, assignee: string, description: unknown, where: Place) {
   const id = String(ticket.row_id)
+  await inBell(ctx, assignee, 'Assigned a ticket to you', ticket)
   // #925: a private ticket's new assignee now reads its request too.
   const visible = await ctx.mail.mayRead(assignee, where.request, id)
   await ctx.mail.toPerson(assignee, {
