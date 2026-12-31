@@ -68,9 +68,11 @@ tour('Leela follows a ticket from wherever she finds it', async ({ story, reques
     await s.step("In the Admin's own list, a click stays in the Admin, in a new tab too", async () => {
       await s.page.goto('/featherbase/admin/table/tickets.ticket')
       const row = s.page.getByTestId('list-rows').getByRole('link', { name: TITLE }).first()
-      const [tab] = await Promise.all([context.waitForEvent('page'), row.click({ modifiers: ['ControlOrMeta'] })])
-      await inAdmin(tab)
-      await tab.close()
+      for (const how of [{ modifiers: ['ControlOrMeta' as const] }, { button: 'middle' as const }]) {
+        const [tab] = await Promise.all([context.waitForEvent('page'), row.click(how)])
+        await inAdmin(tab)
+        await tab.close()
+      }
       await row.click()
       await expect(s.page.getByText(TITLE).first()).toBeVisible()
       await expect(s.page).toHaveURL(/\/featherbase\/admin\//)

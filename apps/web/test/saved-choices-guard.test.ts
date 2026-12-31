@@ -24,6 +24,7 @@ const ALLOWED: Record<string, { writes: number; why: string }> = {
   'apps/web/src/lib/recents.ts': { writes: 1, why: 'the trail of what was opened: a record, not a choice' },
   'packages/ui-kit/src/SavedViews.tsx': { writes: 2, why: 'how often a filter was used in this browser: a count, not a choice' },
   'apps/web/src/components/RecordNav.tsx': { writes: 1, why: "the tab's place in the list a record was opened from" },
+  'apps/web/src/lib/own-page.ts': { writes: 1, why: 'the address this tab was just sent on from, so it is never sent back and forth' },
   'apps/web/src/lib/import-session.ts': { writes: 1, why: 'an import not yet run' },
   'packages/ui-kit/src/unsent-words.ts': { writes: 1, why: 'words not yet sent, and kept off the server until they are' },
   'apps/web/src/lib/warehouse.ts': { writes: 1, why: 'a copy form not yet sent' },

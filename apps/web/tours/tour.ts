@@ -124,7 +124,8 @@ async function asAdministrator(request: APIRequestContext): Promise<{ Authorizat
 export async function ensureApp(request: APIRequestContext, name: string, records: Record<string, Record<string, unknown>[]> = {}): Promise<void> {
   const headers = await asAdministrator(request)
   const installed = await request.post('/api/install_app', { headers, data: { name } })
-  expect(installed.ok(), `install ${name}: ${await installed.text()}`).toBe(true)
+  // The tours share one install: another tour may have put the app there already.
+  if (!/is already installed/.test(await installed.text())) expect(installed.ok(), `install ${name}: ${await installed.text()}`).toBe(true)
   for (const [table, rows] of Object.entries(records)) for (const row of rows) {
     const made = await request.post('/api/save_row', { headers, data: { table, row } })
     expect(made.ok(), `add to ${table}: ${await made.text()}`).toBe(true)
