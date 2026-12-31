@@ -632,7 +632,7 @@ export function CaseFile({
   return (
     <>
       <header className="ticket-header" aria-label="Ticket">
-        <div className="ticket-top">
+        <div className="ticket-head">
           <div className="ticket-kicker">
             {short(ticket.row_id)} · {kindLabel(ticket.kind)}
           </div>

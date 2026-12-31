@@ -6,7 +6,7 @@ import {
   useState,
 } from 'react'
 import { createRoot } from 'react-dom/client'
-import { RecordStar, STARS_TOPIC, THEME_CHANGE_EVENT, paintTheme, usePlatformChange, useSidebarRows, type SidebarIcon, type SidebarItem, Dropdown } from '@featherbase/ui-kit'
+import { OpenInFeatherbase, RecordStar, STARS_TOPIC, THEME_CHANGE_EVENT, paintTheme, usePlatformChange, useSidebarRows, type SidebarIcon, type SidebarItem, Dropdown } from '@featherbase/ui-kit'
 import {
   action,
   read,
@@ -69,10 +69,16 @@ function App() {
   const [error, setError] = useState(''),
     [loading, setLoading] = useState(true),
     [detailLoading, setDetailLoading] = useState(false),
+    // #1954: the ticket asked for that isn't there, is retired, or isn't this person's to read.
+    [notHere, setNotHere] = useState(''),
     [busy, setBusy] = useState(false),
     [create, setCreate] = useState(false),
     [notice, setNotice] = useState('')
   const [reload, setReload] = useState(0)
+  // #1954: the ticket an address asked for, and the list shown then. It stays open, whatever that list holds, and no other
+  // takes its place; once the person chooses another list, that list's first ticket may.
+  const list = JSON.stringify([search, kind, state, view])
+  const [asked, setAsked] = useState(() => ({ id: ticketInAddress(), list }))
   const changed = usePlatformChange()
   // #1233: at phone width the list and a ticket show one at a time; an emailed link opens the ticket.
   const [phone, setPhone] = useState<'list' | 'ticket'>(() => (ticketInAddress() ? 'ticket' : 'list'))
@@ -159,13 +165,17 @@ function App() {
     setDetailLoading(true)
     read<Detail>('detail', { row_id: selected })
       .then((value) => {
-        if (sequence === detailSequence.current) {
-          learnNames(value.names)
-          setDetail(value)
-        }
+        if (sequence !== detailSequence.current) return
+        learnNames(value.names)
+        const retired = Boolean(value.ticket.retired_at)
+        setNotHere(retired ? selected : '')
+        setDetail(retired ? null : value)
       })
       .catch((e) => {
-        if (sequence === detailSequence.current) report(e)
+        if (sequence !== detailSequence.current) return
+        if (!(e instanceof ApiError && (e.status === 403 || e.status === 404))) return report(e)
+        setDetail(null)
+        setNotHere(selected)
       })
       .finally(() => {
         if (sequence === detailSequence.current) setDetailLoading(false)
@@ -210,11 +220,11 @@ function App() {
   // a filter that hides it moves to the first ticket shown, or to none.
   const visibleIds = visible.map((ticket) => ticket.row_id).join(' ')
   useEffect(() => {
-    if (loading) return
+    if (loading || (asked.id && asked.id === selected && asked.list === list)) return
     setSelected((id) =>
       visible.some((ticket) => ticket.row_id === id || ticket.row_id === under[id]) ? id : (visible[0]?.row_id ?? ''),
     )
-  }, [visibleIds, loading])
+  }, [visibleIds, loading, asked, list])
   // #1744: the address names the open ticket, so a reload, a copied link and the way back from a record find it.
   // An address that names none (a recent view, #1768) keeps the open ticket, and names it from then on.
   useEffect(() => {
@@ -228,12 +238,18 @@ function App() {
     name()
     const back = () => {
       const named = ticketInAddress()
-      if (named) setSelected(named)
-      else name()
+      if (named && named !== selected) {
+        // The list the same address names is followed below, in the same step.
+        const { view, kind } = listInHash()
+        setAsked({ id: named, list: JSON.stringify([search, kind, state, view]) })
+        setSelected(named)
+      }
+      if (named) return
+      name()
     }
     window.addEventListener('popstate', back)
     return () => window.removeEventListener('popstate', back)
-  }, [selected])
+  }, [selected, search, state])
   // Sidebar counts: one unfiltered queue read, counted here.
   const inView = (ticket: Ticket, name: string) =>
     name === 'mine'
@@ -450,7 +466,16 @@ function App() {
           </div>
           <article className="detail" aria-busy={detailLoading || busy}>
             <button type="button" className="link-button back-to-list" onClick={() => setPhone('list')}>← All tickets</button>
-            {detailLoading && !detail ? (
+            {notHere && notHere === selected ? (
+              <div className="empty detail-empty not-here" role="status">
+                <h3>This Ticket Isn't Here</h3>
+                <p>{short(notHere)} doesn't exist, is no longer in use, or isn't open to you.</p>
+                <p className="ticket-head">
+                  <button type="button" onClick={() => { setAsked({ id: '', list: '' }); setNotHere(''); setSelected(''); setPhone('list') }}>Back To The List</button>
+                  <OpenInFeatherbase table="tickets.ticket" row={notHere} />
+                </p>
+              </div>
+            ) : (detailLoading || (selected && !session && !error)) && !detail ? (
               <div className="empty" role="status">
                 Loading ticket…
               </div>

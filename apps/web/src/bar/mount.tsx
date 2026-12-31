@@ -4,7 +4,7 @@ import { StrictMode } from 'react'
 import { flushSync } from 'react-dom'
 import { createRoot } from 'react-dom/client'
 import { tableSlug } from 'shared'
-import { useGoTo } from '../components/go-to'
+import { useAdminInATab, useGoTo } from '../components/go-to'
 import { TopBar } from '../components/TopBar'
 import { useAdminLinks } from '../lib/admin-links'
 import { askAgain, getSessionUser } from '../lib/api'
@@ -119,7 +119,7 @@ export function mountBar(host: HTMLElement, { leave = (href) => window.location.
 /** #1954: a link on an app's page to the Admin's page of the app's own record means the Admin. It goes the bar's way, which
  *  from an app's own address is the sign-in hand-off. */
 function LinksToTheAdmin({ app }: { app: string }) {
-  useAdminLinks((slug) => slug.startsWith(`${tableSlug(app)}.`), useGoTo())
+  useAdminLinks((slug) => slug.startsWith(`${tableSlug(app)}.`), useGoTo(), useAdminInATab())
   return null
 }
 
