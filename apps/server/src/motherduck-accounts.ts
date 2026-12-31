@@ -151,7 +151,7 @@ export async function syncMotherDuckAccounts(): Promise<MotherDuckSyncResult> {
         const back = row.account_status !== statusOf(u) && !u.is_deprovisioned, reopened = back && row.outside_kind === 'Resigned'
         await actionTransaction(async () => {
           // #1945: to be reviewed again, with a ticket of its own: the one before was settled.
-          await saveDoc(MOTHERDUCK_ACCOUNT_TABLE, { row_id: u.id, updated_at: row.updated_at }, actor, 'upsert', { managedValues: { ...fields, ...(reopened ? { outside_kind: null, review_ticket: null } : {}) } })
+          await saveDoc(MOTHERDUCK_ACCOUNT_TABLE, { row_id: u.id, updated_at: row.updated_at }, actor, 'upsert', { managedValues: { ...fields, ...(reopened ? { outside_kind: null, review_ticket: null, came_back_on: on } : {}) } })
           if (reopened) await recordBeside(actor, MOTHERDUCK_ACCOUNT_TABLE, u.id, { reason: { about: 'Put back to review', why: 'MotherDuck has the account active again, though it was marked Resigned' } })
           if (row.account_status !== statusOf(u)) await happened(u.id, u.username, u.is_deprovisioned ? 'Switched Off' : 'Back')
         })
@@ -204,23 +204,25 @@ export async function unexplainedChanges(): Promise<UnexplainedChange[]> {
 }
 
 /** #1945: somebody resigned, which is why their account was switched off or removed: says so on every such change since it
- *  last came that nobody has explained. What somebody said stays. */
+ *  last came that nobody has explained. What somebody entered stays. */
 export async function answerLeft(user: string, account: string, said: { asked_by?: string | null; ticket?: string } = {}): Promise<void> {
-  const open = await sql`select c.row_id, c.updated_at from motherduck_account_change c
+  const open = await sql`select c.row_id, c.updated_at, c.asked_by, c.ticket from motherduck_account_change c
     where c.account = ${account} and c.change_kind in ('Switched Off', 'Removed') and c.reason is null and c.retired_at is null
       and not exists (select 1 from motherduck_account_change later where later.account = c.account and later.change_kind in ('Added', 'Back') and later.created_at > c.created_at)
     order by c.created_at, c.row_id`
   for (const change of open)
-    await saveDoc(MOTHERDUCK_CHANGE_TABLE, { row_id: change.row_id, updated_at: change.updated_at, reason: 'Left', asked_by: said.asked_by || null, ticket: said.ticket || null }, user)
+    await saveDoc(MOTHERDUCK_CHANGE_TABLE, { row_id: change.row_id, updated_at: change.updated_at, reason: 'Left',
+      ...(said.asked_by && !change.asked_by ? { asked_by: said.asked_by } : {}), ...(said.ticket && !change.ticket ? { ticket: said.ticket } : {}) }, user)
 }
 
 /** Exactly one person with the account's email (a leaver too; never one merged into
- *  another) is who uses it: link it. Never overwrites a link. */
+ *  another) is who uses it: link it. Never overwrites a link, nor links a login that came back after its person resigned
+ *  (#1945): somebody decides about that one. */
 async function linkByEmail(actor: string): Promise<number> {
   const sure = await sql`
     select a.row_id, a.updated_at, min(p.row_id) as person from motherduck_account a
     join person p on p.replaced_by is null and p.email is not null and lower(trim(p.email)) = lower(trim(a.email))
-    where a.person is null and a.outside_kind is null and a.email is not null and not a.service_account
+    where a.person is null and a.outside_kind is null and a.came_back_on is null and a.email is not null and not a.service_account
     group by a.row_id, a.updated_at having count(*) = 1`
   for (const a of sure)
     await saveDoc(MOTHERDUCK_ACCOUNT_TABLE, { row_id: a.row_id, updated_at: a.updated_at, person: a.person }, actor)
@@ -321,7 +323,7 @@ async function reviewTickets(actor: string, result: MotherDuckSyncResult): Promi
   // Every account no ticket is recorded on: a ticket a stopped run raised is
   // found again even if the account was linked since (Codex round 2); a new one
   // is raised only for an account still unlinked and still in MotherDuck.
-  const unrecorded = await sql`select row_id, updated_at, username, email, account_status, person, outside_kind from motherduck_account
+  const unrecorded = await sql`select row_id, updated_at, username, email, account_status, person, outside_kind, came_back_on from motherduck_account
     where review_ticket is null and not service_account order by username`
   const needsTicket = (a: (typeof unrecorded)[number]) => a.person == null && a.outside_kind == null && a.account_status !== 'Removed'
   // Asked first, not caught: a failed query would end a caller's transaction.
@@ -347,6 +349,7 @@ async function reviewTickets(actor: string, result: MotherDuckSyncResult): Promi
       const people = orphan ? [] : await candidates(String(a.username), assignee)
       const original = [
         `MotherDuck user ${String(a.username)} is not linked to a person in Featherbase.`,
+        ...(a.came_back_on ? ['It was marked Resigned, and MotherDuck has it active again.'] : []),
         `Email in MotherDuck: ${a.email ? String(a.email) : '(none)'}. Status: ${String(a.account_status)}.`,
         people.length ? `People whose name it reads as:\n${people.join('\n')}` : 'No person\'s name reads as this username.',
         `Link it by setting Person on the MotherDuck Account ${String(a.username)}, or say on the Link MotherDuck Accounts screen why it will not be linked. This ticket then closes itself.`,

@@ -12,7 +12,7 @@ export interface Candidate { person: string; name: string; label?: PersonLabelFa
 export interface Account {
   row_id: string; username: string; full_name: string | null; email: string | null; roles: string | null
   account_status: 'Active' | 'Deprovisioned' | 'Removed'; service_account: boolean; outside_kind: OutsideKind | null; review_ticket: string | null
-  first_listed_on: string | null; updated_at: string
+  first_listed_on: string | null; updated_at: string; came_back_on: string | null
   domain: { name: string | null; is: 'group' | 'outside' | 'unknown'; company?: string }
   open_questions: number
   person: { id: string; name: string; label?: PersonLabelFacts } | null
@@ -34,6 +34,7 @@ export function statusOf(account: Account): { tone: StatusTone; words: string } 
 export function chipOf(account: Account): { tone: StatusTone; words: string } | null {
   if (account.open_questions) return { tone: 'opportunity', words: 'Question open' }
   if (account.service_account || account.outside_kind) return null
+  if (account.came_back_on) return { tone: 'caution', words: 'Back after Resigned' }
   if (account.domain.is === 'outside') return { tone: 'caution', words: `Outside email: ${account.domain.name}` }
   const first = account.person ? account.candidates.find((who) => who.person === account.person!.id) : account.candidates[0]
   return first && !first.checks.length ? { tone: 'positive', words: 'Checks pass' } : null
@@ -49,6 +50,7 @@ function Login({ account }: { account: Account }) {
       <Heading>The MotherDuck login</Heading>
       <div className="flex flex-wrap items-center gap-2 text-lg font-semibold"><RecordLink table="MotherDuck Account" rowId={account.row_id} name={account.username} />
         {status.words !== 'Active' && <StatusPill tone={status.tone}>{status.words}</StatusPill>}</div>
+      {account.came_back_on && <p className="text-caution">It was marked Resigned, but MotherDuck had it active again on {fmtDate(account.came_back_on)}.</p>}
       {account.full_name && <div>{account.full_name}</div>}
       <div data-testid="md-email" className={cx('rounded-control p-2 wrap-anywhere', outside ? 'bg-caution-tint text-caution' : 'bg-fill')}>
         {account.email && domain ? <>{before}<b className="font-semibold">{domain}</b></> : 'MotherDuck has no email for it'}
@@ -135,15 +137,17 @@ export function MotherDuckReview({ account, onDecided, onSkip, onTouched }: { ac
           <Heading>{picked ? `Your pick: ${dontLink ? 'don’t link' : who?.name ?? '…'}` : 'Your pick'}</Heading>
           {!picked ? <p className="text-ink-muted">Pick a person above, or Don’t Link.</p> : (
             <form className="flex flex-col gap-3" onSubmit={(e) => { e.preventDefault(); save.mutate(dontLink ? { person: null, outside_kind: kind, words: kind ?? '' } : { person: picked, outside_kind: null, words: who?.name ?? '' }) }}>
-              {dontLink && <Segmented label="Why it will not be linked" value={kind ?? ''} onChange={(to) => setKind(to as OutsideKind)} options={OUTSIDE_KINDS.map((each) => ({ value: each, label: each }))} />}
+              {dontLink && <div><span className={labelClasses()}>Why it will not be linked</span>
+                <Segmented label="Why it will not be linked" value={kind ?? ''} onChange={(to) => setKind(to as OutsideKind)} options={OUTSIDE_KINDS.map((each) => ({ value: each, label: each }))} />
+                {!kind && <p className="mt-1.5 text-sm text-ink-muted">Pick one.</p>}</div>}
               {dontLink && kind === 'Resigned' && account.account_status === 'Active' && <p className="text-caution">This login still works. Switch it off in MotherDuck too.</p>}
               <Field label={dontLink ? 'Note (optional)' : needsWhy ? 'Reason' : 'Reason (optional)'} hint={needsWhy ? 'The checks don’t all agree with this pick, so say why it is right.' : undefined} error={error?.fields?.why}>
                 <TextArea rows={2} value={why} required={needsWhy} onChange={(e) => setWhy(e.target.value)} /></Field>
               <div className="grid gap-3 sm:grid-cols-2">
                 <div><label htmlFor={ids.asked} className={labelClasses()}>Asked by (optional)</label><PersonPicker name="asked-by" label="Asked by" value={askedBy} floating pickOnly inputProps={{ id: ids.asked }} onChange={setAskedBy} /></div>
-                <Field label="Ticket (optional)"><TextInput value={ticket} placeholder="Its number, or a link" onChange={(e) => setTicket(e.target.value)} /></Field>
+                <Field label="Ticket (optional)" error={error?.fields?.ticket}><TextInput value={ticket} placeholder="Its number, or a link" onChange={(e) => setTicket(e.target.value)} /></Field>
               </div>
-              {save.isError && !error?.fields?.why && <Notice tone="negative">{error?.message ?? 'This was not saved.'}</Notice>}
+              {save.isError && !error?.fields?.why && !error?.fields?.ticket && <Notice tone="negative">{error?.message ?? 'This was not saved.'}</Notice>}
               <div className="flex flex-wrap gap-2">
                 <Button type="submit" variant={who?.checks.some((check) => check.tone === 'wrong') ? 'danger' : 'primary'} loading={save.isPending} disabled={same || (dontLink && !kind) || (needsWhy && !why.trim())}>
                   {dontLink ? kind ? `Save as ${kind}` : 'Save' : `Link to ${who?.name ?? '…'}`}</Button>

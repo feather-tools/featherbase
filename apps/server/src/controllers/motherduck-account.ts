@@ -6,6 +6,8 @@ const controller: TableController = {
   table: 'MotherDuck Account',
   hooks: {
     before_validate: async ({ row, old }) => {
+      // #1945: decided, so it no longer waits for somebody to.
+      if (row.person || row.outside_kind) row.came_back_on = null
       if (!row.person || !row.outside_kind) return
       if (row.person !== old?.person) row.outside_kind = null
       else row.person = null

@@ -89,7 +89,9 @@ peopleRoutes.get('/api/motherduck_accounts/:id/check', async (c) => {
 peopleRoutes.post('/api/motherduck_accounts/:id/decide', async (c) => {
   await assertSystemManager(who(c))
   const said = z.object({ person: z.string().nullish(), outside_kind: z.enum(OUTSIDE_KINDS).nullish(), put_back: z.boolean().optional(), why: z.string().max(2000).optional(),
-    asked_by: z.string().nullish(), ticket: z.string().max(500).optional(), updated_at: z.string() }).safeParse(await c.req.json().catch(() => null))
+    asked_by: z.string().nullish(), ticket: z.string().max(2000, 'Keep it under 2,000 characters').optional(), updated_at: z.string() }).safeParse(await c.req.json().catch(() => null))
+  const long = said.error?.issues.find((issue) => issue.path[0] === 'ticket' && issue.code === 'too_big')
+  if (long) throw new AppError('ValidationError', 'The ticket is too long', { ticket: long.message })
   if (!said.success) throw new AppError('ValidationError', 'That is not a decision about a MotherDuck account')
   return c.json(await decideAccount(who(c), c.req.param('id'), said.data satisfies Decision))
 })
