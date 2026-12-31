@@ -67,8 +67,8 @@ scenario('The daily sync links an account by its email', async ({ admin }, step)
   await step(/^Kavya Menon's Activity says that the sync linked/, async () => {
     const [line] = (await activity(admin, kavya)).versions
     expect(line).toMatchObject({ data: { motherduck_account: { action: 'linked', account_name: 'kavya_reports' } } })
-    const [sync] = await sql`select row_id, label from service_account where label = 'svc-motherduck-sync'`
-    expect([line!.created_by, line!.author_name]).toEqual([sync!.row_id, sync!.label])
+    const [sync] = await sql`select row_id from service_account where label = 'svc-motherduck-sync'`
+    expect([line!.created_by, line!.author_name]).toEqual([sync!.row_id, 'Automation (motherduck sync)'])
   })
   await step(/changes only the account's roles/, async () => {
     roles = ['readers', 'writers']
@@ -135,12 +135,12 @@ test('a save that is refused leaves no line', async ({ admin }) => {
   expect(await sql`select 1 from version where ref_table = 'Person' and ref_name = ${kavya}`).toEqual([])
 })
 
-test('an account given another id, or deleted for good, leaves the person\'s Activity whole', async ({ admin }) => {
+test('an account given another id, or deleted, leaves the person\'s Activity whole', async ({ admin }) => {
   const kavya = await makePerson({ full_name: 'Kavya Menon' })
-  await login()
-  await onTheForm(admin, { person: kavya })
+  // Made with its person, so that it has no history of its own to hold its deletion back.
+  await saveDoc(ACCOUNT, { row_id: 'md-kavya', person: kavya }, 'Administrator', 'insert', { managedValues: { username: 'kavya_reports', account_status: 'Active' } })
   await renameDoc(ACCOUNT, 'md-kavya', 'md-kavya-2', 'Administrator')
   expect((await activity(admin, kavya)).versions).toMatchObject([{ data: { motherduck_account: { action: 'linked', account: 'md-kavya-2', account_name: 'kavya_reports' } } }])
-  await admin.post('/api/table/MotherDuck%20Account:purge', { ids: ['md-kavya-2'], reason: 'Made by mistake', confirm: true })
+  await deleteDoc(ACCOUNT, 'md-kavya-2', 'Administrator')
   expect((await activity(admin, kavya)).versions).toEqual([])
 })

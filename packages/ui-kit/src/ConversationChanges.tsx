@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import type { ReasonEntry, SharingEntry, TagEntry } from 'shared'
+import type { MotherDuckAccountEntry, ReasonEntry, SharingEntry, TagEntry } from 'shared'
 import { fmtDate, fmtInstant } from './format'
 import type { ConversationChange, ConversationPeople } from './Conversation'
 import { LongValue } from './LongValue'
@@ -24,6 +24,7 @@ export interface RecordVersion {
     sharing?: SharingEntry & { person_name: string }
     tag?: TagEntry
     reason?: ReasonEntry & { ticket_opens?: boolean }
+    motherduck_account?: MotherDuckAccountEntry & { account_name: string }
     agent?: { token_id: string; token_label: string }
     acting?: ActingAs
     undo?: { session: string; by: string; restored: boolean }
@@ -120,6 +121,11 @@ export function besideWords(data: RecordVersion['data'], people: ConversationPeo
   if (data?.sharing) return <SharingWords sharing={data.sharing} people={people} />
   if (data?.tag) return <>{data.tag.action} the tag <span className="font-medium wrap-anywhere text-ink">{data.tag.tag}</span></>
   if (data?.reason) return <ReasonWords reason={data.reason} people={people} />
+  // #1942: said only to whoever may open the account.
+  if (data?.motherduck_account) {
+    const { action, account, account_name } = data.motherduck_account
+    return <>{action} MotherDuck account <RecordLink table="MotherDuck Account" rowId={account} name={account_name} /></>
+  }
   return null
 }
 

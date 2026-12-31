@@ -43,11 +43,10 @@ scenario('Reading it on the person\'s page', async ({ admin }, step) => {
     lines = (await within(timeline).findAllByTestId('activity-version', {}, LONG)).filter((line) => line.textContent!.includes('MotherDuck'))
   })
   await step(/^it says "linked MotherDuck account/, () => {
-    expect(lines).toHaveLength(2)
-    for (const [i, line] of lines.entries()) {
-      expect(line).toHaveTextContent(SAYS[i]!)
-      expect(line).toHaveTextContent(/\d\d:\d\d/)
-    }
+    // Newest first, and one after another by the same person name them once.
+    expect(lines.map((line) => line.textContent)).toEqual([
+      expect.stringMatching(/Administrator unlinked MotherDuck account kavya_reports\s*\d?\d:\d\d/),
+      expect.stringMatching(/^\W*linked MotherDuck account kavya_reports\s*\d?\d:\d\d/)])
   })
   await step(/^the account's name opens the account$/, () => opensTheAccount(lines))
 })
