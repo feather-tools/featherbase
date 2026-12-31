@@ -107,19 +107,17 @@ export function MotherDuckReview({ account, onDecided, onSkip, onTouched }: { ac
         <Login account={account} />
         <section aria-label="Who it belongs to" className={cardClasses('min-w-0 overflow-x-auto pt-4 text-sm')}>
           <div className="px-4 pb-2"><Heading>Pick who this login belongs to</Heading></div>
-          <table className="w-full min-w-[28rem] text-left">
+          {rows.length ? <table className="w-full min-w-[28rem] text-left">
             <thead className="text-xs text-ink-subtle"><tr>{['Pick', 'Person', 'Staff list and email', 'Match'].map((word) => <th key={word} scope="col" className="p-2 font-medium">{word}</th>)}</tr></thead>
-            <tbody>
-              {rows.length ? rows.map(row) : <tr className="border-t border-border"><td colSpan={4} className="px-4 py-2 text-ink-muted">Neither the name nor the email leads to anyone.</td></tr>}
-            </tbody>
-          </table>
+            <tbody>{rows.map(row)}</tbody>
+          </table> : <p className="px-4 pb-4 text-ink-muted">Neither the name nor the email leads to anyone.</p>}
           <div className="border-t border-border p-4"><label htmlFor={ids.other} className={labelClasses()}>Someone else</label>
             <PersonPicker name="someone-else" label="Someone else" value={null} floating pickOnly inputProps={{ id: ids.other }} onChange={(id) => { if (id) { setOther(id); pick(id) } }} />
             {found.isError && <Notice tone="negative">This person could not be checked.</Notice>}</div>
           <div className={cx('flex flex-wrap items-center gap-3 border-t border-border p-4', dontLink && 'bg-selected')}>
             <Button variant={dontLink ? 'primary' : 'secondary'} aria-pressed={dontLink} onClick={() => pick(DONT_LINK)}>Don’t Link</Button>
-            <span className="min-w-0 flex-1 text-ink-muted">Nobody here needs it linked: they resigned, or it is a consultant’s, a vendor’s, shared or a program’s.</span>
             {account.domain.is === 'outside' && <StatusPill tone="caution">Suggested</StatusPill>}
+            <span className="basis-full text-ink-muted">Nobody here needs it linked: they resigned, or it is a consultant’s, a vendor’s, shared or a program’s.</span>
           </div>
         </section>
       </div>
