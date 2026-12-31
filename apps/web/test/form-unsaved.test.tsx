@@ -249,6 +249,7 @@ test('a click or a key in another field, or in this one before leaving it, does 
 
 test.for([
   ['clicked', (field: HTMLInputElement) => userEvent.click(field)],
+  ['clicked, coming from another field', async (field: HTMLInputElement) => { await userEvent.click(screen.getByLabelText('Label')); await userEvent.click(field) }],
   ['pressed a key', async (field: HTMLInputElement) => { field.focus(); await userEvent.keyboard('{End}') }],
   // focusout with the focus still here is the whole window's: a text expander's own window, say
   ['clicked, then switched windows', async (field: HTMLInputElement) => { await userEvent.click(field); fireEvent.focusOut(field) }],

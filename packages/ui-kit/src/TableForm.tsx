@@ -6,6 +6,7 @@ import { emptiedWith } from './needs-column'
 import { usePlatform, usePlatformChange, usePlatformRead } from './platform'
 import { SaveNotice, useRecordForm } from './RecordForm'
 import { SaveState } from './SaveState'
+import { useScriptFillGuard } from './script-fill'
 
 // #1410: one Table's form for a page, beside TableList: a new row, or the one named by `row`. It shows the fields the
 // Admin's form lets a person fill, less the ones the page takes off (`without`), or only those it names (`columns`).
@@ -44,13 +45,14 @@ function Fields({ table, fields, values, errors, set, row }: {
   table: string; fields: string[]; values: Row; errors: Record<string, string | undefined>; set: (field: string, value: unknown) => void; row?: string
 }) {
   const columns = usePlatformRead<FormMeta>(`/api/table/${encodeURIComponent(table)}:meta`).data?.columns ?? []
+  const scriptFillGuard = useScriptFillGuard()
   // #1850: emptying a column empties the fields that wait for it, as the save will.
   const change = (name: string, value: unknown) => {
     for (const [waiting, empty] of Object.entries(emptiedWith(columns, name, value))) set(waiting, empty)
     set(name, value)
   }
   return (
-    <div className="grid grid-cols-[repeat(auto-fit,minmax(min(13rem,100%),1fr))] gap-4">
+    <div className="grid grid-cols-[repeat(auto-fit,minmax(min(13rem,100%),1fr))] gap-4" {...scriptFillGuard}>
       {fields.map((name) => <ColumnField key={name} table={table} column={name} row={row} value={values[name]} values={values} error={errors[name]} onChange={(value) => change(name, value)} />)}
     </div>
   )
