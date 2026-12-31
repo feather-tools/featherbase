@@ -5,7 +5,8 @@ import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { RouterProvider, createBrowserHistory, createRouter } from '@tanstack/react-router'
 import { rowHref, tableHref } from 'shared'
-import { afterEach } from 'vitest'
+import { afterEach, vi } from 'vitest'
+import { PlatformProvider, TableForm, platformCallsOf } from '@featherbase/ui-kit'
 import { routeTree } from '../src/router'
 import { test, expect, renderApp } from './pg-test'
 import { grantRole } from 'server/test/fixtures'
@@ -196,10 +197,23 @@ test('reloading with nothing unsaved asks nothing', async ({ admin }) => {
 
 // A password filler (a browser extension) pastes the site's saved login into a
 // field that only looks like a sign-in box, Person's Username, as the form
-// loads. It is a script's paste into a field nobody is in, so it is not an edit.
+// loads. It may put the focus there itself (#1474), so focus is no sign of a
+// person: they have clicked or pressed a key in that field, or it is not an edit.
+// These are the events one filler was seen to send, in its order. They are
+// dispatched here, not by user-event, so they are a script's (test/setup.ts).
 function scriptPaste(field: HTMLInputElement, text: string) {
+  field.dispatchEvent(new Event('paste', { bubbles: true, cancelable: true }))
+  field.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true }))
+  field.dispatchEvent(new KeyboardEvent('keyup', { bubbles: true }))
   Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(field, text)
   field.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertFromPaste', data: text }))
+  field.dispatchEvent(new Event('change', { bubbles: true }))
+}
+
+async function expectUntouched(field: HTMLInputElement) {
+  await waitFor(() => expect(field).toHaveValue('old'))
+  expect(bar()).not.toBeInTheDocument()
+  expect(screen.getByTestId('form-status')).toHaveTextContent('Saved')
 }
 
 test('a filler pasting into a field nobody is in is not an edit', async ({ admin }) => {
@@ -207,17 +221,57 @@ test('a filler pasting into a field nobody is in is not an edit', async ({ admin
   await renderApp(rowHref(TABLE, 'D-1'), admin)
   const field = await note() as HTMLInputElement
   scriptPaste(field, 'Administrator')
-  expect(bar()).not.toBeInTheDocument()
-  expect(screen.getByTestId('form-status')).toHaveTextContent('Saved')
-  await waitFor(() => expect(field).toHaveValue('old'))
+  await expectUntouched(field)
 })
 
-test('a paste into the field the person is in is an edit', async ({ admin }) => {
+test('a filler that puts the focus in an untouched field first makes no edit, and leaving asks nothing', async ({ admin }) => {
   await seed(admin)
   await renderApp(rowHref(TABLE, 'D-1'), admin)
   const field = await note() as HTMLInputElement
   field.focus()
+  scriptPaste(field, 'Administrator')
+  await expectUntouched(field)
+  await userEvent.click(listLink())
+  await waitFor(() => expect(screen.queryByTestId('form-view')).not.toBeInTheDocument(), WAIT)
+  expect(screen.queryByTestId('unsaved-leave-dialog')).not.toBeInTheDocument()
+})
+
+test('a click or a key in another field, or in this one before leaving it, does not let a filler in', async ({ admin }) => {
+  await seed(admin)
+  await renderApp(rowHref(TABLE, 'D-1'), admin)
+  const field = await note() as HTMLInputElement
+  await userEvent.click(field)
+  await userEvent.type(screen.getByLabelText('Label'), 'x{Backspace}')
+  field.focus()
+  scriptPaste(field, 'Administrator')
+  await expectUntouched(field)
+})
+
+test.for([
+  ['clicked', (field: HTMLInputElement) => userEvent.click(field)],
+  ['pressed a key', async (field: HTMLInputElement) => { field.focus(); await userEvent.keyboard('{End}') }],
+  // focusout with the focus still here is the whole window's: a text expander's own window, say
+  ['clicked, then switched windows', async (field: HTMLInputElement) => { await userEvent.click(field); fireEvent.focusOut(field) }],
+] as const)("a script's typing into the field where the person has %s is an edit", async ([, act], { admin }) => {
+  await seed(admin)
+  await renderApp(rowHref(TABLE, 'D-1'), admin)
+  const field = await note() as HTMLInputElement
+  await act(field)
   scriptPaste(field, 'pasted')
-  expect(bar()).toBeInTheDocument()
+  await waitFor(() => expect(bar()).toBeInTheDocument())
   expect(field).toHaveValue('pasted')
+})
+
+test("an app's form (TableForm) turns the same filler away", async ({ admin }) => {
+  await seed(admin)
+  const calls = platformCallsOf(admin as never)
+  const onDirty = vi.fn()
+  render(<PlatformProvider calls={calls}><TableForm table={TABLE} row="D-1" onDirty={onDirty} /></PlatformProvider>)
+  const field = await note() as HTMLInputElement
+  field.focus()
+  scriptPaste(field, 'Administrator')
+  await waitFor(() => expect(field).toHaveValue('old'))
+  expect(onDirty).not.toHaveBeenCalledWith(true)
+  await userEvent.type(field, ' new')
+  expect(onDirty).toHaveBeenLastCalledWith(true)
 })
