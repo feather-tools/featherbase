@@ -6,6 +6,7 @@ import { shadowCss } from './style'
 import { getSessionUser, getSignedInUser } from '../lib/api'
 import { rememberSidebar } from '../lib/frame-memory'
 import { SIDEBAR_DRAWER_QUERY } from '../lib/sidebar-collapsed'
+import { PANEL_WIDTH } from '../components/bell/panel-place'
 import { SIDEBAR_TRANSITION_NAME, SidebarAside } from '../components/SidebarAside'
 import { attachPickersHost, type PickersHost } from './pickers-host'
 
@@ -13,6 +14,9 @@ import { attachPickersHost, type PickersHost } from './pickers-host'
 const WIDTH = 240
 const RAIL = 56
 const DRAWER_WIDTH = 256
+
+/** The room an open list of notifications takes beside a sidebar this wide (#1669): the list and the gap after it. */
+export const withPanel = (sidebar: number) => `calc(${sidebar}px + ${PANEL_WIDTH} + 8px)`
 
 /** Where the shared frame sits on an app's page: the element is its box, in the
  *  column the app gives it; the frame is sticky below the bar, as tall as the
@@ -23,6 +27,12 @@ export const FRAME_CSS =`
         transition:width 200ms linear; background:transparent !important; overflow:visible !important; }
       /* #1248: collapsed (md+), an icon rail; at phone width the frame is the drawer. */
       :host([data-collapsed]) { width:${RAIL}px; }
+      /* #1669: the bell's list stands beside the frame, and the page moves over for it. */
+      :host([data-panel]) { width:${withPanel(WIDTH)}; }
+      :host([data-panel][data-collapsed]) { width:${withPanel(RAIL)}; }
+      .sidebar-panel { position:absolute; top:0; bottom:0; left:100%; }
+      .sidebar-frame { width:${WIDTH}px; transition:width 200ms linear; }
+      :host([data-collapsed]) .sidebar-frame { width:${RAIL}px; }
       .sidebar-backdrop { display:none; }
       /* #1253 (Quiet Canvas): no fill and no border; it sits on the grey canvas, as
          tall as the window, its links scrolling between the top and the foot. */
@@ -35,7 +45,7 @@ export const FRAME_CSS =`
       .sidebar-edge:hover::after { background:var(--color-action); }
       .featherbase-rail-tip { background:var(--color-ink); color:var(--color-surface); font-size:12px; font-weight:500;
         padding:4px 8px; border-radius:6px; white-space:nowrap; box-shadow:0 2px 8px color-mix(in srgb, var(--color-scrim) 15%, transparent); }
-      @media (prefers-reduced-motion: reduce) { :host { transition:none; } }
+      @media (prefers-reduced-motion: reduce) { :host, .sidebar-frame { transition:none; } }
       @media ${SIDEBAR_DRAWER_QUERY} {
         /* data-warehouse #5130: the host's view-transition-name makes it a layer with no z-index, so a
            positioned element later on the page (a report's frame) painted over the open drawer. The

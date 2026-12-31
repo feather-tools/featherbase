@@ -1,6 +1,7 @@
-import { useEffect, useLayoutEffect, useRef, type ReactNode } from 'react'
+import { Fragment, useEffect, useLayoutEffect, useRef, type ReactNode } from 'react'
 import { ChevronsLeft, ChevronsRight, touchRowClasses, useMediaQuery } from '@featherbase/ui-kit'
 import { APP_ACCENT_ATTRIBUTE } from '@featherbase/ui-kit/theme'
+import { PANEL_FLOATS_QUERY, useOpenPanel } from './bell/panel-place'
 import { RAIL_ROW, ROW_IDLE, SidebarRailContext } from './SidebarRail'
 import { attachRailTips } from '../lib/sidebar-rail'
 import { SIDEBAR_DRAWER_QUERY, SIDEBAR_SHORTCUT, offerSidebarSlots, useRegisterSidebar, useSidebar } from '../lib/sidebar-collapsed'
@@ -38,9 +39,10 @@ export interface AppFrame {
  * (bar/sidebar.tsx).
  */
 
-/** The row a tooltip names: a link or button of the sidebar, not one in an open menu (the switcher's, the account's). */
+/** The row a tooltip names: a link or button of the sidebar, not one in an open menu (the switcher's, the account's) or in
+ *  the bell's list. */
 const rowOfTarget = (target: EventTarget | null) =>
-  (target instanceof Element && !target.closest('[role="menu"]') ? target.closest<HTMLElement>('a, button') : null) ?? null
+  (target instanceof Element && !target.closest('[role="menu"], [data-beside-rail]') ? target.closest<HTMLElement>('a, button') : null) ?? null
 
 export function SidebarAside({ testid, user, app, children, foot: footEntry }: {
   testid: string; user: string | undefined; app?: AppFrame; children?: ReactNode
@@ -52,6 +54,10 @@ export function SidebarAside({ testid, user, app, children, foot: footEntry }: {
   const isDrawer = useMediaQuery(SIDEBAR_DRAWER_QUERY)
   const collapsed = choice && !isDrawer
   const shut = isDrawer && !drawerOpen
+  // #1669: the bell's list, open beside the sidebar.
+  const panelOpen = Boolean(useOpenPanel())
+  const hasPanel = !useMediaQuery(PANEL_FLOATS_QUERY) && panelOpen
+  const panel = useRef<HTMLDivElement>(null)
   // #1248: in the rail each row is named at once by a tooltip beside it.
   const aside = useRef<HTMLElement>(null)
   const top = useRef<HTMLDivElement>(null)
@@ -78,12 +84,13 @@ export function SidebarAside({ testid, user, app, children, foot: footEntry }: {
     // The element is the frame's box: the app's rail rules read its state.
     app.host.toggleAttribute('data-collapsed', collapsed)
     app.host.toggleAttribute('data-open', isDrawer && drawerOpen)
+    app.host.toggleAttribute('data-panel', hasPanel)
     app.host.inert = shut
     if (shut) app.host.setAttribute('aria-hidden', 'true')
     else app.host.removeAttribute('aria-hidden')
   })
   // Offered before the first paint, so the page never shows a top bar first.
-  useLayoutEffect(() => offerSidebarSlots({ top: top.current!, foot: foot.current!, ...(app ? { personal: personal.current!, sections: sections.current!, defaults: defaults.current! } : {}) }), []) // eslint-disable-line react-hooks/exhaustive-deps -- as above
+  useLayoutEffect(() => offerSidebarSlots({ top: top.current!, foot: foot.current!, panel: panel.current!, ...(app ? { personal: personal.current!, sections: sections.current!, defaults: defaults.current! } : {}) }), []) // eslint-disable-line react-hooks/exhaustive-deps -- as above
   const words = collapsed ? 'Expand sidebar' : 'Collapse sidebar'
   const Frame = app ? 'div' : 'aside'
   const edge = (
@@ -96,6 +103,9 @@ export function SidebarAside({ testid, user, app, children, foot: footEntry }: {
       {!app && <span className="absolute inset-y-0 left-[5px] w-0.5 bg-transparent transition-colors group-hover:bg-action" />}
     </div>
   )
+  const panelSlot = <div ref={panel} className="contents" data-testid="sidebar-slot-panel" />
+  // #1385 (slice 5): the box that holds still across pages: in the Admin this one, in an app its element.
+  const Box = app ? Fragment : 'div'
   return (
     <SidebarRailContext.Provider value={collapsed}>
       {/* UI-025: on mobile, a backdrop closes the drawer. */}
@@ -106,6 +116,7 @@ export function SidebarAside({ testid, user, app, children, foot: footEntry }: {
           onClick={() => setDrawerOpen(false)}
         />
       )}
+      <Box {...(app ? {} : { className: 'z-30 flex shrink-0 max-md:contents', style: { viewTransitionName: SIDEBAR_TRANSITION_NAME } })}>
       <Frame
         ref={aside as never}
         data-testid={testid}
@@ -120,8 +131,6 @@ export function SidebarAside({ testid, user, app, children, foot: footEntry }: {
         }}
         className={app ? 'sidebar-frame' : `${collapsed ? 'md:w-14' : 'md:w-60'} absolute inset-y-0 left-0 z-30 flex w-64 flex-col bg-canvas transition-transform md:static md:shrink-0 md:translate-x-0 md:bg-transparent md:transition-[width] md:duration-200 md:ease-linear motion-reduce:transition-none ${
           drawerOpen ? 'translate-x-0' : '-translate-x-full'}`}
-        // #1385 (slice 5): in the Admin the frame itself holds still across pages; in an app, its element does.
-        style={app ? undefined : { viewTransitionName: SIDEBAR_TRANSITION_NAME }}
       >
         <div ref={top} className="shrink-0" data-testid="sidebar-slot-top" />
         <div className={`min-h-0 flex-1 overflow-y-auto${collapsed ? ' md:overflow-x-hidden' : ''}${app ? ' flex flex-col px-2' : ''}`} data-testid="sidebar-links">
@@ -156,8 +165,11 @@ export function SidebarAside({ testid, user, app, children, foot: footEntry }: {
         </div>
         {app && edge}
         {app && <div ref={layer} className="rail-layer" />}
+        {app && panelSlot}
       </Frame>
       {!app && edge}
+      {!app && panelSlot}
+      </Box>
     </SidebarRailContext.Provider>
   )
 }

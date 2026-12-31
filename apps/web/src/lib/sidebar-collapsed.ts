@@ -78,6 +78,8 @@ export interface SidebarSlots {
    *  defaults (Recently Opened, Frequent, Saved Views). The Admin's sidebar
    *  draws its own, among its groups, so it offers none. */
   defaults?: HTMLElement
+  /** #1669: beside the sidebar, where the bell's list stands while it is open. */
+  panel?: HTMLElement
 }
 
 let slots: SidebarSlots | undefined

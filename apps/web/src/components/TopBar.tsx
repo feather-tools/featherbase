@@ -24,7 +24,8 @@ import { COMMAND_SHORTCUT, SIDEBAR_DRAWER_QUERY, SIDEBAR_SHORTCUT, listenForSide
 import { APP_ICON } from '../lib/app-icons'
 import { useCurrentPageTitle } from '../lib/page-title'
 import { CommandField, CommandPalette } from './CommandPalette'
-import { NotificationBell, SidebarSavedViews } from './SidebarDefaults'
+import { Bell } from './bell/Bell'
+import { SidebarSavedViews } from './SidebarDefaults'
 import { SidebarPersonal } from './SidebarPersonal'
 import { SidebarQuestions } from './SidebarQuestions'
 import { SidebarRailContext } from './SidebarRail'
@@ -270,14 +271,14 @@ export function TopBar({
           <div className="relative flex justify-end" data-testid="page-pickers"><BarControls app={controlsOf!} /></div>,
           pickerSlot,
         )}
-        {/* #1385: the bell is the platform's, for someone who can use the Admin (its notifications are there). */}
+        {/* #1669: the bell is the platform's, and everyone's. */}
         {createPortal(
           <div className={rail ? 'flex flex-col items-center gap-1 px-2 pb-2 pt-3' : 'flex flex-col gap-2 px-2 pb-2 pt-3'} data-testid="sidebar-top">
             <div className={rail ? 'contents' : 'flex min-w-0 items-center gap-1'}>
               <div className={rail ? 'contents' : 'min-w-0 flex-1'}>{switcher}</div>
               {/* #1222: View as, an action, at the top beside the bell (Ctrl+Shift+K everywhere). */}
               {caps && <ViewAsButton compact place={rail ? 'rail' : 'sidebar'} />}
-              {!rail && canUseAdmin && <NotificationBell />}
+              {caps && <Bell place={rail ? 'rail' : 'sidebar'} />}
             </div>
             {caps && <CommandField rail={rail} onOpen={() => setCommandOpen(true)} />}
           </div>,
@@ -356,6 +357,7 @@ export function TopBar({
             <>
               {offerAdmin && !isPhone && <OpenAdminButton />}
               <ViewAsButton compact={isPhone} />
+              <Bell place="bar" />
               {!isPhone && <ThemeToggle />}
               <AccountMenu inMenu={isPhone ? { offerAdmin } : undefined} />
             </>

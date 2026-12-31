@@ -13,7 +13,7 @@ import { viewedPerson } from './viewing-as'
 
 /** The queries the frame draws from; each is asked again on the new page, the remembered answer shown meanwhile. */
 const REMEMBERED = new Set([
-  ['whoami'], ['app-catalog'], ['brand'], ['view-as'], ['unread-count'], ['stars'], ['user-settings', NAVIGATION_SETTINGS],
+  ['whoami'], ['app-catalog'], ['brand'], ['view-as'], ['stars'], ['user-settings', NAVIGATION_SETTINGS],
   ['saved-views', '__sidebar'], ['home-pages'], ['waiting-for-access-count'], ['instance-health'],
 ].map((key) => JSON.stringify(key)))
 /** Queries asked once per name (a record's title, a person's name), of which the newest few are enough. */
@@ -88,6 +88,12 @@ export function useRemembered<T>(key: string, value: T | undefined): T | undefin
   }, [user, key, text])
   return value ?? (user ? (read(user).shown[key] as T | undefined) : undefined)
 }
+
+/** The same outside React, for what is to outlive this page: what this tab showed last under `key`, and what it shows now
+ *  (undefined: nothing any more). */
+export const shownLast = <T>(user: string, key: string): T | undefined => read(user).shown[key] as T | undefined
+export const rememberShown = (user: string, key: string, value: unknown): void =>
+  write(user, ({ shown }) => { if (value === undefined) delete shown[key]; else shown[key] = value })
 
 /** The destinations, by key, of the person's history as this tab last had it from the server: the next page shows these
  *  at once. The browser may keep others, which the server has not confirmed; they wait (navigation-history.ts). */

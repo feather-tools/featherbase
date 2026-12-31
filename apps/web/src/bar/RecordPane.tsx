@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom'
 import { openRecordIn } from 'shared'
 import { Button, DrillPane, LeaveWarning, PANE_RIGHT_MIN_WIDTH, useMediaQuery } from '@featherbase/ui-kit'
 import { APP_ACCENT_ATTRIBUTE, APP_THEME_ATTRIBUTE, THEME_CHANGE_EVENT } from '@featherbase/ui-kit/theme'
+import { useOpenPanel } from '../components/bell/panel-place'
 import platformCss from '../index.css?inline'
 import { shadowCss } from './style'
 import type { OpenRecords } from './open-record'
@@ -80,7 +81,9 @@ const onTheme = (painted: () => void) => {
 export function RecordPane({ records, app, accent }: { records: OpenRecords; app: string; accent?: string }) {
   const { shown, asking } = useSyncExternalStore(records.subscribe, records.get)
   const theme = useSyncExternalStore(onTheme, paintedTheme)
-  const side = useMediaQuery(`(min-width: ${PANE_RIGHT_MIN_WIDTH}px)`) ? 'right' : 'bottom'
+  // #1669: with the bell's list open, the page has that much less to give up.
+  const wide = PANE_RIGHT_MIN_WIDTH + (useOpenPanel() ? 400 : 0)
+  const side = useMediaQuery(`(min-width: ${wide}px)`) ? 'right' : 'bottom'
   const [{ host, root }] = useState(() => makeHost(accent))
   const place = shown && (shown.full ? 'full' : side)
   // What was clicked to open the first record; it gets focus back when the pane closes.
