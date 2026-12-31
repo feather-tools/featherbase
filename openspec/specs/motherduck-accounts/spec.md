@@ -36,8 +36,8 @@ When exactly one person has an account's email, the sync SHALL link the account
 to that person. Every other account a person uses SHALL get one ticket asking
 the MotherDuck reviewer to link it, naming the people whose names it reads as, each by
 their line (`person-line`) as the reviewer may read it;
-the ticket SHALL close itself once the account is linked. An account a program
-uses gets no ticket.
+the ticket SHALL close itself once the account is linked, or marked as not to be linked. An account a program
+uses gets no ticket, nor does one marked as not to be linked.
 
 #### Scenario: Linked by email
 
@@ -155,19 +155,6 @@ When a System Manager reviews the login "kavya" of Kavya Menon, at "kavya@lakesi
 Then nothing speaks against Kavya Menon, and she is linked without a reason
 ```
 
-### Requirement: A login can be nobody's
-
-A System Manager SHALL be able to say that nobody in the company uses a login, and whether it is an External Consultant's, a Shared Login or a Service Account. The sync SHALL then close its ticket, raise no other and link it to nobody. Giving it a person later SHALL take that back.
-
-#### Scenario: An outside consultant
-
-```gherkin
-Given the login "nilar", linked to the employee Nila R by mistake
-When a System Manager picks nobody in the company, External Consultant, says why, that Bala Kumar asked, and gives a link to the ticket
-Then "nilar" has no person, is an External Consultant's, and leaves the accounts to review
-And the history of "nilar" says what changed, why, that Bala Kumar asked, and has the link
-```
-
 ### Requirement: Questions about a login are comments on its record
 
 The review SHALL show the comments and history of the account's record, and take comments and questions there. An account with an unanswered question SHALL say so in the list, and SHALL not be held back.
@@ -204,4 +191,124 @@ Given the sync read "asha_reports" and "ravi_md" on Monday
 When it runs on Tuesday and MotherDuck lists both as they were
 Then neither account was written, and neither has a new line in its history
 But when MotherDuck gives "ravi_md" another role on Wednesday, only that account is written
+```
+
+### Requirement: A login that will never be linked says why
+
+A System Manager SHALL be able to say that a login will not be linked, and why: Resigned, Consultant, Vendor, Shared Login or Service Account. A reason SHALL be needed, a note may be given, and no Person is needed. The login SHALL then not count as one to review, the sync SHALL close its ticket, raise no other and link it to nobody, and the list SHALL show its reason and its status in MotherDuck. Giving it a person later SHALL take the reason away, and it can be put back to review.
+
+#### Scenario: An outside consultant
+
+```gherkin
+Given the login "nilar", linked to the employee Nila R by mistake
+When a System Manager picks Don't Link, Consultant, says why, that Bala Kumar asked, and gives a link to the ticket
+Then "nilar" has no person, is not linked because it is a Consultant's, and leaves the accounts to review
+And the history of "nilar" says what changed, why, that Bala Kumar asked, and has the link
+```
+
+#### Scenario: No reason is given
+
+```gherkin
+Given the login "ravi_md" is to be reviewed
+When a System Manager says that it will not be linked, and gives no reason
+Then it is refused, and "ravi_md" is still to be reviewed
+```
+
+### Requirement: Resigned answers why the account went
+
+Marking a login Resigned SHALL give the reason Left to each unexplained change since the account last came that says it was switched off or removed, with who asked and the ticket where given. Nothing somebody already entered on a change SHALL be replaced or emptied. A login already marked Resigned that is switched off or removed later SHALL get the reason Left by itself, and the reviewer SHALL not be asked.
+
+#### Scenario: Somebody who resigned
+
+```gherkin
+Given the account "ravi_md" was switched off and then removed, and nobody has said why
+When a System Manager marks "ravi_md" Resigned, and says that Bala Kumar asked, with a ticket
+Then both changes have the reason Left, Bala Kumar and the ticket, and none is left to explain
+```
+
+#### Scenario: Marked before the account is switched off
+
+```gherkin
+Given "ravi_md" is marked Resigned while its account is Active
+When MotherDuck switches it off, and the sync runs
+Then that change has the reason Left, and the reviewer is not told of it
+```
+
+### Requirement: A resigned person's login is watched
+
+While the account of a login marked Resigned is Active, the list SHALL warn that it still works. When the sync finds such an account back, it SHALL put the login back to review with a ticket, say so in its history and in the review, and link it to nobody, not even by email, until a System Manager decides. The other reasons SHALL stay.
+
+#### Scenario: A resigned person's account comes back
+
+```gherkin
+Given "ravi_md", marked Resigned, with the email of Ravi Nair, and "nilar", marked Consultant, were both switched off
+When MotherDuck switches both on again, and the sync runs twice
+Then "ravi_md" is to be reviewed again, linked to nobody, with one new ticket, and the review and its history say why
+And "nilar" is still not linked, as a Consultant's
+```
+
+### Requirement: A person's Activity says when an account was linked or unlinked
+
+When a MotherDuck Account is given a person, that person's Activity SHALL say who linked which account, and when. When it is taken from someone, theirs SHALL say so; when it moves, each SHALL have their line. It SHALL be the same whether the linking screen, the account's own form or the daily sync did it, and the sync SHALL be named. No other change to an account SHALL say anything on a person.
+
+#### Scenario: Linked, moved and unlinked
+
+```gherkin
+Given Kavya Menon and Ravi Nair, and the MotherDuck account "kavya_reports"
+When a System Manager links "kavya_reports" to Kavya Menon on the linking screen
+Then Kavya Menon's Activity says that they linked "kavya_reports"
+When they give it to Ravi Nair on the account's own form
+Then Kavya Menon's Activity says that they unlinked it, and Ravi Nair's that they linked it
+When they take Ravi Nair off it
+Then Ravi Nair's Activity says that they unlinked it, and Kavya Menon's has nothing new
+```
+
+#### Scenario: The daily sync links an account by its email
+
+```gherkin
+Given Kavya Menon, whose email is "kavya@lakeside.example"
+When the daily sync finds the account "kavya_reports" with that email
+Then Kavya Menon's Activity says that the sync linked "kavya_reports"
+And when a later sync changes only the account's roles, her Activity has nothing new
+```
+
+### Requirement: An account in a person's Activity is told to whoever may open it
+
+The line SHALL name the account as it is named now, as a link to it. Someone who may not open the account SHALL not be told of it: neither its name, nor its id, nor that there was one. This SHALL hold wherever recorded changes are read: listed, counted, or opened one at a time. The lines SHALL not hold back the deletion of the person.
+
+#### Scenario: Someone who may open the person but not the account
+
+```gherkin
+Given Bala Kumar, who may open people but not MotherDuck Accounts
+And the account "kavya_reports", linked to Kavya Menon
+When Bala Kumar opens Kavya Menon's Activity
+Then nothing he is sent holds the account's name, its id or the link
+```
+
+#### Scenario: The recorded changes tell no more than the person's Activity
+
+```gherkin
+Given Bala Kumar, who may read people and recorded changes, and of the MotherDuck accounts only "ravi_reports"
+And "kavya_reports" and "ravi_reports", both linked to Kavya Menon
+When Bala Kumar lists the recorded changes, counts them and opens each
+Then he finds the one about "ravi_reports" alone, and every count says one
+And opening the one about "kavya_reports" is refused
+And a System Manager finds and opens both
+```
+
+#### Scenario: Deleting a person whose only history is an account linked and unlinked
+
+```gherkin
+Given Kavya Menon, to whom "kavya_reports" was linked and then unlinked, with nothing else in her history
+When a System Manager deletes Kavya Menon
+Then she is deleted, and the account and its own history are still there
+```
+
+#### Scenario: Reading it on the person's page
+
+```gherkin
+Given "kavya_reports" was linked to Kavya Menon and then unlinked
+When a System Manager opens Kavya Menon's Activity
+Then it says "linked MotherDuck account kavya_reports" and "unlinked MotherDuck account kavya_reports", each with who and when
+And the account's name opens the account
 ```

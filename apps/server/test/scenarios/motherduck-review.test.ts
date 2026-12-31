@@ -93,13 +93,13 @@ scenario('An outside consultant', async ({ admin }, step) => {
     bala = await makePerson({ full_name: 'Bala Kumar', email: 'bala-1922@example.test' })
     await login('md-nila', 'nilar', { email: 'nila@outside.example', person: nila })
   })
-  await step(/^a System Manager picks nobody in the company/, async () =>
-    expect((await decide(admin, 'md-nila', { outside_kind: 'External Consultant', why: 'Works on the store reports', asked_by: bala, ticket })).status).toBe(200))
-  await step(/^"nilar" has no person/, async () => expect(await row('md-nila')).toEqual({ person: null, outside_kind: 'External Consultant' }))
+  await step(/^a System Manager picks Don't Link/, async () =>
+    expect((await decide(admin, 'md-nila', { outside_kind: 'Consultant', why: 'Works on the store reports', asked_by: bala, ticket })).status).toBe(200))
+  await step(/^"nilar" has no person/, async () => expect(await row('md-nila')).toEqual({ person: null, outside_kind: 'Consultant' }))
   await step(/^the history of "nilar" says what changed/, async () => {
     const { versions, people } = await admin.get<{ versions: { data: { changed: unknown[]; reason?: object } }[]; people: Record<string, { name?: string }> }>('/api/activity/MotherDuck%20Account/md-nila')
-    expect(versions.flatMap((v) => v.data.changed)).toEqual(expect.arrayContaining([['person', nila, null], ['outside_kind', null, 'External Consultant']]))
-    expect(versions.map((v) => v.data.reason).filter(Boolean)).toEqual([{ about: 'Marked External Consultant', why: 'Works on the store reports', asked_by: bala, ticket }])
+    expect(versions.flatMap((v) => v.data.changed)).toEqual(expect.arrayContaining([['person', nila, null], ['outside_kind', null, 'Consultant']]))
+    expect(versions.map((v) => v.data.reason).filter(Boolean)).toEqual([{ about: 'Marked Consultant', why: 'Works on the store reports', asked_by: bala, ticket }])
     expect(people[bala]).toMatchObject({ name: 'Bala Kumar' })
   })
   // The sync leaves it nobody's, even once a person has its email; and a person given later takes that back.
@@ -107,7 +107,7 @@ scenario('An outside consultant', async ({ admin }, step) => {
   overrideVariable('MOTHERDUCK_TOKEN', 'md-read-token')
   _setMotherDuckUsersFetch(async () => Response.json({ users: [{ id: 'md-nila', username: 'nilar', email: 'nila@outside.example' }], next_page_token: null }))
   expect(await syncMotherDuckAccounts()).toMatchObject({ linked: 0, tickets_raised: [], ticket_errors: [] })
-  expect(await row('md-nila')).toEqual({ person: null, outside_kind: 'External Consultant' })
+  expect(await row('md-nila')).toEqual({ person: null, outside_kind: 'Consultant' })
   const { updated_at } = await reviewed(admin, 'md-nila')
   await admin.post('/api/save_row', { table: 'MotherDuck Account', row: { row_id: 'md-nila', person: nila, updated_at } })
   expect(await row('md-nila')).toEqual({ person: nila, outside_kind: null })

@@ -2,6 +2,7 @@
 // being edited are compared with it; a save sends the record's stamp, so it cannot overwrite a change made meanwhile.
 //
 //   const form = useRecordForm<Task>({ table: 'shop.task', row })
+//   <form {...useScriptFillGuard()}>                       // around the fields: a password filler makes no edit (#1474)
 //   <SaveNotice form={form} />                             // someone else changed it; a refusal not about one field
 //   <Field label="Quantity" error={form.errors.quantity}><TextInput … onChange={(e) => form.set('quantity', …)} /></Field>
 //   <button onClick={() => void form.save()} disabled={!form.dirty || form.saving}>Save</button>

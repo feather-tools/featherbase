@@ -281,12 +281,34 @@ export function replaceServerEntries(user: string, remote: ServerRecentEntry[]):
   save(user, entries)
 }
 
+/** #1946: the address of an app's page that one open sidebar row names (app-visits.ts), where the address is the row's
+ *  own. Not the app's bare address, which an app that keeps its state out of it gives to several pages; nor a page several
+ *  rows name, whose address may be that of only one of them. */
+function rowAddress({ kind, key, label, path }: RecentEntry): string | undefined {
+  const ownRow = kind === 'page' && key === `page:/${appOfPlace({ key, path })}/|${label}`
+  return ownRow && !/^\/[^/?#]+\/?$/.test(path) ? path : undefined
+}
+
+/** Every place remembered, newest first. A page is remembered by its row's words, so a renamed row leaves an entry under
+ *  each name it had: they are one place, under the newest, with the visits of all. Joined here and not in what is stored,
+ *  so names kept apart before this rule come together too. */
+function placesNewestFirst(user: string): RecentEntry[] {
+  const at = new Map<string, RecentEntry>()
+  return loadAll(user)
+    .sort((a, b) => lastVisit(b) - lastVisit(a))
+    .filter((entry) => {
+      const address = rowAddress(entry)
+      const newest = address && at.get(address)
+      if (newest) newest.visits = [...new Set([...entry.visits, ...newest.visits])].sort((a, b) => a - b).slice(-MAX_VISITS)
+      else if (address) at.set(address, entry)
+      return !newest
+    })
+}
+
 /** Newest-first, deduplicated by construction. */
 export function recentActions(user: string, limit: number): RecentEntry[] {
   if (historyPaused()) return []
-  return loadAll(user)
-    .sort((a, b) => lastVisit(b) - lastVisit(a))
-    .slice(0, limit)
+  return placesNewestFirst(user).slice(0, limit)
 }
 
 // Firefox-style bucketed frecency: each visit contributes a weight by age;
@@ -306,7 +328,7 @@ export function frecency(entry: RecentEntry, now: number): number {
 /** Frecency-ranked repeat destinations (2+ visits; searches excluded). */
 export function frequentActions(user: string, limit: number, now = Date.now()): RecentEntry[] {
   if (historyPaused()) return []
-  return loadAll(user)
+  return placesNewestFirst(user)
     .filter((e) => e.kind !== 'search' && e.visits.length >= 2)
     .sort((a, b) => frecency(b, now) - frecency(a, now))
     .slice(0, limit)
