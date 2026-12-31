@@ -30,16 +30,16 @@ const personOf = async (id: string) => (await sql`select person from motherduck_
 test('the queue lists the logins to review, each filter its own; the one open shows its login and who it may be', async ({ admin }) => {
   await accounts()
   await renderApp(PAGE, admin)
-  await onScreen().assertText('2 to review').assertText('To review · 2')
+  await onScreen().assertText('2 to review').assertText('To Review · 2')
   expect(queue()).toEqual(['priya', 'zed_nobody'])
   expect(current()).toBe('priya')
   const login = screen.getByRole('region', { name: 'The MotherDuck login' })
   for (const words of ['Priya R', 'priya@elsewhere.example', 'No domains are listed yet', 'FT-1396A']) expect(login).toHaveTextContent(words)
   expect(screen.getAllByTestId('md-candidate').map((r) => within(r).getAllByRole('cell')[1]!.textContent)).toEqual(
-    ['Priya Raman', 'Priyanka S', expect.stringContaining('Nobody in the company')])
+    ['Priya Raman', 'Priyanka S'])
   await onScreen().clickButton('Linked · 1').assertText('Done Person')
   expect(queue()).toEqual(['done_one'])
-  await onScreen().clickButton('Service accounts · 1')
+  await onScreen().clickButton('Service Accounts · 1')
   await waitFor(() => expect(queue()).toEqual(['loader_bot']))
 })
 
@@ -50,23 +50,49 @@ test('picking saves nothing; a doubtful pick waits for a reason; the next login 
   const save = screen.getByRole('button', { name: 'Link to Priya Raman' })
   expect(save).toBeDisabled()
   expect(await personOf('md-priya')).toBeNull()
-  await onScreen().fillIn('Reason', 'Asked her').clickButton('Link to Priya Raman').assertText('priya is linked to Priya Raman').assertText('To review · 1')
+  await onScreen().fillIn('Reason', 'Asked her').clickButton('Link to Priya Raman').assertText('priya is linked to Priya Raman').assertText('To Review · 1')
   expect(await personOf('md-priya')).toBe(priya)
   expect(current()).toBe('zed_nobody')
   await onScreen().clickButton('Open It Again')
   await waitFor(() => expect(current()).toBe('priya'))
   expect(screen.getByRole('button', { name: 'Pick Priya Raman' })).toHaveAttribute('aria-pressed', 'true')
-  await onScreen().clickButton('Unlink').assertText('priya is back under To review').assertText('To review · 2')
+  await onScreen().clickButton('Unlink').assertText('priya is back under To Review').assertText('To Review · 2')
   expect(await personOf('md-priya')).toBeNull()
 })
 
-test('nobody in the company: what the login is, then it is under Nobody’s', async ({ admin }) => {
+test('Don’t Link: one of five reasons and a note, then the login is under Not Linked, and can be put back to review', async ({ admin }) => {
   await accounts()
   await renderApp(PAGE, admin)
-  await onScreen().clickButton('Pick nobody in the company')
+  await onScreen().clickButton('Don’t Link')
   expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled()
-  await onScreen().clickButton('Shared Login').clickButton('Save as Shared Login').assertText('priya is marked Shared Login').assertText('Nobody’s · 1')
-  expect((await sql`select outside_kind from motherduck_account where row_id = 'md-priya'`)[0].outside_kind).toBe('Shared Login')
+  expect(within(screen.getByRole('group', { name: 'Why it will not be linked' })).getAllByRole('button').map((b) => b.textContent)).toEqual(['Resigned', 'Consultant', 'Vendor', 'Shared Login', 'Service Account'])
+  await onScreen().clickButton('Vendor').fillIn('Note (optional)', 'Sends the stock files').clickButton('Save as Vendor')
+    .assertText('priya will not be linked: Vendor').assertText('Not Linked · 1').assertText('To Review · 1').assertText('1 to review')
+  expect((await sql`select outside_kind, person from motherduck_account where row_id = 'md-priya'`)[0]).toEqual({ outside_kind: 'Vendor', person: null })
+  await onScreen().clickButton('Open It Again').assertText('Sends the stock files').clickButton('Put Back to Review').assertText('priya is back under To Review').assertText('To Review · 2')
+  expect((await sql`select outside_kind from motherduck_account where row_id = 'md-priya'`)[0].outside_kind).toBeNull()
+})
+
+test('Not Linked shows each login’s reason and status, and warns where a resigned person’s login still works', async ({ admin }) => {
+  await sql`insert into motherduck_account (row_id, username, account_status, service_account, outside_kind) values
+    ('md-a', 'asha_md', 'Active', false, 'Resigned'), ('md-b', 'bala_md', 'Deprovisioned', false, 'Resigned'), ('md-c', 'chitra_md', 'Active', false, 'Consultant')`
+  await renderApp(PAGE, admin)
+  await onScreen().assertText('Every login a person uses is reviewed.').clickButton('Not Linked · 3')
+  await waitFor(() => expect(queue()).toEqual(['asha_md', 'bala_md', 'chitra_md']))
+  expect(screen.getAllByTestId('md-account').map((r) => [...r.children].slice(1).map((part) => part.textContent))).toEqual(
+    [['Resigned', 'Still active in MotherDuck'], ['Resigned', 'Deprovisioned'], ['Consultant', 'Active']])
+  expect(screen.getByRole('region', { name: 'The MotherDuck login' })).toHaveTextContent('Still active in MotherDuck')
+})
+
+test('Resigned on a login that still works is said before it is saved, and answers why another went', async ({ admin }) => {
+  await accounts()
+  await sql`insert into motherduck_account_change (row_id, summary, account, change_kind, found_on) values ('mdc-9', 'zed_nobody · Switched Off', 'md-zed', 'Switched Off', '2026-12-20')`
+  await renderApp(PAGE, admin)
+  await onScreen().clickButton('Don’t Link').clickButton('Resigned').assertText('This login still works. Switch it off in MotherDuck too.')
+  await onScreen().clickButton('Vendor').refuteText('This login still works').clickButton('Skip for Now')
+  await waitFor(() => expect(current()).toBe('zed_nobody'))
+  await onScreen().assertText('Needs a reason · 1').clickButton('Don’t Link').clickButton('Resigned').refuteText('This login still works')
+    .clickButton('Save as Resigned').assertText('Needs a reason · 0')
 })
 
 test('someone else is checked like the others; a login gone since is said, and stays', async ({ admin }) => {
@@ -102,7 +128,7 @@ test('↑ and ↓ move through the queue, but not while typing; Skip goes on; Cl
 test('what is picked and written on a login stays through ↓, and through a change made elsewhere', async ({ admin }) => {
   await accounts()
   await renderApp(PAGE, admin)
-  await onScreen().clickButton('Pick nobody in the company').clickButton('Shared Login').fillIn('Reason (optional)', 'Used by the counter')
+  await onScreen().clickButton('Don’t Link').clickButton('Shared Login').fillIn('Note (optional)', 'Used by the counter')
   screen.getByRole('button', { name: 'Shared Login' }).focus()
   await userEvent.keyboard('{ArrowDown}')
   expect(current()).toBe('priya')
@@ -111,8 +137,8 @@ test('what is picked and written on a login stays through ↓, and through a cha
   await onScreen().clickButton('Close their tickets now')
   window.dispatchEvent(new Event('visibilitychange'))
   await onScreen().assertText('readers_changed')
-  expect(screen.getByRole('textbox', { name: 'Reason (optional)' })).toHaveValue('Used by the counter')
-  await onScreen().clickButton('Save as Shared Login').assertText('priya is marked Shared Login')
+  expect(screen.getByRole('textbox', { name: 'Note (optional)' })).toHaveValue('Used by the counter')
+  await onScreen().clickButton('Save as Shared Login').assertText('priya will not be linked: Shared Login')
   expect((await sql`select outside_kind from motherduck_account where row_id = 'md-priya'`)[0].outside_kind).toBe('Shared Login')
 })
 
@@ -126,7 +152,7 @@ test('?account= opens that login on its own tab; one naming no login opens the q
   await waitFor(() => expect(current()).toBe('priya'))
 })
 
-test('an outside email is marked in the queue and suggests nobody; the reason, who asked and the ticket are in the history beside it', async ({ admin }) => {
+test('an outside email is marked in the queue and suggests not linking it; the reason, who asked and the ticket are in the history beside it', async ({ admin }) => {
   await accounts()
   const bala = await makePerson({ full_name: 'Bala Kumar', email: 'bala-1922@example.test' })
   await sql`insert into group_email_domain (row_id, domain, legal_company) values ('d1', 'lakeside.example', 'Lakeside Fashions')`
@@ -134,11 +160,11 @@ test('an outside email is marked in the queue and suggests nobody; the reason, w
   await onScreen().assertText('Outside email: elsewhere.example').assertText('Not one of the group’s domains').assertText('Suggested')
   await onScreen().clickButton('Pick Priya Raman')
   expect((await screen.findByTestId('md-checks')).querySelector('[data-tone="wrong"]')).toHaveTextContent("The email is at elsewhere.example, not one of the group's domains")
-  await onScreen().clickButton('Pick nobody in the company').clickButton('External Consultant').fillIn('Reason (optional)', 'Works on the store reports').fillIn('Ticket (optional)', 'https://tickets.example/12')
+  await onScreen().clickButton('Don’t Link').clickButton('Consultant').fillIn('Note (optional)', 'Works on the store reports').fillIn('Ticket (optional)', 'https://tickets.example/12')
   await userEvent.type(screen.getByRole('combobox', { name: 'Asked by (optional)' }), 'Bala')
   await userEvent.click(await screen.findByRole('button', { name: /Bala Kumar/ }))
-  await onScreen().clickButton('Save as External Consultant').assertText('priya is marked External Consultant').clickButton('Open It Again')
-  const told = await screen.findByText(/gave the reason for Marked External Consultant/)
+  await onScreen().clickButton('Save as Consultant').assertText('priya will not be linked: Consultant').clickButton('Open It Again')
+  const told = await screen.findByText(/gave the reason for Marked Consultant/)
   expect(told).toHaveTextContent('Works on the store reports · asked by Bala Kumar · ticket https://tickets.example/12')
   expect(within(told).getByRole('link', { name: 'Bala Kumar' })).toHaveAttribute('href', expect.stringContaining(bala))
 })
