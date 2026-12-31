@@ -82,7 +82,7 @@ function From({ from, brief, visit }: { from: Notice['from']; brief: boolean; vi
   if (!from.id) return <b className="font-semibold">{from.name}</b>
   return (
     <>
-      {from.acting_as && <>{from.acting_as}, acting as </>}
+      {from.tester && <><RecordLink table="Person" rowId={from.tester.id} name={from.tester.name} canOpen={from.tester.can_open} onNavigate={visit} />, acting as </>}
       {brief
         ? <RecordLink table="Person" rowId={from.id} name={from.name} canOpen={from.can_open === true} onNavigate={visit} />
         // It sizes to its words, as in a conversation.

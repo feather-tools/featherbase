@@ -11,9 +11,9 @@
 
 ## 3. The list
 
-- [ ] 3.1 The numbered checklist on the issue
-- [ ] 3.2 Test the hover card, the panel, marking, the way back, and the bell without the Admin
-- [ ] 3.3 The bell, the card and the panel, in the Admin, on the account pages and in every app
+- [x] 3.1 The numbered checklist on the issue
+- [x] 3.2 Test the hover card, the panel, marking, the way back, and the bell without the Admin
+- [x] 3.3 The bell, the card and the panel, in the Admin, on the account pages and in every app
 
 ## 4. An app's action tells a person
 
@@ -27,7 +27,7 @@
 
 ## 6. The apps here
 
-- [ ] 6.1 Test and switch Tickets over
+- [x] 6.1 Test and switch Tickets over
 
 ## 7. Checks
 

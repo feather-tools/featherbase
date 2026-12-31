@@ -39,13 +39,14 @@ const recordOf = (row: Row): RecordRef | null => row.ref_table && row.ref_name ?
 
 async function shape(rows: readonly Row[], user: string): Promise<Notice[]> {
   const records = [...new Map(rows.flatMap((row) => recordOf(row) ?? []).map((record) => [recordKey(record), record])).values()]
-  const people = [...new Set(rows.flatMap((row) => row.from_id ? [String(row.from_id)] : []))]
+  const people = [...new Set(rows.flatMap((row) => [row.from_id, row.acted_by].filter(Boolean).map(String)))]
   const [found, names, labels, openable, pageOf] = await Promise.all([
     rowTitlesWithin(user, records, {}, OUTSIDE_WAIT_MS),
-    actorNames([...people, ...rows.map((row) => row.acted_by)]), personLabels(people, user), openablePeople(people, user), pages(rows, user),
+    actorNames(people), personLabels(people, user), openablePeople(people, user), pages(rows, user),
   ])
   // Only what this person may open has a title.
   const titles = new Map(found.titles.map((row) => [recordKey(row), row.title]))
+  const person = (id: string) => ({ id, name: names.get(id) ?? 'Unknown person', can_open: openable.has(id) })
   return rows.map((row) => {
     const record = recordOf(row)
     const title = record ? titles.get(recordKey(record)) : undefined
@@ -54,8 +55,8 @@ async function shape(rows: readonly Row[], user: string): Promise<Notice[]> {
     const id = row.from_id ? String(row.from_id) : undefined
     return {
       id: String(row.row_id), at: new Date(row.created_at as string).toISOString(), read: row.read === true, asks: ASKS.includes(String(row.kind)),
-      from: id ? { id, name: names.get(id) ?? 'Unknown person', can_open: openable.has(id), ...(labels.has(id) ? { label: labels.get(id) } : {}),
-        ...(row.acted_by ? { acting_as: names.get(String(row.acted_by)) ?? 'Unknown person' } : {}) } : { name: sender(row) },
+      from: id ? { ...person(id), ...(labels.has(id) ? { label: labels.get(id) } : {}),
+        ...(row.acted_by ? { tester: person(String(row.acted_by)) } : {}) } : { name: sender(row) },
       words: wordsOf(row, closed), more: closed ? (row.kind === APP_SAYS && closed === 'closed' ? 'You can no longer open the record it is about.' : null) : row.body ? String(row.body) : null,
       link: page ?? (record && title !== undefined ? { record: { ...record, title } } : null),
     }

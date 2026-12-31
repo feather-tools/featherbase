@@ -8,8 +8,9 @@ export interface Notice {
   read: boolean
   /** Someone asks the reader something, and waits. */
   asks: boolean
-  /** A person or a service account by `id`; an app or Featherbase itself by its name alone. */
-  from: { id?: string; name: string; can_open?: boolean; label?: PersonLabel; acting_as?: string }
+  /** A person or a service account by `id`; an app or Featherbase itself by its name alone. `tester`: who did it,
+   *  acting as that person. */
+  from: { id?: string; name: string; can_open?: boolean; label?: PersonLabel; tester?: { id: string; name: string; can_open: boolean } }
   /** Two strings: what it is about stands between them. One: it follows the words and `more`. */
   words: [string] | [string, string]
   more: string | null

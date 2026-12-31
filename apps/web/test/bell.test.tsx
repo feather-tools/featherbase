@@ -235,7 +235,7 @@ describe('A notice', () => {
     await sql`insert into notification_log ${sql({ row_id: 'acted', for_user: admin.user, kind: 'Mentioned', from_id: asha.user, acted_by: dev.user, subject: 'Mentioned', ref_table: racks.table, ref_name: racks.row_id } as never)}`
     const { session } = await open(admin)
     await reads(session.clickButton(bell(1)), 'Dev Pillai, acting as Asha Rao | Mentioned you in a comment on Racks')
-    expect(within(rowOf('Racks')).getByRole('link', { name: 'Asha Rao' })).toHaveAttribute('data-row', asha.user)
+    for (const [name, who] of [['Asha Rao', asha], ['Dev Pillai', dev]] as const) expect(within(rowOf('Racks')).getByRole('link', { name })).toHaveAttribute('data-row', who.user)
   })
 
   test('in a narrow window the list lies over the page, and goes once something is opened', async ({ createUser }) => {
