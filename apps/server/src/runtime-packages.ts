@@ -1457,6 +1457,14 @@ async function mayUseApp(pkg: RuntimePackage, user: string) {
   return (await installedRights(pkg.name)) ? (await isPrivileged(user)) || (await hasApp(user, pkg.name)) : await hasPermission(user, pkg.entryTable, 'read')
 }
 
+/** Whether `user` may open the app named `app`, as the app switcher would list it (`opensApp`), asking about no other
+ *  app (#1938): to no one while it is not installed, disabled or not loaded here. */
+export async function canOpenApp(user: string, app: string): Promise<boolean> {
+  const item = (await listInstalledApps()).find(({ name }) => name === app)
+  const pkg = packages.get(app)
+  return !!item && !!pkg && opensApp(item, pkg, user)
+}
+
 /** #1282: the names of the apps `user` may open, as the app switcher lists them. */
 export async function appsUserMayOpen(user: string): Promise<Set<string>> {
   const names = new Set<string>()

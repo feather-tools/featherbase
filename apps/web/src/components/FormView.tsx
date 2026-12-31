@@ -478,7 +478,7 @@ export function FormView({
       await queryClient.invalidateQueries({ queryKey: ['list', table] })
       // #898: its title goes too, so recents stop offering the row.
       queryClient.setQueryData(['row-title', table, name], null)
-      await refreshWaitingAfterSave(queryClient, table)
+      refreshWaitingAfterSave(queryClient, table)
       navigate({ to: '/featherbase/admin/table/$table', params: { table }, search: { filters: undefined } })
     } catch (err) {
       setDeleteError(err instanceof ApiError ? err.message : 'Delete failed')
@@ -537,7 +537,7 @@ export function FormView({
         if (typeof baseline.table_name === 'string' && baseline.table_name !== saved.table_name)
           await queryClient.invalidateQueries({ queryKey: ['meta', baseline.table_name] })
       }
-      await refreshWaitingAfterSave(queryClient, table)
+      refreshWaitingAfterSave(queryClient, table)
       // #414: a person's name is cached per id for the heading, breadcrumb
       // and Recent; a save may have changed it.
       if (!isNew && isOpaqueId(name)) await invalidatePrincipalName(queryClient, name)
