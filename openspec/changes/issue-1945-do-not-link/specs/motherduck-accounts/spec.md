@@ -1,8 +1,3 @@
-## RENAMED Requirements
-
-- FROM: `### Requirement: A login can be nobody's`
-- TO: `### Requirement: A login that will never be linked says why`
-
 ## MODIFIED Requirements
 
 ### Requirement: An account is linked to the person who uses it
@@ -25,6 +20,16 @@ uses gets no ticket, nor does one marked as not to be linked.
 - **THEN** one ticket asks the reviewer to link it, and once someone sets its
   person, the next sync closes the ticket
 
+## REMOVED Requirements
+
+### Requirement: A login can be nobody's
+
+**Reason**: It had no words for somebody who resigned, or for a vendor (#1945).
+
+**Migration**: "A login that will never be linked says why" takes its place; a login marked External Consultant is a Consultant's.
+
+## ADDED Requirements
+
 ### Requirement: A login that will never be linked says why
 
 A System Manager SHALL be able to say that a login will not be linked, and why: Resigned, Consultant, Vendor, Shared Login or Service Account. A reason SHALL be needed, a note may be given, and no Person is needed. The login SHALL then not count as one to review, the sync SHALL close its ticket, raise no other and link it to nobody, and the list SHALL show its reason and its status in MotherDuck. Giving it a person later SHALL take the reason away, and it can be put back to review.
@@ -46,11 +51,9 @@ When a System Manager says that it will not be linked, and gives no reason
 Then it is refused, and "ravi_md" is still to be reviewed
 ```
 
-## ADDED Requirements
+### Requirement: Resigned answers why the account went
 
-### Requirement: Resigned answers why the account went, and ends if it comes back
-
-Marking a login Resigned SHALL give the reason Left to each unexplained change since the account last came that says it was switched off or removed, with who asked and the ticket where they were given. An answer somebody gave SHALL never be changed. Where a login already marked Resigned is switched off or removed later, that change SHALL be kept with the reason Left, and the reviewer SHALL not be asked about it. While the account of a login marked Resigned is Active, the list SHALL warn that it still works. When the sync finds such an account back, it SHALL put the login back to review and say so in its history. The other reasons SHALL stay.
+Marking a login Resigned SHALL give the reason Left to each unexplained change since the account last came that says it was switched off or removed, with who asked and the ticket where given. An answer somebody gave SHALL never be changed. A login already marked Resigned that is switched off or removed later SHALL get the reason Left by itself, and the reviewer SHALL not be asked.
 
 #### Scenario: Somebody who resigned
 
@@ -67,6 +70,10 @@ Given "ravi_md" is marked Resigned while its account is Active
 When MotherDuck switches it off, and the sync runs
 Then that change has the reason Left, and the reviewer is not told of it
 ```
+
+### Requirement: A resigned person's login is watched
+
+While the account of a login marked Resigned is Active, the list SHALL warn that it still works. When the sync finds such an account back, it SHALL put the login back to review and say so in its history. The other reasons SHALL stay.
 
 #### Scenario: A resigned person's account comes back
 
