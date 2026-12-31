@@ -66,7 +66,8 @@ test('Don’t Link: one of five reasons and a note, then the login is under Not 
   await onScreen().clickButton('Don’t Link')
   expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled()
   expect(within(screen.getByRole('group', { name: 'Why it will not be linked' })).getAllByRole('button').map((b) => b.textContent)).toEqual(['Resigned', 'Consultant', 'Vendor', 'Shared Login', 'Service Account'])
-  await onScreen().clickButton('Vendor').fillIn('Note (optional)', 'Sends the stock files').clickButton('Save as Vendor')
+  await onScreen().assertText('Why it will not be linked').assertText('Pick one.')
+  await onScreen().clickButton('Vendor').refuteText('Pick one.').fillIn('Note (optional)', 'Sends the stock files').clickButton('Save as Vendor')
     .assertText('priya will not be linked: Vendor').assertText('Not Linked · 1').assertText('To Review · 1').assertText('1 to review')
   expect((await sql`select outside_kind, person from motherduck_account where row_id = 'md-priya'`)[0]).toEqual({ outside_kind: 'Vendor', person: null })
   await onScreen().clickButton('Open It Again').assertText('Sends the stock files').clickButton('Put Back to Review').assertText('priya is back under To Review').assertText('To Review · 2')
@@ -82,6 +83,23 @@ test('Not Linked shows each login’s reason and status, and warns where a resig
   expect(screen.getAllByTestId('md-account').map((r) => [...r.children].slice(1).map((part) => part.textContent))).toEqual(
     [['Resigned', 'Still active in MotherDuck'], ['Resigned', 'Deprovisioned'], ['Consultant', 'Active']])
   expect(screen.getByRole('region', { name: 'The MotherDuck login' })).toHaveTextContent('Still active in MotherDuck')
+})
+
+test('a resigned person’s login that came back says so in the queue and on the login', async ({ admin }) => {
+  await accounts()
+  await sql`update motherduck_account set came_back_on = '2026-12-30' where row_id = 'md-priya'`
+  await renderApp(PAGE, admin)
+  await onScreen().assertText('Back after Resigned').assertText('It was marked Resigned, but MotherDuck had it active again on 30-Dec-2026.')
+})
+
+test('a ticket that is too long is said on the ticket', async ({ admin }) => {
+  await accounts()
+  await renderApp(PAGE, admin)
+  await onScreen().clickButton('Don’t Link').clickButton('Resigned')
+  await userEvent.click(screen.getByRole('textbox', { name: 'Ticket (optional)' }))
+  await userEvent.paste('x'.repeat(2001))
+  await onScreen().clickButton('Save as Resigned').assertText('Keep it under 2,000 characters')
+  expect(screen.getByRole('textbox', { name: 'Ticket (optional)' })).toBeInvalid()
 })
 
 test('Resigned on a login that still works is said before it is saved, and answers why another went', async ({ admin }) => {

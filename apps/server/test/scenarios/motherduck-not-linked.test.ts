@@ -38,7 +38,7 @@ const synced = (...users: (Partial<MotherDuckUser> & { id: string; username: str
   _setMotherDuckUsersFetch(async () => Response.json({ users, next_page_token: null }))
   return syncMotherDuckAccounts()
 }
-const ravi = { id: 'md-ravi', username: 'ravi_md' }, nila = { id: 'md-nila', username: 'nilar' }
+const ravi = { id: 'md-ravi', username: 'ravi_md', email: 'ravi@lakeside.example' }, nila = { id: 'md-nila', username: 'nilar' }
 async function reviewer() {
   const id = await makePerson({ full_name: 'Reviewer Person', email: 'reviewer-1945@example.test' })
   await sql`insert into single_value (table_name, field, value) values ('System Settings', 'motherduck_reviewer', ${id}) on conflict (table_name, field) do update set value = excluded.value`
@@ -112,6 +112,47 @@ test('Resigned changes no answer somebody gave, nor asks about a time before the
   expect(await answers('md-ravi')).toEqual(after)
 })
 
+test('once somebody decides about a login that came back, it is as any other', async ({ admin }) => {
+  const person = await makePerson({ full_name: 'Ravi Nair', email: ravi.email })
+  const cameBack = async () => (await sql`select came_back_on is not null as so from motherduck_account where row_id = 'md-ravi'`)[0]!.so
+  const again = () => sql`update motherduck_account set person = null, outside_kind = null, came_back_on = '2026-12-30', email = ${ravi.email} where row_id = 'md-ravi'`
+  await login('md-ravi', 'ravi_md')
+  for (const decision of [{ person }, { outside_kind: 'Vendor' }, { put_back: true }]) {
+    await again()
+    expect((await decide(admin, 'md-ravi', decision)).status).toBe(200)
+    expect(await cameBack()).toBe(false)
+  }
+  expect(await synced(ravi)).toMatchObject({ linked: 1 })
+  // On the record's own page too.
+  await again()
+  const { updated_at } = (await linking(admin)).accounts[0]!
+  await admin.post('/api/save_row', { table: 'MotherDuck Account', row: { row_id: 'md-ravi', person, updated_at } })
+  expect([await row('md-ravi'), await cameBack()]).toEqual([{ person, outside_kind: null }, false])
+})
+
+test('Resigned keeps who asked and the ticket somebody entered on the change, and fills only what is missing', async ({ admin }) => {
+  const bala = await makePerson({ full_name: 'Bala Kumar' }), other = await makePerson({ full_name: 'Other Person' })
+  for (const id of ['a', 'b', 'c']) await login(`md-${id}`, `user_${id}`, { account_status: 'Removed' })
+  await change('c1', 'md-a', 'Removed', 1, { asked_by: bala, ticket: 'IT-7' })
+  await change('c2', 'md-b', 'Removed', 1, { asked_by: bala, ticket: 'IT-7' })
+  await change('c3', 'md-c', 'Removed', 1, { asked_by: bala })
+  await decide(admin, 'md-a', { outside_kind: 'Resigned' })
+  for (const id of ['b', 'c']) await decide(admin, `md-${id}`, { outside_kind: 'Resigned', asked_by: other, ticket: 'HR-12' })
+  const left = { change_kind: 'Removed', reason: 'Left', asked_by: bala }
+  expect([await answers('md-a'), await answers('md-b'), await answers('md-c')]).toEqual([[{ ...left, ticket: 'IT-7' }], [{ ...left, ticket: 'IT-7' }], [{ ...left, ticket: 'HR-12' }]])
+})
+
+test('a long link to the ticket is kept with the login and its change; one too long is said on the ticket', async ({ admin }) => {
+  await login('md-ravi', 'ravi_md', { account_status: 'Removed' })
+  await change('c1', 'md-ravi', 'Removed', 1)
+  const refused = await decide(admin, 'md-ravi', { outside_kind: 'Resigned', ticket: 'x'.repeat(2001) })
+  expect([refused.status, (await refused.json()).error.fields]).toEqual([417, { ticket: 'Keep it under 2,000 characters' }])
+  const ticket = `https://tickets.example/${'a'.repeat(600)}`
+  expect((await decide(admin, 'md-ravi', { outside_kind: 'Resigned', ticket })).status).toBe(200)
+  expect((await answers('md-ravi'))[0]).toMatchObject({ reason: 'Left', ticket })
+  expect(await reasons(admin, 'md-ravi')).toEqual([{ about: 'Removed', why: 'Left', ticket }, { about: 'Marked Resigned', ticket }])
+})
+
 test('no other reason answers why an account went; a decision that is not saved answers nothing', async ({ admin }) => {
   await login('md-ravi', 'ravi_md', { account_status: 'Removed' })
   await change('c1', 'md-ravi', 'Removed', 1)
@@ -136,24 +177,28 @@ scenario('Marked before the account is switched off', async ({ admin }, step) =>
 })
 
 scenario('A resigned person\'s account comes back', async ({ admin }, step) => {
-  let first!: string
+  let first!: string, person!: string
   const off = { is_deprovisioned: true }
-  await step(/^"ravi_md", marked Resigned, and "nilar", marked Consultant/, async () => {
+  await step(/^"ravi_md", marked Resigned, with the email of Ravi Nair/, async () => {
     await withTickets(admin)
     expect((await synced(ravi, nila)).tickets_raised).toHaveLength(2)
     first = String((await ticketOf('md-ravi'))!.row_id)
     await decide(admin, 'md-ravi', { outside_kind: 'Resigned' })
     await decide(admin, 'md-nila', { outside_kind: 'Consultant' })
+    person = await makePerson({ full_name: 'Ravi Nair', email: ravi.email })
     // Their tickets close, saying why, and none is raised for them again.
     expect(await synced({ ...ravi, ...off }, { ...nila, ...off })).toMatchObject({ tickets_raised: [], ticket_errors: [] })
     expect([(await ticketOf('md-ravi'))!.ticket_state, (await ticketOf('md-nila'))!.ticket_state]).toEqual(['Resolved', 'Resolved'])
     expect(JSON.stringify(await sql`select * from tickets.event`)).toContain('ravi_md will not be linked to a person: Resigned')
   })
-  let result!: Awaited<ReturnType<typeof synced>>
-  await step(/^MotherDuck switches both on again/, async () => { result = await synced(ravi, nila) })
+  const results: Awaited<ReturnType<typeof synced>>[] = []
+  await step(/^MotherDuck switches both on again/, async () => { for (let run = 0; run < 2; run++) results.push(await synced(ravi, nila)) })
   await step(/^"ravi_md" is to be reviewed again/, async () => {
     expect(await row('md-ravi')).toEqual({ person: null, outside_kind: null })
-    expect(result).toMatchObject({ tickets_raised: [expect.any(String)], ticket_errors: [] })
+    expect(results).toMatchObject([{ linked: 0, tickets_raised: [expect.any(String)], ticket_errors: [] }, { linked: 0, tickets_raised: [], ticket_errors: [] }])
+    const account = (await linking(admin)).accounts.find((a) => a.row_id === 'md-ravi')!
+    expect([account.came_back_on, account.candidates[0]!.person]).toEqual([new Date().toISOString().slice(0, 10), person])
+    expect(JSON.stringify(await sql`select original from tickets.request`)).toContain('It was marked Resigned, and MotherDuck has it active again')
     const now = (await ticketOf('md-ravi'))!
     expect([now.row_id === first, now.ticket_state === 'Resolved']).toEqual([false, false])
     expect((await reasons(admin, 'md-ravi')).at(-1)).toEqual({ about: 'Put back to review', why: 'MotherDuck has the account active again, though it was marked Resigned' })
