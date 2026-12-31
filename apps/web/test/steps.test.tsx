@@ -40,6 +40,7 @@ test('several pasted lines are one step each, after what was typed; one line is 
   expect(screen.queryByRole('heading')).toBeNull()
   await userEvent.type(box(), 'First')
   fireEvent.paste(box(), { clipboardData: { getData: () => '- Read the meter\n\n2. Check the filters\r\n[ ] Lock up' } })
+  await waitFor(() => expect(onAdd).toHaveBeenCalledTimes(1))
   expect(onAdd).toHaveBeenCalledExactlyOnceWith(['First', 'Read the meter', 'Check the filters', 'Lock up'])
   expect(fireEvent.paste(box(), { clipboardData: { getData: () => 'Only one' } })).toBe(true)
   expect(stepLines('3 filters\n-5 degrees\n[x] Done one')).toEqual(['3 filters', '-5 degrees', 'Done one'])
@@ -75,6 +76,39 @@ test('a tick is sent once, also when pressed twice, and a refusal is said', asyn
   answer(new Error('Someone else changed it.'))
   expect(await screen.findByRole('alert')).toHaveTextContent('Someone else changed it.')
   expect(tick).not.toBeChecked()
+})
+
+test('typed fast, on a slow line: no letter and no step is lost, and they come in the order typed', async () => {
+  const added: string[] = [], calls: (() => void)[] = []
+  render(<Steps table="chore" steps={STEPS} onAdd={async ([name]) => { await new Promise<void>((go) => calls.push(go)); added.push(name!) }} />)
+  await userEvent.type(box(), 'alpha{Enter}bravo{Enter}charlie{Enter}del')
+  expect(box()).toHaveValue('del')
+  expect(screen.getAllByTestId('step-adding').map((line) => line.textContent)).toEqual(['alpha', 'bravo', 'charlie'])
+  for (let i = 1; i <= 3; i++) { await waitFor(() => expect(calls).toHaveLength(i)); calls[i - 1]!() }
+  await waitFor(() => expect(added).toEqual(['alpha', 'bravo', 'charlie']))
+  await waitFor(() => expect(screen.queryByTestId('step-adding')).toBeNull())
+  expect(box()).toHaveValue('del')
+})
+
+test('one refused while the next is typed waits beside the box, to be tried again or left out', async () => {
+  let refuse!: (err: Error) => void
+  const onAdd = vi.fn<(names: string[]) => Promise<boolean>>().mockImplementationOnce(() => new Promise((_, reject) => { refuse = reject })).mockResolvedValue(true)
+  render(<Steps table="chore" steps={STEPS} onAdd={onAdd} />)
+  await userEvent.type(box(), 'alpha{Enter}bra')
+  refuse(new Error('Changed meanwhile.'))
+  expect(await screen.findByRole('alert')).toHaveTextContent(/Changed meanwhile\.\s*Not added: “alpha”/)
+  expect(box()).toHaveValue('bra')
+  await userEvent.click(screen.getByRole('button', { name: 'Try Again' }))
+  await waitFor(() => expect(onAdd).toHaveBeenLastCalledWith(['alpha']))
+  expect(screen.queryByRole('alert')).toBeNull()
+})
+
+test('several ticked one right after another are all ticked, and each shows at once', async () => {
+  const many = ['a', 'b', 'c', 'd'].map((id) => ({ id, name: id, done: false })), sent: string[] = []
+  render(<Steps table="chore" steps={many} onTick={async (step) => { await new Promise((later) => setTimeout(later, 20)); sent.push(step.id) }} />)
+  for (const { name } of many) fireEvent.click(screen.getByRole('checkbox', { name: `Mark done: ${name}` }))
+  expect(screen.getByTestId('steps-done')).toHaveTextContent('4 of 4')
+  await waitFor(() => expect(sent).toEqual(['a', 'b', 'c', 'd']))
 })
 
 test('to someone who only looks: nothing to tick or add; with no steps, nothing at all', () => {
