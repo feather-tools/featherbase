@@ -1,17 +1,11 @@
 import { useQuery } from '@tanstack/react-query'
-import { openRecordIn, withOpenRecord } from 'shared'
+import { adminRecordAt, openRecordIn, tableSlug, withOpenRecord } from 'shared'
 import { buttonClasses, ExternalLink, pageOffered, type RecordPageFor } from '@featherbase/ui-kit'
-import { api } from '../lib/api'
+import { fetchAppCatalog, type CatalogApp } from '../lib/app-catalog'
 import { useBarAddress } from '../lib/bar-address'
+import { keptInAdmin, ownPage } from '../lib/own-page'
 import type { RecentEntry } from '../lib/recents'
 import { useCapabilities, useWhoAmI } from '../lib/session'
-
-/** The app catalog's entries this needs (the same query as the app switcher). */
-interface CatalogApp {
-  name: string
-  title: string
-  recordPages?: Record<string, string>
-}
 
 /** #1237: where the app that owns a Table shows one of its rows, when it has a
  *  page of its own for it and the person can open that app. */
@@ -23,18 +17,20 @@ function useCatalog(): CatalogApp[] {
   const whoami = useWhoAmI().data
   return useQuery({
     queryKey: ['app-catalog'],
-    queryFn: () => api.get<CatalogApp[]>('/api/app_catalog'),
+    queryFn: fetchAppCatalog,
     enabled: Boolean(whoami),
   }).data ?? []
 }
-const pageIn = (app: CatalogApp, table: string, row: string) => app.recordPages?.[table]?.replaceAll('{row}', encodeURIComponent(row))
+const pageIn = (app: CatalogApp, table: string, row: string) =>
+  Object.entries(app.recordPages ?? {}).find(([name]) => tableSlug(name) === tableSlug(table))?.[1].replaceAll('{row}', encodeURIComponent(row))
 
 function useAppRecordPages(): (table: string, row: string) => { app: string; href: string } | undefined {
   const catalog = useCatalog()
+  const admin = !!useCapabilities()?.admin
   return (table, row) => {
     for (const app of catalog) {
       const href = pageIn(app, table, row)
-      if (href) return { app: app.title, href }
+      if (href && !keptInAdmin(app, href, admin)) return { app: app.title, href }
     }
     return undefined
   }
@@ -60,23 +56,35 @@ export function useRecordWayHere(): (table: string, row: string) => string | und
   return (table, row) => (address ? pages(table, row) ?? withOpenRecord(window.location.pathname + window.location.search + window.location.hash, { table, row }) : undefined)
 }
 
-/** #1683: where this person works with a record. A System Manager opens it in the Admin. Anyone else opens its app's
- *  own page where it has one: a single row shared with a person already lets them into the Admin, so that alone
- *  doesn't mean they work there. Without such a page it opens in the Admin for those who can use it, and nowhere for
- *  the rest, never a link to a page they are refused. */
+/** Where a record opens off an app's page: on its app's own page, for everyone (#1954, lib/own-page.ts). A record that is
+ *  no app's own, though an app has a page for it, opens there for anyone but a System Manager (#1683: a single row shared
+ *  with a person already lets them into the Admin, so that alone doesn't mean they work there). Without such a page it
+ *  opens in the Admin for those who can use it, and nowhere for the rest, never a link to a page they are refused. */
 export function useOwnRecordPages(): RecordPageFor {
   const can = useCapabilities()
+  const catalog = useCatalog()
   const pageFor = useAppRecordPages()
-  return (table, row) => (can && !can.manage && pageFor(table, row)?.href) || (can?.admin ? undefined : null)
+  return (table, row) => ownPage(catalog, table, row, !!can?.admin) || (can && !can.manage && pageFor(table, row)?.href) || (can?.admin ? undefined : null)
+}
+
+/** #1954: where a remembered address leads, off an app's page: a record's, to where the record opens; any other, as it is. */
+export function useOwnAddress(): (address: string) => string {
+  const pages = useOwnRecordPages()
+  return (address) => {
+    const inTheAdmin = adminRecordAt(address), inAnApp = openRecordIn(address)
+    return (inTheAdmin ? pages(inTheAdmin.slug, inTheAdmin.row) : inAnApp && pages(inAnApp.table, inAnApp.row)) || address
+  }
 }
 
 /** #1744: where a remembered place opens. On an app's page a record opens in that app, wherever it was opened before. */
-export function useRecentHref(): (entry: Pick<RecentEntry, 'kind' | 'key' | 'path'>) => string {
+export function useRecentHref(): (entry: Pick<RecentEntry, 'key' | 'path'>) => string {
   const way = useRecordWayHere()
-  return ({ kind, key, path }) => {
-    const row = kind === 'row' ? /^row:([^/]+)\/(.+)$/s.exec(key) : null
+  const onAppPage = useBarAddress() !== null
+  const own = useOwnAddress()
+  return ({ key, path }) => {
+    const row = /^row:([^/]+)\/(.+)$/s.exec(key)
     const appRoot = `/${window.location.pathname.split('/')[1]}/`
-    return (row && (!path.startsWith(appRoot) || openRecordIn(path)) && way(row[1], row[2])) || path
+    return (row && (!path.startsWith(appRoot) || openRecordIn(path)) && way(row[1], row[2])) || (onAppPage ? path : own(path))
   }
 }
 

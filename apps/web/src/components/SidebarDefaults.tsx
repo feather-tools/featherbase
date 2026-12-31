@@ -1,6 +1,6 @@
 import { useEffect } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { appOfPlace, tableHref } from 'shared'
+import { appOfPlace, inAdmin, tableHref } from 'shared'
 import { Route } from 'lucide-react'
 import { Bell, Bookmark, ChevronDown, ChevronRight, Clock, RecordLink, SAVED_VIEWS_TOPIC, onPlatformChange, touchRowClasses } from '@featherbase/ui-kit'
 import { GROUP_TONE, RailFold, RailMenuItem, SIDEBAR_HEADING, TableTile, useSidebarRail } from './SidebarRail'
@@ -101,7 +101,9 @@ export function SidebarRecall({ here, only }: { here: string; only?: string }) {
         ...(only && only !== 'featherbase' ? [] : navSettings.walks).map((walk, i) => ({ kind: 'walk' as const, path: walk.path, label: walkLabels[i], at: walk.at })),
       ].sort((a, b) => b.at - a.at).slice(0, sidebarFrequent.length ? sidebarEntries.length : SIDEBAR_RECENT_CAP)
     : [])
-  const openWalk = (path: NavPath) => go(pathHref(path))
+  // #1954: a walk is the Admin's, wherever it is opened from.
+  const walkHref = (path: NavPath) => inAdmin(pathHref(path))
+  const openWalk = (path: NavPath) => go(walkHref(path))
   // The rail's one menu lists the recents, then Frequent.
   const railRecents: SidebarRecentItem[] = [...sidebarRecent, ...sidebarFrequent.map((entry) => ({ kind: 'entry' as const, entry, at: 0 }))]
   // Two rows of one name (a list under two filters) each say what sets them apart.
@@ -120,7 +122,7 @@ export function SidebarRecall({ here, only }: { here: string; only?: string }) {
   if (rail) return (
     <RailFold label="Recently Opened" icon={Clock} testid="sidebar-recents" tone="slate">
       {(close) => railRecents.map((item) => item.kind === 'walk' ? (
-        <RailMenuItem key={`walk:${encodePath(item.path)}`} href={pathHref(item.path)} close={close} onSelect={() => openWalk(item.path)}>
+        <RailMenuItem key={`walk:${encodePath(item.path)}`} href={walkHref(item.path)} close={close} onSelect={() => openWalk(item.path)}>
           <span className="truncate" data-testid="sidebar-walk" title={item.label}>{walkShortLabel(item.label)}</span>
         </RailMenuItem>
       ) : (
@@ -140,7 +142,7 @@ export function SidebarRecall({ here, only }: { here: string; only?: string }) {
         </button>
       </h2>
       {!folded && sidebarRecent.map((item) => item.kind === 'walk' ? (
-        <SidebarWalkRow key={`walk:${encodePath(item.path)}`} label={item.label} at={item.at} href={pathHref(item.path)} onOpen={() => { setSidebarDrawerOpen(false); openWalk(item.path) }} />
+        <SidebarWalkRow key={`walk:${encodePath(item.path)}`} label={item.label} at={item.at} href={walkHref(item.path)} onOpen={() => { setSidebarDrawerOpen(false); openWalk(item.path) }} />
       ) : (
         <SidebarRecentRow key={item.entry.key} here={here} entry={item.entry} shared={sharedRecentNames} onOpen={(e) => { setSidebarDrawerOpen(false); openRecent(e) }} />
       ))}

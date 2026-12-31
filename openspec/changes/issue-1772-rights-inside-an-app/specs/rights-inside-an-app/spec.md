@@ -213,6 +213,12 @@ the refusal that names the job, and SHALL tell the app's page which of its pages
 - **WHEN** a person who has the app opens a page that no job names
 - **THEN** it opens
 
+#### Scenario: A record whose page in its app is closed
+
+- **WHEN** a record's page in its own app is closed to a person who can use the Admin, and they follow a link to the
+  record or open its Admin address
+- **THEN** the record opens in the Admin, and nothing sends them on to the closed page
+
 ### Requirement: A job names the app's reads
 
 A job SHALL be able to name reads the app declares. A read that a job names SHALL be answered only for a person who

@@ -26,6 +26,27 @@ export function rowHref(table: string, rowId: string): string {
   return `${tableHref(table)}/row/${encodeURIComponent(rowId)}`
 }
 
+// #1954: the Admin's address of a record goes on to the record's page in its own app when it is opened from outside
+// the Admin (apps/web/src/lib/own-page.ts holds the rule). An address with these words means the Admin, on purpose.
+const IN_ADMIN = 'in_admin=1'
+const ADMIN_ROW = /^\/featherbase\/admin\/table\/([^/?#]+)\/row\/([^/?#]+)\/?(?:\?([^#]*))?(#.*)?$/s
+
+/** The record an Admin address is of: its Table as the address spells it (`tableSlug`), its id, and the rest. */
+export function adminRecordAt(address: string): { slug: string; row: string; query: URLSearchParams; hash: string } | null {
+  const [, table, row, query = '', hash = ''] = ADMIN_ROW.exec(address) ?? []
+  if (!table || !row) return null
+  try { return { slug: tableSlug(decodeURIComponent(table)), row: decodeURIComponent(row), query: new URLSearchParams(query), hash } } catch { return null }
+}
+/** The Admin's address of a record, meaning the Admin; any other address as it is. */
+export function inAdmin(address: string): string {
+  if (!adminRecordAt(address) || meansAdmin(address)) return address
+  const [, path, query, hash = ''] = /^([^?#]*)(?:\?([^#]*))?(#.*)?$/s.exec(address)!
+  return `${path}?${query ? `${query}&` : ''}${IN_ADMIN}${hash}`
+}
+export const meansAdmin = (address: string): boolean => adminRecordAt(address)?.query.has('in_admin') ?? false
+/** The same address without those words, for the address bar: what is copied from there is an ordinary Admin address. */
+export const withoutMeansAdmin = (address: string): string => address.replace(/([?&])in_admin=[^&#]*(&?)/, (_, before: string, after: string) => (after ? before : ''))
+
 export const FEATHERBASE_ADMIN_DESTINATION = {
   label: 'Featherbase',
   href: '/featherbase/admin',

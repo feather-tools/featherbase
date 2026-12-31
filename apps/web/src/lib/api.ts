@@ -1,4 +1,5 @@
-import { CUT_OFF_ANSWER, type SignInMethodKind } from 'shared'
+import { CUT_OFF_ANSWER, inAdmin, type SignInMethodKind } from 'shared'
+import { hasShownAdmin } from './admin-shown'
 import { setViewedPerson, viewedPerson } from './viewing-as'
 import { followDevice } from '@featherbase/ui-kit/theme'
 import { forgetPlatformReads, forgetUnsentWords, platformCallsForThisPage, platformCallsOf } from '@featherbase/ui-kit'
@@ -159,7 +160,9 @@ export async function send(path: string, init: RequestInit = {}): Promise<Respon
     // reload here just destroys in-flight state (a stale query 401ing during
     // the logout transition, #101 review). Nor on the page a first sign-in is asked on (#1213): it says what was refused.
     if (!path.endsWith('/api/login') && !path.endsWith('/api/login/delegated') && !path.startsWith('/api/first_sign_in') && window.location.pathname !== '/featherbase/login') {
-      const next = `${window.location.pathname}${window.location.search}${window.location.hash}`
+      const here = `${window.location.pathname}${window.location.search}${window.location.hash}`
+      // #1954: someone at work in the Admin comes back to it; an address that never showed is still from outside.
+      const next = hasShownAdmin() ? inAdmin(here) : here
       // A session that existed and was refused has ended (a disabled account,
       // an upgrade that re-keyed every account): the sign-in page says so,
       // whichever of the page's requests is refused last.
