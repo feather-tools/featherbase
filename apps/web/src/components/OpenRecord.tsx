@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import {
   Assignments, ColumnField, Comments, DrillPane, Files, PaneSection, RecordPagesProvider, SaveNotice, SaveState,
-  buttonClasses, isRowsReadOnly, isSourceReadOnly, touchLinkClasses, useRecordForm, type RecordForm, type ResolvedPanePlace,
+  FullPageButton, buttonClasses, isRowsReadOnly, isSourceReadOnly, touchLinkClasses, useRecordForm, type RecordForm, type ResolvedPanePlace,
 } from '@featherbase/ui-kit'
 import { invalidatePrincipalName, isOpaqueId } from '../lib/people'
 import { isPaneField, PaneFields } from './RowPane'
@@ -51,7 +51,7 @@ export default function OpenRecord({ shown, app, place, onBack, onClose, onFill,
         kind={unreadable ? '' : tableLabel(table, meta.data)}
         title={unreadable ? 'Not Available' : name.state === 'loading' ? '…' : rowNameText(name)}
         back={previous ? { label: <PreviousName {...previous} full={full} />, onBack } : full ? { label: `Back To ${app}`, onBack } : undefined}
-        actions={!full && ready ? <button type="button" onClick={onFill} className={buttonClasses({ variant: 'quiet' })}>Full Page</button> : undefined}>
+        actions={!full && ready ? <FullPageButton at={{ full: false, setFull: onFill }} /> : undefined}>
         {unreadable ? <p className="text-sm text-ink-muted">{refused ? "You can't see this record, or it is no longer there." : "This record didn't load. Load the page again to try once more."}</p>
           : !ready ? <p className="text-sm text-ink-subtle">Loading…</p>
           : <div className="flex w-full max-w-4xl flex-col gap-5">

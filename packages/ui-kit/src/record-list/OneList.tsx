@@ -5,6 +5,7 @@ import type { RecordLayout } from 'shared'
 import { cx } from '../cx'
 import { EmptyState } from '../EmptyState'
 import { X } from '../icons'
+import { useRecordOpened } from '../record-opened'
 import { useMediaQuery } from '../useMediaQuery'
 import { AddingToList } from './AddBox'
 import { Header } from './Header'
@@ -49,6 +50,11 @@ export function OneList<R extends RecordRow>({ list: given }: { list: RecordList
   const all = useMemo(() => (typeof list.rows === 'function' ? list.rows(false) : list.rows), [given.rows])
   const row = place.open ? all.find((r) => r.row_id === place.open) ?? list.find?.(place.open) : undefined
   useEffect(() => { if (row) memory.current.seen = row.row_id })
+  /** The record the list opened by itself: nobody has asked for it until they click it or give it the page. */
+  const [unasked, setUnasked] = useState<string | null>(null)
+  // Not while it has stepped aside for a list inside it, which shares its address: that one's record is the one opened.
+  // Under the Table its name links to, so that a click on the name and the row it is in are one visit.
+  useRecordOpened(row && draw && !list.instead && !list.aside && (place.full || unasked !== row.row_id) ? { table: list.table ?? list.starTable, row: row.row_id, name: list.nameOf(row), here: list.addressed ?? Boolean(given.place) } : null)
 
   const cards = opening.now.layout === 'cards', something = Boolean(place.open) || Boolean(list.instead)
   /** Whether a list opens with a record is only for where one fits beside it: a phone says nothing about that. */
@@ -79,7 +85,7 @@ export function OneList<R extends RecordRow>({ list: given }: { list: RecordList
   const share = cards ? opening.now.cardsWidth : opening.now.width
   return (
     <div ref={box} className="flex min-h-0 min-w-0 flex-1" onClickCapture={second}>
-      {!(list.aside && row) && <ListPane opens={Boolean(draw)} {...{ list, all, opening, place, row, move, memory, phone, words, setWords, keepBeside, onClose: at.close }} style={cards && beside && share ? { width: `${100 - share}%` } : undefined} />}
+      {!(list.aside && row) && <ListPane opens={Boolean(draw)} {...{ list, all, opening, place, row, move, setUnasked, memory, phone, words, setWords, keepBeside, onClose: at.close }} style={cards && beside && share ? { width: `${100 - share}%` } : undefined} />}
       {beside && !(list.aside && row) && <Divider label={cards ? 'Width of the cards' : 'Width of the open record'} now={share} within={cards ? [40, 82] : [28, 70]}
         onChange={cards ? opening.setCardsWidth : opening.setWidth} />}
       {beside && <Beside cards={cards} label={list.recordLabel} style={share && !cards ? { width: `${share}%` } : undefined}><div key={list.instead ? '' : place.open} className="contents">{beside}</div></Beside>}
@@ -133,9 +139,10 @@ interface PaneProps<R extends RecordRow> {
   /** Its rows, before any search. */ all: R[]
   /** Whether a row opens its record. */ opens: boolean
   opening: Opening; place: ListPlace; /** The open record, while it is here. */ row?: R; move: (to: Partial<ListPlace>, replace?: boolean) => void
+  setUnasked: (id: string | null) => void
   memory: { current: Memory }; phone: boolean; words: string | null; setWords: (words: string | null) => void; onClose: () => void; keepBeside: (on: boolean) => void; style?: { width: string }
 }
-function ListPane<R extends RecordRow>({ list, all, opens, opening, place, row, move, memory, phone, words, setWords, onClose, keepBeside, style }: PaneProps<R>) {
+function ListPane<R extends RecordRow>({ list, all, opens, opening, place, row, move, setUnasked, memory, phone, words, setWords, onClose, keepBeside, style }: PaneProps<R>) {
   const { groupings, layouts, instead } = list, { layout, group, sort } = opening.now, { open } = place
   const area = useRef<HTMLElement>(null), width = useWidth(area)
   const added = useAdded(all.map((r) => r.row_id), open)
@@ -156,8 +163,10 @@ function ListPane<R extends RecordRow>({ list, all, opens, opening, place, row, 
   useEffect(() => { if (before.current?.scope === scope && before.current.settled === list.settled) selection.select(before.current.ids) }, [])
   useEffect(() => { memory.current.picked = { scope, settled: list.settled, ids: selection.selected } })
 
+  const byItself = (to: Partial<ListPlace>, replace: boolean) => { setUnasked(to.open ?? null); move(to, replace) }
+
   // A list opens with its first record beside it, until somebody closes that. A board keeps its room for the columns.
-  useEffect(() => { if (opens && settled && !phone && opening.now.beside && !board && list.opensFirst !== false && !open && !instead && ids[0]) move({ open: ids[0] }, true) }, [settled])
+  useEffect(() => { if (opens && settled && !phone && opening.now.beside && !board && list.opensFirst !== false && !open && !instead && ids[0]) byItself({ open: ids[0] }, true) }, [settled])
   // Once the open record has left the list (archived, moved, given away) the one after it opens, or none, where the page
   // says so. Neither is a step for Back, which would bring up a record that is gone.
   const key = whole.join(), closes = list.whenGone === 'close', gone = useRef<string | null>(null)
@@ -165,7 +174,7 @@ function ListPane<R extends RecordRow>({ list, all, opens, opening, place, row, 
     const was = memory.current
     if (open && !(row && list.writing?.()) && !whole.includes(open) && (was.ids.includes(open) || (!row && was.seen === open))) {
       if (closes) gone.current = open
-      move({ open: phone || closes ? null : nextToOpen(was.ids, whole, open), full: false }, true)
+      byItself({ open: phone || closes ? null : nextToOpen(was.ids, whole, open), full: false }, true)
     }
     was.ids = whole
   }, [key, open])
@@ -180,7 +189,7 @@ function ListPane<R extends RecordRow>({ list, all, opens, opening, place, row, 
   // the box, ready for the next one; and a record being written in stays open.
   useEffect(() => {
     if (!added.id || !ids.includes(added.id)) return
-    if (opens && !phone && !instead && (open || (opening.now.beside && !board)) && open !== added.id && !(row && list.writing?.())) move({ open: added.id, full: false }, Boolean(open))
+    if (opens && !phone && !instead && (open || (opening.now.beside && !board)) && open !== added.id && !(row && list.writing?.())) byItself({ open: added.id, full: false }, Boolean(open))
     const id = added.id
     requestAnimationFrame(() => area.current?.querySelector(`[data-row="${CSS.escape(id)}"]`)?.scrollIntoView?.({ block: 'nearest' }))
   }, [added.id, ids.includes(added.id ?? '')])
@@ -196,7 +205,7 @@ function ListPane<R extends RecordRow>({ list, all, opens, opening, place, row, 
     if (pressed === 'Enter' && [document.body, area.current].includes(document.activeElement as HTMLElement)) { move({ full: true }); return true }
     const to = pressed === 'ArrowDown' || pressed === 'ArrowUp' ? stepFrom(ids, open, pressed === 'ArrowDown' ? 1 : -1) : null
     if (!to) return false
-    move({ open: to }, true)
+    byItself({ open: to }, true)
     requestAnimationFrame(() => area.current?.querySelector('[data-row][aria-current]')?.scrollIntoView?.({ block: 'nearest' }))
     return true
   })
@@ -206,6 +215,7 @@ function ListPane<R extends RecordRow>({ list, all, opens, opening, place, row, 
     const was = memory.current, now = Date.now(), twice = was.click.id === id && now - was.click.at < TWO_CLICKS
     was.click = { id: twice ? '' : id, at: now }
     was.turned = cards && !open ? id : null
+    setUnasked(null)
     keepBeside(true)
     if (twice || phone || (e.detail === 0 && open === id)) move({ open: id, full: true })
     else if (open !== id || instead) move({ open: id, full: false }, Boolean(open))
@@ -223,7 +233,8 @@ function ListPane<R extends RecordRow>({ list, all, opens, opening, place, row, 
     const next = { layout, group: opening.now.chosenGroup, ...to }, { ordinary } = opening
     // Cards are for looking through the records one after the other: the first is there at once.
     const first = to.layout === 'cards' && !open && ids[0] ? { open: ids[0] } : {}
-    move({ layout: next.layout === ordinary.layout ? null : next.layout, group: next.group === ordinary.chosenGroup ? null : next.group, ...first }, true)
+    // Opened by the list, not by the person: it is in nobody's Recently Opened for that.
+    ;(first.open ? byItself : move)({ layout: next.layout === ordinary.layout ? null : next.layout, group: next.group === ordinary.chosenGroup ? null : next.group, ...first }, true)
   }
   const drawn = { list, room, groups, open: instead ? null : open, added: added.id, onOpen: opens ? onOpen : undefined }, inHand = { sort, onSort: opening.setSort, selection }, narrow = cards && beside
   return (

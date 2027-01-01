@@ -19,7 +19,7 @@ import { test, expect, renderApp } from './pg-test'
 import { clearSession } from '../src/lib/api'
 import { pageLoad } from '../src/lib/page-load'
 import { useNavigationSettings } from '../src/lib/nav-settings'
-import { appPageAction, useAppVisits } from '../src/lib/app-visits'
+import { appPageAction, openedRecordAction, useAppVisits } from '../src/lib/app-visits'
 import { clearVisitJournal, flushPendingEvents } from '../src/lib/recents'
 import { setSidebarRows } from '@featherbase/ui-kit/sidebar'
 
@@ -117,6 +117,38 @@ test('A record opened inside an app', async ({ admin }) => {
   expect(entry).toHaveAttribute('href', '/barproof/?person=Administrator')
   fireEvent.click(entry)
   expect(leave).toHaveBeenCalledWith('/barproof/?person=Administrator')
+})
+
+scenario('A record opened by its row in a list', async ({ admin }, step) => {
+  let inside!: ReturnType<typeof openAppPage>['inside'], recents!: HTMLElement
+  const opened = (here = false) => act(() => { window.dispatchEvent(new CustomEvent('featherbase:record-opened', { detail: { table: 'Person', row: 'Administrator', name: 'Administrator', here } })) })
+  await step('someone is on an app page with a list', async () => {
+    await installBarProof(admin)
+    ;({ inside } = openAppPage(admin))
+    recents = await inside.findByTestId('sidebar-recents', {}, WAIT)
+  })
+  await step('they click a row and its record opens beside the list', () => {
+    window.history.replaceState(null, '', '/barproof/person/1')
+    opened(true)
+  })
+  await step("Recently Opened lists the record by its title, and choosing it opens the app's page for it", async () => {
+    expect(await within(recents).findByRole('link', { name: /Administrator/ }, WAIT)).toHaveAttribute('href', '/barproof/person/1')
+  })
+  // A page whose address says nothing of the record: it opens where any record without a page does.
+  window.history.replaceState(null, '', '/barproof/')
+  await new Promise((done) => setTimeout(done, 1100))
+  opened()
+  await waitFor(() => expect(within(recents).getByRole('link', { name: /Administrator/ })).toHaveAttribute('href', withOpenRecord('/barproof/', { table: 'Person', row: 'Administrator' })), WAIT)
+}, 30_000)
+
+// The second check of #1944: the list said no, and the row's id only happens to stand in the page's address.
+test('a page that says its address does not lead to the record is believed, whatever its address holds', () => {
+  window.history.replaceState(null, '', '/barproof/?page=bed&bed=2')
+  const open = withOpenRecord('/barproof/', { table: 'Plant', row: '2' })
+  expect(openedRecordAction({ name: 'barproof' }, { table: 'Plant', row: '2', name: 'Plant 2', here: false })?.path).toBe(open)
+  // One that says nothing is still read from its address, and one that says yes is taken at its word.
+  expect(openedRecordAction({ name: 'barproof' }, { table: 'Plant', row: '2', name: 'Plant 2' })?.path).toBe('/barproof/?page=bed&bed=2')
+  expect(openedRecordAction({ name: 'barproof' }, { table: 'Plant', row: '9', name: 'Plant 9', here: true })?.path).toBe('/barproof/?page=bed&bed=2')
 })
 
 test('One entry per record', async ({ admin }) => {

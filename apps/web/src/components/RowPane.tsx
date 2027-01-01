@@ -5,7 +5,7 @@ import { choiceLabel, nameColumns, rowDisplayTitle, rowHref, tableHref, type Lis
 import { appGroupFor, appGroupKey, inAppOrder } from './AppLinkGroup'
 import { useRecordChanged,
   CountChip, FieldGrid, GroupChip, LinkChip, LinkedPerson, LinkedRecords, NoneFold, NothingPointsAt, PaneSection, PeekCard, Plus, RecordLink, SplitWithPane, X, namesAPerson,
-  buttonClasses, countedLabel, cx, fmtCount, fmtDuration, iconButtonClasses, nameAndCode, resolvePanePlace, smallActionClasses, tagClasses, touchLinkClasses, useMediaQuery, PANE_RIGHT_MIN_WIDTH,
+  FULL_PAGE, FullPageIcon, buttonClasses, countedLabel, cx, fmtCount, fmtDuration, iconButtonClasses, nameAndCode, resolvePanePlace, smallActionClasses, tagClasses, touchLinkClasses, useMediaQuery, PANE_RIGHT_MIN_WIDTH,
   type FieldGridGroup,
 } from '@featherbase/ui-kit'
 import { api } from '../lib/api'
@@ -137,7 +137,7 @@ export function RecordPanel({ nav, pane, place = 'right', onFocus, framed = fals
         {onFocus && !(step.screen === 'row' && step.table === table && step.row === row) &&
           <button type="button" onClick={() => onFocus(pane)} className={buttonClasses({ variant: 'quiet' })}>Focus here</button>}
         {/* The row's page is its editable form: one way there (one-app-chrome, #1259). */}
-        <HrefLink href={pageHref} className={buttonClasses({ variant: 'secondary' })}>Open Full Page</HrefLink>
+        <HrefLink href={pageHref} label={FULL_PAGE} className={iconButtonClasses('shrink-0 bg-fill hover:bg-fill-hover')}><FullPageIcon /></HrefLink>
       </> : null}>
       {unreadable ? (
         <p className="text-sm text-ink-muted">You can't see this row.</p>
@@ -375,10 +375,10 @@ function RecordFrame({ kind, title, chips, onClose, actions, children, place, fr
 }
 
 /** A link to an address inside the Admin, followed by the router. */
-function HrefLink({ href, className, children }: { href: string; className?: string; children: ReactNode }) {
+function HrefLink({ href, label, className, children }: { href: string; /** Its name, where only an icon is drawn. */ label?: string; className?: string; children: ReactNode }) {
   const navigate = useNavigate()
   return (
-    <a href={href} className={className} onClick={(e) => {
+    <a href={href} aria-label={label} title={label} className={className} onClick={(e) => {
       if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return
       e.preventDefault()
       void navigate({ href })

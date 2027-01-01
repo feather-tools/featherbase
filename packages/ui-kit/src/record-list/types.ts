@@ -202,6 +202,9 @@ export interface RecordListPieces<R extends RecordRow> {
   place?: ListPlace
   /** `replace`: not a step for Back. */
   onMove?: (to: Partial<ListPlace>, replace: boolean) => void
+  /** Whether the page's address leads back to the open record. Unsaid: it does where the page gives a `place`, which is
+   *  what a page with an address of its own for it does. */
+  addressed?: boolean
   /** Something is open inside the record: the list steps aside, and leaves the keys to it. */
   aside?: boolean
 
