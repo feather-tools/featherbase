@@ -1,5 +1,5 @@
 // #1984: a workflow action is a save like any other, so the Table's own checks run on it.
-import { describe, expect } from 'vitest'
+import { describe, expect, vi } from 'vitest'
 import { sql } from '../../src/db'
 import { clearControllers, registerController, type HookContext } from '../../src/controllers'
 import { expectApiError } from '../fixtures'
@@ -73,10 +73,13 @@ describe('a workflow action runs the Table\'s checks (#1984)', () => {
 
   test('a hook cannot change another column through the action, and the action names who took it', async ({ admin }) => {
     const claim = await pendingClaim(admin, 200)
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
     registerController({ table: CLAIM, hooks: { before_save: ({ row }) => { row.title = 'Rewritten' } } })
     try {
       await approve(admin, claim)
-    } finally { clearControllers(CLAIM) }
+      // The app's author is told, in the log, that the change was not stored.
+      expect(warn.mock.calls.flat().join(' ')).toMatch(new RegExp(`${CLAIM}.*title.*not stored`))
+    } finally { clearControllers(CLAIM); warn.mockRestore() }
     const [stored] = await sql`select title, workflow_state, updated_by from featherbase.wfp_expense_claim where row_id = ${claim}`
     expect(stored).toMatchObject({ title: 'Taxi', workflow_state: 'Approved', updated_by: admin.user })
   })

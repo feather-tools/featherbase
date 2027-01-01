@@ -1,5 +1,5 @@
 // #1658: who a row is assigned to is read by everyone who can open the row, and by no one else.
-import { describe, expect } from 'vitest'
+import { describe, expect, vi } from 'vitest'
 import { sql } from '../../src/db'
 import { clearControllers, registerController, type HookContext } from '../../src/controllers'
 import { expectApiError, grantRole, makePerson } from '../fixtures'
@@ -325,5 +325,46 @@ describe('the person a rule records is written as a save (#1984)', () => {
     expect((await stored(made.row_id)).agent).toBe(priya)
     // The stamp is not the maker's change: the row keeps the time it was answered with, so their next save goes through.
     await admin.post('/api/save_row', { table: TICKET, row: { row_id: made.row_id, updated_at: made.updated_at, title: 'Printer is down again' } })
+  })
+
+  test('the stamp leaves the time and the last editor of the row as they were', async ({ admin, createUser }) => {
+    const priya = await ruleForPriya(admin)
+    await admin.post('/api/save_row', { table: 'Role', row: { row_id: 'Asn Ticket Maker' } })
+    await grantRole(admin, { table: TICKET, role: 'Asn Ticket Maker', can_read: true, can_create: true, can_write: true })
+    const maker = await createUser({ roles: ['Asn Ticket Maker'] })
+    const made = await newTicket(maker)
+    const row = await stored(made.row_id)
+    expect(row.agent).toBe(priya)
+    expect(row.updated_by).toBe(maker.user)
+    expect(new Date(row.updated_at as string).toISOString()).toBe(new Date(made.updated_at).toISOString())
+  })
+
+  test('a hook that breaks on the stamp leaves the field empty, and the new ticket is answered and its webhook sent', async ({ admin }) => {
+    await ruleForPriya(admin)
+    await admin.post('/api/save_row', { table: 'Webhook', row: { webhook_table: TICKET, webhook_event: 'after_insert', request_url: 'http://127.0.0.1:9/hook', webhook_secret: 's', enabled: true } })
+    const queued = async () => (await sql`select 1 from background_job where method = 'deliver_webhook'`).length
+    const before = await queued()
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    registerController({ table: TICKET, hooks: { before_save: ({ isNew }) => { if (!isNew) throw new Error('the hook broke') } } })
+    let made!: Awaited<ReturnType<typeof newTicket>>
+    try {
+      made = await newTicket(admin)
+      expect(warn.mock.calls.flat().join(' ')).toContain('the hook broke')
+    } finally { clearControllers(TICKET); warn.mockRestore() }
+    expect(made.row_id).toBeTruthy()
+    expect((await stored(made.row_id)).agent).toBeNull()
+    expect(await queued()).toBe(before + 1)
+  })
+
+  test('a hook that changes another column on the stamp is told in the log that its change is not stored', async ({ admin }) => {
+    await ruleForPriya(admin)
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    registerController({ table: TICKET, hooks: { before_save: ({ row, isNew }) => { if (!isNew) row.title = 'Rewritten' } } })
+    let made!: Awaited<ReturnType<typeof newTicket>>
+    try {
+      made = await newTicket(admin)
+      expect(warn.mock.calls.flat().join(' ')).toMatch(new RegExp(`${TICKET}.*title.*not stored`))
+    } finally { clearControllers(TICKET); warn.mockRestore() }
+    expect((await sql`select title from featherbase.asn_rule_ticket where row_id = ${made.row_id}`)[0]!.title).toBe('Printer is down')
   })
 })
