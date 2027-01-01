@@ -699,6 +699,10 @@ export function FormView({
           {!isNew && <RecordChips meta={meta.data} values={baseline} />}
           {/* #1267 step 3: who the person is, their jobs and stores, and their email. */}
           {personPage && <PersonStanding person={name} email={typeof values.email === 'string' ? values.email : null} />}
+          {/* #1951: a line about who they are, as it is saved. It reads here only, never where a person is chosen or listed. */}
+          {personPage && typeof baseline.description === 'string' && baseline.description.trim() !== '' && (
+            <p className="mt-1 max-w-3xl whitespace-pre-line text-sm text-ink" data-testid="person-description">{baseline.description}</p>
+          )}
           {/* #1340: the line the app describing this record gives under its title ("Business role · 25 people · from HR title"). */}
           {!isNew && facts.data?.facts.rows[name]?.header && (
             <p className="mt-1 text-sm text-ink-muted" data-testid="record-header-line">{facts.data.facts.rows[name]!.header}</p>
