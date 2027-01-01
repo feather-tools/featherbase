@@ -101,6 +101,11 @@ const codeNames = (code: unknown, col: string) => new RegExp(`\\.${col}\\b|(['"\
 /** Whether a template prints it: `{{ doc.city }}` in an email, `{{ city }}` or `{{ raw.city }}` in print. */
 const templateNames = (template: unknown, col: string) => new RegExp(`\\{\\{\\s*(?:doc\\.|raw\\.)?${col}\\s*\\}\\}`).test(String(template ?? ''))
 
+/** Whether the Table's sort, search or person column names the column as it stands, settings changed here included: the
+ *  definition a removal sends, and is checked on, carries that one. */
+const inEffect = (meta: TableMeta, property: string, col: string): boolean =>
+  (property === 'sort_column' || property === 'search_columns' || property === 'person_column') && [meta[property]].flat().includes(col)
+
 // ---- The Table's own definition, and other Tables' ---------------------------
 
 async function inDefinitions({ user, manages, meta, column, col }: Asked): Promise<Found[]> {
@@ -117,11 +122,11 @@ async function inDefinitions({ user, manages, meta, column, col }: Asked): Promi
   const found: Found[] = [
     ...(def.title_column === col ? [own('names each row', 'follows', false)] : []),
     ...(inId ? [own("makes each new row's id", 'follows')] : []),
-    ...(names(def.search_columns) ? [own('search matches it', 'follows')] : []),
-    ...(def.person_column === col ? [own('says whose record each row is', 'follows')] : []),
+    ...(names(def.search_columns) ? [own('search matches it', 'follows', inEffect(meta, 'search_columns', col))] : []),
+    ...(def.person_column === col ? [own('says whose record each row is', 'follows', inEffect(meta, 'person_column', col))] : []),
     ...(names(def.scope_on) ? [own('Data Scope limits the rows people reach by it', 'follows')] : []),
     ...(column.tier === 'restricted' ? [own('only people given restricted columns may read it', 'follows', false)] : []),
-    ...(def.sort_column === col ? [own('its list is sorted by it', 'keeps')] : []),
+    ...(def.sort_column === col ? [own('its list is sorted by it', 'keeps', inEffect(meta, 'sort_column', col))] : []),
     ...(String(def.correction_path ?? '').includes(`{${col}}`) ? [own('the address where a row is corrected carries it', 'keeps')] : []),
     ...(Object.values(layout).flat().includes(col) ? [own('its reading layout shows it', 'keeps')] : []),
     ...(policyColumns(def.access_policy).includes(col) ? [own('decides who may reach each row', 'refused')] : []),
@@ -256,7 +261,7 @@ async function inRules({ meta, col, names }: Asked): Promise<Found[]> {
       found.push({ kind: 'Setting', name: `${meta.label || meta.name}: ${property}`, how: `sets its ${property} here`, after_rename: 'follows', record })
     else if (!set.column_name && /_columns?$/.test(property) && String(set.value).split(/[,\n]/).map((name) => name.trim()).includes(col))
       found.push({ kind: 'Setting', name: `${meta.label || meta.name}: ${property}`, how: 'names it', record,
-        ...(property === 'title_column' ? {} : { stops_removal: true }),
+        ...(inEffect(meta, property, col) ? { stops_removal: true } : {}),
         after_rename: ['search_columns', 'person_column'].includes(property) ? 'follows' : 'keeps' })
   }
   return found
@@ -282,7 +287,7 @@ async function inApps(asked: Asked): Promise<Found[]> {
   const { manages, apps, col, names } = asked
   const found: Found[] = []
   for (const { manifest } of await installedPackageDeclarations()) {
-    const say = (how: string) => found.push({ kind: 'App', name: manifest.title, how, after_rename: 'keeps', 
+    const say = (how: string) => found.push({ kind: 'App', name: manifest.title, how, after_rename: 'keeps',
       seen: manages || apps.has(manifest.name), href: manages ? '/featherbase/admin/apps' : appHref(manifest.name) })
     const has = (columns: readonly unknown[] | undefined) => Boolean(columns?.includes(col))
     const of = <T>(byTable: Record<string, T> | undefined): T[] => Object.entries(byTable ?? {}).flatMap(([table, value]) => (names.has(table) ? [value] : []))
