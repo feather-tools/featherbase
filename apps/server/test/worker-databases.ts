@@ -5,13 +5,14 @@
 //   featherbase_test_<checkout>_template      migrated once, kept until the migrations change
 //   featherbase_test_<checkout>_<run>_w<n>    worker n's copy of it, dropped when the run ends
 //   …_w<n>_ext                                its outside database, for a test that asks (external-database.ts)
+//   <temp folder>/featherbase_test_<checkout>_<run>_w/<n>    the files uploaded to it, dropped with it
 //
 // <checkout> comes from this folder and <run> is the run's process, so two
 // checkouts, or two runs in one checkout, never meet. DATABASE_URL says which
 // Postgres they are made on; the database it names is not written to.
 import { createHash } from 'node:crypto'
-import { existsSync, readdirSync, readFileSync } from 'node:fs'
-import { hostname } from 'node:os'
+import { existsSync, readdirSync, readFileSync, rmSync } from 'node:fs'
+import { hostname, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import postgres from 'postgres'
 
@@ -95,13 +96,17 @@ export async function workerDatabase({ url, template, prefix }: WorkerDatabases,
   return databaseUrl(url, name)
 }
 
+/** Where worker `worker`'s uploads go: its database's File rows are about these and no other worker's. */
+export const workerStorage = ({ prefix }: WorkerDatabases, worker: number | string) => join(tmpdir(), prefix, String(worker))
+
 function isRunning(pid: number): boolean {
   try { process.kill(pid, 0); return true }
   catch (error) { return (error as NodeJS.ErrnoException).code === 'EPERM' }
 }
 
-/** The end of a run: its databases go. */
+/** The end of a run: its databases go, and its uploads. */
 export async function dropWorkerDatabases({ url, prefix }: WorkerDatabases): Promise<void> {
+  rmSync(join(tmpdir(), prefix), { recursive: true, force: true })
   await asAdmin(url, async (admin) => {
     for (const { datname } of await admin`select datname from pg_database where starts_with(datname, ${prefix})`)
       await admin.unsafe(`drop database if exists ${quote(String(datname))} with (force)`)

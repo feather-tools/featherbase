@@ -1,18 +1,19 @@
 // The databases themselves, so not on the sandbox: each test makes them for a checkout folder of its own and drops them.
 import { spawnSync } from 'node:child_process'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { afterAll, afterEach, beforeEach, describe, expect, it } from 'vitest'
 import postgres from 'postgres'
 import { config } from '../src/config'
 import { sql } from '../src/db'
 import { test } from './pg-test'
-import { databaseUrl, dropLeftovers, dropWorkerDatabases, namesFor, prepareTemplate, workerDatabase, type WorkerDatabases } from './worker-databases'
+import { databaseUrl, dropLeftovers, dropWorkerDatabases, namesFor, prepareTemplate, workerDatabase, workerStorage, type WorkerDatabases } from './worker-databases'
 
-test('a test file runs on the database of the worker running it', async ({ admin: _admin }) => {
+test('a test file runs on the database and the uploads folder of the worker running it', async ({ admin: _admin }) => {
   const [{ name }] = await sql`select current_database() as name`
   expect(name).toMatch(new RegExp(`_\\d+_w${process.env.VITEST_POOL_ID}$`))
+  expect(process.env.FILE_STORAGE_DIR).toBe(join(tmpdir(), name.replace(/\d+$/, ''), process.env.VITEST_POOL_ID!))
 })
 
 it('two checkouts share no name; two runs in one checkout share only the template', () => {
@@ -74,11 +75,16 @@ describe('the databases', { timeout: 60_000 }, () => {
     expect(await noteIn(databaseUrl(run.url, run.template))).toBe('second')
   })
 
-  it('a run that ends drops its own databases, and no other run\'s', async () => {
+  it('a run that ends drops its own databases and uploads, and no other run\'s', async () => {
     const other = ofRun(process.ppid)
     await prepareTemplate(run, build('first'), 'a')
-    for (const each of [run, other]) await workerDatabase(each, 1)
+    for (const each of [run, other]) {
+      await workerDatabase(each, 1)
+      mkdirSync(workerStorage(each, 1), { recursive: true })
+    }
     await dropWorkerDatabases(run)
+    expect([run, other].map(each => existsSync(workerStorage(each, 1)))).toEqual([false, true])
+    rmSync(dirname(workerStorage(other, 1)), { recursive: true })
     expect(await databases()).toEqual([run.template, `${other.prefix}1`].sort())
   })
 

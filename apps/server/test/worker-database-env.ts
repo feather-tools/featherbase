@@ -1,7 +1,11 @@
-// Vitest setupFile: points this worker at its own database (worker-databases.ts)
+// Vitest setupFile: points this worker at its own database and uploads folder (worker-databases.ts)
 // before anything loads src/config, and so do the processes its tests start.
 import { inject } from 'vitest'
-import { workerDatabase } from './worker-databases'
+import { workerDatabase, workerStorage } from './worker-databases'
 
 const databases = inject('workerDatabases')
-if (databases) process.env.DATABASE_URL = await workerDatabase(databases, process.env.VITEST_POOL_ID!)
+if (databases) {
+  const worker = process.env.VITEST_POOL_ID!
+  process.env.DATABASE_URL = await workerDatabase(databases, worker)
+  process.env.FILE_STORAGE_DIR = workerStorage(databases, worker)
+}
