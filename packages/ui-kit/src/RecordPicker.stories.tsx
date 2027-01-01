@@ -29,9 +29,10 @@ const TeamPicker = () => <div className="min-h-64 max-w-sm"><Field label="Someon
  * A page that offers fewer people gives its own search, `find`. The app's server decides who is found, and `detail` says
  * who each one is. `find` answers null while too little is typed to search by.
  */
-const meta = { title: 'Platform/PersonPicker', component: TeamPicker, tags: ['autodocs'] } satisfies Meta<typeof TeamPicker>
+const meta = { title: 'Platform/PersonPicker', component: PersonPicker, tags: ['autodocs'], render: () => <TeamPicker /> } satisfies Meta<typeof PersonPicker>
 export default meta
-type Story = StoryObj<typeof meta>
+// The story draws a page that keeps the person picked.
+type Story = StoryObj
 
 export const AnAppsOwnSearch: Story = {
   play: async ({ canvasElement }) => {

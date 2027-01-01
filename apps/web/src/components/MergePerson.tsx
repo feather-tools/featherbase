@@ -28,7 +28,7 @@ function Side({ heading, side }: { heading: string; side: MergeSide }) {
   return (
     <section aria-label={heading} className="min-w-0 rounded-control bg-subtle p-3" data-testid={`merge-side-${heading.toLowerCase()}`}>
       <h3 className="mb-1 text-xs font-semibold text-ink-subtle">{heading}</h3>
-      <PersonLabel rowId={side.id} name={side.name} label={side.label ?? undefined} />
+      <PersonLabel rowId={side.id} name={side.name} label={side.label ?? undefined} className="[container-type:normal]" />
       {!side.enabled && <p className="text-xs text-ink-muted">Switched off</p>}
       <dl className="mt-2 space-y-1.5 text-sm">
         {facts.map(([label, value]) => (
@@ -146,7 +146,7 @@ export function MergeNotice({ person, state, merged, onChanged }: { person: stri
   return (
     <Notice tone={undone?.not_restored.length ? 'caution' : 'info'} className="mb-3">
       <div data-testid="merge-notice">
-        {into && <>Merged into <PersonLabel rowId={into.id} name={into.name} label={into.label ?? undefined} layout="inline" />{state?.merge && <> by {state.merge.by.name} on {fmtInstant(state.merge.at)}</>}. {moved}</>}
+        {into && <>Merged into <PersonLabel rowId={into.id} name={into.name} label={into.label ?? undefined} layout="inline" className="[container-type:normal]" />{state?.merge && <> by {state.merge.by.name} on {fmtInstant(state.merge.at)}</>}. {moved}</>}
         {!into && !undone && <>Another record was merged into this one. {moved}</>}
         {!into && undone && (undone.not_restored.length
           ? <>The merge was undone. Not put back: {undone.not_restored.map((left) => `${left.what} (${fmtCount(left.rows)})`).join('; ')}.</>
