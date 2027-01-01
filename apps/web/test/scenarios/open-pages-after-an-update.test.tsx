@@ -6,11 +6,11 @@
 // why raw: the bar and the record pane live in shadow roots of an app's page, and a tab left and come back to has no word in
 // the Session.
 import { resolve } from 'node:path'
-import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { QueryClient } from '@tanstack/react-query'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, onTestFinished, vi } from 'vitest'
-import { SIDEBAR_ROWS_GLOBAL, withOpenRecord } from 'shared'
+import { SIDEBAR_ROWS_GLOBAL, SITE_VERSION_PATH, withOpenRecord } from 'shared'
 import type { TestClient } from 'feather-testing-postgres'
 import { loadInstalledApps } from 'server/src/apps'
 import { sql } from 'server/src/db'
@@ -18,9 +18,10 @@ import { discoverPackages } from 'server/src/runtime-packages'
 import { PAGE_WORDS } from 'server/src/site-version'
 import { registerScriptReport } from 'server/src/script-report'
 import { scenarioFor } from 'server/test/scenario'
-import { pageCalls, signPageCallsAs } from '@featherbase/ui-kit'
+import { AddBox, pageCalls, signPageCallsAs } from '@featherbase/ui-kit'
 import { setSidebarRows } from '@featherbase/ui-kit/sidebar'
 import { readRowTitles } from '../../../../packages/ui-kit/src/platform-reads'
+import { commentBox } from '../comment-box'
 import { openSwitcher, switcherButton } from '../app-switcher'
 import { barOver, closeBar, left, recordOpen } from '../app-with-bar'
 import { renderApp, test } from '../pg-test'
@@ -117,6 +118,24 @@ describe('an open page says that the site was updated', () => {
       expect(box).toHaveValue('Call the depot')
       expect([bar.queryByRole('dialog'), reload.mock.calls.length]).toEqual([null, 0])
     })
+  }, LONG)
+
+  test("an answer of a later version that this page can't read is no news, and no error", async ({ admin }) => {
+    await notebook(admin)
+    await renderApp('/featherbase/admin/table/Person', admin)
+    await checkPageAge()
+    // A built page names its own files; put here once it has asked the real server, which may have been built too.
+    const own = Object.assign(document.createElement('script'), { type: 'text/plain' })
+    own.setAttribute('src', '/assets/index-made0up1.js')
+    document.head.append(own)
+    onTestFinished(() => own.remove())
+    const real = window.fetch
+    for (const answer of [{}, { apps: ['notebook@2.0.0'] }, { files: {} }, { files: { admin: 'another' }, versions: [] }]) {
+      const given = vi.spyOn(window, 'fetch').mockImplementation(async (...asked) => String(asked[0]).endsWith(SITE_VERSION_PATH) ? Response.json(answer) : real(...asked))
+      await expect(checkPageAge()).resolves.toBeUndefined()
+      given.mockRestore()
+    }
+    expect(screen.queryByTestId('site-updated')).toBeNull()
   }, LONG)
 
   scenario('An app is added to the site', async ({ admin }, step) => {
@@ -278,6 +297,10 @@ describe('a page loads itself again only where nothing is lost', () => {
 // What a page can't know it holds counts as something to lose: the button asks, and nothing loads by itself.
 describe('nothing written or chosen on an older page is lost unasked', () => {
   const put = (root: HTMLElement, html: string) => { root.insertAdjacentHTML('beforeend', html); return root.lastElementChild as HTMLElement }
+  const addBox = (root: HTMLElement) => render(
+    <AddBox noun="Errand" onAdd={async () => true} marks={[{ mark: '@', name: 'for', label: 'For', find: () => [{ id: 'P-1', label: 'Nila Rao' }] }]} />,
+    { container: put(root, '<div></div>') },
+  )
   const guard = (ask: (event: BeforeUnloadEvent) => void) => {
     window.addEventListener('beforeunload', ask)
     onTestFinished(() => window.removeEventListener('beforeunload', ask))
@@ -291,6 +314,15 @@ describe('nothing written or chosen on an older page is lost unasked', () => {
     'a tick': (root) => userEvent.click(put(root, '<input type="checkbox">')),
     'a choice from a list': (root) => userEvent.selectOptions(put(root, '<select><option>North</option><option>South</option></select>'), 'South'),
     "a choice from a list of the app's own": (root) => userEvent.click(put(root, '<div role="option">South</div>')),
+    "a choice made with Enter in a picker of the app's own": (root) => fireEvent.keyDown(put(root, '<div role="combobox" tabindex="0">South</div>'), { key: 'Enter' }),
+    'words in a box that adds to a list': async (root) => { addBox(root); await userEvent.type(within(root).getByRole('combobox'), 'Call the depot') },
+    'somebody picked in a box that adds to a list': async (root) => {
+      addBox(root)
+      await userEvent.type(within(root).getByRole('combobox'), '@Nila{Enter}')
+      expect([within(root).getByRole('combobox')]).toEqual([expect.objectContaining({ value: '' })])
+      within(root).getByRole('button', { name: 'Remove Nila Rao' })
+    },
+    'a password in a box of its own': async (root) => userEvent.type(put(root, '<input type="password">'), 'made-up-pw-1'),
     'a frame, untouched': (root) => put(root, '<iframe title="Plan"></iframe>'),
   }
 
@@ -327,6 +359,99 @@ describe('nothing written or chosen on an older page is lost unasked', () => {
     await bar.findByTestId('site-updated')
     await goOn()
     expect([left.map((href) => new URL(href, window.location.href).search), window.location.search]).toEqual([['?page=tomorrow'], '?page=today'])
+  }, LONG)
+
+  for (const [how, add] of Object.entries({
+    Enter: () => userEvent.keyboard('{Enter}'),
+    'a click': async () => userEvent.click(await screen.findByRole('option', { name: /Add Errand/ })),
+  }))
+    test(`a row added to a list with ${how} is nothing to lose`, async ({ admin }) => {
+      const reload = reloads()
+      const { root, bar, goOn } = await planner(admin)
+      addBox(root)
+      const box = within(root).getByRole('combobox')
+      await userEvent.type(box, 'Call the depot')
+      await add()
+      await waitFor(() => expect(box).toHaveValue(''))
+      await updateIt(admin); await backAfter(1)
+      await userEvent.click(await bar.findByRole('button', { name: 'Load Again' }))
+      expect([bar.queryByRole('dialog'), reload.mock.calls.length]).toEqual([null, 1])
+      await goOn()
+      expect(left).toHaveLength(1)
+    }, LONG)
+
+  /** The names of the boxes page-age.ts keeps, which it does in a Set; libraries have Sets of boxes too. */
+  function heldByThePage() {
+    const names: string[] = [], add = Set.prototype.add
+    vi.spyOn(Set.prototype, 'add').mockImplementation(function (this: Set<unknown>, one) {
+      if (one instanceof HTMLInputElement && new Error().stack?.includes('page-age')) names.push(one.name)
+      return add.call(this, one)
+    })
+    return names
+  }
+  const NOBODY = { user: null, token: null } as never
+  const PW = 'made-up-pw-1'
+  const person = (createUser: CreateUser) => createUser({ email: 'nila@people.example.test', fullName: 'Nila Rao', roles: ['System Manager'] })
+  type CreateUser = (who: { email: string; fullName: string; roles: string[] }) => Promise<TestClient>
+  /** Each way a password is typed in the Admin, and the page then goes on without a full load. */
+  const SIGNING: Record<string, (admin: TestClient, createUser: CreateUser) => Promise<Awaited<ReturnType<typeof renderApp>>>> = {
+    'signing in': async (admin, createUser) => {
+      await admin.post('/api/set_password', { user: (await person(createUser)).user, password: PW })
+      const page = await renderApp('/featherbase/login?next=%2Ffeatherbase%2Fadmin%2Ftable%2FPerson', NOBODY)
+      await userEvent.type(await screen.findByLabelText('Email or username', {}, SOON), 'nila@people.example.test')
+      await userEvent.type(screen.getByLabelText('Password'), PW)
+      await userEvent.click(screen.getByRole('button', { name: 'Sign in' }))
+      return page
+    },
+    'setting a first password': async (admin, createUser) => {
+      await admin.post(`/api/people/${(await person(createUser)).user}/password_invite`, {})
+      const [mail] = await sql`select body from email_sink where mail_to = 'nila@people.example.test' and subject = 'Set your password'`
+      const page = await renderApp(`/featherbase/set-password?key=${/key=(\S+)/.exec(String(mail!.body))![1]}`, NOBODY)
+      await userEvent.type(await screen.findByLabelText('New password', {}, SOON), PW)
+      await userEvent.type(screen.getByLabelText('Confirm password'), PW)
+      await userEvent.click(screen.getByRole('button', { name: 'Set password and sign in' }))
+      return page
+    },
+    'changing a password': async (admin) => {
+      const page = await renderApp('/featherbase/account/sign-in-methods', admin)
+      await userEvent.click(await screen.findByTestId('account-change-password', {}, SOON))
+      await userEvent.type(screen.getByTestId('change-password-new'), PW)
+      await userEvent.type(screen.getByTestId('change-password-confirm'), PW)
+      await userEvent.click(screen.getByTestId('change-password-submit'))
+      await userEvent.click(await screen.findByTestId('change-password-close', {}, SOON))
+      return page
+    },
+  }
+  for (const [what, sign] of Object.entries(SIGNING))
+    test(`${what} is nothing to lose, and nothing typed for it is held`, async ({ admin, createUser }) => {
+      const reload = reloads(), held = heldByThePage()
+      await notebook(admin)
+      const { router } = await sign(admin, createUser as never)
+      await waitFor(() => expect(document.querySelector('[type=password]')).toBeNull(), SOON)
+      // An ordinary box is kept, empty here, which shows that this looks at the right place.
+      const plain = put(document.body, '<input name="plain">')
+      fireEvent.input(plain); plain.remove()
+      expect(held).toEqual(['plain'])
+      await act(() => router.navigate({ to: '/featherbase/admin/table/Person' }))
+      await checkPageAge(); await updateIt(admin); await backAfter(1)
+      await userEvent.click(within(await screen.findByTestId('site-updated', {}, SOON)).getByRole('button', { name: 'Load Again' }))
+      expect([screen.queryByRole('dialog'), reload.mock.calls.length]).toEqual([null, 1])
+      await act(async () => { void router.navigate({ to: '/featherbase/admin/table/Role' }) })
+      await waitFor(() => expect(reload).toHaveBeenCalledTimes(2))
+    }, LONG)
+
+  test('a comment being written is kept by the page, so nothing is asked', async ({ admin }) => {
+    const reload = reloads()
+    await notebook(admin)
+    const person = await admin.post<{ row_id: string }>('/api/save_row', { table: 'Person', row: { full_name: 'Nila Rao', email: 'nila@people.example.test' } })
+    await renderApp(`/featherbase/admin/table/Person/row/${person.row_id}`, admin)
+    await checkPageAge()
+    fireEvent.click(await screen.findByRole('tab', { name: 'Activity' }, SOON))
+    await commentBox()
+    await userEvent.type(screen.getByTestId('comment-input'), 'Call the depot')
+    await updateIt(admin); await backAfter(1)
+    await userEvent.click(within(await screen.findByTestId('site-updated')).getByRole('button', { name: 'Load Again' }))
+    expect([screen.queryByRole('dialog'), reload.mock.calls.length]).toEqual([null, 1])
   }, LONG)
 
   scenario('A page with a frame', async ({ admin }, step) => {

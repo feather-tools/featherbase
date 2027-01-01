@@ -66,9 +66,11 @@ export function checkPageAge(): Promise<void> {
 // counts, a box that has since left the page too (a step already passed), unless it is known to be safe. In doubt the
 // button asks and nothing loads by itself.
 
-/** Nothing typed here is lost unasked: a form the browser asks about, or words that only search. */
+/** Nothing typed here counts: a form the browser asks about, words that only search, a sign-in, or a part that says
+ *  itself, with `data-unsaved`, while it holds something. */
 const SAFE = '[data-nothing-lost], [type=search], featherbase-bar, featherbase-sidebar'
-const TEXT = 'textarea, [contenteditable]:not([contenteditable=false]), input:not([type=checkbox], [type=radio], [type=range], [type=file], [type=color])'
+/** A password is not among them: it counts as a choice, so that no box with one in it is held here. */
+const TEXT = 'textarea, [contenteditable]:not([contenteditable=false]), input:not([type=checkbox], [type=radio], [type=range], [type=file], [type=color], [type=password])'
 /** A choice made with the platform's or an app's own controls, which no field tells of. */
 const CHOICE = '[role=option], [role=menuitemradio], [role=menuitemcheckbox], [role=checkbox], [role=radio], [role=switch]'
 /** The comment boxes' drafts are there again after the load (#1777): the words, not a person, a day or a file beside them. */
@@ -102,14 +104,15 @@ export function browserAsks(): boolean {
   return leaving.defaultPrevented || (typeof given === 'string' && given !== '')
 }
 
-/** A frame's page is another page: nothing done in it is seen here. */
-const showsAFrame = (root: Document | ShadowRoot = document): boolean => root.querySelector('iframe, frame, object, embed') !== null
-  || [...root.querySelectorAll('*')].some((el) => el.shadowRoot !== null && showsAFrame(el.shadowRoot))
+/** A part that says so, or a frame: its page is another page, and nothing done in it is seen here. */
+const AT_RISK = '[data-unsaved], iframe, frame, object, embed'
+const showsSomethingAtRisk = (root: Document | ShadowRoot = document): boolean => root.querySelector(AT_RISK) !== null
+  || [...root.querySelectorAll('*')].some((el) => el.shadowRoot !== null && showsSomethingAtRisk(el.shadowRoot))
 
 const holdsWords = (box: HTMLElement) => Boolean((box as HTMLInputElement).value ?? box.textContent) && !box.matches(KEPT)
 
 /** Whether loading the page again could lose something its person did on it. */
-export const mayLoseSomething = () => chosen || [...written].some(holdsWords) || showsAFrame() || browserAsks()
+export const mayLoseSomething = () => chosen || [...written].some(holdsWords) || showsSomethingAtRisk() || browserAsks()
 
 // ---- Loading by itself ----
 
