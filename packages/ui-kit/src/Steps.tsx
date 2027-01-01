@@ -1,6 +1,6 @@
 // #1963: the parts of a piece of work, on its open record: a task's steps, a ticket's sub-tickets. As quick as a checklist,
 // and each is a record of its own, so what the app says after it (a person, a comment) can be there when it is needed.
-import { useEffect, useRef, useState, type ClipboardEvent, type KeyboardEvent, type ReactNode } from 'react'
+import { useEffect, useRef, useState, useSyncExternalStore, type ClipboardEvent, type KeyboardEvent, type ReactNode } from 'react'
 import { Button } from './Button'
 import { cx } from './cx'
 import { inputClasses } from './Field'
@@ -41,78 +41,139 @@ interface StepsProps<S extends Step> {
   maxLength?: number
 }
 
+/** What is on its way for one record's steps. It outlives the list on the page: a record left while it saves is still
+ *  saved, the browser still asks before it is closed, and it shows as it will be when the person comes back to it. */
+interface Waiting {
+  adding: string[][]
+  /** What was pressed for a step. `saved`: it is through, and shows as pressed until the page has it so. */
+  ticking: Map<string, { done: boolean; saved?: boolean }>
+  refusal: string | null
+  /** Refused while something else was being typed: offered again beside the box. */
+  left: string[]
+  /** Too long: each comes to the box in its turn, to be shortened. */
+  long: string[]
+  /** Refused with the box empty: back into it. */
+  back: string | null
+  line: Promise<void>
+  /** What the page gave last while the list was drawn: what is sent uses the newest, in the order pressed. */
+  now: { onAdd?: (names: string[]) => Promise<boolean | void>; onTick?: (step: Step, done: boolean) => Promise<unknown> | void; steps: Step[]; say: ReturnType<typeof useToastIfAny>; label: string }
+  drawn: number
+  hear: Set<() => void>
+  version: number
+}
+const WAITING = new Map<string, Waiting>()
+const unsaved = (w: Waiting) => w.adding.length > 0 || [...w.ticking.values()].some((tick) => !tick.saved)
+const told = (w: Waiting) => { w.version++; for (const hear of w.hear) hear() }
+/** How long a saved tick shows as pressed while the page has not said so yet. */
+const SHOWN_MS = 4000
+let asks = false
+/** Leaving while anything, of any record, is still on its way would lose it: the browser asks first. */
+function askBeforeLeaving() {
+  if (asks || typeof window === 'undefined') return
+  asks = true
+  window.addEventListener('beforeunload', (e) => { if ([...WAITING.values()].some(unsaved)) e.preventDefault() })
+}
+function waitingOf(key: string): Waiting {
+  let w = WAITING.get(key)
+  if (!w) WAITING.set(key, w = { adding: [], ticking: new Map(), refusal: null, left: [], long: [], back: null, line: Promise.resolve(), now: { steps: [], say: null, label: 'Steps' }, drawn: 0, hear: new Set(), version: 0 })
+  return w
+}
+/** Nothing of a record nobody is looking at is kept once all of it is saved. */
+const forget = (key: string, w: Waiting) => { if (!w.drawn && !unsaved(w)) WAITING.delete(key) }
+const why = (err: unknown) => (err as Error)?.message || 'That did not go through. Try again.'
+
 export function Steps<S extends Step>(props: StepsProps<S>) {
-  // Another record starts afresh. What was on its way for the one before is still saved to that one.
-  return <StepsOf key={props.of} {...props} />
+  // Another record starts afresh, with what is on its way for it alone.
+  return <StepsOf key={JSON.stringify([props.table, props.of])} {...props} />
 }
 
-function StepsOf<S extends Step>({ table, steps, label = 'Steps', noun = 'step', onTick, onAdd, onOpen, after, menu, maxLength = 140 }: StepsProps<S>) {
+function StepsOf<S extends Step>({ of, table, steps, label = 'Steps', noun = 'step', onTick, onAdd, onOpen, after, menu, maxLength = 140 }: StepsProps<S>) {
   const box = useRef<HTMLInputElement>(null), said = useRef<HTMLDivElement>(null)
-  const toast = useToastIfAny()
-  const [words, setWords] = useState(''), [refusal, setRefusal] = useState<string | null>(null)
-  /** On their way to the server: names being added, and steps being ticked. They show at once, as they will be. */
-  const [adding, setAdding] = useState<string[][]>([]), [ticking, setTicking] = useState<ReadonlySet<string>>(new Set())
-  /** Added names that were refused while something else was already being typed. */
-  const [left, setLeft] = useState<string[]>([])
-  const done = steps.filter((step) => step.done !== ticking.has(step.id)).length
-  // One after another, in the order they were pressed, however fast that is. Each is sent the way this record's page
-  // had it when it was pressed: another record opened meanwhile has its own.
-  const line = useRef(Promise.resolve()), now = useRef(steps), here = useRef(true)
-  now.current = steps
-  useEffect(() => { here.current = true; return () => { here.current = false } }, [])
-  const waiting = adding.length + ticking.size > 0
-  // Leaving while something is still on its way would lose it: the browser asks first.
+  const say = useToastIfAny()
+  const [words, setWords] = useState('')
+  const key = JSON.stringify([table, of]), w = useRef(waitingOf(key)).current
+  useSyncExternalStore((hear) => { w.hear.add(hear); return () => { w.hear.delete(hear) } }, () => w.version, () => w.version)
+  w.now = { onAdd, onTick: onTick as Waiting['now']['onTick'], steps, say, label }
+  useEffect(() => { askBeforeLeaving(); w.drawn++; WAITING.set(key, w); return () => { w.drawn--; forget(key, w) } }, [key, w])
+  const shown = (step: Step) => w.ticking.get(step.id)?.done ?? step.done
+  const done = steps.filter(shown).length, waiting = unsaved(w)
+  // A tick that is saved shows as pressed until the page has it so: no flicker while the page's own read is late.
   useEffect(() => {
-    if (!waiting) return
-    const ask = (e: BeforeUnloadEvent) => e.preventDefault()
-    window.addEventListener('beforeunload', ask)
-    return () => window.removeEventListener('beforeunload', ask)
-  }, [waiting])
+    let any = false
+    for (const [id, tick] of w.ticking) if (tick.saved && steps.find((step) => step.id === id)?.done === tick.done) { w.ticking.delete(id); any = true }
+    if (any) told(w)
+  })
+  // A step refused while the box was empty comes back into it.
+  useEffect(() => {
+    if (w.back == null) return
+    const back = w.back
+    w.back = null
+    if (words) w.left = [...w.left, back]; else setWords(back)
+    told(w)
+  })
   // A refusal is said under the box, which a long list may have pushed out of sight.
-  useEffect(() => { if (refusal || left.length) said.current?.scrollIntoView?.({ block: 'nearest' }) }, [refusal, left.length])
-  const next = (does: () => Promise<void>) => { line.current = line.current.then(does).then(() => new Promise((drawn) => setTimeout(drawn))) }
-  const why = (err: unknown) => (err as Error)?.message || 'That did not go through. Try again.'
+  useEffect(() => { if (w.refusal || w.left.length) said.current?.scrollIntoView?.({ block: 'nearest' }) }, [w.refusal, w.left.length]) // eslint-disable-line react-hooks/exhaustive-deps
+  // One after another, in the order they were pressed, however fast that is.
+  const next = (does: () => Promise<void>) => { w.line = w.line.then(does).then(() => new Promise<void>((drawn) => setTimeout(drawn))).then(() => forget(key, w)) }
+  const tooLong = (name: string) => `“${name.slice(0, 40)}…” is too long: a ${noun} has up to ${maxLength} letters. Say more in its own page.`
 
-  function add(names: string[]) {
+  /** `keep`: what is being typed meanwhile, which stays in the box. */
+  function add(names: string[], keep = '') {
     if (!onAdd || !names.length) return
-    // One too long comes back to be shortened, and the rest are added: nothing pasted is lost.
-    const long = names.filter((name) => name.length > maxLength)
-    names = names.filter((name) => name.length <= maxLength)
-    setWords(long[0] ?? ''); setLeft((all) => [...all, ...long.slice(1)])
-    setRefusal(long.length ? `“${long[0]!.slice(0, 40)}…” is too long: a ${noun} has up to ${maxLength} letters. Say more in its own page.` : null)
-    if (!names.length) return
-    // The box is free for the next one at once: nothing typed meanwhile is lost.
-    setAdding((all) => [...all, names])
-    next(async () => {
-      let refused: string | null = null, added = false
-      try { added = await onAdd(names) !== false } catch (err) { refused = why(err) }
-      setAdding((all) => all.filter((each) => each !== names))
-      if (added) return
-      // The record has been left: said where the person is now, with the words, so that they are not lost unseen.
-      if (!here.current) return toast?.({ tone: 'negative', message: `Not added to ${label.toLowerCase()}: ${names.map((name) => `“${name}”`).join(', ')}${refused ? `. ${refused}` : ''}` })
-      setRefusal(refused)
-      // Back in the box, unless the next one is being typed there: then they wait beside it.
-      if (names.length === 1 && !box.current?.value) setWords(names[0]!)
-      else setLeft((all) => [...all, ...names])
-    })
+    // One too long comes to the box to be shortened, each in its turn, and the rest are added: nothing pasted is lost.
+    const fits = names.filter((name) => name.length <= maxLength), long = [...w.long, ...names.filter((name) => name.length > maxLength)]
+    // Otherwise the box is free for the next one at once: nothing typed meanwhile is lost.
+    setWords(keep || (long[0] ?? ''))
+    w.long = keep ? long : long.slice(1)
+    w.refusal = !keep && long.length ? tooLong(long[0]!) : null
+    if (fits.length) {
+      w.adding = [...w.adding, fits]
+      next(async () => {
+        let refused: string | null = null, added = false
+        try { added = await w.now.onAdd!(fits) !== false } catch (err) { refused = why(err) }
+        w.adding = w.adding.filter((each) => each !== fits)
+        if (!added) {
+          // The record has been left: said where the person is now, with the words, so that they are not lost unseen.
+          if (!w.drawn) w.now.say?.({ tone: 'negative', message: `Not added to ${w.now.label.toLowerCase()}: ${fits.map((name) => `“${name}”`).join(', ')}${refused ? `. ${refused}` : ''}` })
+          else {
+            w.refusal = refused
+            // Back in the box, unless the next one is being typed there: then they wait beside it.
+            if (fits.length === 1 && !box.current?.value) w.back = fits[0]!
+            else w.left = [...w.left, ...fits]
+          }
+        }
+        told(w)
+      })
+    }
+    told(w)
   }
   function tick(step: S) {
-    if (ticking.has(step.id) || !onTick) return
+    if (w.ticking.has(step.id) || !onTick) return
     // What the person pressed, which is what is saved: not the opposite of whatever the step is when its turn comes.
-    const done = !step.done
-    setTicking((all) => new Set(all).add(step.id)); setRefusal(null)
+    const pressed = { done: !shown(step) } as { done: boolean; saved?: boolean }
+    w.ticking.set(step.id, pressed); w.refusal = null; told(w)
     next(async () => {
-      // Somebody else has made it so meanwhile: there is nothing to save, and theirs is not undone.
-      const already = here.current && now.current.find((s) => s.id === step.id)?.done === done
-      try { if (!already) await onTick(step, done) } catch (err) { if (here.current) setRefusal(why(err)); else toast?.({ tone: 'negative', message: `“${step.name}” was not ${done ? 'ticked' : 'unticked'}. ${why(err)}` }) }
-      setTicking((all) => new Set([...all].filter((id) => id !== step.id)))
+      // The step as the page has it now: renamed meanwhile, it is still this step. Made so by somebody else meanwhile,
+      // there is nothing to save, and theirs is not undone.
+      const latest = w.now.steps.find((s) => s.id === step.id) ?? step
+      let refused: string | null = null
+      try { if (latest.done !== pressed.done) await w.now.onTick!(latest, pressed.done) } catch (err) { refused = why(err) }
+      if (refused) {
+        w.ticking.delete(step.id)
+        if (w.drawn) w.refusal = refused
+        else w.now.say?.({ tone: 'negative', message: `“${step.name}” was not ${pressed.done ? 'ticked' : 'unticked'}. ${refused}` })
+      } else {
+        pressed.saved = true
+        setTimeout(() => { if (w.ticking.get(step.id) === pressed) { w.ticking.delete(step.id); told(w); forget(key, w) } }, SHOWN_MS)
+      }
+      told(w)
     })
   }
   function onKeyDown(e: KeyboardEvent) {
     if (e.nativeEvent.isComposing) return
     if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); if (!e.repeat) add(words.trim() ? [words.trim()] : []) }
     // It empties the box; a second one is the page's own.
-    else if (e.key === 'Escape' && words) { e.stopPropagation(); setWords(''); setRefusal(null) }
+    else if (e.key === 'Escape' && words) { e.stopPropagation(); setWords(''); w.refusal = null; told(w) }
   }
   function onPaste(e: ClipboardEvent<HTMLInputElement>) {
     const names = stepLines(e.clipboardData.getData('text/plain'))
@@ -128,28 +189,30 @@ function StepsOf<S extends Step>({ table, steps, label = 'Steps', noun = 'step',
       {/* With none yet, only the box: most work has no steps. */}
       {steps.length > 0 && <div className="flex min-h-8 items-center gap-2">
         <h2 className="m-0 text-sm font-semibold text-ink">{label}</h2>
-        <span className="text-[13px] text-ink-subtle" data-testid="steps-done">{done} of {steps.length}{waiting && ' · Saving…'}</span>
+        <span className="text-[13px] text-ink-subtle" data-testid="steps-done" aria-live="polite">{done} of {steps.length}{waiting && ' · Saving…'}</span>
         {menu}
       </div>}
-      {(steps.length > 0 || adding.length > 0) && <ol className="m-0 flex list-none flex-col p-0">
+      {(steps.length > 0 || w.adding.length > 0) && <ol className="m-0 flex list-none flex-col p-0">
         {steps.map((step) => (
           <li key={step.id} data-testid="step" data-row={step.id} className="flex min-h-9 min-w-0 items-center gap-3 rounded-control px-1 hover:bg-hover">
             <Writes>{/* As pressed, at once; a refusal puts it back. */}
-            <RoundTick checked={step.done !== ticking.has(step.id)} label={`Done: ${step.name}`} disabled={!onTick} saving={ticking.has(step.id)} onChange={() => tick(step)} testid="step-tick" /></Writes>
-            <span className={cx('min-w-0 flex-1 py-1 text-sm wrap-anywhere [&_a]:font-normal [&_a]:text-ink [&_a:hover]:text-action', step.done !== ticking.has(step.id) && 'line-through [&_a]:!text-ink-subtle')}>
+            <RoundTick checked={shown(step)} label={`Done: ${step.name}`} disabled={!onTick} saving={w.ticking.has(step.id) && !w.ticking.get(step.id)!.saved} onChange={() => tick(step)} testid="step-tick" /></Writes>
+            <span className={cx('min-w-0 flex-1 py-1 text-sm wrap-anywhere [&_a]:font-normal [&_a]:text-ink [&_a:hover]:text-action', shown(step) && 'line-through [&_a]:!text-ink-subtle')}>
               <RecordLink table={table} rowId={step.id} name={step.name} canOpen={step.canOpen ?? true} onNavigate={onOpen && (() => onOpen(step))} />
             </span>
             {after && <span className="flex shrink-0 items-center gap-1.5">{after(step)}</span>}
           </li>
         ))}
-        {adding.flat().map((name, i) => <li key={`${i} ${name}`} aria-busy data-testid="step-adding" className="flex min-h-9 items-center gap-3 px-1 text-sm text-ink-subtle"><span aria-hidden className="size-5 shrink-0 rounded-full border-[1.5px] border-border" /><span className="min-w-0 wrap-anywhere">{name}</span></li>)}
+        {w.adding.flat().map((name, i) => <li key={`${i} ${name}`} aria-busy data-testid="step-adding" className="flex min-h-9 items-center gap-3 px-1 text-sm text-ink-subtle"><span aria-hidden className="size-5 shrink-0 rounded-full border-[1.5px] border-border" /><span className="min-w-0 wrap-anywhere">{name}</span></li>)}
       </ol>}
       {onAdd && <Writes>
         <input ref={box} type="text" value={words} aria-label={`Add A ${noun[0]!.toUpperCase()}${noun.slice(1)}`} placeholder={`Add a ${noun}, then Enter`} data-testid="add-step"
-          onChange={(e) => { setWords(e.target.value); setRefusal(null) }} onKeyDown={onKeyDown} onPaste={onPaste} className={inputClasses()} />
+          onChange={(e) => { setWords(e.target.value); if (w.refusal) { w.refusal = null; told(w) } }} onKeyDown={onKeyDown} onPaste={onPaste} className={inputClasses()} />
       </Writes>}
-      <div ref={said}>{(refusal || left.length > 0) && <Notice tone="negative">{refusal}{left.length > 0 && <span className="flex flex-wrap items-center gap-x-3 gap-y-1"><span className="wrap-anywhere">Not added: {left.map((name) => `“${name}”`).join(', ')}</span>
-        <Button variant="quiet" onClick={() => { const again = left, typed = words; setLeft([]); add(again); if (typed) setWords(typed); box.current?.focus() }}>Try Again</Button><Button variant="quiet" onClick={() => { setLeft([]); setRefusal(null); box.current?.focus() }}>Leave Out</Button></span>}</Notice>}</div>
+      <div ref={said}>{(w.refusal || w.left.length > 0 || w.long.length > 0) && <Notice tone="negative">{w.refusal}
+        {w.long.length > 0 && <span className="block">{w.long.length === 1 ? 'One more line is' : `${w.long.length} more lines are`} too long, and {w.long.length === 1 ? 'comes' : 'come'} to the box next.</span>}
+        {w.left.length > 0 && <span className="flex flex-wrap items-center gap-x-3 gap-y-1"><span className="wrap-anywhere">Not added: {w.left.map((name) => `“${name}”`).join(', ')}</span>
+        <Button variant="quiet" onClick={() => { const again = w.left; w.left = []; add(again, words); box.current?.focus() }}>Try Again</Button><Button variant="quiet" onClick={() => { w.left = []; w.refusal = null; told(w); box.current?.focus() }}>Leave Out</Button></span>}</Notice>}</div>
     </section>
   )
 }
