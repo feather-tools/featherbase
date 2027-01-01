@@ -6,10 +6,11 @@ import { createTable, deleteTable, setIdPattern, updateTable } from './table-eng
 import { renameColumn, renameTable } from './table-rename'
 import { deleteBatchTables, getBatch, listBatches } from './import-batches'
 import { archiveTable, unarchiveTable } from './table-archive'
-import { assertPermission, assertSystemManager } from './permissions'
+import { assertPermission } from './permissions'
 import { packageRulesOn } from './package-rules'
 import { ensureHomePageForTable } from './home-pages'
 import { who, type Env } from './route-context'
+import { access } from './declared-access'
 import { asDefined } from './worked-out-columns'
 
 export const tableDefRoutes = new Hono<Env>()
@@ -34,8 +35,7 @@ function rejectPublicFiles(body: Record<string, unknown>, stored: Map<string, bo
       throw new AppError('ValidationError', 'Invalid Table definition', { public_files: PUBLIC_FILES_REFUSED })
 }
 
-tableDefRoutes.post('/api/table_def', async (c) => {
-  await assertSystemManager(who(c))
+tableDefRoutes.post('/api/table_def', access.systemManager, async (c) => {
   const body = (await c.req.json()) as Record<string, unknown>
   rejectSystemClaim(body)
   rejectPublicFiles(body)
@@ -47,8 +47,7 @@ tableDefRoutes.post('/api/table_def', async (c) => {
 })
 
 // NAM-001: change how a Table names new rows, without resending its schema.
-tableDefRoutes.put('/api/table_def/:name/id_pattern', async (c) => {
-  await assertSystemManager(who(c))
+tableDefRoutes.put('/api/table_def/:name/id_pattern', access.systemManager, async (c) => {
   const body = (await c.req.json()) as { id_pattern?: unknown }
   if (typeof body.id_pattern !== 'string')
     throw new AppError('ValidationError', 'Expected { id_pattern }')
@@ -66,7 +65,7 @@ tableDefRoutes.get('/api/table_def/:name/rules', async (c) => {
 
 // #2010: what uses a column, before it is renamed, changed or removed. Anyone who reads the Table and the column may
 // ask; what they may not open is not named.
-tableDefRoutes.get('/api/table_def/:name/columns/:column/uses', async (c) =>
+tableDefRoutes.get('/api/table_def/:name/columns/:column/uses', access.signedIn, async (c) =>
   c.json(await whatUsesColumn(c.req.param('name'), c.req.param('column'), who(c))))
 
 // #206 (issue #197): the file-imports that have run, each rolled up from its
@@ -93,8 +92,7 @@ tableDefRoutes.post('/api/import/batches/:id/delete_tables', async (c) => {
 })
 
 // DEL-R1/R2 (docs/specs/0003-table-deletion.md): delete a Table outright.
-tableDefRoutes.delete('/api/table_def/:name', async (c) => {
-  await assertSystemManager(who(c))
+tableDefRoutes.delete('/api/table_def/:name', access.systemManager, async (c) => {
   await deleteTable(c.req.param('name'), who(c))
   return c.json({ ok: true })
 })
@@ -102,8 +100,7 @@ tableDefRoutes.delete('/api/table_def/:name', async (c) => {
 // #209 (issue #197): rename a column in place, keeping its data. PUT
 // /api/table_def/:name matches columns BY NAME, so a changed name there reads
 // as delete-plus-add, which it refuses (#250) — hence this route.
-tableDefRoutes.post('/api/table_def/:name/rename_column', async (c) => {
-  await assertSystemManager(who(c))
+tableDefRoutes.post('/api/table_def/:name/rename_column', access.systemManager, async (c) => {
   const body = (await c.req.json()) as { from?: unknown; to?: unknown }
   if (typeof body.from !== 'string' || typeof body.to !== 'string')
     throw new AppError('ValidationError', 'Expected { from, to }')
@@ -111,20 +108,17 @@ tableDefRoutes.post('/api/table_def/:name/rename_column', async (c) => {
 })
 
 // #905: archive a custom Table, or bring it back. Its rows stay readable.
-tableDefRoutes.post('/api/table_def/:name/archive', async (c) => {
-  await assertSystemManager(who(c))
+tableDefRoutes.post('/api/table_def/:name/archive', access.systemManager, async (c) => {
   const body = (await c.req.json().catch(() => ({}))) as { note?: unknown }
   return c.json(await archiveTable(await resolveTableName(c.req.param('name')), who(c), body.note))
 })
 
-tableDefRoutes.post('/api/table_def/:name/unarchive', async (c) => {
-  await assertSystemManager(who(c))
+tableDefRoutes.post('/api/table_def/:name/unarchive', access.systemManager, async (c) => {
   return c.json(await unarchiveTable(await resolveTableName(c.req.param('name')), who(c)))
 })
 
 // #871, #1523: rename a Table (an app's too), carrying everything that names it.
-tableDefRoutes.post('/api/table_def/:name/rename', async (c) => {
-  await assertSystemManager(who(c))
+tableDefRoutes.post('/api/table_def/:name/rename', access.systemManager, async (c) => {
   const body = (await c.req.json()) as { to?: unknown }
   if (typeof body.to !== 'string') throw new AppError('ValidationError', 'Expected { to }')
   const from = await resolveTableName(c.req.param('name'))
@@ -133,8 +127,7 @@ tableDefRoutes.post('/api/table_def/:name/rename', async (c) => {
   return c.json({ ...(await renameTable(from, body.to, who(c))), stopped_rules: stopped })
 })
 
-tableDefRoutes.put('/api/table_def/:name', async (c) => {
-  await assertSystemManager(who(c))
+tableDefRoutes.put('/api/table_def/:name', access.systemManager, async (c) => {
   const body = (await c.req.json()) as Record<string, unknown> & { drop_columns?: boolean; remove_columns?: unknown }
   rejectSystemClaim(body)
   const stored = await getMeta(await resolveTableName(c.req.param('name')))

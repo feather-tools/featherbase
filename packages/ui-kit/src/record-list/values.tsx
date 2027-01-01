@@ -2,9 +2,8 @@
 // code and role, a choice as a chip. For a list that declares nothing, and for the open record beside it.
 import type { ReactNode } from 'react'
 import { UNSEEN_ROW, choiceLabel, type RowPeople, type RowPerson } from 'shared'
-import { tagClasses } from '../Chip'
+import { columnControls } from '../column-controls'
 import { cellText, type DisplaySettings } from '../display-values'
-import { Indicator, isSourceColumn } from '../Indicator'
 import { isTickColumn, type ListColumn } from '../list-columns'
 import { RowPersonLabel } from '../PersonLabel'
 import { usePlatformRead } from '../platform'
@@ -66,8 +65,7 @@ export function useValues(table: string, rows: PlainRow[], columns: ListColumn[]
     if (isPersonColumn(column)) { const who = personOf(row, column); return who ? <RowPersonLabel person={who} /> : '…' }
     const to = linkOf(row, column)
     if (to) { const title = titleOf(to); return title === undefined ? '…' : <RecordLink table={to.table} rowId={to.row_id} name={title ?? UNSEEN_ROW} canOpen={title !== null && 'ask'} /> }
-    if (column.column_type === 'Choice') return isSourceColumn(column.column_name) ? <span className={tagClasses()}>{words(row, column)}</span> : <Indicator value={String(value)} label={words(row, column)} />
-    return words(row, column)
+    return columnControls.of(column.column_type).cell({ column, value, text: words(row, column) })
   }
   return { words, draw }
 }
