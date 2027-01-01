@@ -72,7 +72,8 @@ export function ActionDisclosure({ label, ariaLabel, compact = false, children, 
         if (!e.currentTarget.contains(e.relatedTarget)) { wentElsewhere.current = true; setOpen(false) }
       }}
       onKeyDown={(e) => {
-        if (e.key !== 'Escape') return
+        // Closed, it has nothing to close: the key is for the window an item opened.
+        if (e.key !== 'Escape' || !open) return
         setOpen(false)
         button.current?.focus()
         e.stopPropagation()

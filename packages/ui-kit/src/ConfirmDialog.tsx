@@ -60,7 +60,7 @@ export function ConfirmDialog({
     <AlertDialog open={open} onOpenChange={(next) => { if (!next) safe() }}>
       <AlertDialogContent className={className} data-testid={testId} onOutsidePress={safe} initialFocus={safeButton} finalFocus={returnFocusTo}>
         <AlertDialogTitle>{title}</AlertDialogTitle>
-        {body != null && <AlertDialogDescription>{body}</AlertDialogDescription>}
+        {body && <AlertDialogDescription>{body}</AlertDialogDescription>}
         {problem && <p role="alert" className={`mb-3 text-sm ${problemTone === 'plain' ? 'text-ink' : 'text-negative'}`} data-testid={problemTestId}>{problem}</p>}
         <AlertDialogFooter>
           {others.map((other) => (

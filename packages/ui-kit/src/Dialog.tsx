@@ -61,7 +61,7 @@ export function Dialog({
         coverClassName={place === 'upper' ? 'items-start pt-[18vh]' : undefined}
         initialFocus={() => startOn?.current ?? startIn(window.current)}>
         <DialogTitle>{title}</DialogTitle>
-        {body != null && <DialogDescription>{body}</DialogDescription>}
+        {body && <DialogDescription>{body}</DialogDescription>}
         {children}
         {problem && <p role="alert" className="mb-3 text-sm text-negative" data-testid={problemTestId}>{problem}</p>}
         {actions != null && <DialogFooter>{actions}</DialogFooter>}
