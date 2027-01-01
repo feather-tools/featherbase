@@ -18,7 +18,7 @@ import { rowLabel } from './row-titles'
 import { allowedTables, anyTableLinkHolder, linkableTable, repointAnyTableLinks } from './any-table-link'
 import { EVERYONE_ROLES_FIELD, checkEveryoneRoles, parseEveryoneRoles } from './everyone-roles'
 import { fileColumns, ROW_KEY, defaultValueFor, getMeta, offersTags, physicalRowKey, type TableMeta } from './meta'
-import { keepsDeleted } from 'shared'
+import { keepsRows } from './kept-rows'
 import { RESERVED_COLUMNS, canRetire, seriesKey, storedRelation, tableName, tableRelation } from './table-engine'
 import { runHooks, type HookContext } from './controllers'
 import { gridRows } from './grid-rows'
@@ -1802,14 +1802,6 @@ async function assertChildRowsWritable(tx: typeof sql, meta: TableMeta, name: st
  *  fixtures removed), which only a row nobody has worked on allows. Without it, a Table that keeps what is deleted keeps
  *  this row (#1966). */
 type DeleteOptions = { expectUpdatedAt?: string | null; trusted?: boolean; asIfNever?: boolean }
-/** Whether a Delete of this Table's rows keeps them (#1966). Not where a row, or a nested row of it, decides who reaches
- *  what: a kept row still counts for access, so there a delete must end it, as it always did, and is refused while the
- *  row has a history. The screens ask the server (`keeps` among a row's capabilities), never guess. */
-export async function keepsRows(meta: TableMeta): Promise<boolean> {
-  if (!keepsDeleted(meta) || meta.decides_scope) return false
-  for (const f of meta.columns) if (f.column_type === 'Sub-table' && (await getMeta(f.row_table!)).decides_scope) return false
-  return true
-}
 /** Said where a name is taken by a record nobody sees in a list. */
 async function alreadyThere(meta: TableMeta, rowId: string): Promise<string> {
   const [held] = await keepsRows(meta) ? await sql`select retired_at from ${sql(await tableRelation(meta.name))} where ${sql(meta.row_key)} = ${rowId}` : []
@@ -1856,7 +1848,7 @@ async function deleteDocImpl(
     await assertRowNotManaged(stx, meta, name, user)
     // #959: the refusals below name each row as this caller reads it.
     const label = () => rowLabel(user, table, name)
-    const instead = deleteInstead(table, true)
+    const instead = deleteInstead(table, true, await keepsRows(meta))
     if (revoking) {
       // Nothing held back and nothing removed: see revokeGrant.
     } else if (meta.owner_app) {
@@ -2025,7 +2017,7 @@ async function deleteBoundDoc(
 
 // #859 (ADR 0019): retire a row, taking it out of use without deleting it,
 // or reactivate it. Retire needs the delete right on the Table, reactivate
-// the write right; a reason is required to retire. Only the three
+// the write right; a reason may be given. Only the three
 // retirement columns (and the update stamp) change, and each step is one
 // history entry, recorded whether or not the Table tracks changes.
 export function retireDoc(table: string, name: string, reason: unknown, user = 'Administrator', opts: { skipPermissions?: boolean } = {}) {
@@ -2091,7 +2083,7 @@ async function setRetirement(
         throw new AppError('ConflictError', `${table} ${name} has been modified after you loaded it; supply its current updated_at`)
       await runHooks('on_trash', { row: existing as RowValues, meta, user, isNew: false, tx: stx, kept: true })
     }
-    return [await writeRetirement(stx, meta, existing as RowValues, user, retire ? reason : null)]
+    return [await writeRetirement(stx, meta, existing as RowValues, user, retire ? reason : null, undefined, Boolean(retire?.deleting))]
   }))
   const result = await loadChildren(meta, { table: meta.name, ...(saved as RowValues) })
   await afterDocumentCommit(async () => {
@@ -2109,17 +2101,20 @@ async function setRetirement(
  * trigger chain. Shared by Retire and by Act as Undo (#1498), which passes `undo` so an app's rules
  * know it is the platform taking back a tester's change.
  */
-export async function writeRetirement(tx: typeof sql, meta: TableMeta, existing: RowValues, user: string, reason: string | null, undo?: { session: string }): Promise<RowValues> {
+/** `deleting`: through Delete, where only the Table's own rule about deleting decides, as it always did for a delete. The
+ *  rules for a save (a column now required, an app's validator) are for Retire and for bringing a row back. */
+export async function writeRetirement(tx: typeof sql, meta: TableMeta, existing: RowValues, user: string, reason: string | null, undo?: { session: string }, deleting = false): Promise<RowValues> {
   const retire = reason != null
+  const kept = await keepsRows(meta)
   // Here as well as in Retire's own checks: Act as Undo reaches a row only through this.
   assertRowsWritable(meta, retire ? 'retired' : 'reactivated')
   const table = meta.name
   const name = String(existing[meta.row_key])
   const tbl = await tableRelation(table)
   if (retire && existing.retired_at != null)
-    throw new AppError('ValidationError', `${table} ${name} is already deleted`)
+    throw new AppError('ValidationError', `${table} ${name} is already ${kept ? 'deleted' : 'retired'}`)
   if (!retire && existing.retired_at == null)
-    throw new AppError('ValidationError', `${table} ${name} is not deleted`)
+    throw new AppError('ValidationError', `${table} ${name} is not ${kept ? 'deleted' : 'retired'}`)
   // The database's clock, as for history (#432).
   const [{ at }] = await tx<{ at: Date }[]>`select clock_timestamp() as at`
   // The whole update trigger chain (CLAUDE.md invariant 2): the pre-save
@@ -2132,11 +2127,13 @@ export async function writeRetirement(tx: typeof sql, meta: TableMeta, existing:
     row: { ...whole, retired_at: retire ? at : null, retired_by: retire ? user : null, retired_reason: reason || null },
     old: whole, meta, user, isNew: false, tx, ...(undo ? { undo } : {}),
   }
-  await runHooks('before_validate', pre)
-  await runHooks('validate', pre)
-  await runDocEventScripts('validate', meta.name, pre.row, tx)
-  await runHooks('before_save', pre)
-  await runDocEventScripts('before_save', meta.name, pre.row, tx)
+  if (!deleting) {
+    await runHooks('before_validate', pre)
+    await runHooks('validate', pre)
+    await runDocEventScripts('validate', meta.name, pre.row, tx)
+    await runHooks('before_save', pre)
+    await runDocEventScripts('before_save', meta.name, pre.row, tx)
+  }
   const [updated] = await tx`
     update ${tx(tbl)} set retired_at = ${retire ? at : null}, retired_by = ${retire ? user : null},
       retired_reason = ${reason || null}, updated_at = ${at}, updated_by = ${user}
@@ -2153,7 +2150,7 @@ export async function writeRetirement(tx: typeof sql, meta: TableMeta, existing:
     ref_name: name,
     // #1806: retired or brought back by an agent through /mcp says so, as its other changes do (#1083 D8).
     data: { changed: [], // #1966: on a Table that keeps its deleted rows, people read these as deleted and restored.
-    retirement: { ...(retire ? { action: 'retired', reason } : { action: 'reactivated' }), ...(keepsDeleted(meta) ? { as: retire ? 'deleted' : 'restored' } : {}) }, ...(agentMark() ? { agent: agentMark() } : {}), ...(actingMark() ? { acting: actingMark() } : {}) } as unknown as string,
+    retirement: { ...(retire ? { action: 'retired', reason } : { action: 'reactivated' }), ...(kept ? { as: retire ? 'deleted' : 'restored' } : {}) }, ...(agentMark() ? { agent: agentMark() } : {}), ...(actingMark() ? { acting: actingMark() } : {}) } as unknown as string,
   })}`
   const ctx: HookContext = { row: { ...whole, ...(updated as RowValues) }, old: whole, meta, user, isNew: false, tx, ...(undo ? { undo } : {}) }
   await runHooks('after_save', ctx)
@@ -2284,7 +2281,7 @@ export function rowCapabilities(table: string, name: string, user: string): Prom
   // #1222: while viewing as someone, a row offers no change of any kind. #1469: while acting, the person's own.
   const as = viewingAs()
   if (as)
-    return rowCapabilitiesFor(table, name, user).then((caps) => Object.fromEntries(Object.entries(caps).map(([key, may]) => [key, may && as.acting === true && !CLOSED_TO_ACTING.has(key)])) as unknown as RowCapabilities)
+    return rowCapabilitiesFor(table, name, user).then((caps) => Object.fromEntries(Object.entries(caps).map(([key, may]) => [key, key === 'keeps' ? may : may && as.acting === true && !CLOSED_TO_ACTING.has(key)])) as unknown as RowCapabilities)
   return rowCapabilitiesFor(table, name, user)
 }
 
@@ -2421,7 +2418,8 @@ function rowCapabilitiesFor(table: string, name: string, user: string): Promise<
     return {
       write,
       keeps,
-      retire: retirable && row.retired_at == null && await retirement('delete'),
+      // On a Table that keeps its deleted rows Retire is Delete, which a submitted row refuses until it is cancelled.
+      retire: retirable && row.retired_at == null && !(keeps && row.submission_status === 'submitted') && await retirement('delete'),
       reactivate: retirable && row.retired_at != null && (ownDelete || await retirement('write')),
       purge: await mayPurge(user, meta),
       rename,

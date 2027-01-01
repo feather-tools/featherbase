@@ -143,7 +143,7 @@ function buildServer(api: Api, tokenId: string): McpServer {
     + `"like" takes % wildcards; "in" and "not in" take a list; ["row_id", "tagged", ["urgent"]] finds rows by their tags. order_by: "column asc" or "column desc". `
     + `At most ${MCP_PAGE_CAP} rows a page (default ${MCP_PAGE_DEFAULT}); "total" says how many match, so page on with offset. `
     + 'Without columns, every column you can read except nested rows, and updated_at, the version update_row and delete_row take. '
-    + 'Retired rows are left out unless include_retired.',
+    + 'Deleted (retired) rows are left out unless include_retired.',
     {
       table: tableArg,
       filters: z.array(z.tuple([z.string(), z.enum(LIST_OPERATORS as [string, ...string[]]), z.unknown()])).optional(),
@@ -188,7 +188,7 @@ function buildServer(api: Api, tokenId: string): McpServer {
 
   tool('delete_row',
     'Delete a row, under the same rules as deleting it in Featherbase. A row of a person\'s or an app\'s own Table is kept: it leaves every list, and '
-    + 'run_table_action with action "reactivate" brings it back, so nothing is lost. One of Featherbase\'s own records (a comment, a file, a tag) is removed for good. '
+    + 'run_table_action with action "reactivate" brings it back, and query_rows finds it with include_retired. One of Featherbase\'s own records (a comment, a file, a tag), and a row that decides who reaches what, is removed for good: get_row_context says which under may.keeps. '
     + 'Pass the row\'s updated_at as you last read it; '
     + 'where Featherbase keeps a version check for the row, the delete is refused if someone changed it since.',
     { table: tableArg, id: idArg, updated_at: versionArg }, ALTERS,

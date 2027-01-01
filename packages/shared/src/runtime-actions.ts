@@ -293,8 +293,9 @@ export interface RuntimeJobContext {
     /** #1428: every row of one of the app's own Tables the job names in
      *  `readsAllRows`, past the Table's row privacy (a job has no places),
      *  read-only. Filters are `[column, '=' | 'in', value]`; at most `limit`
-     *  rows (10,000 unless given, 50,000 at most), in row id order. */
-    list(table: string, args?: { filters?: [string, '=' | 'in', unknown][]; limit?: number }): Promise<ActionRow[]>
+     *  rows (10,000 unless given, 50,000 at most), in row id order. Deleted rows
+     *  are left out (#1966), unless `with_deleted`. */
+    list(table: string, args?: { filters?: [string, '=' | 'in', unknown][]; limit?: number; with_deleted?: boolean }): Promise<ActionRow[]>
     /** #1428: one such row by its id, or null. */
     get(table: string, rowId: string): Promise<ActionRow | null>
   }

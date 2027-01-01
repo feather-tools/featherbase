@@ -564,7 +564,9 @@ export function ListView({
   async function bulkChanged({ deleted, ids }: { deleted: boolean; ids: string[] }) {
     if (deleted) {
       // #898: the deleted rows' titles go, so recents stop offering them.
-      for (const id of ids) queryClient.setQueryData(['row-title', table, id], null)
+      // #1966: kept rows still have their names, for what links to them: those are read again, not emptied.
+      if (keepsDeleted(meta.data)) void queryClient.invalidateQueries({ queryKey: ['row-title', table] })
+      else for (const id of ids) queryClient.setQueryData(['row-title', table, id], null)
       // The Recent chips ask again, so a deleted row leaves them at once.
       void queryClient.invalidateQueries({ queryKey: ['recent-strip-rows', table] })
     }

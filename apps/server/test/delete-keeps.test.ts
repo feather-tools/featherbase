@@ -130,10 +130,6 @@ describe('#1966 what the screen is told, and what finds a deleted row', () => {
     expect(await caps(deleter, 'Lakeside')).toMatchObject({ reactivate: true, delete: false, retire: false })
     // One that somebody else deleted is theirs to bring back only with the right to edit.
     expect(await caps(deleter, 'Riverbend')).toMatchObject({ reactivate: false, delete: false })
-    // Several picked, one of them deleted already: the bar's Delete is not offered for that one, and the server refuses all.
-    await admin.post(shop.url, { row_id: 'Hilltop' })
-    await expectApiError(admin.post(`${shop.url}:bulk-delete`, { rows: ['Hilltop', 'Riverbend'] }), { status: 417, message: expect.stringContaining('already deleted') })
-    expect(await admin.get(shop.rowUrl('Hilltop'))).toMatchObject({ retired_at: null })
   })
 
   test('search does not find a deleted row, and finds it again once it is back', async ({ admin }) => {
@@ -185,5 +181,57 @@ describe('#1966 Delete\'s rules hold whichever way the row is taken out of use',
     } finally {
       unregisterController(controller)
     }
+  })
+})
+
+// From the second review round: whatever still read a deleted row as a live one.
+describe('#1966 a deleted row is out of use to what acts unasked', () => {
+  test('a Table\'s rules for a save do not stand in the way of a Delete, and do of bringing the row back', async ({ admin }) => {
+    const { shop } = await shops(admin)
+    const controller: TableController = { table: SHOP, hooks: { async validate({ row }) { if (!row.city) throw new AppError('ValidationError', 'City is required now') } } }
+    await sql`update featherbase.dk_shop set city = null where row_id = 'Lakeside'`
+    registerController(controller)
+    try {
+      await admin.delete(shop.rowUrl('Lakeside'))
+      expect((await admin.get<Record<string, unknown>>(shop.rowUrl('Lakeside'))).retired_at).not.toBeNull()
+      await expectApiError(restore(admin, shop, 'Lakeside'), { status: 417, message: expect.stringContaining('City is required now') })
+    } finally {
+      unregisterController(controller)
+    }
+  })
+
+  test('"has a visit" counts the visits a list shows; a link to a deleted shop still stands', async ({ admin }) => {
+    const { shop, visit } = await shops(admin)
+    const made = await admin.post<{ row_id: string }>(visit.url, { shop: 'Lakeside' })
+    const withVisits = () => listed(admin, shop.listUrl({ fields: ['row_id'], filters: [['row_id', 'related', { table: VISIT, column: 'shop' }]] }))
+    expect(await withVisits()).toEqual(['Lakeside'])
+    await admin.delete(visit.rowUrl(made.row_id))
+    expect(await withVisits()).toEqual([])
+    // The other way round: the visit still names its shop once the shop is deleted.
+    await restore(admin, visit, made.row_id)
+    await admin.delete(shop.rowUrl('Lakeside'))
+    expect(await listed(admin, visit.listUrl({ fields: ['row_id'], filters: [['shop', 'related', { table: SHOP }]] }))).toEqual([made.row_id])
+  })
+
+  test('several picked with one deleted already: that one is passed over and the rest are deleted', async ({ admin }) => {
+    const { shop } = await shops(admin)
+    await admin.delete(shop.rowUrl('Riverbend'))
+    expect(await admin.post(`${shop.url}:bulk-delete`, { rows: ['Lakeside', 'Riverbend'] })).toMatchObject({ deleted: 2 })
+    expect((await admin.get<Record<string, unknown>>(shop.rowUrl('Lakeside'))).retired_at).not.toBeNull()
+  })
+
+  test('a submitted row is not offered a Delete that would be refused, by either name', async ({ admin }) => {
+    const bill = await makeTable(admin, { name: 'Dk Bill Three', is_submittable: true, columns: ['note'] })
+    const made = await admin.post<{ row_id: string }>(bill.url, { note: 'final' })
+    await admin.post(`${bill.rowUrl(made.row_id)}:submit`, {})
+    expect(await admin.get(`${bill.rowUrl(made.row_id)}:capabilities`)).toMatchObject({ keeps: true, delete: false, retire: false })
+  })
+
+  test('the Table\'s own layout says whether a Delete keeps its rows', async ({ admin }) => {
+    const { shop } = await shops(admin)
+    expect(await admin.get(`${shop.url}:meta`)).toMatchObject({ keeps_deleted: true })
+    const roster = await makeTable(admin, { name: 'Dk Roster', decides_scope: true, columns: ['place'] })
+    expect(await admin.get(`${roster.url}:meta`)).toMatchObject({ keeps_deleted: false })
+    expect(await admin.get('/api/table/Person:meta')).toMatchObject({ keeps_deleted: false })
   })
 })

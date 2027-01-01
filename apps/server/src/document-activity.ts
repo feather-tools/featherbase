@@ -111,8 +111,10 @@ export const UNTICK_INSTEAD = "To end the grant, untick it under Who Can Use It 
 
 /** What a refused delete of a row of `table` offers instead, if anything. */
 export type DeleteInstead = { advice: string; fields: Record<string, string> } | null
-export function deleteInstead(table: string, retirable: boolean): DeleteInstead {
+/** `kept`: on a Table that keeps its deleted rows there is no Retire: the way out of a refused removal is a plain Delete. */
+export function deleteInstead(table: string, retirable: boolean, kept = false): DeleteInstead {
   if (table === 'Permission') return { advice: UNTICK_INSTEAD, fields: {} }
+  if (kept) return { advice: 'Delete it instead: that takes it out of use and keeps it, with its history.', fields: {} }
   return retirable ? { advice: RETIRE_INSTEAD, fields: { retire: 'available' } } : null
 }
 

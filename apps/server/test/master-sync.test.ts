@@ -148,6 +148,21 @@ describe('Master sync (#927)', { timeout: 60_000 }, () => {
     expect(await sunk()).toHaveLength(1)
   })
 
+  // #1966, from review: a deleted row is kept, and the sync must not go on reading it as if it were in use.
+  test('a link somebody deleted is not followed, and a deleted master is one that is missing', async ({ admin }) => {
+    const { source } = await world(admin, 'staff_deleted')
+    await run(admin)
+    const [link] = await sql`select row_id from featherbase.sync_source_link where source_key = 'E1' and source_system = 'StyleHR'`
+    await admin.delete(`/api/table/Sync%20Source%20Link/${link!.row_id}`)
+    await admin.delete('/api/table/Sync%20Person/P2')
+    const result = (await sourceChanges(admin, source, [`update $T set name = 'Someone Else' where emp_id = 'E1'`, `update $T set name = 'Bala B' where emp_id = 'E2'`])).master_sync
+    // Asha keeps her name: nothing links E1 to her any more. Bala, deleted, is not written to.
+    expect((await person(admin, 'P1')).full_name).toBe('Asha')
+    expect((await person(admin, 'P2')).full_name).toBe('Bala')
+    expect(result).toMatchObject({ applied: 0 })
+    expect((await sunk()).map(t => t.payload.details.record_key).sort()).toEqual(['E1', 'E4', 'P2'])
+  })
+
   test('each three-way case: applied with provenance, kept, or raised once', async ({ admin }) => {
     const { source } = await world(admin, 'staff_cases')
     await run(admin)

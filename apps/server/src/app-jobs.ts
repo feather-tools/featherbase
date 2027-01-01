@@ -7,7 +7,7 @@
 // each one a narrow platform operation, and an undeclared one is refused and
 // recorded in the Access Log.
 import { z } from 'zod'
-import { APP_JOB_GRANTS, keepsDeleted, type ActionRow, type AppJobGrant, type AppJobPerson, type NewLoad, type RuntimeJobContext, type RuntimeJobHandler, type PersonScope } from 'shared'
+import { APP_JOB_GRANTS, type ActionRow, type AppJobGrant, type AppJobPerson, type NewLoad, type RuntimeJobContext, type RuntimeJobHandler, type PersonScope } from 'shared'
 import { sql, withTransaction } from './db'
 import { AppError } from './errors'
 import { activeApps } from './app-lifecycle'
@@ -24,6 +24,7 @@ import { callerDocuments, linkedTables } from './runtime-actions'
 import { baseTablesReader, type BaseTablesDeclaration } from './change-proposals'
 import { admittedToTable } from './mandatory-access'
 import { getMeta } from './meta'
+import { keepsRows } from './kept-rows'
 import { tableRelation } from './table-engine'
 import { getSystemSettings } from './settings'
 import { randomBytes } from 'node:crypto'
@@ -368,7 +369,7 @@ async function everyRow(table: string, args: unknown): Promise<ActionRow[]> {
     throw new AppError('ValidationError', "A job list's filter is [column, '=', value] or [column, 'in', [values]]")
   })
   // #1966: a deleted row is out of use for a job too (a reminder stops when its row is deleted), unless the job asks.
-  if (keepsDeleted(meta) && withDeleted !== true) where.push(sql`retired_at is null`)
+  if (withDeleted !== true && await keepsRows(meta)) where.push(sql`retired_at is null`)
   const rows = await sql`select * from ${sql(await tableRelation(table))}
     where ${where.reduce((all, one) => sql`${all} and ${one}`, sql`true`)} order by row_id limit ${limit as number}`
   return JSON.parse(JSON.stringify(rows)) as ActionRow[]

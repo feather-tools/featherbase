@@ -33,11 +33,11 @@ registerRowAction('amend', {
   handler: async ({ table, name, user }) => rowForCaller(table, await amendDoc(table, name, user.row_id), user.row_id),
 })
 
-// #859: take a row out of use without deleting it ({ reason } required; the
-// delete right), or put it back (the write right).
+// #859, #1966: take a row out of use and keep it (the delete right; { reason } may say why), or put it back (the write
+// right, or having taken it out). On a Table that keeps its deleted rows this is what Delete does.
 registerRowAction('retire', {
   effect: 'write',
-  description: 'Retire a row: hide it from lists and pickers, keeping it and its history. Expects { reason }.',
+  description: 'Retire a row: hide it from lists and pickers, keeping it and its history. May take { reason }. On a Table that keeps its deleted rows this is the same as deleting it.',
   handler: async ({ table, name, args, user }) => rowForCaller(table, await retireDoc(table, name, args.reason, user.row_id), user.row_id),
 })
 

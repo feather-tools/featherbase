@@ -11,6 +11,7 @@ import { withAppIdentity } from './app-lifecycle'
 import type { HookContext } from './controllers'
 import { sql } from './db'
 import { nameOfPerson } from './person-name'
+import { isDeletedRow } from './kept-rows'
 import { getDoc } from './document'
 import { AppError, orWhenRefused } from './errors'
 import { mentionedPeople } from './mentions'
@@ -425,6 +426,8 @@ export async function remindUnansweredQuestions(): Promise<number> {
       returning ref_table, ref_name, created_by, asked_of`
     for (const question of late) {
       const record = recordOf(question)
+      // #1966: nobody is reminded of a question on a deleted record.
+      if (await isDeletedRow(record.table, record.row_id)) continue
       const [asker, asked] = [String(question.created_by), String(question.asked_of)]
       const names = await namesFor(asker, [asker], [asked])
       const told = new Map<string, string>()

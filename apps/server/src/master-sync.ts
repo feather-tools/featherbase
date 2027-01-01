@@ -11,7 +11,7 @@ import { sql } from './db'
 import { AppError } from './errors'
 import { actionTransaction } from './action-transaction'
 import { getMeta, type TableMeta } from './meta'
-import { tableRelation } from './table-engine'
+import { canRetire, tableRelation } from './table-engine'
 import { saveDoc } from './document'
 import { annotateHistory, latestVersion } from './import-corrections'
 import { assertSystemManager } from './permissions'
@@ -281,8 +281,10 @@ async function applyRule(actor: string, copied: string, rule: MasterSyncRule): P
   // source key → master row, for this source system (and key kind).
   const linkRel = sql(await tableRelation(link.name))
   const kindFilter = rule.link.kind_column ? sql`and ${sql(rule.link.kind_column)} = ${rule.link.kind!}` : sql``
+  // #1966: a link somebody deleted ("Fix the link", "Keep one link") is not followed, and a deleted master is one that is missing.
+  const inUse = (meta: TableMeta) => (canRetire(meta) ? sql`and retired_at is null` : sql``)
   const links = await sql`select ${sql(rule.link.key_column)} as source_key, ${sql(rule.link.master_column)} as master_row from ${linkRel}
-    where ${sql(rule.link.system_column)} = ${rule.source_system} ${kindFilter}`
+    where ${sql(rule.link.system_column)} = ${rule.source_system} ${kindFilter} ${inUse(link)}`
   const linked = new Map<string, Set<string>>()
   for (const l of links) {
     if (l.source_key == null || l.master_row == null || l.master_row === '') continue
@@ -308,7 +310,7 @@ async function applyRule(actor: string, copied: string, rule: MasterSyncRule): P
       continue
     }
     for (const target of targets) {
-      const [current] = await sql`select * from ${masterRel} where ${sql(master.row_key)} = ${target} for update`
+      const [current] = await sql`select * from ${masterRel} where ${sql(master.row_key)} = ${target} ${inUse(master)} for update`
       if (!current) {
         differences.push({ kind: 'missing_master', source_key: key, master_row: target, column_name: null, source_value: null, featherbase_value: null })
         continue

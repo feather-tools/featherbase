@@ -464,8 +464,10 @@ export function FormView({
       )
       await queryClient.invalidateQueries({ queryKey: ['doc', table] })
       await queryClient.invalidateQueries({ queryKey: ['list', table] })
-      // #898: its title goes too, so recents stop offering the row.
-      queryClient.setQueryData(['row-title', table, name], null)
+      // #898: its title goes too, so recents stop offering the row. #1966: a kept row still has its name, for what links
+      // to it: the server is asked again, and says that it is deleted.
+      if (keeps) void queryClient.invalidateQueries({ queryKey: ['row-title', table, name] })
+      else queryClient.setQueryData(['row-title', table, name], null)
       refreshWaitingAfterSave(queryClient, table)
       // #1966: a kept row says so where the person lands, with a way back.
       if (keeps) sayDeleted([{ id: name, name: rowDisplayTitle(m, baseline, name) }])

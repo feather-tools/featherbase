@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { keepsRows } from './kept-rows'
 import { recordStatus, rowDisplayTitle, type RecordStatus } from 'shared'
 import { sql } from './db'
 import { AppError, orWhenRefused } from './errors'
@@ -25,6 +26,8 @@ interface RowTitle extends RowRef, Partial<RecordStatus> {
   title: string
   /** #959: set only on a retired row, so a caller can leave it out. */
   retired?: true
+  /** #1966: and this where its Table keeps its deleted rows: a deleted record, not a retired person. */
+  deleted?: true
 }
 
 const bodySchema = z.object({
@@ -95,7 +98,7 @@ export async function rowTitlesWithin(user: string, refs: readonly RowRef[], opt
         ? { ...row, [principalTitle.column_name]: names[String(principal)] ?? 'Unnamed person' }
         : row
       out.push({ table, row_id: rowId, title: rowDisplayTitle(titleMeta, titled, rowId),
-        ...(stored.retired_at != null ? { retired: true as const } : {}),
+        ...(stored.retired_at != null ? { retired: true as const, ...(await keepsRows(meta) ? { deleted: true as const } : {}) } : {}),
         ...(opts.withStatus ? recordStatus(readable.columns, row) : {}) })
     }
   }
@@ -133,7 +136,7 @@ async function sharedTitles(user: string, refs: readonly RowRef[], opts: TitleOp
     const principal = column?.column_type === 'Reference' && ['Person', 'Service Account'].includes(String(column.reference_table)) ? String(row[column.column_name] ?? '') : ''
     const named = principal ? { ...row, [column!.column_name]: (await principalNames([principal], user))[principal] ?? 'Unnamed person' } : row
     out.push({ table, row_id, title: rowDisplayTitle(meta, named, row_id),
-      ...(row.retired_at != null ? { retired: true as const } : {}), ...(opts.withStatus ? recordStatus(meta.columns, row) : {}) })
+      ...(row.retired_at != null ? { retired: true as const, ...(await keepsRows(meta) ? { deleted: true as const } : {}) } : {}), ...(opts.withStatus ? recordStatus(meta.columns, row) : {}) })
   }
   return out
 }

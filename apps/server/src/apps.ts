@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { afterCommitOf } from './action-transaction'
-import { keepsDeleted } from 'shared'
+import { keepsRows } from './kept-rows'
 import { sql, withTransaction } from './db'
 import { AppError } from './errors'
 import { viewsOf } from './views'
@@ -466,7 +466,7 @@ async function teardownFixtures(fixtures: FixtureRef[]): Promise<void> {
     try {
       // #1966: a row the user deleted is kept where deleted rows are, with its history. It stays there.
       const meta = await getMeta(ref.table)
-      if (keepsDeleted(meta)) {
+      if (await keepsRows(meta)) {
         const [row] = await sql`select retired_at from ${sql(await tableRelation(ref.table))} where ${sql(meta.row_key)} = ${ref.row_id}`
         if (row?.retired_at != null) continue
       }

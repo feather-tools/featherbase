@@ -25,6 +25,7 @@ import { actorNames } from './actor-names'
 import { ROW_KEY, fileColumns, getMeta, offersTags, resolveTableName } from './meta'
 import { tableStorageIdentity } from './table-engine'
 import { deleteDoc, getDoc, revokeGrant, rowCapabilities, saveDoc, writableCells } from './document'
+import { keepsRows } from './kept-rows'
 import { columnsReadOnRecords, rowForCaller } from './row-readers'
 import { countDocs, getList, groupCount } from './query'
 import { hasMandatoryRowAccess, mandatoryReferencesWhere } from './mandatory-access'
@@ -2257,7 +2258,8 @@ app.get('/api/table/:table', async (c) => {
     const names = (selection: ReadonlySet<string>) => meta.columns
       .filter((column) => includesColumn(selection, column) && !isSensitiveColumn(column.column_name) && !isSensitiveColumn(column.source_column || ''))
       .map((column) => column.column_name)
-    return c.json({ ...meta, readable_columns: names(readable), creatable_columns: names(creatable), storage_identity: await tableStorageIdentity(meta) })
+    // #1966: whether a Delete of its rows keeps them, which only the server knows for sure.
+    return c.json({ ...meta, keeps_deleted: await keepsRows(meta), readable_columns: names(readable), creatable_columns: names(creatable), storage_identity: await tableStorageIdentity(meta) })
   }
   if (suffix === 'count') {
     const filters = c.req.query('filters')

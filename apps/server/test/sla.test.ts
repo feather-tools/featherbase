@@ -104,6 +104,10 @@ describe('SLA: deadline stamping + escalation', () => {
     })}`
     const doc = await saveDoc(DT, { title: 'late', priority: 'High' }, 'Administrator')
     const done = await saveDoc(DT, { title: 'done in time', priority: 'High' }, 'Administrator')
+    // #1966: one that was deleted is nobody's breach, late as it is.
+    const gone = await saveDoc(DT, { title: 'deleted', priority: 'High' }, 'Administrator')
+    await sql`update featherbase.sla_ticket set resolution_by = now() - interval '1 hour' where row_id = ${String(gone.row_id)}`
+    await admin.delete(`/api/table/${encodeURIComponent(DT)}/${encodeURIComponent(String(gone.row_id))}`)
     // Force both past their deadline; mark one Resolved via the workflow (the
     // real lifecycle path — a direct write to a workflow-bound field is
     // rejected, see workflow-state-field.test.ts).
@@ -117,6 +121,8 @@ describe('SLA: deadline stamping + escalation', () => {
 
     const [late] = await sql`select sla_status from featherbase.sla_ticket where row_id = ${String(doc.row_id)}`
     expect(late.sla_status).toBe('Overdue')
+    expect(await sql`select sla_status, retired_at is not null as deleted from featherbase.sla_ticket where row_id = ${String(gone.row_id)}`).toEqual([{ sla_status: 'On Track', deleted: true }])
+    expect(await sql`select 1 from email_queue where ref_table = ${DT} and reference_name = ${String(gone.row_id)}`).toHaveLength(0)
     const [ok] = await sql`select sla_status from featherbase.sla_ticket where row_id = ${String(done.row_id)}`
     expect(ok.sla_status).toBe('On Track') // fulfilled state — never escalated
 

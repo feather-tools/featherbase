@@ -2,7 +2,7 @@ import { rowHref } from 'shared'
 import { sql } from '../db'
 import { registerJob } from '../jobs'
 import { getMeta } from '../meta'
-import { tableRelation } from '../table-engine'
+import { canRetire, tableRelation } from '../table-engine'
 import { getActiveWorkflow, stateField } from '../workflow'
 import { queueEmail } from '../email'
 
@@ -41,13 +41,15 @@ registerJob('check_sla', async () => {
     const stateCol = wf ? stateField(wf) : has('status') ? 'status' : null
 
     const tbl = await tableRelation(table)
+    // #1966: a deleted row is nobody's breach. Only where the Table has the column that says so.
+    const inUse = canRetire(await getMeta(table)) ? sql`and retired_at is null` : sql``
     const stateCond =
       stateCol && fulfilled.length
         ? sql`and (${sql(stateCol)} is null or ${sql(stateCol)} not in ${sql(fulfilled)})`
         : sql``
     const overdue = await sql`
       update ${sql(tbl)} set sla_status = 'Overdue'
-      where sla_status = 'On Track' and resolution_by < now() ${stateCond}
+      where sla_status = 'On Track' and resolution_by < now() ${stateCond} ${inUse}
       returning row_id`
     if (!overdue.length) continue
 

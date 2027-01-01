@@ -167,20 +167,19 @@ describe('#859 imports keep a retired row retired', () => {
 // are of a row taken back as if it had never been.
 const never = (url: string) => `${url}?as_if_never=1`
 
-describe('#859 a refused delete offers to retire', () => {
-  test('the history rule and a link both name Retire as the way out', async ({ admin }) => {
+describe('#859, #1966 a refused removal names the way out', () => {
+  test('the history rule and a link both name a plain Delete, which keeps the row, as the way out', async ({ admin }) => {
     const { plant, order } = await plants(admin)
     await admin.post('/api/table/Comment', { ref_table: PLANT, ref_name: 'Sample plant', content: 'keep' })
     await expectApiError(admin.delete(never(plant.rowUrl('Sample plant'))), {
       status: 417,
-      message: expect.stringContaining('Retire it instead'),
-      fields: { retire: 'available', comments: '1' },
+      message: expect.stringContaining('Delete it instead: that takes it out of use and keeps it'),
+      fields: { comments: '1' },
     })
     await admin.post(order.url, { plant: 'Riverside' })
     await expectApiError(admin.delete(never(plant.rowUrl('Riverside'))), {
       status: 417,
-      message: expect.stringContaining('Retire it instead'),
-      fields: { retire: 'available' },
+      message: expect.stringContaining('Delete it instead: that takes it out of use and keeps it'),
     })
   })
 })
@@ -256,7 +255,7 @@ describe('#959 row titles say which rows are retired', () => {
     const { titles } = await admin.post<{ titles: Record<string, unknown>[] }>('/api/row_titles', { rows })
     expect(titles).toEqual(expect.arrayContaining([
       { table: PLANT, row_id: 'Riverside', title: 'Kochi' },
-      { table: PLANT, row_id: 'Sample plant', title: 'Nowhere', retired: true },
+      { table: PLANT, row_id: 'Sample plant', title: 'Nowhere', retired: true, deleted: true },
     ]))
     expect(titles).toHaveLength(2)
   })

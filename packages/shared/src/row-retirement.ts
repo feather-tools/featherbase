@@ -14,6 +14,7 @@ export function canRetire(meta: { name: string; kind?: string | null; data_sourc
 /** #1966: whether a Table keeps the rows deleted from it, so that a delete is never refused for the row's history and
  *  all of it can come back. A person's own Tables do. The platform's own records (a comment, a file, a tag) have their
  *  own ends. */
-export function keepsDeleted(meta: (Parameters<typeof canRetire>[0] & { system?: boolean | null }) | null | undefined): boolean {
-  return canRetire(meta) && !meta?.system
+export function keepsDeleted(meta: (Parameters<typeof canRetire>[0] & { system?: boolean | null; decides_scope?: boolean | null; /** The server's own answer, where it gave one: it knows what a screen cannot, such as what an app reads to decide access. */ keeps_deleted?: boolean | null }) | null | undefined): boolean {
+  if (meta?.keeps_deleted != null) return meta.keeps_deleted
+  return canRetire(meta) && !meta?.system && !meta?.decides_scope
 }

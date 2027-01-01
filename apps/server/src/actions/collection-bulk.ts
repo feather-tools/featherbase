@@ -12,6 +12,7 @@
 // failed, each with its reason.
 import { AppError } from '../errors'
 import { deleteDoc, getDoc, saveDoc } from '../document'
+import { isDeletedRow } from '../kept-rows'
 import { ROW_KEY, getMeta } from '../meta'
 import { registerCollectionAction } from '../actions'
 import { actionTransaction } from '../action-transaction'
@@ -62,6 +63,8 @@ async function editRow(table: string, name: string, values: Record<string, unkno
 }
 
 async function deleteRow(table: string, name: string, user: SessionUser, stamped: boolean) {
+  // #1966: one of the picked rows is deleted already (Status: All): it is passed over, not a refusal of all the others.
+  if (await isDeletedRow(table, name)) return
   const stamp = stamped ? await stampOf(table, name, user) : null
   await deleteDoc(table, name, user.row_id, {
     expectUpdatedAt: stamp == null ? null : stamp instanceof Date ? stamp.toISOString() : String(stamp),

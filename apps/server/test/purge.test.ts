@@ -77,7 +77,8 @@ describe('#859 delete permanently', () => {
     expect((await deleter.get<{ purge: boolean }>(`${bu.rowUrl('BU-T')}:capabilities`)).purge).toBe(false)
     expect((await admin.get<{ purge: boolean }>(`${bu.rowUrl('BU-T')}:capabilities`)).purge).toBe(true)
     // And taking the row back as if it had never been still refuses, offering Retire (#1966: a plain Delete keeps it).
-    await expectApiError(deleter.delete(`${bu.rowUrl('BU-T')}?as_if_never=1`), { status: 417, fields: { retire: 'available' } })
+    // #1966: on a Table that keeps its deleted rows the way out is a plain Delete, and there is no Retire to offer.
+    await expectApiError(deleter.delete(`${bu.rowUrl('BU-T')}?as_if_never=1`), { status: 417, message: expect.stringContaining('Delete it instead: that takes it out of use and keeps it') })
   })
 
   test('a reason and a confirmation are required', async ({ admin }) => {
@@ -426,7 +427,7 @@ describe('#859 Codex review round 13', () => {
       { column_name: 'about_row', column_type: 'Reference', table_column: 'about_table' },
     ] })
     await admin.post(decision.url, { about_table: BU, about_row: 'BU-L' })
-    await expectApiError(admin.delete(`${bu.rowUrl('BU-L')}?as_if_never=1`), { status: 417, fields: { retire: 'available' } })
+    await expectApiError(admin.delete(`${bu.rowUrl('BU-L')}?as_if_never=1`), { status: 417, message: expect.stringContaining('Delete it instead: that takes it out of use and keeps it') })
   })
 
   test('a Settings link to any Table holds only the Table it names', async ({ admin }) => {

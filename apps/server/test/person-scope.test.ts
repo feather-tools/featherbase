@@ -173,6 +173,12 @@ describe("the scope provider's read context", () => {
     const binding = await findScopeProvider()
     await expect(resolvePersonScope(user.user!, binding)).rejects.toMatchObject({ reason: 'provider' })
     await expect(resolvePersonScope(user.user!, { ...binding!, unmarkedTables: ['Roster Extra'] })).resolves.toEqual(expect.any(Array))
+    // #1966, from review: a Table an installed app's scope provider reads decides who reaches what, marked or not. A kept
+    // row would go on counting there, so a Delete of its rows removes them.
+    expect(await admin.get('/api/table/Roster%20Extra:meta')).toMatchObject({ keeps_deleted: false })
+    const row = await admin.post<{ row_id: string }>('/api/table/Roster%20Extra', { note: 'gives a place' })
+    await admin.delete(`/api/table/Roster%20Extra/${row.row_id}`)
+    expect(await sql`select 1 from featherbase.roster_extra where row_id = ${row.row_id}`).toHaveLength(0)
   })
 
   test.for([[false, 403], [true, 200]] as const)('reads a declared instance Table only when it is marked as deciding scope (marked: %s)', async ([marked, status], { admin, createUser }) => {

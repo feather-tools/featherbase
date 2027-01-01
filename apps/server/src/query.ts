@@ -5,6 +5,7 @@ import { permissionRefusal } from './refusals'
 import { appOperation, orWhenAppUnavailable } from './app-lifecycle'
 import { openFilePaths } from './file-columns'
 import { ROW_KEY, getMeta, physicalRowKey, type TableMeta } from './meta'
+import { keepsRows } from './kept-rows'
 import { RETIREMENT_COLUMNS, STANDARD_COLUMNS, canRetire, tableRelation } from './table-engine'
 import { getScopeMap, includesColumn, isPrivileged, leastReachedRows, ownRowPeople, permissionGrants, permissionScope, permittedColumns, tableScope } from './permissions'
 import { NOBODYS_ROW, ownRowsCondition, type StoredRow } from './own-rows'
@@ -340,7 +341,10 @@ export async function scopedWhere(
         `At most ${MAX_RELATED_HOPS} 'related' hops per request`,
       )
     const spec = parseRelatedSpec(raw)
-    const target = await scopedWhere(spec.table, user, spec.filters ?? [], relatedDepth + 1, hopBudget)
+    // #1966: "has an order" counts the orders a list would show: a deleted one is not one. A link to a deleted row still
+    // stands (the forward form), so that is found as before.
+    const targetMeta = spec.column && !spec.via ? await getMeta(spec.table).catch(() => null) : null
+    const target = await scopedWhere(spec.table, user, targetMeta && await keepsRows(targetMeta) ? hideRetired(targetMeta, spec.filters ?? []) : spec.filters ?? [], relatedDepth + 1, hopBudget)
 
     if (spec.via) {
       if (field !== ROW_KEY)

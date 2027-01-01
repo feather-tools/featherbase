@@ -23,7 +23,7 @@ let queued: Map<string, { ref: Ref; resolvers: ((title: string | null) => void)[
 // asks for more than that in one tick.
 const MAX_PER_REQUEST = 100
 
-/** #1966: the rows the server last said are deleted (retired). They keep their titles, for whatever still names them,
+/** #1966: the rows the server last said are deleted. A retired person is not one: they stay. They keep their titles, for whatever still names them,
  *  and are not among the places a person is offered to go back to. */
 const OUT_OF_USE = new Set<string>()
 
@@ -33,10 +33,10 @@ function flush() {
   for (let i = 0; i < entries.length; i += MAX_PER_REQUEST) {
     const batch = entries.slice(i, i + MAX_PER_REQUEST)
     api
-      .post<{ titles: Array<Ref & { title: string; retired?: true }> }>('/api/row_titles', { rows: batch.map(([, b]) => b.ref) })
+      .post<{ titles: Array<Ref & { title: string; retired?: true; deleted?: true }> }>('/api/row_titles', { rows: batch.map(([, b]) => b.ref) })
       .then(({ titles }) => {
         const found = new Map(titles.map((t) => [keyOf(t), t.title]))
-        for (const t of titles) if (t.retired) OUT_OF_USE.add(keyOf(t)); else OUT_OF_USE.delete(keyOf(t))
+        for (const t of titles) if (t.deleted) OUT_OF_USE.add(keyOf(t)); else OUT_OF_USE.delete(keyOf(t))
         for (const [k, b] of batch) for (const r of b.resolvers) r(found.get(k) ?? null)
       })
       .catch(() => {

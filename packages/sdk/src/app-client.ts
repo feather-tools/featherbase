@@ -53,15 +53,18 @@ export type RowPeople<Person = unknown> = Record<string, Record<string, Person>>
 export interface AppTable {
   /** Every row that matches, among those the person may read: the first page, then the rest by the total it names,
    *  eight pages at a time. `row_id` is always read; in row order unless `orderBy` says otherwise, and in the Table's
-   *  own order when it is null; retired rows are left out unless `withRetired`. */
+   *  own order when it is null; deleted (retired) rows are left out unless `withRetired`. */
   rows<T>(fields: string[], options?: { filters?: RowFilter[]; orderBy?: string | null; withRetired?: boolean }): Promise<T[]>
   /** One row, with its sub-table rows. */
   row<T>(rowId: string): Promise<T>
   /** Creates the row, or saves it when it carries a row_id; the platform runs the Table's whole trigger chain. */
   save(row: Record<string, unknown>): Promise<Record<string, unknown>>
-  /** Retires a row (#859): it stays, named wherever it was used, and is no longer offered. Says why. */
-  retire(rowId: string, reason: string): Promise<Record<string, unknown>>
-  /** Puts a retired row back in use (#1660); it needs the right to edit the row. */
+  /** Takes a row out of use and keeps it (#859, #1966): it stays named wherever it was used, and is no longer offered. On
+   *  an app's own Table this is what the screens call Delete, and Delete's rules hold: a submitted row is cancelled
+   *  first, and the Table's own rule about deleting may refuse. `reason` may say why. */
+  retire(rowId: string, reason?: string): Promise<Record<string, unknown>>
+  /** Brings such a row back (#1660), which the screens call Restore; it needs the right to edit the row, or to be the
+   *  one who took it out. */
   reactivate(rowId: string): Promise<Record<string, unknown>>
   /** Who is named on rows (#1498): for each row, each of `columns` (created_by, or a Link to Person) as the platform
    *  labels them. Rows or columns the viewer may not read are left out. */
