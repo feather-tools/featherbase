@@ -15,6 +15,8 @@ export default defineConfig({
     // their worker's own, as the server suite's do (#1981,
     // ../server/test/worker-databases.ts). `--maxWorkers` changes how many run.
     maxWorkers: testWorkers(),
+    // The mock Google sign-in is opt-in; the login tests draw and use it.
+    env: { ALLOW_MOCK_OAUTH: '1' },
     // Files side by side make each test slower than it is alone; CI's lanes allow the same.
     testTimeout: 30_000,
     hookTimeout: 30_000,
