@@ -7,7 +7,7 @@
 // offsets from clock_timestamp(), which is what the code under test reads.
 import { beforeEach, describe, expect } from 'vitest'
 import { sql } from '../../src/db'
-import { FinalJobFailure, recoverLostRuns, registerJob, retryJob, runOneJob, syncScheduledJobs, type JobHandler } from '../../src/jobs'
+import { FinalJobFailure, enqueue, recoverLostRuns, registerJob, retryJob, runOneJob, syncScheduledJobs, type JobHandler } from '../../src/jobs'
 import { purgeJobRecords } from '../../src/job-records'
 import { removeUndeclaredDatasets } from '../../src/app-datasets'
 import { makeJobDue, makeQueuedJobsDue } from '../jobs-due'
@@ -446,6 +446,59 @@ describe('what the platform ships', () => {
     expect(await sql`select method, last_outcome, quiet_runs from scheduled_job where enabled order by method`).toEqual([
       { method: 'remind_access_requests', last_outcome: 'success', quiet_runs: 1 },
       { method: 'remind_questions', last_outcome: 'success', quiet_runs: 1 },
+    ])
+  })
+})
+
+// From the adversarial review: ways a run, a retry or an old job could be lost or doubled.
+describe('a run is neither lost nor doubled', () => {
+  test('a job found running from more than a day ago is failed and shown, not run again by itself', async () => {
+    let sent = 0
+    registerJob('made_up_send', async () => { sent++ })
+    const id = await enqueue('made_up_send', {}, { maxAttempts: 3 })
+    await sql`update background_job set job_status = 'running', updated_at = clock_timestamp() - interval '90 days' where row_id = ${id}`
+    expect(await recoverLostRuns()).toBe(1)
+    await makeQueuedJobsDue()
+    expect(await runOneJob()).toBe(false)
+    expect(sent).toBe(0)
+    expect(await sql`select job_status, error from background_job where row_id = ${id}`).toEqual([
+      { job_status: 'failed', error: expect.stringContaining('more than a day ago') }])
+    expect(await sql`select outcome from job_execution where job = ${id}`).toEqual([{ outcome: 'error' }])
+    // A person can still have it run.
+    expect(await retryJob(id)).toBe(true)
+  })
+
+  test('a worker that ends after its run was taken for lost leaves the entry to the run that has it now', async () => {
+    let release!: () => void
+    const held = new Promise<void>((r) => { release = r })
+    let calls = 0
+    await stockCheck(async () => { calls++; if (calls === 1) await held })
+    await makeQueuedJobsDue()
+    const slow = runOneJob()
+    // The slow worker has the entry; it then falls silent, and the run is taken for lost and run again.
+    for (let i = 0; i < 50 && !(await sql`select 1 from background_job where method = ${CHECK} and job_status = 'running'`).length; i++) await new Promise((r) => setTimeout(r, 10))
+    await sql`update background_job set heartbeat_at = clock_timestamp() - interval '6 minutes' where method = ${CHECK}`
+    expect(await recoverLostRuns()).toBe(1)
+    await makeQueuedJobsDue()
+    expect(await runOneJob()).toBe(true)
+    const after = await queue()
+    expect(after).toMatchObject([{ job_status: 'queued', attempts: 0 }])
+    // Now the slow worker ends. The entry, already moved to its next time, is untouched.
+    release()
+    expect(await slow).toBe(true)
+    expect(await queue()).toEqual(after)
+    expect((await runs()).map((r) => [r.attempt, r.outcome])).toEqual([[1, 'error'], [2, 'success']])
+  })
+
+  test('switching a job off while a try waits keeps the failure to be seen and retried; a run someone asked for is left', async ({ admin }) => {
+    await stockCheck(async () => { throw new Error('the shelf list is missing') })
+    await runScheduled()
+    await admin.post('/api/enqueue_job', { method: CHECK })
+    const row = await admin.get<Record<string, unknown>>(`/api/table/Scheduled%20Job/${CHECK}`)
+    await admin.post('/api/save_row', { table: 'Scheduled Job', row: { ...row, enabled: false } })
+    expect((await queue()).map((q) => [q.trigger, q.job_status, q.error]).sort()).toEqual([
+      ['manual', 'queued', null],
+      ['schedule', 'failed', 'the shelf list is missing'],
     ])
   })
 })
