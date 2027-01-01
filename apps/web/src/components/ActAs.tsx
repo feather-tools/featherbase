@@ -189,7 +189,8 @@ export function ActSessionChanges({ session: given, heading, onUndone, onBusy, u
   session: string
   heading?: ReactNode
   onUndone?: () => void
-  /** Told when Undo starts and when it is done: a window around it stays open meanwhile. */
+  /** Told while there is no result to see yet, the changes still being read or Undo running: a window around it stays
+   *  open meanwhile. */
   onBusy?: (busy: boolean) => void
   /** Undo as soon as it is shown: the tester chose Undo all at Exit, having read what Undo cannot take back. */
   undoNow?: boolean
@@ -201,7 +202,8 @@ export function ActSessionChanges({ session: given, heading, onUndone, onBusy, u
   const [busy, setBusy] = useState(false)
   const [result, setResult] = useState<Undone | null>(null)
   const [error, setError] = useState<string | null>(null)
-  useEffect(() => onBusy?.(busy), [busy, onBusy])
+  const waiting = busy || (!found.data && !found.isError) || (undoNow && !result && !error)
+  useEffect(() => onBusy?.(waiting), [waiting, onBusy])
   async function undo() {
     setBusy(true)
     setError(null)
@@ -260,9 +262,10 @@ export function ExitActAs({ session, changes, people, onExit, onClose }: { sessi
   const [step, setStep] = useState<'ask' | 'show' | 'undo'>('ask')
   const [undone, setUndone] = useState(false)
   const [busy, setBusy] = useState(false)
-  // Keeping them loses nothing, so the focus starts on it; it goes back there when the other two answers go.
+  // Keeping them loses nothing, so the focus starts on it.
   const keep = useRef<HTMLButtonElement>(null)
-  const next = (to: 'show' | 'undo') => { keep.current?.focus(); setStep(to) }
+  // The window has the focus from here on, not "Keep them": a second Enter must not exit before the result is seen.
+  const next = (to: 'show' | 'undo') => { setBusy(true); setStep(to) }
   return (
     <Dialog open testId="exit-act-as" className="max-w-xl bg-subtle shadow-none" startOn={keep} busy={busy} onClose={onClose}
       title={`You made ${countOf(changes)} as ${people}`}
@@ -270,7 +273,7 @@ export function ExitActAs({ session, changes, people, onExit, onClose }: { sessi
       actions={<>
         {step === 'ask' && <Button onClick={() => next('show')} data-testid="exit-show">Show them</Button>}
         {step === 'ask' && <Button onClick={() => next('undo')} data-testid="exit-undo">Undo all</Button>}
-        <Button ref={keep} variant="primary" onClick={onExit} data-testid="exit-keep">{undone ? 'Exit' : 'Keep them'}</Button>
+        <Button ref={keep} variant="primary" disabled={busy} onClick={onExit} data-testid="exit-keep">{undone ? 'Exit' : 'Keep them'}</Button>
       </>}>
       {step !== 'ask' && <ActSessionChanges session={session} heading={<></>} undoNow={step === 'undo'} onBusy={setBusy} onUndone={() => setUndone(true)} />}
     </Dialog>
