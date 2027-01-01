@@ -15,14 +15,13 @@ import { formatValue, useSettings, type Settings } from '../lib/settings'
 import { PrincipalLink, PrincipalName, usePrincipalLabels } from '../lib/people'
 import { OneLine } from './list-one-line'
 import { ActingBy, useRowActingMark } from './ActAs'
-import { NameAndTags, Button, DataCards, LinkActions, Select, touchLinkClasses, useRecordHref, cellClasses, headCellClasses, kindOfColumnType, tagClasses, useRowDensity, type ColumnKind, type DataColumn } from '@featherbase/ui-kit'
+import { NameAndTags, Button, DataCards, LinkActions, Select, touchLinkClasses, useRecordHref, cellClasses, headCellClasses, kindOfColumnType, columnControls, useRowDensity, type ColumnKind, type DataColumn } from '@featherbase/ui-kit'
 import { ArrowDown, ArrowUp } from '@featherbase/ui-kit'
 import { RetiredBadge } from './RowRetirement'
 import { fmtCount, fmtDuration, pillClasses, StatusPill } from '@featherbase/ui-kit'
-import { Indicator } from './Indicator'
 import { ChoiceCell, TickCell } from './ListTicks'
 import { RowStar } from './RowStar'
-import { isCodeColumn, isDurationColumn, isSourceColumn } from '../lib/column-kinds'
+import { isCodeColumn, isDurationColumn } from '../lib/column-kinds'
 
 /** #1224: the columns that record who acted on a row. */
 const ACTOR_COLUMNS = new Set(['created_by', 'updated_by', 'retired_by'])
@@ -258,17 +257,16 @@ export function ListCell({
     )
   if (isTickColumn(col)) return <TickCell row={row} column={col} />
   const value = row[col.column_name]
+  /** As the registry draws this type of column, given its words (#1988). */
+  const drawn = (text: string) => columnControls.of(col.column_type).cell({ column: col, value, text })
   const plain = (
     <span
       // A date never breaks at its hyphens in a narrow cell.
       className={`${quiet || col.column_type === 'Check' ? 'text-ink-subtle' : 'text-ink'} ${DATE_TYPES.has(col.column_type) ? 'whitespace-nowrap' : ''}`}
       data-testid={`cell-${col.column_name}`}
     >
-      {col.column_type === 'Choice' && value != null && value !== '' && isSourceColumn(col.column_name) ? (
-        // #1348 (spec 12): where a row came from is the shared tag, never a category tint.
-        <span className={tagClasses()}>{choiceLabel(String(value), col.choice_labels, t)}</span>
-      ) : col.column_type === 'Choice' && value != null && value !== '' ? (
-        <Indicator value={String(value)} label={choiceLabel(String(value), col.choice_labels, t)} />
+      {col.column_type === 'Choice' && value != null && value !== '' ? (
+        drawn(choiceLabel(String(value), col.choice_labels, t))
       ) : col.column_type === 'Reference' && isPrincipalTable(col.reference_table) && value ? (
         // #1224: who made, changed or retired a row is named to anyone who may read the row.
         // #1264: and links to them (the row's own click already leaves links alone).
@@ -295,7 +293,7 @@ export function ListCell({
         // #1348 (board 1): a code tells same-named rows apart; small, mono, grey, never blue.
         <span className="font-mono text-[12.5px] text-ink-subtle">{cell(value, col.column_type, settings)}</span>
       ) : (
-        cell(value, col.column_type, settings)
+        drawn(cell(value, col.column_type, settings))
       )}
     </span>
   )
