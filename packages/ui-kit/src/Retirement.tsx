@@ -161,6 +161,7 @@ function OneRetirement({ table, row, name, onChange }: RecordRetirementProps) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
+  const read = () => changed(recordPath(table, row), rowCapabilitiesPath(table, row), tableRecordsPath(table), `/api/activity/${enc(table)}/${enc(row)}`, STARS_TOPIC)
   async function remove() {
     setBusy(true)
     setError(null)
@@ -169,11 +170,13 @@ function OneRetirement({ table, row, name, onChange }: RecordRetirementProps) {
       // An app's own record is deleted as it was read.
       await calls.delete(`${recordPath(table, row)}${stamp == null ? '' : `?updated_at=${enc(String(stamp))}`}`)
       sayDeleted(table, [{ id: row, name }], onChange)
+      await read()
+      await tellPage(onChange)
     } catch (err) {
       setError(words(err, 'Delete failed'))
+      // Someone else may have changed it first: shown as it is now. The page's own records did not change.
+      await read()
     }
-    await changed(recordPath(table, row), rowCapabilitiesPath(table, row), tableRecordsPath(table), `/api/activity/${enc(table)}/${enc(row)}`, STARS_TOPIC)
-    await tellPage(onChange)
     setBusy(false)
   }
 

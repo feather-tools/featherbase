@@ -18,6 +18,8 @@ function useRefreshAfterRetirement(table: string, name: string) {
     queryClient.invalidateQueries({ queryKey: ['row-capabilities'] }),
     // #959: the Recent chips over the list ask again whether it is retired.
     queryClient.invalidateQueries({ queryKey: ['recent-strip-rows', table] }),
+    // #1966: and so do the places to go back to, which leave a deleted row out.
+    queryClient.invalidateQueries({ queryKey: ['row-title', table] }),
   ])
 }
 

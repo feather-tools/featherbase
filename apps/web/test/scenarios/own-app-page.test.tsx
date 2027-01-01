@@ -161,12 +161,12 @@ describe("the Admin's address, from outside", () => {
     await step(/the Admin's address of/, async () => {
       const t = await aTicket(admin, createUser)
       address = ticketInAdmin(t)
-      if (record!.includes('retired')) await sql`update tickets.ticket set retired_at = now(), retired_reason = 'Raised twice' where row_id = ${t.ticket.row_id}`
+      if (record!.includes('deleted')) await sql`update tickets.ticket set retired_at = now(), retired_reason = 'Raised twice' where row_id = ${t.ticket.row_id}`
       else address = rowHref('tickets.ticket', 'FT-99999')
     })
     await step(/opens it from outside/, () => load(address, admin))
     await step(/they stay in the Admin/, async () => {
-      await waitFor(() => expect(document.querySelector('main')).toHaveTextContent(record!.includes('retired') ? /Deleted.*Raised twice/ : /No Ticket has the ID “FT-99999”/))
+      await waitFor(() => expect(document.querySelector('main')).toHaveTextContent(record!.includes('deleted') ? /Deleted.*Raised twice/ : /No Ticket has the ID “FT-99999”/))
       expect(sentOn).not.toHaveBeenCalled()
     })
   })

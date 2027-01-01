@@ -98,7 +98,7 @@ scenario("An app's list shows a filter it has no box for as a chip", async ({ ad
 scenario("An app's list shows its retired items under Status Retired", async ({ admin, createUser }, step) => {
   let user = admin
   let list!: HTMLElement
-  await step('the items "Apricots", "Beans" and "Cumin", of which "Cumin" is retired', async () => {
+  await step('the items "Apricots", "Beans" and "Cumin", of which "Cumin" is deleted', async () => {
     user = await pantry(admin, createUser, [['Beans', 'Top', 2], ['Apricots', 'Top', 5], ['Cumin', 'Bottom', 1]])
     const rows = await admin.get<{ data: { row_id: string; item_name: string }[] }>(
       `/api/table/${encodeURIComponent(TABLE)}?fields=${encodeURIComponent(JSON.stringify(['row_id', 'item_name']))}`)
@@ -111,7 +111,7 @@ scenario("An app's list shows its retired items under Status Retired", async ({ 
   await step('the app\'s page lists "Apricots" and "Beans"', async () => {
     await waitFor(() => expect(names(list)!.sort()).toEqual(['Apricots', 'Beans']), LONG)
   })
-  await step('under the Status "Retired" it lists only "Cumin", marked Retired', async () => {
+  await step('under the Status "Deleted" it lists only "Cumin", marked Deleted', async () => {
     // #1966: the screen's word is Deleted, for the choice and for the mark; the spec's step still says Retired.
     await userEvent.click(within(within(list).getByRole('group', { name: 'Status' })).getByRole('button', { name: 'Deleted' }))
     await waitFor(() => expect(names(list)).toEqual(['Cumin']), LONG)

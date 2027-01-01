@@ -24,7 +24,7 @@ function madeUp(retired: boolean, may: boolean): PlatformCalls {
 }
 function OnAPage({ retired = false, may = true }: { retired?: boolean; may?: boolean }) {
   const [calls] = useState(() => madeUp(retired, may))
-  return <PlatformProvider calls={calls}><RecordRetirement table="Task" row="T-1" name="Count the shelf" kind="Task" /></PlatformProvider>
+  return <PlatformProvider calls={calls}><RecordRetirement table="Task" row="T-1" name="Count the shelf" /></PlatformProvider>
 }
 
 /** RecordRetirement: one record taken out of use with a reason, and put back, on any app's page. */

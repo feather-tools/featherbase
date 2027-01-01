@@ -92,7 +92,7 @@ scenario("Several rows deleted on an app's page", async ({ admin, createUser }, 
     user = await pantry(admin, createUser, THREE)
     await grantRole(admin, { role: 'Pantry Reader', table: TABLE, can_delete: true })
   })
-  await step('the user picks "Apricots" and "Beans" on the app\'s page, chooses Delete rows and confirms', async () => {
+  await step('the user picks "Apricots" and "Beans" on the app\'s page and chooses Delete rows', async () => {
     list = await openPage(user)
     await pick(list, 'Apricots', 'Beans')
     await userEvent.click(await within(list).findByRole('button', { name: 'Delete rows' }, LONG))
