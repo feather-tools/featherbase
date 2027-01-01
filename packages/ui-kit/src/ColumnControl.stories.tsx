@@ -62,9 +62,10 @@ const Visit = ({ controls }: { controls?: ControlRegistry }) =>
  * the person's place at every key. A control spreads `inputProps` on its box, which carry its id, what describes it and
  * whether it is switched off.
  */
-const meta = { title: 'Platform/ColumnControl', component: Visit, tags: ['autodocs'] } satisfies Meta<typeof Visit>
+const meta = { title: 'Platform/ColumnControl', component: ColumnControl, tags: ['autodocs'], render: () => <Visit /> } satisfies Meta<typeof ColumnControl>
 export default meta
-type Story = StoryObj<typeof meta>
+// Each story draws a whole visit, and keeps what is changed.
+type Story = StoryObj
 
 export const TheKitsControls: Story = {
   play: async ({ canvasElement }) => {
@@ -75,7 +76,7 @@ export const TheKitsControls: Story = {
 }
 
 export const APagesOwnControl: Story = {
-  args: { controls: withAllChoices },
+  render: () => <Visit controls={withAllChoices} />,
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement), kind = within(canvas.getByRole('group', { name: 'Kind' }))
     await userEvent.click(kind.getByRole('button', { name: 'Delivery' }))
