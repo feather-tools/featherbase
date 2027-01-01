@@ -528,6 +528,8 @@ export async function syncScheduledJobs(method?: string): Promise<void> {
     const live = await sql`
       select row_id, job_status, repeat_every, run_at from background_job
       where method = ${name} and job_status in ('queued', 'running')
+        -- The schedule's own entry. A run someone asked for beside it is not a duplicate of it (#1978).
+        and (trigger = 'schedule' or (trigger is null and repeat_every is not null))
       order by run_at asc`
     if (!live.length) {
       await enqueue(name, {}, { repeatEvery: every, trigger: 'schedule' })
@@ -543,9 +545,11 @@ export async function syncScheduledJobs(method?: string): Promise<void> {
     if (keep.job_status !== 'queued') continue
     const waitsFor = new Date(keep.run_at as string).getTime()
     if (daily) {
-      // #1978: a daily job waits for its time of day. A run that is due now (one
-      // just switched on, or late) is left to happen; only a wait is moved.
-      if (waitsFor > Date.now() && waitsFor !== daily.getTime())
+      // #1978: a daily job waits for its time of day. Its entry is only ever moved
+      // earlier: a run that is due now (one just switched on, or late), a retry
+      // that waits, or a run later today at the old time still happens, and the
+      // one after it is at the new time. So no change of time skips a day.
+      if (waitsFor > daily.getTime())
         await sql`
           update background_job set repeat_every = ${every}, run_at = ${daily}, updated_at = now()
           where row_id = ${String(keep.row_id)}`

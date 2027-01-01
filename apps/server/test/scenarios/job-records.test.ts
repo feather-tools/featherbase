@@ -9,6 +9,7 @@ import { beforeEach, describe, expect } from 'vitest'
 import { sql } from '../../src/db'
 import { FinalJobFailure, recoverLostRuns, registerJob, retryJob, runOneJob, syncScheduledJobs, type JobHandler } from '../../src/jobs'
 import { purgeJobRecords } from '../../src/job-records'
+import { removeUndeclaredDatasets } from '../../src/app-datasets'
 import { makeJobDue, makeQueuedJobsDue } from '../jobs-due'
 import { test } from '../pg-test'
 import { scenarioFor } from '../scenario'
@@ -338,5 +339,79 @@ describe('a run that changed something', () => {
     await runScheduled()
     expect(await runs()).toMatchObject([{ outcome: 'error', error: 'the shop is closed for good' }])
     expect(await schedule()).toMatchObject({ quiet_runs: 0, last_outcome: 'error' })
+  })
+})
+
+// Not scenarios: the edges of the rules above.
+describe("a schedule's one entry", () => {
+  test('a run someone asked for beside it is not taken for a duplicate when the schedule is saved again', async ({ admin }) => {
+    await stockCheck()
+    const [standing] = await queue()
+    await sql`update background_job set run_at = clock_timestamp() + interval '10 minutes' where row_id = ${String(standing!.row_id)}`
+    await admin.post('/api/enqueue_job', { method: CHECK })
+    await syncScheduledJobs(CHECK)
+    expect((await queue()).map((q) => q.trigger).sort()).toEqual(['manual', 'schedule'])
+  })
+
+  test('a daily job moved to a later time still runs at the old time today; moved earlier, it is pulled forward', async () => {
+    registerJob('stock_count', async () => {})
+    await sql`insert into scheduled_job ${sql({ row_id: 'stock_count', method: 'stock_count', cadence: 'daily', enabled: true, problem_alert_queued: false })}`
+    await syncScheduledJobs('stock_count')
+    const waitsIn = async () => Number((await sql`select extract(epoch from run_at - clock_timestamp()) / 3600 as h from background_job where method = 'stock_count'`)[0]!.h)
+    const at = async (hoursFromNow: number) => (await sql`select to_char(clock_timestamp() at time zone 'UTC' + make_interval(hours => ${hoursFromNow}), 'HH24:MI') as t`)[0]!.t as string
+    // Waiting for a time two hours off; its time of day is then set five hours off: later, so this run stays.
+    await sql`update background_job set run_at = clock_timestamp() + interval '2 hours' where method = 'stock_count'`
+    await sql`update scheduled_job set runs_at = ${await at(5)} where method = 'stock_count'`
+    await syncScheduledJobs('stock_count')
+    expect(await waitsIn()).toBeCloseTo(2, 1)
+    // Set one hour off: earlier, so the entry moves to it.
+    await sql`update scheduled_job set runs_at = ${await at(1)} where method = 'stock_count'`
+    await syncScheduledJobs('stock_count')
+    expect(await waitsIn()).toBeGreaterThan(0.95)
+    expect(await waitsIn()).toBeLessThanOrEqual(1)
+  })
+})
+
+describe('the clean-up', () => {
+  test('out of time, it stops and says more remain', async () => {
+    expect(await purgeJobRecords(-1)).toEqual({ runs: 0, jobs: 0, calls: 0, more: true })
+  })
+
+  test('a job that ended well keeps its failed try, and stays with it, past 30 days', async () => {
+    const [{ at }] = await sql`select clock_timestamp() - interval '31 days' as at`
+    await sql`insert into background_job ${sql({ row_id: 'flaky', method: 'made_up_import', job_status: 'done', attempts: 2, max_attempts: 3, run_at: at, created_at: at, updated_at: at, trigger: 'demand' })}`
+    for (const [attempt, outcome] of [[1, 'error'], [2, 'success']] as const)
+      await sql`insert into job_execution ${sql({ row_id: `flaky-${attempt}`, job: 'flaky', method: 'made_up_import', attempt, outcome, error: outcome === 'error' ? 'a blip' : null, started_at: at, duration_ms: 5, created_at: at, updated_at: at })}`
+    await purgeJobRecords()
+    expect(await sql`select attempt, outcome from job_execution where job = 'flaky'`).toEqual([{ attempt: 1, outcome: 'error' }])
+    expect(await sql`select job_status from background_job where row_id = 'flaky'`).toEqual([{ job_status: 'done' }])
+  })
+})
+
+describe('the stored copy of a dataset no installed app declares', () => {
+  const snapshot = async (dataset: string, rows: number) => {
+    await sql`insert into dataset_snapshot ${sql({ row_id: `snap-${dataset}`, dataset, state: 'active', row_count: rows })}`
+    for (let i = 0; i < rows; i++) await sql`insert into app_dataset_row (snapshot_id, row) values (${`snap-${dataset}`}, ${sql.json({ item: i })})`
+  }
+  const kept = async () => (await sql`select dataset from dataset_snapshot where dataset like 'made_up_shop.%' order by 1`).map((r) => r.dataset)
+  const shop = (more: Record<string, unknown> = {}) =>
+    sql`insert into installed_app ${sql({ name: 'made_up_shop', enabled: true, activation_pending: false, manifest: sql.json({ datasets: [{ name: 'stock' }, { name: 'prices' }] }), ...more })}`
+
+  test('is removed; a declared one and a read-only copy stay', async () => {
+    await shop()
+    await snapshot('made_up_shop.stock', 2)
+    await snapshot('made_up_shop.old_stock', 2)
+    // A read-only copy keeps its rows in its own table, not among the JSON rows.
+    await snapshot('made_up_shop.old_copy', 0)
+    expect(await removeUndeclaredDatasets()).toEqual(['made_up_shop.old_stock'])
+    expect(await kept()).toEqual(['made_up_shop.old_copy', 'made_up_shop.stock'])
+    expect(await sql`select count(*)::int as n from app_dataset_row where snapshot_id = 'snap-made_up_shop.old_stock'`).toEqual([{ n: 0 }])
+  })
+
+  test('nothing is removed while an app waits for its new version to be switched on', async () => {
+    await shop({ activation_pending: true })
+    await snapshot('made_up_shop.old_stock', 1)
+    expect(await removeUndeclaredDatasets()).toEqual([])
+    expect(await kept()).toEqual(['made_up_shop.old_stock'])
   })
 })

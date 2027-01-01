@@ -76,8 +76,10 @@ export async function purgeJobRecords(budgetMs = PURGE_BUDGET_MS): Promise<JobRe
           and not exists (select 1 from job_execution e where e.job = b.row_id) limit ${PORTION})`],
     ['jobs', () => sql`delete from background_job where row_id in (
         select b.row_id from background_job b
-        where (b.job_status = 'done' and ${olderThan(sql`b.updated_at`, READ_RETENTION_DAYS)})
-           or (b.job_status = 'failed' and ${olderThan(sql`b.updated_at`, RETENTION_DAYS)}) limit ${PORTION})`],
+        where ((b.job_status = 'done' and ${olderThan(sql`b.updated_at`, READ_RETENTION_DAYS)})
+            or (b.job_status = 'failed' and ${olderThan(sql`b.updated_at`, RETENTION_DAYS)}))
+          -- A job goes once its runs have: a try that failed is kept 400 days though the job ended well.
+          and not exists (select 1 from job_execution e where e.job = b.row_id) limit ${PORTION})`],
   ]
   for (const [count, portion] of steps)
     if (!(await drain(count, portion))) return { ...done, more: true }
