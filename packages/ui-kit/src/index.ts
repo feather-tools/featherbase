@@ -68,7 +68,10 @@ export { ShareButton, SharedWithYou, sharesPath, type ShareWords } from './Share
 export { AREA_COLUMN_ROWS, areaAxes, areaFilters, areaLevels, areaLoader, type AreaFilter, type AreaRead, type AreaRows, type DeclaredArea, type DeclaredAreaLevel } from './declared-areas'
 export { PersonPicker, RecordPicker, type FoundRecord, type RecordPickerProps } from './RecordPicker'
 export { AttachControl } from './AttachControl'
-export { ColumnControl, ColumnField, type ColumnControlProps, type KitColumn } from './ColumnField'
+export { ColumnControl, ColumnField, type ColumnControlProps } from './ColumnField'
+// #1988: what draws each type of column, and how a page lays its own control over the kit's
+export { columnControls } from './column-controls'
+export type { ColumnCellProps, ControlRegistry, ControlSet, EditControlProps, FilterBoxProps, FilterCondition, FormAround, KitColumn, ReadOnlyControlProps } from './control-registry'
 export { pickerFor } from './pickers'
 export { Sentence, sentenceText, type SentencePart } from './Sentence'
 export { Comments, COMMENTS_TOPIC, activityPath, useRecordChanged, type RecordActivity } from './Comments'

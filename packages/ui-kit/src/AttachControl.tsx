@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react'
 import { buttonClasses, touchLinkClasses } from './Button'
-import type { KitColumn } from './ColumnField'
+import type { KitColumn } from './control-registry'
 import { usePlatform } from './platform'
 
 const same = (text: string) => text

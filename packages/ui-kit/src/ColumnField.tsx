@@ -4,113 +4,32 @@
 // what only the Admin shows (glossary help, a setting from the instance's file, an unlinked source, System Settings'
 // formatting).
 import { useId, type ReactNode } from 'react'
-import { DISPLAY_DEFAULTS, choiceLabel } from 'shared'
-import { AttachControl } from './AttachControl'
-import { statusHue } from './Chip'
-import { Dropdown } from './Dropdown'
-import { recipe } from './cx'
-import { growingClasses, inputClasses, labelClasses } from './Field'
+import { DISPLAY_DEFAULTS } from 'shared'
+import { columnControls } from './column-controls'
+import type { ControlRegistry, EditControlProps, KitColumn } from './control-registry'
+import { inputClasses, labelClasses } from './Field'
 import { WaitsNote, waitsFor } from './needs-column'
 import { formatValue, type DisplaySettings } from './display-values'
 import { usePlatformRead } from './platform'
-import { PersonPicker, RecordPicker } from './RecordPicker'
 
-/** What the field needs to know of a column: the Table's details give it. */
-export interface KitColumn {
-  column_name: string
-  column_type: string
-  label?: string | null
-  description?: string | null
-  reqd?: boolean | number | null
-  read_only?: boolean | number | null
-  choices?: string | null
-  choice_labels?: Record<string, string> | null
-  reference_table?: string | null
-  /** A link to a row of any Table names its Table in this column. */
-  table_column?: string | null
-  /** #1728: a file column whose files people see without opening the record; every other file column's are private. */
-  public_files?: boolean | null
-  /** The column of this Table that must be filled before this one (#1720). */
-  needs_column?: string | null
-}
-
-export interface ColumnControlProps {
-  /** The Table the column belongs to: an attachment is filed under it. */
-  table: string
-  column: KitColumn
-  value: unknown
-  onChange: (value: unknown) => void
-  /** The row being edited, when it has one yet: an attachment is filed under it. */
-  row?: string
+export interface ColumnControlProps extends Omit<EditControlProps, 'inputProps' | 'className' | 'translate'> {
   /** The box's own attributes: its id, what labels and describes it. */
   inputProps?: Record<string, unknown>
   className?: string
   /** The page's own words for the platform's: a choice's label and the column's name. */
   translate?: (text: string) => string
-  /** An attachment is private unless the page says otherwise. */
-  private?: boolean
+  /** The page's own layer over the kit's controls (`columnControls.extend`). */
+  controls?: ControlRegistry
 }
 
 const same = (text: string) => text
 
 /** The control for a column's type, alone, for a page that draws its own label. */
-export function ColumnControl({
-  table, column, value, onChange, row, inputProps = {}, className = inputClasses(), translate = same, private: isPrivate,
-}: ColumnControlProps) {
+export function ColumnControl({ inputProps = {}, className = inputClasses(), translate = same, controls = columnControls, ...props }: ColumnControlProps) {
+  const { column } = props
+  const Edit = controls.of(column.column_type).edit
   const common = { ...inputProps, disabled: Boolean(column.read_only) || Boolean(inputProps.disabled), 'data-field': column.column_name, 'data-fieldtype': column.column_type }
-  switch (column.column_type) {
-    case 'Check':
-      return (
-        // On a touch screen the label around the box (no text of its own, so the field's name is unchanged) is the
-        // thumb-sized target.
-        <label className="inline-flex cursor-pointer items-center">
-          <input type="checkbox" checked={Boolean(value)} onChange={(e) => onChange(e.target.checked)} className="size-4 pointer-coarse:size-5" {...common} />
-        </label>
-      )
-    case 'Choice':
-      return (
-        <Dropdown value={String(value ?? '')} onChange={(e) => onChange(e.target.value)} className={recipe(className, 'pr-9')} {...common}>
-          <option value="" />
-          {(column.choices ?? '').split('\n').filter(Boolean).map((o) => (
-            <option key={o} value={o} data-dot={statusHue(o) ?? undefined}>{choiceLabel(o, column.choice_labels, translate)}</option>
-          ))}
-        </Dropdown>
-      )
-    case 'Date':
-      return <input type="date" value={value ? String(value).slice(0, 10) : ''} onChange={(e) => onChange(e.target.value || null)} className={className} {...common} />
-    case 'Datetime':
-      return (
-        <input type="datetime-local" value={value ? toLocalDatetime(String(value)) : ''}
-          onChange={(e) => onChange(e.target.value ? new Date(e.target.value).toISOString() : null)} className={className} {...common} />
-      )
-    case 'Int':
-    case 'Float':
-    case 'Currency':
-      return <input type="number" value={value == null ? '' : String(value)} onChange={(e) => onChange(e.target.value === '' ? null : e.target.value)} className={className} {...common} />
-    case 'Text':
-    case 'Long Text':
-      return <textarea value={String(value ?? '')} onChange={(e) => onChange(e.target.value)} rows={4} className={growingClasses(className)} {...common} />
-    case 'JSON':
-      return (
-        <textarea value={typeof value === 'string' ? value : value == null ? '' : JSON.stringify(value, null, 2)}
-          onChange={(e) => onChange(e.target.value)} rows={4} className={growingClasses(inputClasses('font-mono'))} {...common} />
-      )
-    case 'Reference': {
-      // A link to a row of any Table needs its Table chosen first, which only the whole form knows.
-      if (column.table_column || !column.reference_table)
-        return <input type="text" className={className} {...common} disabled value={value == null ? '' : String(value)} placeholder="Choose its Table first" />
-      const picked = (next: string | null) => onChange(next)
-      const props = { value, onChange: picked, name: column.column_name, label: translate(column.label ?? column.column_name), className, inputProps: common }
-      return column.reference_table === 'Person'
-        ? <PersonPicker {...props} />
-        : <RecordPicker table={column.reference_table} {...props} />
-    }
-    case 'Attach':
-    case 'Attach Image':
-      return <AttachControl table={table} row={row} column={column} value={value} onChange={onChange} inputProps={common} translate={translate} private={isPrivate} />
-    default:
-      return <input type="text" value={String(value ?? '')} onChange={(e) => onChange(e.target.value || null)} className={className} {...common} />
-  }
+  return <Edit {...props} inputProps={common} className={className} translate={translate} />
 }
 
 interface ColumnFieldProps {
@@ -153,11 +72,13 @@ export function ColumnField({ table, column: name, value, onChange, error, row, 
   }
   // Under a date or an amount, the value as the instance writes it (a native box can't); a read-only one shows only
   // that, once, never raw text with an echo under it.
-  const formatted = FORMATTED.has(column.column_type)
-  const shown = formatted && value != null && value !== '' ? formatValue(column.column_type, value, settings) : null
-  const control = formatted && column.read_only
-    ? <input type="text" readOnly value={formatValue(column.column_type, value, settings)} className={inputClasses()} {...inputProps} disabled />
-    : <ColumnControl table={table} column={column} value={value} onChange={onChange} row={row} inputProps={inputProps} private={isPrivate} />
+  const kind = columnControls.of(column.column_type)
+  const shown = kind.formatted && value != null && value !== '' ? formatValue(column.column_type, value, settings) : null
+  const ReadOnly = column.read_only ? kind.readOnly : undefined
+  const props = { table, column, value, onChange, row, private: isPrivate }
+  const control = ReadOnly
+    ? <ReadOnly {...props} inputProps={{ ...inputProps, disabled: true }} className={inputClasses()} translate={same} settings={settings} />
+    : <ColumnControl {...props} inputProps={inputProps} />
   return (
     <div className={className} data-form-field={name}>
       <label htmlFor={id} className={labelClasses()}>
@@ -171,15 +92,4 @@ export function ColumnField({ table, column: name, value, onChange, error, row, 
       {error && <p id={errorId} className="mt-1 text-xs text-negative" data-testid={`error-${name}`}>{error}</p>}
     </div>
   )
-}
-
-/** The kinds whose value a native box can't write as the instance does. */
-const FORMATTED = new Set(['Date', 'Datetime', 'Currency', 'Float'])
-
-/** An ISO instant as a datetime-local box shows it, in this browser's time. */
-function toLocalDatetime(iso: string): string {
-  const d = new Date(iso)
-  if (Number.isNaN(d.getTime())) return ''
-  const pad = (n: number) => String(n).padStart(2, '0')
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`
 }

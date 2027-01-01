@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { cleanup, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, test } from 'vitest'
 import { COLUMN_TYPE_VALUES } from 'server/src/meta'
-import { ColumnControl, columnControls, type ColumnControlProps } from '@featherbase/ui-kit'
+import { ColumnControl, columnControls, type EditControlProps } from '@featherbase/ui-kit'
 import { formControls } from '../src/components/form-controls'
 
 afterEach(cleanup)
@@ -38,7 +38,7 @@ test.each(['packages/ui-kit/src/ColumnField.tsx', 'apps/web/src/components/Field
 })
 
 describe('a layer over the registry', () => {
-  const Stars = ({ value, inputProps }: ColumnControlProps) => <output {...inputProps}>{'★'.repeat(Number(value))}</output>
+  const Stars = ({ value, inputProps }: EditControlProps) => <output {...inputProps}>{'★'.repeat(Number(value))}</output>
   const mine = columnControls.extend({ Int: { edit: Stars }, Rating: { edit: Stars } })
   const draw = (type: string, controls = mine) =>
     render(<ColumnControl table="visits.visit" column={{ column_name: 'score', column_type: type }} value={3} onChange={() => {}} controls={controls} />)
