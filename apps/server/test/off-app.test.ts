@@ -105,5 +105,5 @@ test('a page of Depot from before its upgrade is still told to reload when it sa
   const { updated_at } = await admin.get<{ updated_at: string }>('/api/table/Order/O1')
   await sql`update installed_app set migration_ledger = '[{"id":"an-upgrade"}]'::jsonb where name = 'depot'`
   await expectRefused(admin.fetch('/api/save_row', { method: 'POST', headers: { 'content-type': 'application/json', 'X-Featherbase-App-Version': 'depot@0.0.1' },
-    body: JSON.stringify({ table: 'Order', row: { row_id: 'O1', updated_at, title: 'Pencils' } }) }), 409, 'App depot was upgraded')
+    body: JSON.stringify({ table: 'Order', row: { row_id: 'O1', updated_at, title: 'Pencils' } }) }), 409, 'The site was just updated')
 })

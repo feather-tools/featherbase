@@ -96,10 +96,10 @@ export async function servingIdentity(app: string): Promise<string> {
 export function assertStillServing(app: string, identity: string, then: () => Promise<void>): Promise<void> {
   return appOperation(async () => {
     const [installed] = await sql`select enabled, activation_pending from installed_app where name = ${app}`
-    if (!installed?.enabled || installed.activation_pending || !activeApps.has(app))
+    if (installed?.enabled && installed.activation_pending) throw new AppUpdatingError()
+    if (!installed?.enabled || !activeApps.has(app))
       throw new AppError('PermissionError', `App ${app} is disabled or unavailable`)
-    if (await servingIdentity(app) !== identity)
-      throw new AppError('ConflictError', `App ${app} was upgraded while this read ran. Reload its current client and retry`)
+    if (await servingIdentity(app) !== identity) throw siteUpdated()
     await then()
   })
 }
@@ -172,6 +172,18 @@ export class AppUnavailableError extends AppError {
  *  its plain reason, never as a bare "Application access refused". */
 export class AppNotRunningError extends AppUnavailableError {}
 
+/** #1960: an app whose new version is in place, and this server does not run it yet: between a release's database step
+ *  and the new server, or in the middle of an upgrade. It is back in a moment, so nothing says it is switched off. */
+export class AppUpdatingError extends AppUnavailableError {
+  constructor() {
+    super('The site is being updated. It will be back in a moment.')
+    this.type = 'SiteUpdatingError'
+  }
+}
+
+/** #1960: refused because the page was opened before an update; only a page loaded again can go on. */
+const siteUpdated = () => new AppError('SiteUpdatedError', 'The site was just updated. Load the page again to go on.')
+
 /** #1764: `work` on one of several apps' Tables, or `instead` where that Table's app is switched off or can't run
  *  here: an unavailable app stops only itself. Every other failure is thrown on. Not for work that changes or removes
  *  what the app's rows may point at: that must refuse. */
@@ -189,14 +201,14 @@ export async function orWhenAppUnavailable<T, R>(work: () => Promise<T>, instead
 async function switchedOn(owner: string, uninstalledOk = false) {
   const [installed] = await sql`select enabled, activation_pending, package_version, migration_ledger from installed_app where name = ${owner}`
   if (!installed && uninstalledOk) return undefined
-  if (!installed?.enabled || installed.activation_pending)
-    throw new AppUnavailableError(`App ${owner} is disabled or unavailable`)
+  if (!installed?.enabled) throw new AppUnavailableError(`App ${owner} is disabled or unavailable`)
+  if (installed.activation_pending) throw new AppUpdatingError()
   // #912: installed or enabled by another process while this one ran: start
   // it now, or say plainly why it cannot run here (not an access refusal).
   if (!activeApps.has(owner)) {
     const apps = await import('./apps')
     if (!(await apps.activateInstalledApp(owner))) throw new AppNotRunningError(await apps.whyAppNotRunning(owner))
-  }
+  } else if ((await import('./runtime-packages')).runsBefore(owner, String(installed.package_version))) throw new AppUpdatingError()
   return installed
 }
 
@@ -250,9 +262,7 @@ export async function assertAppAvailable(name: string, exactClientIdentity = fal
   const supplied = snapshot
   // The declared boundary requires an exact HTTP identity even on first install.
   // Trusted in-process calls have no HTTP client snapshot; legacy CRUD is unchanged.
-  if (exactClientIdentity && supplied !== undefined && supplied.get(owner) !== `${owner}@${installed.package_version}`)
-    throw new AppError('PermissionError', 'Application access refused')
-  if (supplied !== undefined && (installed.migration_ledger as unknown[]).length > 0 &&
-      supplied.get(owner) !== `${owner}@${installed.package_version}`)
-    throw new AppError('ConflictError', `App ${owner} was upgraded. Reload its current client and retry with the installed application version`)
+  if (supplied === undefined || supplied.get(owner) === `${owner}@${installed.package_version}`) return
+  if (exactClientIdentity && !supplied.has(owner)) throw new AppError('PermissionError', 'Application access refused')
+  if (exactClientIdentity || (installed.migration_ledger as unknown[]).length > 0) throw siteUpdated()
 }

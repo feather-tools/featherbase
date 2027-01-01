@@ -10,7 +10,7 @@ import { withStablePermissionReads } from './permission-reads'
 import { appOperation, assertAppAvailable, assertStillServing, servingIdentity } from './app-lifecycle'
 import { canonicalJson, recordAppAccessRefusal, withAppAuthorization, type DeclaredAppOperation } from './app-access'
 import { afterDocumentCommit } from './action-transaction'
-import { AppError } from './errors'
+import { AppError, orWhenRefused } from './errors'
 import { noteTarget } from './request-context'
 import { PLATFORM_ROLES, assertSystemManager, getRoles, getRolesMany } from './permissions'
 import { getMeta } from './meta'
@@ -328,7 +328,11 @@ export async function executeRuntimeRead(app: string, name: string, input: unkno
     if (!discovery && !parsed.success) reject('Expected { payload }')
     const contribution = declaration()
     const handler = contribution?.handlers.get(name)
-    if (!contribution || !handler) return recordAppAccessRefusal(user, app, name, 'configuration')
+    if (!contribution || !handler) {
+      // #1960: a page from before an update may ask for a read the app no longer has: it is told of the update.
+      await orWhenRefused(() => assertAppAvailable(`${app}.__read`, true), () => undefined, ['PermissionError'])
+      return recordAppAccessRefusal(user, app, name, 'configuration')
+    }
     const outbound = !discovery && contribution.operations.get(name)?.declaration.outbound === true
     return withAppAuthorization({ app, operation: name, kind: discovery ? 'discovery' : 'read', user,
       payload: parsed.success ? parsed.data.payload : undefined, entryTable: contribution.entryTable,

@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import { recordStatus, rowDisplayTitle, type RecordStatus } from 'shared'
 import { sql } from './db'
-import { AppError, orWhenRefused } from './errors'
+import { AppError, becauseOfAnUpdate, orWhenRefused } from './errors'
 import { scopedWhere } from './query'
 import { getDoc } from './document'
 import { principalNames } from './people-directory'
@@ -45,11 +45,13 @@ export async function rowTitles(user: string, refs: readonly RowRef[], opts: Tit
 interface TitleOptions { titleColumnOnly?: boolean; withStatus?: boolean }
 
 /** The same, waiting at most `wait` milliseconds for outside data sources, all read at once (#1682). `late` names the
- *  Tables whose source had not answered: whether this person may read those rows is not known yet, so none is told. */
+ *  Tables whose source had not answered: whether this person may read those rows is not known yet, so none is told. So it is for a Table whose app was or is
+ *  being updated under the page that asks (#1960). */
 export async function rowTitlesWithin(user: string, refs: readonly RowRef[], opts: TitleOptions, wait?: number): Promise<{ titles: RowTitle[]; late: string[] }> {
   const byTable = new Map<string, Set<string>>()
   for (const r of refs) byTable.set(r.table, (byTable.get(r.table) ?? new Set()).add(r.row_id))
   const out: RowTitle[] = []
+  const late: string[] = []
   const missing = (rows: readonly RowRef[], found: readonly RowTitle[]) =>
     rows.filter((r) => !found.some((t) => t.table === r.table && t.row_id === r.row_id))
   const outside = new Map<string, Promise<RowTitle[]>>()
@@ -65,7 +67,11 @@ export async function rowTitlesWithin(user: string, refs: readonly RowRef[], opt
     // A Table this caller cannot read here (an AppError) is left out; any
     // other failure propagates.
     const scoped = await scopedWhere(table, user, [['row_id', 'in', [...ids]]])
-      .catch((err: unknown) => (err instanceof AppError ? null : Promise.reject(err)))
+      .catch((err: unknown) => {
+        if (!(err instanceof AppError)) throw err
+        if (becauseOfAnUpdate(err)) late.push(table)
+        return null
+      })
     if (!scoped) continue
     const { meta, table: relation, where, cols, ownRowColumns } = scoped
     const rows = await sql`select * from ${sql(relation)} where ${where}`
@@ -99,11 +105,10 @@ export async function rowTitlesWithin(user: string, refs: readonly RowRef[], opt
         ...(opts.withStatus ? recordStatus(readable.columns, row) : {}) })
     }
   }
-  out.push(...(await sharedTitles(user, missing(refs.filter((r) => !outside.has(r.table)), out), opts)))
-  if (!outside.size) return { titles: out, late: [] }
+  out.push(...(await sharedTitles(user, missing(refs.filter((r) => !outside.has(r.table) && !late.includes(r.table)), out), opts)))
+  if (!outside.size) return { titles: out, late }
   let timer: NodeJS.Timeout | undefined
   const tooLong = wait === undefined ? null : new Promise<null>((resolve) => { timer = setTimeout(resolve, wait, null) })
-  const late: string[] = []
   try {
     await Promise.all([...outside].map(async ([table, read]) => {
       const found = await (tooLong ? Promise.race([read, tooLong]) : read)

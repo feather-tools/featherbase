@@ -132,7 +132,8 @@ describe('runtime upgrades', () => {
       await expectStatus(await read('tickets.ticket', `tickets@${TICKETS_VERSION}`), 403)
       await sql`update installed_app set activation_pending = true where name = 'other'`
       expect(await member.get('/api/runtime_app_versions')).toEqual([])
-      await expectStatus(await read('other.task', 'other@2.0.0'), 403)
+      // Being upgraded: for a moment, not for this person (#1960).
+      await expectStatus(await read('other.task', 'other@2.0.0'), 503)
       await sql`update installed_app set activation_pending = false, package_version = null where name = 'other'`
       expect(await member.get('/api/runtime_app_versions')).toEqual([])
       await discoverPackages([])
@@ -230,7 +231,7 @@ describe('runtime upgrades', () => {
       expect(await admin.post('/api/upgrade_app', body)).toMatchObject({ activationPending: true })
       await expect(admin.post('/api/preview_app_upgrade', { name: 'other', version: '2.0.0' }))
         .rejects.toMatchObject({ status: 409, message: expect.stringContaining('Activate the committed upgrade') })
-      await expectRefused(admin.get('/api/table/other.task/kept'), 403)
+      await expectRefused(admin.get('/api/table/other.task/kept'), 503, 'The site is being updated')
       await discoverPackages([source, directory])
       await loadInstalledApps()
       await expectRefused(admin.post('/api/set_app_enabled', { name: 'other', enabled: true }), 409)
@@ -241,7 +242,7 @@ describe('runtime upgrades', () => {
       const stale = (path: string, init: RequestInit = {}) => member.fetch(path, { ...init, headers: {
         'Content-Type': 'application/json', 'X-Featherbase-App-Version': 'other@0.0.1', ...init.headers,
       } })
-      const reloadAsked = { error: { type: 'ConflictError', message: 'App other was upgraded. Reload its current client and retry with the installed application version' } }
+      const reloadAsked = { error: { type: 'SiteUpdatedError', message: 'The site was just updated. Load the page again to go on.' } }
       const staleSave = await stale('/api/save_row', { method: 'POST', body: JSON.stringify({ table: 'other.task', row: { row_id: 'stale', quantity: 5 } }) })
       await expectStatus(staleSave, 409)
       expect(await staleSave.json()).toMatchObject(reloadAsked)
