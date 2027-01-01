@@ -143,6 +143,43 @@ describe('#2001: the Lookups and Counts that name it', () => {
   })
 })
 
+// On the same Table the Table is not saved without the column, so the removal is refused: the list says that, not
+// that something will be empty.
+describe('#2001: a Lookup or a Count of the Table\'s own rows stops the removal', () => {
+  const TASK = 'Cu Task'
+  async function stops(admin: TestClient, column: string, worked: Record<string, unknown>, line: string) {
+    await makeTable(admin, { name: TASK, module: 'Custom', columns: ['title', 'stage'] })
+    // A step at a time: the link to itself once the Table is there, then what is worked out through it.
+    for (const column of [{ column_name: 'parent_task', label: 'Parent', column_type: 'Reference', reference_table: TASK }, worked]) {
+      const stored = (await admin.get<{ columns: object[] }>(`${tableRef(TASK).url}:meta`)).columns
+      await admin.put(tableRef(TASK).defUrl, { columns: [...stored, column] })
+    }
+    const answer = await usesOf(admin, column, TASK)
+    expect(lines(answer)).toContain(line)
+    const use = answer.uses[lines(answer).indexOf(line)]
+    expect(use).toMatchObject({ stops_removal: true })
+    expect(JSON.stringify(answer)).not.toContain('empty for everyone')
+    const columns = (await admin.get<{ columns: { column_name: string }[] }>(`${tableRef(TASK).url}:meta`)).columns
+    await expectRefused(admin.fetch(tableRef(TASK).defUrl, { method: 'PUT', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ columns: columns.filter((c) => c.column_name !== column), remove_columns: [column] }) }), 417)
+  }
+
+  test('the Reference a Count of its own rows counts through', async ({ admin }) => {
+    await stops(admin, 'parent_task', { column_name: 'sub_tasks', label: 'Sub Tasks', column_type: 'Count', count_table: TASK, count_reference: 'parent_task' },
+      `Count · ${TASK} · its Sub Tasks counts the rows that point there through it · follows`)
+  })
+
+  test('a column such a Count filters by', async ({ admin }) => {
+    await stops(admin, 'stage', { column_name: 'open_sub_tasks', label: 'Open Sub Tasks', column_type: 'Count', count_table: TASK, count_reference: 'parent_task', count_filters: [['stage', '=', 'Open']] },
+      `Count · ${TASK} · its Open Sub Tasks counts only the rows it chooses · follows`)
+  })
+
+  test('the column a Lookup of its own rows shows', async ({ admin }) => {
+    await stops(admin, 'stage', { column_name: 'parent_stage', label: 'Parent Stage', column_type: 'Lookup', lookup_reference: 'parent_task', lookup_column: 'stage' },
+      `Lookup · ${TASK} · its Parent Stage shows it · follows`)
+  })
+})
+
 describe('#2010: lists, reports and dashboards', () => {
   test('a saved view of the Table, of a view of it, and of another Table that filters through a link', async ({ admin }) => {
     await customers(admin)
