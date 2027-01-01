@@ -126,8 +126,10 @@ export async function dropLeftovers({ url, template }: WorkerDatabases): Promise
   })
 }
 
-/** Only for a checkout of this machine: another one's folder can't be seen from here. */
+/** Only for a checkout of this machine: another one's folder can't be seen from here. A comment this file did not write says nothing. */
 function itsCheckoutIsGone(note: string): boolean {
-  const { host, checkout } = JSON.parse(note) as { host: string; checkout: string }
-  return host === hostname() && !existsSync(checkout)
+  try {
+    const { host, checkout } = JSON.parse(note) as { host: string; checkout: string }
+    return host === hostname() && !existsSync(checkout)
+  } catch { return false }
 }
