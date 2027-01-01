@@ -1,20 +1,18 @@
-// #859 (ADR 0019), #1660: retiring a record takes it out of use without deleting it, and it can be put back. These
-// parts are the same in the Admin and on any app's page (#1653): they read and write through the page's
-// PlatformCalls (platform.ts). The server owns every rule (the delete right to retire, the write right to reactivate,
-// a reason required); these only ask and show.
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+// #859 (ADR 0019), #1660, #1966: a deleted record is kept (retired, inside), so it leaves every list and can be brought
+// back. People are only ever told that it is deleted. These parts are the same in the Admin and on any app's page
+// (#1653): they read and write through the page's PlatformCalls (platform.ts). The server owns every rule (the delete
+// right to delete; the write right, or having deleted it, to restore); these only ask and show.
+import { useEffect, useState } from 'react'
 import type { RowPeople, RowPerson } from 'shared'
 import { buttonClasses } from './Button'
-import { raisedClasses } from './Card'
-import { TextArea, labelClasses } from './Field'
-import { fmtInstant } from './format'
+import { fmtCount, fmtInstant } from './format'
 import { Writes } from './LookOnly'
 import { ActingBy } from './PersonLabel'
 import { RecordLink } from './RecordLink'
 import { STARS_TOPIC } from './RecordStar'
 import { StatusPill } from './StatusPill'
 import { rowCapabilitiesPath } from './Tags'
-import { TOP_LAYER_COVER, useTopLayerCover } from './TopLayer'
+import { useToast } from './Toast'
 import { usePlatform, usePlatformChange, usePlatformRead } from './platform'
 
 const enc = encodeURIComponent
@@ -61,7 +59,7 @@ export function useReactivate(table: string, row: string): () => Promise<void> {
 export function RetiredBadge({ className }: { className?: string }) {
   // A border as well as the tint: on the form's own grey header the tint alone
   // all but vanished (verifier, #859).
-  return <StatusPill tone="missing" className={`border border-ink-subtle ${className ?? ''}`}><span data-testid="retired-badge">Retired</span></StatusPill>
+  return <StatusPill tone="missing" className={`border border-ink-subtle ${className ?? ''}`}><span data-testid="retired-badge">Deleted</span></StatusPill>
 }
 
 /** Who retired the record: named to anyone who may read the record (#1224), a link where this person may open them, and
@@ -99,13 +97,13 @@ function RetiredBy({ table, row, id, at }: { table: string; row: string; id: str
   )
 }
 
-/** "Retired <when> by <who> — <why>", under a retired record's heading; nothing for a record in use. `record`: the
+/** "Deleted <when> by <who>", with the reason if one was given, under a deleted record's heading; nothing for a record in use. `record`: the
  *  record as the page holds it. */
 export function RetiredNotice({ table, row, record, className = 'mb-3' }: { table: string; row: string; record: RetiredRecord; className?: string }) {
   if (record.retired_at == null) return null
   return (
     <p className={`${className} text-sm wrap-anywhere text-ink-muted`} data-testid="retired-notice">
-      Retired {fmtInstant(String(record.retired_at))} by{' '}
+      Deleted {fmtInstant(String(record.retired_at))} by{' '}
       {record.retired_by
         ? <RetiredBy key={String(record.retired_by)} table={table} row={row} id={String(record.retired_by)} at={`${String(record.retired_at)} ${String(record.updated_at)}`} />
         : <span className="font-medium text-ink">someone</span>}
@@ -114,120 +112,69 @@ export function RetiredNotice({ table, row, record, className = 'mb-3' }: { tabl
   )
 }
 
-/** Asks for the reason, then retires the record. `name`: the record's readable name, `kind`: what it is ("Task").
- *  `onSubmit` runs as it is sent. `onRetired` runs once it is retired, before the question closes, for a page that
- *  keeps the record elsewhere too. */
-export function RetireDialog({ table, row, name, kind, onClose, onSubmit, onRetired }: {
-  table: string; row: string; name: ReactNode; kind?: string
-  onClose: () => void; onSubmit?: () => void; onRetired?: () => unknown
-}) {
-  const send = useRetirementCall(table, row)
-  const cover = useRef<HTMLDivElement>(null)
-  useTopLayerCover(cover)
-  const [reason, setReason] = useState('')
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<string | null>(null)
-  const ready = reason.trim().length > 0 && !busy
-  // Heard on the document: a click on the question's own words leaves the focus outside it.
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape' && !busy) onClose() }
-    document.addEventListener('keydown', onKey)
-    return () => document.removeEventListener('keydown', onKey)
-  }, [busy, onClose])
-
-  async function retire() {
-    setBusy(true)
-    setError(null)
-    onSubmit?.()
-    try {
-      await send('retire', { reason: reason.trim() })
-      await tellPage(onRetired)
-      onClose()
-    } catch (err) {
-      setError(words(err, 'Retire failed'))
-      setBusy(false)
-    }
-  }
-
-  return (
-    <div
-      ref={cover}
-      className={`${TOP_LAYER_COVER} z-50 flex items-center justify-center bg-scrim/40`}
-      onClick={() => !busy && onClose()}
-    >
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="retire-row-title"
-        className={raisedClasses('w-full max-w-md p-4')}
-        data-testid="retire-row-dialog"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <h2 id="retire-row-title" className="mb-2 text-base font-semibold text-ink">Retire {kind && `${kind}: `}{name}?</h2>
-        <p className="mb-3 text-sm text-ink-muted">
-          It stays, with its history, but lists and pickers stop offering it. You can reactivate it later.
-        </p>
-        <Writes>
-          <label htmlFor="retire-reason" className={labelClasses()}>Reason</label>
-          <TextArea
-            id="retire-reason"
-            autoFocus
-            required
-            maxLength={1000}
-            rows={3}
-            value={reason}
-            onChange={(e) => setReason(e.target.value)}
-            data-testid="retire-reason"
-            className="mb-3"
-            placeholder="Why it is out of use"
-          />
-        </Writes>
-        {error && <p role="alert" className="mb-3 text-sm text-negative" data-testid="retire-row-error">{error}</p>}
-        <div className="flex justify-end gap-2">
-          <button type="button" onClick={onClose} disabled={busy} className={buttonClasses()} data-testid="retire-row-cancel">Cancel</button>
-          <Writes>
-            <button
-              type="button"
-              onClick={() => void retire()}
-              disabled={!ready}
-              className={buttonClasses({ variant: 'primary', className: 'disabled:opacity-40' })}
-              data-testid="retire-row-confirm"
-            >
-              {busy ? 'Retiring…' : 'Retire'}
-            </button>
-          </Writes>
-        </div>
-      </div>
-    </div>
-  )
+/** Says that records were deleted, and offers Undo, which brings them back (#1966). For any screen that deletes:
+ *  the Admin's form and lists, and an app's page. `after`: the screen's own refresh once they are back. */
+export function useDeletedNotice() {
+  const toast = useToast()
+  const calls = usePlatform()
+  const changed = usePlatformChange()
+  return (table: string, rows: { id: string; name: string }[], after?: () => unknown) => toast({
+    message: <span data-testid="deleted-notice">{rows.length === 1 ? `“${rows[0]!.name}” deleted` : `${fmtCount(rows.length)} records deleted`}</span>,
+    action: {
+      label: 'Undo',
+      async run() {
+        try { for (const { id } of rows) await calls.post(`${recordPath(table, id)}:reactivate`, {}) }
+        finally {
+          await changed(tableRecordsPath(table), `list:${table}`, STARS_TOPIC, ...rows.flatMap(({ id }) => [recordPath(table, id), rowCapabilitiesPath(table, id)]))
+          await tellPage(after)
+        }
+      },
+    },
+  })
 }
 
 interface RecordRetirementProps {
   table: string
   row: string
-  /** The record's readable name, for the question asked before retiring it. */
+  /** The record's readable name, said once it is deleted. */
   name: string
-  /** What the record is ("Task"), ahead of its name in that question. */
-  kind?: string
   /** Runs after each change, for a page that keeps its records elsewhere (its own list, say). */
   onChange?: () => unknown
 }
 
-/** One record's retirement, for an app's page: Retire while it is in use; once retired, who retired it, when and
- *  why, and Reactivate. Each is offered only when the server says this person may do it to this record. A record in
- *  use that this person may not retire shows nothing. */
+/** Deleting one record and bringing it back, for an app's page (#1966): Delete while it is in use, which asks nothing
+ *  and offers Undo; once deleted, who deleted it and when, and Restore. Each is offered only when the server says this
+ *  person may do it to this record. A record in use that this person may not delete shows nothing. */
 export function RecordRetirement(props: RecordRetirementProps) {
   // Another record starts afresh: an open question or a refusal belongs to the record it was about.
   return <OneRetirement key={JSON.stringify([props.table, props.row])} {...props} />
 }
 
-function OneRetirement({ table, row, name, kind, onChange }: RecordRetirementProps) {
+function OneRetirement({ table, row, name, onChange }: RecordRetirementProps) {
   const record = usePlatformRead<RetiredRecord>(recordPath(table, row), { topics: [tableRecordsPath(table)] })
   const may = usePlatformRead<{ retire?: boolean; reactivate?: boolean }>(rowCapabilitiesPath(table, row))
   const reactivate = useReactivate(table, row)
-  const [asking, setAsking] = useState(false)
+  const calls = usePlatform()
+  const changed = usePlatformChange()
+  const sayDeleted = useDeletedNotice()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+
+  async function remove() {
+    setBusy(true)
+    setError(null)
+    const stamp = record.data?.updated_at
+    try {
+      // An app's own record is deleted as it was read.
+      await calls.delete(`${recordPath(table, row)}${stamp == null ? '' : `?updated_at=${enc(String(stamp))}`}`)
+      sayDeleted(table, [{ id: row, name }], onChange)
+    } catch (err) {
+      setError(words(err, 'Delete failed'))
+    }
+    await changed(recordPath(table, row), rowCapabilitiesPath(table, row), tableRecordsPath(table), `/api/activity/${enc(table)}/${enc(row)}`, STARS_TOPIC)
+    await tellPage(onChange)
+    setBusy(false)
+  }
 
   async function putBack() {
     setBusy(true)
@@ -236,26 +183,25 @@ function OneRetirement({ table, row, name, kind, onChange }: RecordRetirementPro
       await reactivate()
       await tellPage(onChange)
     } catch (err) {
-      setError(words(err, 'Reactivate failed'))
+      setError(words(err, 'Restore failed'))
     }
     setBusy(false)
   }
 
-  if (!record.data) return record.error ? <p role="alert" className="text-sm text-negative">Whether this is retired could not be read.</p> : null
+  if (!record.data) return record.error ? <p role="alert" className="text-sm text-negative">Whether this is deleted could not be read.</p> : null
   const retired = record.data.retired_at != null
   const mayRetire = !retired && may.data?.retire === true
   const mayReactivate = retired && may.data?.reactivate === true
-  if (!retired && !mayRetire && !asking && !error) return null
+  if (!retired && !mayRetire && !error) return null
   return (
     <div className="flex flex-wrap items-center gap-2" data-testid="record-retirement">
       {retired && <RetiredBadge />}
       <RetiredNotice table={table} row={row} record={record.data} className="min-w-0" />
       <Writes>
-        {mayRetire && <button type="button" onClick={() => { setError(null); setAsking(true) }} className={buttonClasses()} data-testid="record-retire">Retire</button>}
-        {mayReactivate && <button type="button" onClick={() => void putBack()} disabled={busy} className={buttonClasses({ className: 'disabled:opacity-40' })} data-testid="record-reactivate">Reactivate</button>}
+        {mayRetire && <button type="button" onClick={() => void remove()} disabled={busy} className={buttonClasses({ variant: 'danger', className: 'disabled:opacity-40' })} data-testid="record-retire">Delete</button>}
+        {mayReactivate && <button type="button" onClick={() => void putBack()} disabled={busy} className={buttonClasses({ className: 'disabled:opacity-40' })} data-testid="record-reactivate">Restore</button>}
       </Writes>
       {error && <p role="alert" className="text-sm text-negative" data-testid="record-retirement-error">{error}</p>}
-      {asking && <RetireDialog table={table} row={row} name={name} kind={kind} onClose={() => setAsking(false)} onRetired={onChange} />}
     </div>
   )
 }

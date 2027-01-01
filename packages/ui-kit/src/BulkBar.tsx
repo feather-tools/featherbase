@@ -2,7 +2,7 @@
 // parts (#1665). One request carries the whole selection, and the server puts each row through a single row's save or
 // delete, so each is checked against the person's own permission there; what is offered here is advice.
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import type { RowCapabilities } from 'shared'
+import { keepsDeleted, type RowCapabilities } from 'shared'
 import { buttonClasses } from './Button'
 import { raisedClasses } from './Card'
 import { inputClasses, Select } from './Field'
@@ -11,6 +11,7 @@ import { NO_COLUMN_TYPES, type ListColumnDef } from './list-columns'
 import { usePlatform, usePlatformChange } from './platform'
 import { usePlatformReads } from './platform-reads'
 import { RecordLink } from './RecordLink'
+import { useDeletedNotice } from './Retirement'
 import { failureMessage } from './refusal'
 import { isRowsReadOnly, type RowsWritableMeta } from './rows-read-only'
 import { rowCapabilitiesPath } from './Tags'
@@ -79,7 +80,7 @@ export function BulkBar({ table, scope, meta, selected, onSelect, nameOf, onChan
   table: string
   /** What the list is asked for, as useRowSelection takes it. */
   scope: string
-  meta: RowsWritableMeta & { columns: BulkColumn[] }
+  meta: RowsWritableMeta & { columns: BulkColumn[]; name?: string; kind?: string | null; system?: boolean | null }
   selected: ReadonlySet<string>
   onSelect: (next: ReadonlySet<string>) => void
   /** A picked row's name as the list shows it. */
@@ -93,6 +94,9 @@ export function BulkBar({ table, scope, meta, selected, onSelect, nameOf, onChan
   const change = usePlatformChange()
   const at = encodeURIComponent(table)
   const readOnly = isRowsReadOnly(meta)
+  // #1966: rows that are kept and come back are deleted without a question, and Undo is offered.
+  const keeps = keepsDeleted({ ...meta, name: meta.name ?? table })
+  const sayDeleted = useDeletedNotice()
   // A mixed selection still reaches the server, which decides on each row; nothing is offered that no picked row allows.
   const access = usePlatformReads<RowCapabilities>(readOnly ? [] : [...selected].map((id) => rowCapabilitiesPath(table, id)), [`list:${table}`])
   const canDelete = access.some((a) => a.data?.delete)
@@ -158,6 +162,8 @@ export function BulkBar({ table, scope, meta, selected, onSelect, nameOf, onChan
       })
       await new Promise<void>((resolve) => { drawn.current = resolve })
       await read()
+      const gone = ids.filter((id) => !kept.has(id))
+      if (deleted && keeps && gone.length) sayDeleted(table, gone.map(row), () => onChanged?.({ deleted: false, ids: gone }))
     } catch (error) {
       const refusal = refusedWhole(error, deleted, row)
       setSaid(refusal)
@@ -227,7 +233,7 @@ export function BulkBar({ table, scope, meta, selected, onSelect, nameOf, onChan
       <div className="mb-3 flex flex-wrap items-center gap-3 rounded-control bg-action-tint px-3 py-2 text-sm" data-testid="bulk-bar">
         <span className="font-medium text-ink" data-testid="bulk-count">{fmtCount(selected.size)} selected</span>
         {canDelete && (
-          <button type="button" ref={deleteButton} onClick={() => setConfirming(true)} disabled={busy} className={buttonClasses({ variant: 'danger' })} data-testid="bulk-delete">
+          <button type="button" ref={deleteButton} onClick={() => (keeps ? void send('bulk-delete', {}) : setConfirming(true))} disabled={busy} className={buttonClasses({ variant: 'danger' })} data-testid="bulk-delete">
             Delete rows
           </button>
         )}

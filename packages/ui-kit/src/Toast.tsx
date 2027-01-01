@@ -7,13 +7,18 @@ interface ToastItem {
   id: number
   tone: ToastTone
   message: ReactNode
+  action?: ToastAction
 }
-type Show = (toast: { tone?: ToastTone; message: ReactNode }) => void
+/** One thing to do about what the toast says, such as Undo. The toast leaves as it starts; a failure is said in a toast of
+ *  its own. */
+interface ToastAction { label: string; run: () => unknown }
+type Show = (toast: { tone?: ToastTone; message: ReactNode; action?: ToastAction }) => void
 
 const ToastContext = createContext<Show | null>(null)
 
-/** A confirmation leaves after this long; a failure stays until dismissed. */
+/** A confirmation leaves after this long; a failure stays until dismissed. One that offers something to do stays longer. */
 export const TOAST_MS = 5000
+export const TOAST_ACTION_MS = 10000
 
 const ICON = { info: Info, positive: CircleCheck, negative: CircleX }
 const ICON_TONE = { info: 'text-ink-muted', positive: 'text-positive', negative: 'text-negative' }
@@ -30,9 +35,9 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   const [toasts, setToasts] = useState<ToastItem[]>([])
   const next = useRef(0)
   const dismiss = useCallback((id: number) => setToasts((all) => all.filter((t) => t.id !== id)), [])
-  const show = useCallback<Show>(({ tone = 'info', message }) => {
+  const show = useCallback<Show>(({ tone = 'info', message, action }) => {
     const id = ++next.current
-    setToasts((all) => [...all, { id, tone, message }])
+    setToasts((all) => [...all, { id, tone, message, action }])
   }, [])
   return (
     <ToastContext.Provider value={show}>
@@ -44,13 +49,13 @@ export function ToastProvider({ children }: { children: ReactNode }) {
         {toasts
           .filter((t) => t.tone === 'negative')
           .map((t) => (
-            <ToastCard key={t.id} toast={t} dismiss={dismiss} />
+            <ToastCard key={t.id} toast={t} dismiss={dismiss} show={show} />
           ))}
         <div role="status" aria-live="polite" aria-atomic="false" className="flex flex-col gap-2">
           {toasts
             .filter((t) => t.tone !== 'negative')
             .map((t) => (
-              <ToastCard key={t.id} toast={t} dismiss={dismiss} />
+              <ToastCard key={t.id} toast={t} dismiss={dismiss} show={show} />
             ))}
         </div>
       </section>
@@ -62,10 +67,10 @@ export function ToastProvider({ children }: { children: ReactNode }) {
  * One toast. A confirmation's countdown pauses while the pointer is on it or
  * focus is inside it, and resumes with the time it had left.
  */
-function ToastCard({ toast, dismiss }: { toast: ToastItem; dismiss: (id: number) => void }) {
+function ToastCard({ toast, dismiss, show }: { toast: ToastItem; dismiss: (id: number) => void; show: Show }) {
   const [hovered, setHovered] = useState(false)
   const [focused, setFocused] = useState(false)
-  const remaining = useRef(TOAST_MS)
+  const remaining = useRef(toast.action ? TOAST_ACTION_MS : TOAST_MS)
   const paused = hovered || focused
   const { id, tone } = toast
 
@@ -94,6 +99,19 @@ function ToastCard({ toast, dismiss }: { toast: ToastItem; dismiss: (id: number)
     >
       <Icon aria-hidden size={18} className={cx('mt-2.5 shrink-0', ICON_TONE[tone])} />
       <div className="min-w-0 flex-1 py-2">{toast.message}</div>
+      {toast.action && (
+        <button
+          type="button"
+          data-testid="toast-action"
+          onClick={() => {
+            dismiss(id)
+            void Promise.resolve().then(toast.action!.run).catch((error: unknown) => show({ tone: 'negative', message: (error as Error | null)?.message || 'That did not go through. Try again.' }))
+          }}
+          className="mt-1 inline-flex min-h-8 shrink-0 items-center rounded-control px-2 font-medium text-action hover:bg-subtle focus-visible:outline-2 focus-visible:outline-focus"
+        >
+          {toast.action.label}
+        </button>
+      )}
       <button
         type="button"
         aria-label="Dismiss"

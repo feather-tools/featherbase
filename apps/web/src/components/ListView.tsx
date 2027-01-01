@@ -686,7 +686,7 @@ export function ListView({
           <div className="flex flex-col gap-0.5">
             <span className="text-xs text-ink-subtle" aria-hidden>Status</span>
             <Segmented label="Status" value={status}
-              options={[{ value: 'active', label: 'Active' }, { value: 'retired', label: 'Retired' }, { value: 'all', label: 'All' }]}
+              options={[{ value: 'active', label: 'Active' }, { value: 'retired', label: 'Deleted' }, { value: 'all', label: 'All' }]}
               onChange={(value) => {
                 // Not before this person's saved settings are here (#1282 A4), which then decide it.
                 if (!settingsLoaded) return

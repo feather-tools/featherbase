@@ -2,9 +2,7 @@
 // shows; these give them the Admin's names for the Table and the record, and refresh the Admin's own reads.
 import { canRetire } from 'shared'
 import { useQueryClient } from '@tanstack/react-query'
-import { RetireDialog as KitRetireDialog, RetiredNotice as KitRetiredNotice, useReactivate } from '@featherbase/ui-kit'
-import { RowTitle } from '../lib/row-titles'
-import { useTableLabel } from '../lib/meta'
+import { RetiredNotice as KitRetiredNotice, useDeletedNotice, useReactivate } from '@featherbase/ui-kit'
 
 export { RetiredBadge } from '@featherbase/ui-kit'
 
@@ -23,21 +21,19 @@ function useRefreshAfterRetirement(table: string, name: string) {
   ])
 }
 
-/** "Retired <when> by <who> — <why>", under a retired row's heading. */
+/** "Deleted <when> by <who>", under a deleted row's heading. */
 export function RetiredNotice({ row, table }: { row: Record<string, unknown>; table: string }) {
   return <KitRetiredNotice table={table} row={String(row.row_id ?? '')} record={row} />
 }
 
-/** Asks for the reason, then retires the row. `onRetired` runs once it is retired and the row is read again. */
-export function RetireDialog({ table, name, onClose, onSubmit, onRetired }: {
-  table: string; name: string; onClose: () => void; onSubmit?: () => void; onRetired?: () => void
-}) {
-  const refresh = useRefreshAfterRetirement(table, name)
-  return <KitRetireDialog table={table} row={name} kind={useTableLabel(table)} name={<RowTitle table={table} rowId={name} />}
-    onClose={onClose} onSubmit={onSubmit} onRetired={async () => { await refresh(); onRetired?.() }} />
+/** Says that rows were deleted and offers Undo, which refreshes the Admin's reads once they are back (#1966). */
+export function useSayDeleted(table: string) {
+  const say = useDeletedNotice()
+  const refresh = useRefreshAfterRetirement(table, '')
+  return (rows: { id: string; name: string }[]) => say(table, rows, refresh)
 }
 
-/** Puts a retired row back in use. */
+/** Puts a deleted row back in use. */
 export function useReactivateRow(table: string, name: string) {
   const reactivate = useReactivate(table, name)
   const refresh = useRefreshAfterRetirement(table, name)
