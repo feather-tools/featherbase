@@ -179,27 +179,27 @@ describe('inside one request', () => {
   })
 })
 
+/** Runs `call`; the person's roles are gone once its first statement that `at` matches is done. */
+async function losingRolesAt(at: RegExp, person: string, call: () => Promise<unknown>): Promise<void> {
+  const asSomeoneElse = AsyncLocalStorage.snapshot()
+  let taken = 0
+  const channel = tracingChannel<{ query: string | null }, { query: string | null }>('postgres:query')
+  const watch = {
+    start: ({ query }: { query: string | null }) => {
+      if (taken || !at.test(query ?? '')) return
+      taken++
+      // Behind that statement on the test's one connection, and ahead of whatever the call asks next.
+      queueMicrotask(() => asSomeoneElse(() => { void sql`delete from has_role where parent = ${person}`.execute() }))
+    },
+    end() {}, asyncStart() {}, asyncEnd() {}, error() {},
+  }
+  channel.subscribe(watch)
+  try { await call() } finally { channel.unsubscribe(watch) }
+  expect(taken).toBe(1)
+}
+
 // While a call waits for a lock, someone else may take a right away. What is checked after the wait sees that.
 describe('access taken away while a call waits for a lock', () => {
-  /** Runs `call`; the first lock it takes that `lock` matches finds the person's roles gone when it is given. */
-  async function losingRolesAt(lock: RegExp, person: string, call: () => Promise<unknown>): Promise<void> {
-    const asSomeoneElse = AsyncLocalStorage.snapshot()
-    let taken = 0
-    const channel = tracingChannel<{ query: string | null }, { query: string | null }>('postgres:query')
-    const watch = {
-      start: ({ query }: { query: string | null }) => {
-        if (taken || !lock.test(query ?? '')) return
-        taken++
-        // Behind the lock on the test's one connection, and ahead of whatever the call asks next.
-        queueMicrotask(() => asSomeoneElse(() => { void sql`delete from has_role where parent = ${person}`.execute() }))
-      },
-      end() {}, asyncStart() {}, asyncEnd() {}, error() {},
-    }
-    channel.subscribe(watch)
-    try { await call() } finally { channel.unsubscribe(watch) }
-    expect(taken).toBe(1)
-  }
-
   const ROW = /"ro_slip"[\s\S]* for update/
   const post = (suffix: string, body: unknown) => (clerk: TestClient, row: string) => clerk.post(`${row}:${suffix}`, body)
   test.for<[string, RegExp, (clerk: TestClient, row: string, updated_at: string, other: string) => Promise<unknown>]>([
