@@ -88,7 +88,6 @@ const ALLOWED: Record<string, Counts> = {
   'apps/web/src/pages/ImportBatches.tsx': { button: 3 },
   'apps/web/src/pages/ImportWizard.tsx': { button: 18, input: 4 },
   'apps/web/src/pages/Jobs.tsx': { button: 1 },
-  'apps/web/src/pages/LinkMotherDuckAccounts.tsx': { button: 1 },
   'apps/web/src/pages/Login.tsx': { input: 6, button: 5 },
   'apps/web/src/pages/PrintView.tsx': { button: 1 },
   'apps/web/src/pages/ResetPassword.tsx': { input: 2, button: 1 },

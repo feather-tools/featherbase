@@ -64,7 +64,7 @@ import { ActAsSessions } from './pages/ActAsSessions'
 import { FindPerson } from './pages/FindPerson'
 import { WaitingForAccess } from './pages/WaitingForAccess'
 import { LeaversWhoCanSignIn } from './pages/LeaversWhoCanSignIn'
-import { LinkMotherDuckAccounts } from './pages/LinkMotherDuckAccounts'
+import { LinkMotherDuckAccounts, type MotherDuckAddress } from './pages/LinkMotherDuckAccounts'
 import { InstanceHealth } from './pages/InstanceHealth'
 import { Apps } from './pages/Apps'
 import { RemoveApp } from './pages/RemoveApp'
@@ -288,9 +288,9 @@ const adminRoute = createRoute({
 
 function AdminRouteLayout() {
   // #1253 (Siraj, 17-Nov): every page fills the panel's width; the shell sets it.
-  // Two pages also fill its height: the source browser and copy setup.
+  // Three pages also fill its height: the source browser, copy setup and the MotherDuck accounts.
   const fillHeight = useRouterState({ select: (state) => state.matches.some((match) =>
-    match.routeId === sourceBrowserRoute.id || match.routeId === copySetupRoute.id,
+    match.routeId === sourceBrowserRoute.id || match.routeId === copySetupRoute.id || match.routeId === linkMotherDuckRoute.id,
   ) })
   // #1954: from here on the person is working in the Admin, and its links to its own pages of records stay in it.
   useEffect(adminIsShown, [])
@@ -843,13 +843,15 @@ const leaversRoute = createRoute({
 const linkMotherDuckRoute = createRoute({
   getParentRoute: () => adminRoute,
   path: 'link-motherduck-accounts',
-  validateSearch: (search: Record<string, unknown>) => ({ account: searchString(search.account) }),
+  validateSearch: (search: Record<string, unknown>): MotherDuckAddress => ({
+    account: searchString(search.account), show: search.show === 'changes' ? 'changes' : undefined, change: searchString(search.change), full: search.full === true || undefined,
+  }),
   component: LinkMotherDuckPage,
 })
 
 function LinkMotherDuckPage() {
-  const { account } = linkMotherDuckRoute.useSearch()
-  return <ManageOnly><LinkMotherDuckAccounts account={account} /></ManageOnly>
+  const address = linkMotherDuckRoute.useSearch(), navigate = linkMotherDuckRoute.useNavigate()
+  return <ManageOnly><LinkMotherDuckAccounts address={address} go={(search, replace) => void navigate({ search, replace })} /></ManageOnly>
 }
 
 function LeaversPage() {
