@@ -144,7 +144,7 @@ describe('what a call cost the database', () => {
     const app = new Hono()
     app.use('*', requestLog)
     app.get('/api/tool', async (c) => c.json(await sql`select 1 as one`))
-    app.post('/mcp', async (c) => { await sql`select 1`; return app.request('/api/tool').then(async (tool) => c.json(await tool.json())) })
+    app.post('/mcp', async (c) => { await sql`select 1`; return c.json(await (await app.request('/api/tool')).json()) })
     expect((await app.request('/mcp', { method: 'POST' })).status).toBe(200)
     expect(await sql`select path, queries from request_log where path in ('/mcp', '/api/tool') order by path`).toEqual([
       { path: '/api/tool', queries: 1 }, { path: '/mcp', queries: 2 }])
