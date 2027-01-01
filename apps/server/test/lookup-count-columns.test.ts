@@ -325,3 +325,26 @@ describe('a Lookup or a Count must name what exists', () => {
     expect(`${res.message} ${JSON.stringify(res.fields)}`).toContain('client is not a Reference column of Lk Project')
   })
 })
+
+describe('a Lookup and a Count follow a rename of what they name', () => {
+  const renameColumn = (admin: TestClient, table: { name: string }, from: string, to: string) =>
+    admin.post(`/api/table_def/${encodeURIComponent(table.name)}/rename_column`, { from, to })
+
+  test('the Reference a Lookup goes through, and the column it shows', async ({ admin }) => {
+    await office(admin)
+    await renameColumn(admin, PROJECT, 'client', 'customer')
+    expect(await project(admin)).toMatchObject({ customer: 'Acme', client_city: 'Kochi' })
+    await renameColumn(admin, CLIENT, 'city', 'town')
+    expect(await project(admin)).toMatchObject({ client_city: 'Kochi' })
+  })
+
+  test('the Reference a Count counts through, a column it filters by, and the Table it counts', async ({ admin }) => {
+    await office(admin)
+    await renameColumn(admin, TASK, 'project', 'job')
+    expect(await project(admin)).toMatchObject({ tasks: 3, open_tasks: 2 })
+    await renameColumn(admin, TASK, 'status', 'state')
+    expect(await project(admin)).toMatchObject({ tasks: 3, open_tasks: 2 })
+    await admin.post(`/api/table_def/${encodeURIComponent(TASK.name)}/rename`, { to: 'Lk Job' })
+    expect(await project(admin)).toMatchObject({ tasks: 3, open_tasks: 2 })
+  })
+})
