@@ -121,6 +121,14 @@ export function setRuleGate(gate: (table: string) => Promise<Set<string>> | unde
   ruleGate = gate
 }
 
+/** Whether any hook would run for this event on this Table: its own controllers' or every Table's. A rule whose app
+ *  is resting counts too; the caller only saves work when nothing listens (#2014). */
+export async function hasHooks(event: HookEvent, table: string): Promise<boolean> {
+  // As runHooks does: an app switched on elsewhere is wired by the gate.
+  if (RULE_EVENTS.has(event)) await ruleGate?.(table)
+  return [...(registry.get(table) ?? []), ...(registry.get(WILDCARD_TABLE) ?? [])].some((controller) => controller.hooks[event])
+}
+
 export async function runHooks(event: HookEvent, ctx: HookContext) {
   // Before reading the registry: an app switched on elsewhere is wired by the gate.
   const resting = RULE_EVENTS.has(event) ? await ruleGate?.(ctx.meta.name) : undefined

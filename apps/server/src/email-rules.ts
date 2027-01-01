@@ -18,7 +18,8 @@ export type LifecycleEvent = 'on_create' | 'on_save' | 'on_submit' | 'on_cancel'
 export async function evaluateEmailRules(
   event: LifecycleEvent,
   table: string,
-  row: Record<string, unknown>,
+  // The row, or how to get it: asked for only when a rule is there to read it (#2014).
+  given: Record<string, unknown> | (() => Promise<Record<string, unknown>>),
   // The row as it was BEFORE this save (updates only). When given and the
   // rule has a condition, the rule fires only on the transition into the
   // matching value — a row that already matched last save doesn't re-fire the
@@ -32,6 +33,8 @@ export async function evaluateEmailRules(
     select row_id, condition_field, condition_value, recipient, subject, message
     from email_rule
     where ref_table = ${table} and event = ${event} and enabled = true`)
+  if (!rules.length) return
+  const row = typeof given === 'function' ? await given() : given
 
   let visible: Record<string, unknown> | undefined
   for (const rule of rules) {

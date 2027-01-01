@@ -1,7 +1,7 @@
 import { isWorkedOutColumn } from 'shared'
 import { afterDocumentCommit, awaitsCommit } from './action-transaction'
 import { evaluateAssignmentRules } from './assignment-rules'
-import { runHooks, type HookContext } from './controllers'
+import { hasHooks, runHooks, type HookContext } from './controllers'
 import { sql } from './db'
 import { evaluateEmailRules } from './email-rules'
 import type { TableMeta } from './meta'
@@ -35,7 +35,8 @@ import { workedOutValues } from './worked-out-columns'
 //      on_submit / on_cancel, then after_commit.
 //      A connected Table's save is followed by the Email Rules and the webhooks only, as before this zone moved here.
 //      Each is given the row with its Lookup and Count columns, worked out as the person who saved (#2001); what
-//      leaves the server is stripped of restricted columns by the step that sends it.
+//      leaves the server is stripped of restricted columns by the step that sends it. They are worked out only when a
+//      step has someone to give the row to (an enabled rule or webhook, an after_commit hook), and once for all.
 //      A failure here is logged, not raised: the save has happened. Each step is caught on its own, the log names
 //      the Table, the row and the step, and the steps after it still run. There is no outbox yet, so what a crash
 //      interrupts is not sent later.
@@ -104,33 +105,40 @@ async function followCommit(ctx: HookContext, steps: SaveSteps, stored: Row): Pr
   const worked = connected ? [] : meta.columns.filter(isWorkedOutColumn)
   await afterDocumentCommit(async () => {
     let row: Row = { table, ...seen }
-    let workedOut: Row = {}
-    // The row with its Lookups and Counts. Built for each step: an assignment rule writes its assignee into `row`.
-    const given = (): Row => (worked.length ? { ...row, ...workedOut } : row)
     // Each step on its own: one that breaks is logged with what it was for, and the steps after it still run.
+    const failed = (name: string, error: unknown) =>
+      console.error(`[row-write] ${table} ${String(row.row_id ?? stored[meta.row_key] ?? '')}: after the commit, ${name} failed. The row is saved, and the steps after this one still run.`, error)
     const step = async (name: string, run: () => Promise<unknown>) => {
-      try { await run() }
-      catch (error) {
-        console.error(`[row-write] ${table} ${String(row.row_id ?? stored[meta.row_key] ?? '')}: after the commit, ${name} failed. The row is saved, and the steps after this one still run.`, error)
-      }
+      try { await run() } catch (error) { failed(name, error) }
     }
     if (steps.committed) await step('reading the row as saved', async () => { row = await steps.committed!(stored) })
-    if (worked.length) await step('working out its Lookup and Count columns', async () => { workedOut = await workedOutValues(meta, worked, row, user) })
+    // The row with its Lookups and Counts. They cost queries, so they are worked out only when a step has someone to
+    // give the row to (a rule, a webhook, a hook), and once for all of them. The row is put together for each step:
+    // an assignment rule writes its assignee into `row`.
+    let workedOut: Promise<Row> | undefined
+    const given = async (): Promise<Row> => {
+      if (!worked.length) return row
+      workedOut ??= workedOutValues(meta, worked, row, user).catch((error) => { failed('working out its Lookup and Count columns', error); return {} })
+      return { ...row, ...(await workedOut) }
+    }
     if (steps.step) {
       const event = `on_${steps.step}` as const
-      await step(`the Email Rules (${event})`, () => evaluateEmailRules(event, table, given()))
-      await step(`the webhooks (${event})`, () => evaluateWebhooks(event, table, given()))
+      await step(`the Email Rules (${event})`, () => evaluateEmailRules(event, table, given))
+      await step(`the webhooks (${event})`, () => evaluateWebhooks(event, table, given))
     } else {
-      if (isNew) await step('the Email Rules (on_create)', () => evaluateEmailRules('on_create', table, given()))
-      await step('the Email Rules (on_save)', () => evaluateEmailRules('on_save', table, given(), old))
+      if (isNew) await step('the Email Rules (on_create)', () => evaluateEmailRules('on_create', table, given))
+      await step('the Email Rules (on_save)', () => evaluateEmailRules('on_save', table, given, old))
       if (isNew && !connected) {
-        await step('telling the approvers', () => notifyApproversOfNewRow(table, given(), user))
+        // Neither reads a Lookup or a Count: they are given the stored row, as before.
+        await step('telling the approvers', () => notifyApproversOfNewRow(table, row, user))
         await step('the assignment rules', () => evaluateAssignmentRules(table, row))
       }
       const event = isNew ? 'after_insert' : 'on_update'
-      await step(`the webhooks (${event})`, () => evaluateWebhooks(event, table, given()))
+      await step(`the webhooks (${event})`, () => evaluateWebhooks(event, table, given))
     }
-    if (!connected) await step('the after_commit hooks', () => runHooks('after_commit', { ...ctx, row: given(), old, tx: sql }))
+    if (!connected) await step('the after_commit hooks', async () => {
+      if (await hasHooks('after_commit', table)) await runHooks('after_commit', { ...ctx, row: await given(), old, tx: sql })
+    })
   })
 }
 
