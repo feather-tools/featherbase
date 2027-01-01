@@ -133,10 +133,12 @@ export interface StoredRowStep {
   step?: SaveSteps['step']
   /** Why nothing follows the step's commit (SaveSteps.quiet). */
   quiet?: string
+  /** What is stored with the row, before the after hooks run: a rename's lines and links follow the row here. */
+  alongside?: () => Promise<void>
 }
 
 /**
- * A step of the platform's own (a workflow action, an assignment rule's stamp, submit and cancel) changes a stored row,
+ * A step of the platform's own (a workflow action, an assignment rule's stamp, submit and cancel, a rename) changes a stored row,
  * already locked in `tx`, through the whole trigger chain. The hooks and scripts see `whole`, the row with its lines, as
  * it will be, and may refuse it. Only the columns in `set` and the stamp are stored, whatever a hook changes: the step
  * is not a person's edit, so it opens no other column; a change a hook makes to another column is named in a warning.
@@ -159,7 +161,10 @@ export async function changeStoredRow(tx: HookContext['tx'], meta: TableMeta, wh
     },
     // The row as the after hooks, and what follows the commit, see it: `whole` with what the step stored. Not the
     // stored row itself, which carries the columns that never leave the server.
-    stored: async (updated) => ({ ...whole, ...only(updated, [...Object.keys(set), ...Object.keys(stamp)]) }),
+    stored: async (updated) => {
+      await step.alongside?.()
+      return { ...whole, ...only(updated, [...Object.keys(set), ...Object.keys(stamp)]) }
+    },
   })
 }
 

@@ -10,8 +10,8 @@
 
 ## 3. A rename runs the Table's checks
 
-- [ ] 3.1 Scenario tests: "A script refuses the new id", "A new id the script allows"; API test: an app's hooks see the row under its new id
-- [ ] 3.2 `renameDocImpl` stores the row through `changeStoredRow`; the guard's count for `document.ts` goes from 9 to 8
+- [x] 3.1 Scenario tests: "A script refuses the new id", "A new id the script allows"; API test: an app's hooks see the row under its new id
+- [x] 3.2 `renameDocImpl` stores the row through `changeStoredRow`; the guard's count for `document.ts` goes from 9 to 8
 
 ## 4. Checked
 

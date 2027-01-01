@@ -2127,7 +2127,8 @@ async function renameDocImpl(
   if (!target) throw new AppError('ValidationError', 'A new Row ID is required', { [ROW_KEY]: 'Required' })
   if (target === oldName) return getDoc(table, oldName, user)
 
-  await sql.begin(async (tx) => {
+  // afterCommitOf: what follows the rename's commit (row-write.ts, zone 3) waits for it.
+  await afterCommitOf(() => sql.begin(async (tx) => {
     const tbl = await tableRelation(table)
     await holdManagedSet(tx as unknown as typeof sql, null)
     await runHooks('before_lock', { row: { [meta.row_key]: oldName }, meta, user, isNew: false, tx: tx as unknown as typeof sql })
@@ -2148,13 +2149,12 @@ async function renameDocImpl(
 
     await assertChildRowsWritable(stx, meta, oldName, user)
     await runHooks('before_rename', { row: existing as RowValues, meta, user, isNew: false, tx: stx })
-    // Rename the row itself.
-    try {
-      await tx`update ${tx(tbl)} set ${tx({ [meta.row_key]: target, ...source, updated_at: new Date() } as unknown as Record<string, never>)} where ${tx(meta.row_key)} = ${oldName}`
-    } catch (err) {
-      await mapDbError(meta, err)
-    }
-
+    // #2014: the row itself is renamed as a save, through the whole trigger chain (row-write.ts): the Table's hooks
+    // and scripts see the row, with its lines, under its new id and may refuse it. Only the id, the column it is named
+    // after and the time are stored. Its lines and every link to it follow before the after hooks run, as the
+    // engine's own sweep: the rows that link here are not saved one by one, so their Tables' checks do not run.
+    const whole = await loadChildren(meta, { table, ...(existing as RowValues) })
+    await changeStoredRow(stx, meta, whole, user, { [meta.row_key]: target, ...source }, { stamp: { updated_at: new Date() }, alongside: async () => {
     // Re-point this row's own child rows to the new parent name.
     for (const f of meta.columns) {
       if (f.column_type !== 'Sub-table') continue
@@ -2182,7 +2182,8 @@ async function renameDocImpl(
     await repointAnyTableLinks(stx, table, oldName, target)
     // #509: and every record that names the row by id in plain text.
     await repointRowActivity(stx, table, oldName, target)
-  })
+    } }).catch((err) => mapDbError(meta, err))
+  }))
   return getDoc(table, target, user)
 }
 

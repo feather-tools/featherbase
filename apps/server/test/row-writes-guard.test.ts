@@ -22,7 +22,7 @@ const ON_PURPOSE: Record<string, { writes: number; why: string }> = {
   'apps/server/src/sources/table-copy.ts': { writes: 1, why: 'the keys seen during a copy, in a scratch relation, not a Table' },
 }
 
-/** The writes outside the pipeline on 1-Jan-2027, when it arrived (#1984), and person-merge.ts, which reached main the same day. Each is still to be moved, or given its reason above. */
+/** The writes outside the pipeline on 1-Jan-2027, when it arrived (#1984), and person-merge.ts, which reached main the same day, less what has moved since (#2014). Each is still to be moved, or given its reason above. */
 const STILL_OUTSIDE: Record<string, number> = {
   // Undo puts a row and its lines back as they were.
   'apps/server/src/act-as.ts': 4,
@@ -33,8 +33,8 @@ const STILL_OUTSIDE: Record<string, number> = {
   'apps/server/src/app-removal.ts': 2,
   'apps/server/src/document-activity.ts': 4,
   // Lines of a Sub-table (3), saveSystemRow (1: on purpose, #432: nothing a person configures may rewrite the record),
-  // delete (2: left to #1966), rename (3).
-  'apps/server/src/document.ts': 9,
+  // delete (2: left to #1966), a rename's lines and links following the row (2: the engine's sweep, #2014).
+  'apps/server/src/document.ts': 8,
   'apps/server/src/jobs/sla-escalation.ts': 1,
   // Merge Into on a Person re-points what named the record folded in.
   'apps/server/src/person-merge.ts': 2,
