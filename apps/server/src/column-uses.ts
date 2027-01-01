@@ -159,8 +159,8 @@ async function inDefinitions({ user, manages, meta, column, col }: Asked): Promi
 
 /**
  * #2001: the Lookups and Counts, on this Table or another, that name the column: a Lookup that shows it, a Count that
- * counts through it, a Count that filters by it. Each follows a rename (table-rename.ts). None stops a removal, which
- * leaves the Lookup or the Count empty for everyone: so each says that. One is a column of its own Table: told to who
+ * counts through it, a Count that filters by it. Each follows a rename (table-rename.ts). One on another Table does not
+ * stop a removal, which leaves it empty for everyone: so it says that. One on this Table stops it. One is a column of its own Table: told to who
  * may read that column there.
  */
 async function inWorkedOutColumns({ user, manages, meta, col }: Pick<Asked, 'user' | 'manages' | 'meta' | 'col'>): Promise<Found[]> {
@@ -179,8 +179,10 @@ async function inWorkedOutColumns({ user, manages, meta, col }: Pick<Asked, 'use
     const holder = await getMeta(parent)
     const held = holder.columns.find((c) => c.column_name === column_name)
     if (!held) continue
-    found.push({ kind: kind === 'shows' ? 'Lookup' : 'Count', name: parent, after_rename: 'follows',
-      how: `its ${held.label || column_name} ${how[kind]}; removing the column leaves that empty for everyone`,
+    // On this Table itself the Table is not saved without the column, so the removal is refused.
+    const own = parent === meta.name
+    found.push({ kind: kind === 'shows' ? 'Lookup' : 'Count', name: parent, after_rename: 'follows', ...(own ? { stops_removal: true as const } : {}),
+      how: `its ${held.label || column_name} ${how[kind]}${own ? '' : '; removing the column leaves that empty for everyone'}`,
       seen: manages || (await hasPermission(user, parent, 'read') && includesColumn(await permittedColumns(user, parent, 'read'), held)),
       record: { table: 'Table', row_id: parent }, href: settingsOf(parent) })
   }
