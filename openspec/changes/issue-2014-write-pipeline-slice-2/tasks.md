@@ -1,12 +1,12 @@
 ## 1. The pipeline owns what follows a commit
 
-- [ ] 1.1 Scenario tests: "An approval inside a larger action that fails", "An approval inside a larger action that is saved"; a guard: no file but the pipeline runs the `after_commit` hooks, beyond delete
-- [ ] 1.2 `saveRow` queues zone 3; `writeDoc`, `updateDoc`, the connected saves, Retire and the workflow action drop their own copies
+- [x] 1.1 Scenario tests: "An approval inside a larger action that fails", "An approval inside a larger action that is saved"; a guard: no file but the pipeline runs the `after_commit` hooks, beyond delete
+- [x] 1.2 `saveRow` queues zone 3; `writeDoc`, `updateDoc`, the connected saves, Retire and the workflow action drop their own copies
 
 ## 2. Submit and cancel run the Table's checks
 
-- [ ] 2.1 Scenario tests: "A script refuses the submission", "An expense with an amount is submitted", "A script refuses the cancellation"; API tests: an app's hooks run on the step in order, a hook refuses a cancellation
-- [ ] 2.2 `setStatus` calls `changeStoredRow`; the guard's count for `document.ts` goes from 10 to 9
+- [x] 2.1 Scenario tests: "A script refuses the submission", "An expense with an amount is submitted", "A script refuses the cancellation"; API tests: an app's hooks run on the step in order, a hook refuses a cancellation
+- [x] 2.2 `setStatus` calls `changeStoredRow`; the guard's count for `document.ts` goes from 10 to 9
 
 ## 3. A rename runs the Table's checks
 

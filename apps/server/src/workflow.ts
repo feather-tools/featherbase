@@ -264,7 +264,7 @@ export async function applyWorkflowAction(
     // state and may refuse the action. Only the state and the status are stored.
     const [{ at }] = await sql<{ at: Date }[]>`select now() as at`
     await changeStoredRow(sql, meta, await loadChildren(meta, { table, ...held }), user,
-      { [field]: transition.next_state, submission_status: status }, { updated_at: at, updated_by: user })
+      { [field]: transition.next_state, submission_status: status }, { stamp: { updated_at: at, updated_by: user } })
 
     await sql`
       insert into workflow_action ${sql({

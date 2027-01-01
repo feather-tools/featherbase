@@ -20,13 +20,11 @@ import { EVERYONE_ROLES_FIELD, checkEveryoneRoles, parseEveryoneRoles } from './
 import { fileColumns, ROW_KEY, defaultValueFor, getMeta, offersTags, physicalRowKey, type TableMeta } from './meta'
 import { RESERVED_COLUMNS, canRetire, seriesKey, storedRelation, tableName, tableRelation } from './table-engine'
 import { runHooks, type HookContext } from './controllers'
-import { saveRow } from './row-write'
+import { changeStoredRow, only, saveRow } from './row-write'
 import { gridRows } from './grid-rows'
 import { holdBeforeRowLock } from './row-lock-order'
-import { evaluateEmailRules, type LifecycleEvent } from './email-rules'
 import { applySla } from './sla'
 import { getActiveWorkflow, stateField, rethrowWorkflowConflict } from './workflow'
-import { evaluateWebhooks } from './webhooks'
 import { SENSITIVE_COLUMNS } from './sensitive-columns'
 import { NOBODYS_ROW, type StoredRow } from './own-rows'
 import { heldFiles, maySeeFile, openFilePaths, rememberFileColumns } from './file-columns'
@@ -1673,40 +1671,18 @@ async function setStatus(
         'ValidationError',
         `${table} ${name} has status ${existing.submission_status}; expected ${from}`,
       )
-    // Order: before_submit/before_cancel run BEFORE the write and may
-    // abort it; on_update fires after the write, then on_submit/on_cancel.
-    const preCtx: HookContext = {
-      row: { ...(existing as RowValues) },
-      old: existing as RowValues,
-      meta,
-      user,
-      isNew: false,
-      tx: stx,
-    }
-    await runHooks(event === 'on_submit' ? 'before_submit' : 'before_cancel', preCtx)
-    const [updated] = await tx`
-      update ${tx(tbl)} set submission_status = ${to}, updated_at = ${new Date()},
-        updated_by = ${user}
-      where ${tx(meta.row_key)} = ${name} returning *`
-    const ctx: HookContext = {
-      row: updated as RowValues,
-      old: existing as RowValues,
-      meta,
-      user,
-      isNew: false,
-      tx: stx,
-    }
-    await runHooks('on_update', ctx)
-    await runHooks(event, ctx)
-    return [updated]
+    // #2014: a save like any other, through the whole trigger chain (row-write.ts): the Table's hooks and scripts
+    // see the row, with its lines, at its next stage and may refuse it; before_submit / before_cancel run last
+    // before the row is stored, on_submit / on_cancel after on_update. Only the stage and the stamp are stored.
+    const whole = await loadChildren(meta, { table, ...(existing as RowValues) })
+    const updated = await changeStoredRow(stx, meta, whole, user, { submission_status: to },
+      { stamp: { updated_at: new Date(), updated_by: user }, step: action })
+    // The loaded row with what the step stored, not the raw one: internal columns never reach a caller.
+    return [{ ...whole, ...only(updated, ['submission_status', 'updated_at', 'updated_by']) }]
   }))
-  const result = await loadChildren(meta, { table, ...(saved as RowValues) })
-  // EML-004: fire matching email rules for this lifecycle event (post-commit).
-  // The loaded row, not the raw one: internal columns never reach a template.
-  await evaluateEmailRules(event as LifecycleEvent, table, result)
-  // PLAT-005: fire webhooks for submit/cancel (post-commit).
-  await evaluateWebhooks(event === 'on_submit' ? 'on_submit' : 'on_cancel', table, result)
-  return result
+  // What follows the commit is the pipeline's (row-write.ts, zone 3): the Email Rules (EML-004) and the webhooks
+  // (PLAT-005) of this step, and the after_commit hooks.
+  return saved as RowValues
 }
 
 export function submitDoc(table: string, name: string, user = 'Administrator') {
@@ -2095,7 +2071,8 @@ export async function writeRetirement(tx: typeof sql, meta: TableMeta, existing:
         // #1806: retired or brought back by an agent through /mcp says so, as its other changes do (#1083 D8).
         data: { changed: [], retirement: retire ? { action: 'retired', reason } : { action: 'reactivated' }, ...(agentMark() ? { agent: agentMark() } : {}), ...(actingMark() ? { acting: actingMark() } : {}) } as unknown as string,
       })}`
-      return { ...whole, ...updated }
+      // Not the stored row itself, which carries the columns that never leave the server.
+      return { ...whole, ...only(updated, ['retired_at', 'retired_by', 'retired_reason', 'updated_at', 'updated_by']) }
     },
   })
 }

@@ -1,6 +1,7 @@
 // #2014: submitting, cancelling and renaming a row are saves like any other, so the Table's own checks run on them.
 import { describe, expect } from 'vitest'
 import { sql } from '../../src/db'
+import { AppError } from '../../src/errors'
 import { clearControllers, registerController, type HookContext } from '../../src/controllers'
 import { expectApiError } from '../fixtures'
 import { test } from '../pg-test'
@@ -67,7 +68,7 @@ describe('submitting and cancelling run the Table\'s checks (#2014)', () => {
   test('a hook that refuses a cancellation leaves the row submitted', async ({ admin }) => {
     const expense = await draftExpense(admin, 200)
     await act(admin, EXPENSE, expense, 'submit')
-    registerController({ table: EXPENSE, hooks: { validate: ({ row }) => { if (row.submission_status === 'cancelled') throw new Error('The app keeps this expense') } } })
+    registerController({ table: EXPENSE, hooks: { validate: ({ row }) => { if (row.submission_status === 'cancelled') throw new AppError('ValidationError', 'The app keeps this expense') } } })
     try {
       await expect(act(admin, EXPENSE, expense, 'cancel')).rejects.toMatchObject({ message: expect.stringContaining('The app keeps this expense') })
     } finally { clearControllers(EXPENSE) }

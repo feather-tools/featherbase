@@ -33,8 +33,8 @@ const STILL_OUTSIDE: Record<string, number> = {
   'apps/server/src/app-removal.ts': 2,
   'apps/server/src/document-activity.ts': 4,
   // Lines of a Sub-table (3), saveSystemRow (1: on purpose, #432: nothing a person configures may rewrite the record),
-  // submit and cancel (1), delete (2), rename (3).
-  'apps/server/src/document.ts': 10,
+  // delete (2: left to #1966), rename (3).
+  'apps/server/src/document.ts': 9,
   'apps/server/src/jobs/sla-escalation.ts': 1,
   // Merge Into on a Person re-points what named the record folded in.
   'apps/server/src/person-merge.ts': 2,

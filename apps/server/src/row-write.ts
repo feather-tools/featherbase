@@ -28,6 +28,9 @@ import { notifyApproversOfNewRow } from './workflow'
 //      only when the outer one commits, and by nothing when it does not.
 //        a new row:  Email Rules (on_create, on_save) -> approvers told -> assignment rules -> webhooks (after_insert) -> after_commit
 //        a change:   Email Rules (on_save) -> webhooks (on_update) -> after_commit
+//      Submit and cancel (`step`) add their own hooks: before_submit / before_cancel last in zone 1, on_submit /
+//      on_cancel after on_update in zone 2. What follows their commit is their own: the Email Rules and webhooks of
+//      on_submit / on_cancel, then after_commit.
 //      A connected Table's save is followed by the Email Rules and the webhooks only, as before this zone moved here.
 //      A failure here is logged, not raised: the save has happened. There is no outbox yet, so what a crash
 //      interrupts is not sent later.
@@ -57,6 +60,8 @@ export interface SaveSteps {
   /** After the commit: the row as what follows it sees it, and as the caller answers it (with its lines). Without it,
    *  they see the row the after hooks saw. */
   committed?: (row: Row) => Promise<Row>
+  /** The save is a step with hooks and notices of its own: submitting or cancelling the row. */
+  step?: 'submit' | 'cancel'
   /** Why nothing follows this save's commit. Only for a step whose caller reports the row another way. */
   quiet?: string
 }
@@ -71,11 +76,13 @@ export async function saveRow(ctx: HookContext, steps: SaveSteps): Promise<Row> 
   if (steps.scripts) await runDocEventScripts('validate', table, ctx.row, ctx.tx)
   await runHooks('before_save', ctx)
   if (steps.scripts) await runDocEventScripts('before_save', table, ctx.row, ctx.tx)
+  if (steps.step) await runHooks(`before_${steps.step}`, ctx)
   const row = await storeRow(ctx.tx, await steps.store())
   ctx.row = (await steps.stored?.(row)) ?? { ...row }
   if (ctx.isNew) await runHooks('after_insert', ctx)
   await runHooks('after_save', ctx)
   await runHooks('on_update', ctx)
+  if (steps.step) await runHooks(`on_${steps.step}`, ctx)
   if (steps.scripts) await runDocEventScripts('after_save', table, ctx.row, ctx.tx)
   if (!steps.quiet) await followCommit(ctx, steps, row)
   return row
@@ -91,13 +98,18 @@ async function followCommit(ctx: HookContext, steps: SaveSteps, stored: Row): Pr
   const connected = isBound(meta)
   await afterDocumentCommit(async () => {
     const row = steps.committed ? await steps.committed(stored) : { table, ...seen }
-    if (isNew) await evaluateEmailRules('on_create', table, row)
-    await evaluateEmailRules('on_save', table, row, old)
-    if (isNew && !connected) {
-      await notifyApproversOfNewRow(table, row, user)
-      await evaluateAssignmentRules(table, row)
+    if (steps.step) {
+      await evaluateEmailRules(`on_${steps.step}`, table, row)
+      await evaluateWebhooks(`on_${steps.step}`, table, row)
+    } else {
+      if (isNew) await evaluateEmailRules('on_create', table, row)
+      await evaluateEmailRules('on_save', table, row, old)
+      if (isNew && !connected) {
+        await notifyApproversOfNewRow(table, row, user)
+        await evaluateAssignmentRules(table, row)
+      }
+      await evaluateWebhooks(isNew ? 'after_insert' : 'on_update', table, row)
     }
-    await evaluateWebhooks(isNew ? 'after_insert' : 'on_update', table, row)
     if (!connected) await runHooks('after_commit', { ...ctx, row, old, tx: sql })
   })
 }
@@ -113,20 +125,31 @@ async function storeRow(tx: HookContext['tx'], store: RowStore): Promise<Row> {
   return updated as Row
 }
 
+/** What a step of the platform's own says about itself, beside the columns it sets. */
+export interface StoredRowStep {
+  /** Who and when (updated_by, updated_at), for a step that says so. */
+  stamp?: Row
+  /** Submitting or cancelling: the step's own hooks and notices run (SaveSteps.step). */
+  step?: SaveSteps['step']
+  /** Why nothing follows the step's commit (SaveSteps.quiet). */
+  quiet?: string
+}
+
 /**
- * A step of the platform's own (a workflow action, an assignment rule's stamp) changes a stored row, already locked in
- * `tx`, through the whole trigger chain. The hooks and scripts see `whole`, the row with its lines, as it will be, and
- * may refuse it. Only the columns in `set` and `stamp` are stored, whatever a hook changes: the step is not a person's
- * edit, so it opens no other column; a change a hook makes to another column is named in a warning. `stamp` is who and when (updated_by, updated_at), for a step that says so.
- * `quiet` is why nothing follows the step's commit (SaveSteps.quiet).
+ * A step of the platform's own (a workflow action, an assignment rule's stamp, submit and cancel) changes a stored row,
+ * already locked in `tx`, through the whole trigger chain. The hooks and scripts see `whole`, the row with its lines, as
+ * it will be, and may refuse it. Only the columns in `set` and the stamp are stored, whatever a hook changes: the step
+ * is not a person's edit, so it opens no other column; a change a hook makes to another column is named in a warning.
  */
-export async function changeStoredRow(tx: HookContext['tx'], meta: TableMeta, whole: Row, user: string, set: Row, stamp: Row = {}, quiet?: string): Promise<Row> {
+export async function changeStoredRow(tx: HookContext['tx'], meta: TableMeta, whole: Row, user: string, set: Row, step: StoredRowStep = {}): Promise<Row> {
+  const stamp = step.stamp ?? {}
   const asked: Row = { ...whole, ...set, ...stamp }
   const ctx: HookContext = { row: { ...asked }, old: whole, meta, user, isNew: false, tx }
   const relation = await tableRelation(meta.name)
   return saveRow(ctx, {
     scripts: true,
-    ...(quiet ? { quiet } : {}),
+    ...(step.step ? { step: step.step } : {}),
+    ...(step.quiet ? { quiet: step.quiet } : {}),
     store: async () => {
       // So an app's author can find out: a hook's change to the row is not stored by this step.
       const dropped = meta.columns.map((c) => c.column_name).filter((name) => !sameValue(ctx.row[name], asked[name]))
@@ -134,9 +157,14 @@ export async function changeStoredRow(tx: HookContext['tx'], meta: TableMeta, wh
         console.warn(`[row-write] ${meta.name} ${String(whole[meta.row_key])}: a hook or script changed ${dropped.join(', ')} during a step that stores only ${Object.keys(set).join(', ')}; that change is not stored`)
       return { update: { ...set, ...stamp }, in: relation, key: meta.row_key, id: String(whole[meta.row_key]) }
     },
-    stored: async (updated) => ({ ...whole, ...updated }),
+    // The row as the after hooks, and what follows the commit, see it: `whole` with what the step stored. Not the
+    // stored row itself, which carries the columns that never leave the server.
+    stored: async (updated) => ({ ...whole, ...only(updated, [...Object.keys(set), ...Object.keys(stamp)]) }),
   })
 }
+
+/** The named columns of a row. */
+export const only = (row: Row, columns: string[]): Row => Object.fromEntries(columns.filter((name) => name in row).map((name) => [name, row[name]]))
 
 const sameValue = (a: unknown, b: unknown) =>
   JSON.stringify(a instanceof Date ? a.toISOString() : (a ?? null)) === JSON.stringify(b instanceof Date ? b.toISOString() : (b ?? null))

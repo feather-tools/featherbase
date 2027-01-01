@@ -81,8 +81,8 @@ export async function evaluateAssignmentRules(
         // their next save echoes it.
         // #2014: nothing follows this commit on its own. The stamp is part of what follows the new row's commit, whose
         // webhooks and after_commit hooks run next and carry the assignee.
-        await changeStoredRow(stx, meta, await loadChildren(meta, { table, ...held }), 'Administrator', { [field]: next }, {},
-          'the new row\'s own after-commit zone reports it, with its assignee')
+        await changeStoredRow(stx, meta, await loadChildren(meta, { table, ...held }), 'Administrator', { [field]: next },
+          { quiet: 'the new row\'s own after-commit zone reports it, with its assignee' })
         return true
       })).catch((err) => {
         // A check that refuses the assignee, or a hook that breaks, leaves the column empty; the row is still
