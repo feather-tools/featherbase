@@ -12,6 +12,7 @@ import { readVariable } from './env'
 import { errorMessage } from './errors'
 import { recordJobRun } from './request-log'
 import { getSystemSettings } from './settings'
+import { QueryCount, countingQueries } from './query-count'
 
 // JOB-001/002/003: durable job queue with an in-process worker.
 //
@@ -177,6 +178,8 @@ interface ExecutionRecord {
   outcome: RunOutcome
   startedAt: Date
   durationMs: number
+  /** What the handler asked of the database (#1997), for the Request Log. */
+  asked?: QueryCount
   error?: string
   result?: string
 }
@@ -387,6 +390,7 @@ async function runClaimed(claimed: postgres.Row): Promise<boolean> {
   }
 
   const startedAt = new Date()
+  const asked = new QueryCount()
   const record = (outcome: RunOutcome, error?: string): ExecutionRecord => ({
     job: claimed.row_id as string,
     method,
@@ -394,6 +398,7 @@ async function runClaimed(claimed: postgres.Row): Promise<boolean> {
     outcome,
     startedAt,
     durationMs: Date.now() - startedAt.getTime(),
+    asked,
     error,
     result,
   })
@@ -404,7 +409,7 @@ async function runClaimed(claimed: postgres.Row): Promise<boolean> {
   const mine = sql`job_status = 'running' and coalesce(attempts, 0) = ${attempt - 1}`
   try {
     if (!handler) throw new Error(`No job handler registered for "${method}"`)
-    await handler(payload, ctx)
+    await countingQueries(asked, () => handler(payload, ctx))
     // Bookkeeping takes the lifecycle lock before any row, like every save.
     return await appOperation(async () => {
       // JOB-003: a recurring job moves to its next interval. A Scheduled Job
