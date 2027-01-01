@@ -37,7 +37,7 @@ Rejected: each window naming the button to go back to. Every screen would have t
 
 ### 5. The class joiner's rules are worked out ahead
 
-shadcn's class joiner (`cn`) worked out its rules from a description each time a page loaded, and carried the code to do so. They are now a generated file in the kit, made by `tools/kit-class-rules.mjs` and checked fresh by a test.
+shadcn's class joiner (`cn`) worked out its rules from a description each time a page loaded, and carried the code to do so. They are now a generated file in the kit, made by `pnpm --filter @featherbase/ui-kit class-rules` and checked fresh by a test.
 
 Rejected: generating them in each build. The kit is also read as source, by the apps' tests and the packs, so every one of those builds would need the step.
 

@@ -16,6 +16,9 @@
     "./tab-memory": "./src/tab-memory.ts",
     "./import": "./src/import/index.ts"
   },
+  "scripts": {
+    "class-rules": "cn build --full --no-css --config cn.config.mjs --out src/lib/cn-rules.ts"
+  },
   "imports": {
     "#components/*": "./src/*",
     "#ui/*": "./src/ui/*",
