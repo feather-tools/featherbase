@@ -1,6 +1,6 @@
 import type { TableController } from '../controllers'
 import { AppError } from '../errors'
-import { jobRegistrant, syncScheduledJobs } from '../jobs'
+import { RUNS_AT, jobRegistrant, syncScheduledJobs } from '../jobs'
 import { assertSystemManager } from '../permissions'
 import { COPY_CADENCES } from 'shared'
 
@@ -33,6 +33,11 @@ const controller: TableController = {
           throw new AppError('ValidationError', `${method} is a job name of the app ${String(app?.name ?? registrant)}; only the app adds it`, { method: 'belongs to an app' })
       }
       row.method = method
+      // #1978: a daily job's time of day, by the site's clock. Empty is the default.
+      const runsAt = row.runs_at == null ? '' : String(row.runs_at).trim()
+      if (runsAt && !RUNS_AT.test(runsAt))
+        throw new AppError('ValidationError', 'Give the time as HH:MM on the 24-hour clock, such as 06:00 or 21:30', { runs_at: 'HH:MM, such as 06:00' })
+      row.runs_at = runsAt || null
       // cadence needs no check here: it is a required Choice column, so a
       // missing or unknown value is refused before any hook runs.
     },

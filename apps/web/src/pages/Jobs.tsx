@@ -18,6 +18,8 @@ interface ScheduledJobRow {
   method: string
   title: string | null
   cadence: string
+  /** #1978: a daily job's time of day by the site's clock; empty is 06:00. */
+  runs_at?: string | null
   enabled: boolean | number
   description: string | null
   last_run_at: string | null
@@ -52,7 +54,7 @@ const capitalised = (s: string) => (s ? s[0].toUpperCase() + s.slice(1) : s)
 async function loadJobs(): Promise<JobView[]> {
   const rows = (
     await listResource<ScheduledJobRow>('Scheduled Job', {
-      fields: ['row_id', 'method', 'title', 'cadence', 'enabled', 'description', 'last_run_at', 'last_outcome', 'last_result', 'updated_at'],
+      fields: ['row_id', 'method', 'title', 'cadence', 'runs_at', 'enabled', 'description', 'last_run_at', 'last_outcome', 'last_result', 'updated_at'],
       order_by: 'method asc',
       limit_page_length: 500,
     })
@@ -237,7 +239,7 @@ export function Jobs() {
       phone: 'meta',
       cell: (j) => (
         <span className="whitespace-nowrap">
-          <span className="text-ink">{capitalised(j.cadence)}</span>
+          <span className="text-ink">{capitalised(j.cadence)}{j.cadence === 'daily' ? ` at ${j.runs_at || '06:00'}` : ''}</span>
           <span className="block text-ink-muted">
             {j.enabled ? (j.nextRun ? `Next run ${fmtInstantIST(j.nextRun)}` : 'Next run not queued yet') : 'Not scheduled'}
           </span>

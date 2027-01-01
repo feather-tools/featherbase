@@ -9,7 +9,7 @@ import { beforeEach, describe, expect } from 'vitest'
 import { sql } from '../../src/db'
 import { FinalJobFailure, recoverLostRuns, registerJob, retryJob, runOneJob, syncScheduledJobs, type JobHandler } from '../../src/jobs'
 import { purgeJobRecords } from '../../src/job-records'
-import { makeQueuedJobsDue } from '../jobs-due'
+import { makeJobDue, makeQueuedJobsDue } from '../jobs-due'
 import { test } from '../pg-test'
 import { scenarioFor } from '../scenario'
 import { expectRefused } from '../fixtures'
@@ -93,6 +93,8 @@ describe('background-and-scheduled-jobs: what a run records', () => {
     await step('a stock check that runs every 15 minutes and finds nothing to do', () => stockCheck())
     await step('a System Manager runs the stock check now', async () => {
       await admin.post('/api/enqueue_job', { method: CHECK })
+      const [asked] = await sql`select row_id from background_job where method = ${CHECK} and trigger = 'manual'`
+      await makeJobDue(String(asked!.row_id))
       expect(await runOneJob()).toBe(true)
     })
     await step('that run is recorded', async () => {

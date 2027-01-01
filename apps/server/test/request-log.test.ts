@@ -163,7 +163,7 @@ describe('recording a call never changes it', () => {
     await loadJobs()
     await enqueue('purge_request_log', {}, { maxAttempts: 1, runAt: new Date(Date.now() - 60_000) })
     await drainJobs()
-    expect(await sql`select result from job_execution where method = 'purge_request_log'`).toEqual([{ result: expect.stringMatching(/^\d+ rows? removed$/) }])
+    expect(await sql`select result from job_execution where method = 'purge_request_log'`).toEqual([{ result: expect.stringMatching(/^Request Log: \d+ rows? removed$/) }])
     expect(await sql`select outcome from request_log where operation = 'made_up_job_1468'`).toEqual([{ outcome: 'refused' }])
   })
 

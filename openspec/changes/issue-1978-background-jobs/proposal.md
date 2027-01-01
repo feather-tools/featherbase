@@ -23,6 +23,8 @@ Two months of one live site showed that background jobs record far more than any
 
 ## Impact
 
-- `apps/server`: migration 0240 (two columns on Scheduled Job, one on Background Job, three indexes, the changed cadences and times), `jobs.ts`, `job-records.ts` (new: the clean-up), `request-log.ts`, `app-jobs.ts`, `controllers/scheduled-job.ts`, `instance-health.ts`, the roster, leaver, SLA, emailed-report and dataset jobs.
+- `apps/server`: migration 0241 (two columns on Scheduled Job, two on Background Job, four indexes, the changed cadences and times), `jobs.ts`, `job-records.ts` (new: the clean-up), `app-jobs.ts`, `app-datasets.ts`, `controllers/scheduled-job.ts`, `instance-health.ts`, the roster, leaver, SLA, emailed-report, dataset and purge jobs.
+- `apps/web`: the Jobs page shows a daily job's time.
 - An existing site, on its first update: its daily jobs move to the morning, its SLA and roster jobs to their new cadences unless changed there, and the next morning's clean-up removes its old empty-run records.
 - No new screen. The time of day and the count of empty runs are fields on the Scheduled Job's own form.
+- An app's job reads `job.run` as the name of one run. For a scheduled run it is now the queue entry's id with the time the run was due, since the entry is the same from run to run.
