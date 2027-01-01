@@ -79,7 +79,10 @@ export async function evaluateAssignmentRules(
         // #1984: through the whole trigger chain, as any save: the Table's hooks and scripts see the row with its
         // assignee. Only that column is stored, and the row keeps its stamp: its maker was answered with it, and
         // their next save echoes it.
-        await changeStoredRow(stx, meta, await loadChildren(meta, { table, ...held }), 'Administrator', { [field]: next })
+        // #2014: nothing follows this commit on its own. The stamp is part of what follows the new row's commit, whose
+        // webhooks and after_commit hooks run next and carry the assignee.
+        await changeStoredRow(stx, meta, await loadChildren(meta, { table, ...held }), 'Administrator', { [field]: next },
+          { quiet: 'the new row\'s own after-commit zone reports it, with its assignee' })
         return true
       })).catch((err) => {
         // A check that refuses the assignee, or a hook that breaks, leaves the column empty; the row is still
