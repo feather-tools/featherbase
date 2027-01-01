@@ -21,4 +21,4 @@ export async function recordBeside(user: string, table: string, rowId: string, w
 }
 
 /** Whether a row of `version` is one of these, for a query over it. */
-export const isBeside = () => sql`coalesce(data ?| array['sharing', 'tag', 'reason', 'motherduck_account', 'comment'], false)`
+export const isBeside = () => sql`coalesce(data ?| array['sharing', 'tag', 'reason', 'motherduck_account', 'merge', 'comment'], false)`

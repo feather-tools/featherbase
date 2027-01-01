@@ -17,15 +17,15 @@ export function ChangeRecord({ values }: { values: Record<string, unknown> }) {
   const data = (values.data && typeof values.data === 'object' ? values.data : {}) as ChangeData
   const format = useChangeFormat(table, '—')
   const changed = Array.isArray(data.changed) ? data.changed : []
-  // Whom it was shared with is stored by id alone.
-  const sharedWith = data.sharing?.person ?? ''
+  // Whom it was shared with is stored by id alone; so is the other record of a merge (#1952).
+  const sharedWith = data.sharing?.person ?? data.merge?.other ?? ''
   const { name, loading } = usePrincipalNameState(sharedWith)
   const caps = useCapabilities()
   // So is an account linked to a person. Without its name (still being read, or the account is gone) it is not named.
   const linked = data.motherduck_account
   const accountName = useRowTitle(linked && MOTHERDUCK_ACCOUNT, linked?.account)
-  const beside = besideWords({ tag: data.tag, ...(linked ? { motherduck_account: { ...linked, account_name: accountName } } : {}), ...(data.sharing ? { sharing: { ...data.sharing, person_name: principalLabel(sharedWith, name, loading) } } : {}) },
-    { [sharedWith]: { can_open: Boolean(name && caps && (caps.manage || caps.tables.includes('Person'))) } })
+  const beside = besideWords({ tag: data.tag, merge: data.merge, ...(linked ? { motherduck_account: { ...linked, account_name: accountName } } : {}), ...(data.sharing ? { sharing: { ...data.sharing, person_name: principalLabel(sharedWith, name, loading) } } : {}) },
+    { [sharedWith]: { can_open: Boolean(name && caps && (caps.manage || caps.tables.includes('Person'))), ...(name ? { name } : {}) } })
   const source = data.import_revert ? `Undo of import ${data.import_revert}` : data.import_run ? `Import ${data.import_run}` : null
   return (
     <section data-testid="change-record" className={cardClasses('mb-4 overflow-hidden')}>

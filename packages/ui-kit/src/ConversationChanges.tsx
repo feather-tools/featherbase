@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { MOTHERDUCK_ACCOUNT, type MotherDuckAccountEntry, type ReasonEntry, type SharingEntry, type TagEntry } from 'shared'
+import { MOTHERDUCK_ACCOUNT, type MergeEntry, type MotherDuckAccountEntry, type ReasonEntry, type SharingEntry, type TagEntry } from 'shared'
 import { fmtDate, fmtInstant } from './format'
 import type { ConversationChange, ConversationPeople } from './Conversation'
 import { LongValue } from './LongValue'
@@ -28,6 +28,7 @@ export interface RecordVersion {
     reason?: ReasonEntry & { ticket_opens?: boolean }
     /** Its name, or null where it can't be read: then it is not named, and there is no link to it. */
     motherduck_account?: MotherDuckAccountEntry & { account_name: string | null }
+    merge?: MergeEntry
     agent?: { token_id: string; token_label: string }
     acting?: ActingAs
     undo?: { session: string; by: string; restored: boolean }
@@ -129,6 +130,12 @@ export function besideWords(data: RecordVersion['data'], people: ConversationPeo
     const { action, account, account_name } = data.motherduck_account
     if (!account_name) return <>{action} a MotherDuck account</>
     return <>{action} MotherDuck account <RecordLink table={MOTHERDUCK_ACCOUNT} rowId={account} name={account_name} /></>
+  }
+  // #1952: the other record of the merge, by name, and a link for whoever may open it.
+  if (data?.merge) {
+    const { action, other } = data.merge
+    const person = <RecordLink table="Person" rowId={other} name={people[other]?.name ?? 'another record'} canOpen={people[other]?.can_open ?? false} />
+    return action === 'merged_into' ? <>merged this record into {person}</> : action === 'took_in' ? <>merged {person} into this record</> : <>undid the merge with {person}</>
   }
   return null
 }
