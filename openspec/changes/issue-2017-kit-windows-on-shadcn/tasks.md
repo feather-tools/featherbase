@@ -14,5 +14,5 @@
 ## 3. Checked
 
 - [x] 3.1 The class joiner's rules are worked out ahead, with a check that they are fresh
-- [ ] 3.2 Before and after pictures, light and dark
+- [x] 3.2 Before and after pictures, light and dark
 - [x] 3.3 The size of the run-time module, before and after
