@@ -2155,33 +2155,33 @@ async function renameDocImpl(
     // engine's own sweep: the rows that link here are not saved one by one, so their Tables' checks do not run.
     const whole = await loadChildren(meta, { table, ...(existing as RowValues) })
     await changeStoredRow(stx, meta, whole, user, { [meta.row_key]: target, ...source }, { stamp: { updated_at: new Date() }, alongside: async () => {
-    // Re-point this row's own child rows to the new parent name.
-    for (const f of meta.columns) {
-      if (f.column_type !== 'Sub-table') continue
-      await tx`
-        update ${tx(await tableRelation(f.row_table!))} set parent = ${target}
-        where parent = ${oldName} and parenttype = ${table}`
-    }
+      // Re-point this row's own child rows to the new parent name.
+      for (const f of meta.columns) {
+        if (f.column_type !== 'Sub-table') continue
+        await tx`
+          update ${tx(await tableRelation(f.row_table!))} set parent = ${target}
+          where parent = ${oldName} and parenttype = ${table}`
+      }
 
-    // Update every Reference column, in any Table, that points at this table
-    // or (#1021) at a view of it.
-    const linkFields = await tx`
-      select parent, column_name from column_def
-      where column_type = 'Reference' and reference_table in ${tx(await linkTargetNames(table, stx))}`
-    for (const lf of linkFields) {
-      const parentTable = lf.parent as string
-      const [pm] = await tx`select kind from table_def where name = ${parentTable}`
-      if (!pm || pm.kind === 'settings') continue
-      const col = lf.column_name as string
-      await tx`
-        update ${tx(await tableRelation(parentTable))} set ${tx(col)} = ${target}
-        where ${tx(col)} = ${oldName}`
-    }
+      // Update every Reference column, in any Table, that points at this table
+      // or (#1021) at a view of it.
+      const linkFields = await tx`
+        select parent, column_name from column_def
+        where column_type = 'Reference' and reference_table in ${tx(await linkTargetNames(table, stx))}`
+      for (const lf of linkFields) {
+        const parentTable = lf.parent as string
+        const [pm] = await tx`select kind from table_def where name = ${parentTable}`
+        if (!pm || pm.kind === 'settings') continue
+        const col = lf.column_name as string
+        await tx`
+          update ${tx(await tableRelation(parentTable))} set ${tx(col)} = ${target}
+          where ${tx(col)} = ${oldName}`
+      }
 
-    // #881: every link to it from a link to a row of any Table.
-    await repointAnyTableLinks(stx, table, oldName, target)
-    // #509: and every record that names the row by id in plain text.
-    await repointRowActivity(stx, table, oldName, target)
+      // #881: every link to it from a link to a row of any Table.
+      await repointAnyTableLinks(stx, table, oldName, target)
+      // #509: and every record that names the row by id in plain text.
+      await repointRowActivity(stx, table, oldName, target)
     } }).catch((err) => mapDbError(meta, err))
   }))
   return getDoc(table, target, user)
