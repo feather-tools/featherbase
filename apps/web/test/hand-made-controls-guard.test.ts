@@ -44,7 +44,7 @@ const ALLOWED: Record<string, Counts> = {
   'apps/web/src/components/ListRows.tsx': { button: 1 },
   'apps/web/src/components/ListTicks.tsx': { button: 1 },
   'apps/web/src/components/ListView.tsx': { button: 4 },
-  'apps/web/src/components/MergePerson.tsx': { button: 4, window: 1 },
+  'apps/web/src/components/MergePerson.tsx': { button: 2 },
   'apps/web/src/components/NamingControl.tsx': { input: 2 },
   'apps/web/src/components/OpenRecord.tsx': { button: 4 },
   'apps/web/src/components/PasteColumns.tsx': { button: 5 },

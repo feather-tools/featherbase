@@ -4,7 +4,7 @@
 import { useState, type ReactNode } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import type { MergeInto, MergePreview, MergeSide, MergeState, MergeUndone } from 'shared'
-import { Notice, PersonLabel, PersonPicker, buttonClasses, fmtCount, fmtInstant, labelClasses, raisedClasses } from '@featherbase/ui-kit'
+import { Button, Dialog, Notice, PersonLabel, PersonPicker, buttonClasses, fmtCount, fmtInstant, labelClasses } from '@featherbase/ui-kit'
 import { ApiError, api } from '../lib/api'
 
 const at = (person: string, action: string) => `/api/table/Person/${encodeURIComponent(person)}:${action}`
@@ -72,49 +72,43 @@ export function MergeDialog({ person, onClose, onMerged }: { person: string; onC
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-scrim/40" onClick={onClose} onKeyDown={(e) => e.key === 'Escape' && onClose()}>
-      <div role="dialog" aria-modal="true" aria-labelledby="merge-title" className={raisedClasses('max-h-[90vh] w-full max-w-2xl overflow-y-auto p-4')}
-        data-testid="merge-dialog" onClick={(e) => e.stopPropagation()}>
-        <h2 id="merge-title" className="mb-2 text-base font-semibold text-ink">Merge Into…</h2>
-        <p className="mb-3 text-sm text-ink-muted">
-          For one individual who has two records. Everything moves to the record you keep. The other stays, switched off, and leads to it.
-        </p>
-        <label htmlFor="merge-other" className={labelClasses()}>The Other Record</label>
-        <PersonPicker name="merge-other" label="The Other Record" value={other} pickOnly exclude={[person]} inputProps={{ id: 'merge-other' }}
-          onChange={(id) => { setOther(id); setSwapped(false); setError(null) }} />
-        {preview.isError && <p role="alert" className="mt-3 text-sm text-negative" data-testid="merge-preview-error">{said(preview.error, 'The two records could not be compared')}</p>}
-        {data && (
-          <>
-            <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <Side heading="Keep" side={data.keep} />
-              <Side heading="Close" side={data.close} />
-            </div>
-            {data.suggestion === 'keep' && <p className="mt-3 text-sm text-ink-muted" data-testid="merge-suggestion">Suggested: keep {data.keep.name}. The employee record is on it.</p>}
-            {data.suggestion === 'swap' && (
-              <Notice tone="caution" className="mt-3">
-                <span data-testid="merge-suggestion">The employee record is on {data.close.name}. Featherbase suggests keeping that record.</span>{' '}
-                <button type="button" onClick={() => setSwapped(!swapped)} className="text-action hover:underline">Keep {data.close.name} Instead</button>
-              </Notice>
-            )}
-            {data.refused && <Notice tone="negative" className="mt-3"><span data-testid="merge-refused">{data.refused}</span></Notice>}
-            {data.notes.length > 0 && <ul className="mt-3 list-disc space-y-1 pl-5 text-sm text-ink" data-testid="merge-notes">{data.notes.map((note) => <li key={note}>{note}</li>)}</ul>}
-            {data.moves.length > 0 && (
-              <p className="mt-3 text-sm text-ink-muted" data-testid="merge-moves">
-                Moves to {data.keep.name}: {data.moves.map((m) => `${m.what} ${fmtCount(m.rows)}${m.already_there ? ` (${fmtCount(m.already_there)} already there)` : ''}`).join(' · ')}
-              </p>
-            )}
-          </>
-        )}
-        {error && <p role="alert" className="mt-3 text-sm text-negative" data-testid="merge-error">{error}</p>}
-        <div className="mt-4 flex justify-end gap-2">
-          <button type="button" onClick={onClose} className={buttonClasses()}>Cancel</button>
-          <button type="button" onClick={() => void confirm()} disabled={!data || Boolean(data.refused) || busy} data-testid="merge-confirm"
-            className={buttonClasses({ variant: 'primary', className: 'disabled:opacity-40' })}>
-            {busy ? 'Merging…' : data && !data.refused ? `Merge Into ${data.keep.name}` : 'Merge'}
-          </button>
-        </div>
-      </div>
-    </div>
+    <Dialog open testId="merge-dialog" className="max-w-2xl [&>:last-child]:mt-4" busy={busy} onClose={onClose}
+      title="Merge Into…"
+      body="For one individual who has two records. Everything moves to the record you keep. The other stays, switched off, and leads to it."
+      actions={<>
+        <Button onClick={onClose} disabled={busy}>Cancel</Button>
+        <Button variant="primary" onClick={() => void confirm()} disabled={!data || Boolean(data.refused) || busy} data-testid="merge-confirm" className="disabled:opacity-40">
+          {busy ? 'Merging…' : data && !data.refused ? `Merge Into ${data.keep.name}` : 'Merge'}
+        </Button>
+      </>}>
+      <label htmlFor="merge-other" className={labelClasses()}>The Other Record</label>
+      <PersonPicker name="merge-other" label="The Other Record" value={other} pickOnly exclude={[person]} inputProps={{ id: 'merge-other' }}
+        onChange={(id) => { setOther(id); setSwapped(false); setError(null) }} />
+      {preview.isError && <p role="alert" className="mt-3 text-sm text-negative" data-testid="merge-preview-error">{said(preview.error, 'The two records could not be compared')}</p>}
+      {data && (
+        <>
+          <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <Side heading="Keep" side={data.keep} />
+            <Side heading="Close" side={data.close} />
+          </div>
+          {data.suggestion === 'keep' && <p className="mt-3 text-sm text-ink-muted" data-testid="merge-suggestion">Suggested: keep {data.keep.name}. The employee record is on it.</p>}
+          {data.suggestion === 'swap' && (
+            <Notice tone="caution" className="mt-3">
+              <span data-testid="merge-suggestion">The employee record is on {data.close.name}. Featherbase suggests keeping that record.</span>{' '}
+              <button type="button" onClick={() => setSwapped(!swapped)} className="text-action hover:underline">Keep {data.close.name} Instead</button>
+            </Notice>
+          )}
+          {data.refused && <Notice tone="negative" className="mt-3"><span data-testid="merge-refused">{data.refused}</span></Notice>}
+          {data.notes.length > 0 && <ul className="mt-3 list-disc space-y-1 pl-5 text-sm text-ink" data-testid="merge-notes">{data.notes.map((note) => <li key={note}>{note}</li>)}</ul>}
+          {data.moves.length > 0 && (
+            <p className="mt-3 text-sm text-ink-muted" data-testid="merge-moves">
+              Moves to {data.keep.name}: {data.moves.map((m) => `${m.what} ${fmtCount(m.rows)}${m.already_there ? ` (${fmtCount(m.already_there)} already there)` : ''}`).join(' · ')}
+            </p>
+          )}
+        </>
+      )}
+      {error && <p role="alert" className="mt-3 text-sm text-negative" data-testid="merge-error">{error}</p>}
+    </Dialog>
   )
 }
 
