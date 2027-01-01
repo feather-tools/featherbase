@@ -6,7 +6,7 @@ import { getRoles } from './permissions'
 import { readOnce } from './permission-reads'
 import { tableRelation } from './table-engine'
 import { ROW_ATTACHED_TABLES } from './row-readers'
-import { linkBase } from './views'
+import { linkBase, storedTable } from './views'
 
 const recordedReferences: Record<string, readonly [string, string]> = {
   Share: ['share_table', 'share_name'],
@@ -36,10 +36,7 @@ export async function tableAccessPolicy(table: string): Promise<AccessPolicy | u
 
 /** #1021: a view has no policy of its own; its base's governs it. Read from
  *  the persisted definition, like the policy itself. */
-async function policyHolder(table: string): Promise<string> {
-  const [view] = await sql`select to_jsonb(d)->>'view_of' as base from table_def d where name = ${table}`
-  return (view?.base as string | null) ?? table
-}
+const policyHolder = storedTable
 
 /** Signed or public storage URLs never override a protected row's access. */
 export async function hasMandatoryRowAccess(table: string, rowId: string, depth = 0): Promise<boolean> {

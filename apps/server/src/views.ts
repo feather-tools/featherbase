@@ -4,6 +4,7 @@
 // permission check and link check asks it first, so a view can never reach
 // more than its base allows.
 import { sql } from './db'
+import { readOnce } from './permission-reads'
 import { AppError } from './errors'
 import { assertRowsWritable } from './system-written'
 import { getMeta, ROW_KEY, type ColumnDef, type TableMeta } from './meta'
@@ -39,8 +40,9 @@ export function resolvedFrom(meta: TableMeta): ResolvedTable {
  *  persisted definition, so a permission probe never fails on metadata it
  *  would not otherwise load. */
 export async function storedTable(name: string): Promise<string> {
-  const [row] = await sql<{ base: string | null }[]>`
-    select to_jsonb(d)->>'view_of' as base from table_def d where name = ${name}`
+  // #1970: remembered where a Table's other facts are (permission-reads.ts): one list read asked this twice.
+  const [row] = await readOnce(JSON.stringify(['view of', name]), () => sql<{ base: string | null }[]>`
+    select to_jsonb(d)->>'view_of' as base from table_def d where name = ${name}`)
   return row?.base ?? name
 }
 
