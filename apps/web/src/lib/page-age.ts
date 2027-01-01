@@ -42,8 +42,9 @@ async function compare(): Promise<void> {
   if (older || !(token || document.querySelector('featherbase-bar'))) return
   const answer = await fetch(SITE_VERSION_PATH, { cache: 'no-store', headers: token ? { authorization: `Bearer ${token}` } : {} }).catch(() => null)
   const site = answer?.ok ? (await answer.json().catch(() => null)) as SiteVersion | null : null
-  // While the site switches over, loading again would bring the old page back.
-  if (!site || site.updating) return
+  // A later version may answer in a way this page can't read: that is no news. While the site switches over, loading
+  // again would bring the old page back.
+  if (!site?.apps || !site.files || site.updating) return
   opened ??= site.apps
   const named = [...opened, ...await pinnedAppVersions()]
   const own = ownFiles()
