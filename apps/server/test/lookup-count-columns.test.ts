@@ -164,6 +164,12 @@ describe('how a Table describes a Lookup and a Count to whoever draws it', () =>
     expect((await described(clientReader)).client_limit).toMatchObject({ column_type: 'Data', worked_out: 'Lookup' })
   })
 
+  test('a list that asks which cells may be changed is told none of a Lookup or a Count', async ({ admin }) => {
+    await office(admin)
+    const listed = await admin.get<{ writable: Record<string, string[]> }>(PROJECT.listUrl({ fields: ['row_id', 'client_city', 'tasks'], writable: ['title', 'client_city', 'tasks'] }))
+    expect({ ...listed.writable, title: [...listed.writable.title!].sort() }).toEqual({ title: ['P-1', 'P-2', 'P-3'], client_city: [], tasks: [] })
+  })
+
   test('a Table\'s settings send its columns back as described, and each stays what it was', async ({ admin }) => {
     await office(admin)
     const columns = Object.values(await described(admin))
