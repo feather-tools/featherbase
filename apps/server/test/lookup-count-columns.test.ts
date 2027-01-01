@@ -1,0 +1,273 @@
+// #2001: Lookup and Count columns. What a person may read through one is decided here, as one list of cases; what the
+// spec promises in its own words is in scenarios/lookup-count-columns.test.ts. A made-up office: a Client has
+// Projects, a Project has Tasks, and a Task may have a parent Task.
+import { describe, expect } from 'vitest'
+import type { TestClient } from 'feather-testing-postgres'
+import { patchDoc, test } from './pg-test'
+import { expectRefused, grantRole, makeTable, tableRef, type ColumnSpec } from './fixtures'
+
+const CLIENT = tableRef('Lk Client')
+const PROJECT = tableRef('Lk Project')
+const TASK = tableRef('Lk Task')
+type Who = TestClient & { user: string }
+type CreateUser = (spec: { roles?: string[]; fullName?: string }) => Promise<TestClient>
+
+const PROJECT_COLUMNS: ColumnSpec[] = [
+  'title',
+  { column_name: 'client', column_type: 'Reference', reference_table: CLIENT.name },
+  { column_name: 'client_city', column_type: 'Lookup', lookup_reference: 'client', lookup_column: 'city' },
+  { column_name: 'client_limit', column_type: 'Lookup', lookup_reference: 'client', lookup_column: 'credit_limit' },
+  { column_name: 'client_since', column_type: 'Lookup', lookup_reference: 'client', lookup_column: 'since' },
+]
+const PROJECT_COUNTS: ColumnSpec[] = [
+  { column_name: 'tasks', column_type: 'Count', count_table: TASK.name, count_reference: 'project' },
+  { column_name: 'open_tasks', column_type: 'Count', count_table: TASK.name, count_reference: 'project', count_filters: [['status', '=', 'Open']] },
+]
+const TASK_COLUMNS: ColumnSpec[] = [
+  'title',
+  { column_name: 'project', column_type: 'Reference', reference_table: PROJECT.name },
+  { column_name: 'status', column_type: 'Choice', choices: 'Open\nDone' },
+  { column_name: 'parent_task', column_type: 'Reference', reference_table: TASK.name },
+  { column_name: 'parent_title', column_type: 'Lookup', lookup_reference: 'parent_task', lookup_column: 'title' },
+  { column_name: 'sub_tasks', column_type: 'Count', count_table: TASK.name, count_reference: 'parent_task' },
+]
+
+/** Acme (Kochi) has Harbour Bridge, with three tasks, two of them open; Zenith (Chennai) has Metro Depot, with none;
+ *  Ring Road has no client. */
+async function office(admin: TestClient, more: { project?: Record<string, unknown>[]; task?: Record<string, unknown>[]; client?: Record<string, unknown>[] } = {}) {
+  const withMore = (columns: ColumnSpec[], changes: Record<string, unknown>[] = []) => columns.map((column) => {
+    const spec = typeof column === 'string' ? { column_name: column, column_type: 'Data' } : column
+    return { ...spec, ...changes.find((change) => change.column_name === spec.column_name) }
+  })
+  await makeTable(admin, { name: CLIENT.name, id_pattern: 'prompt', title_column: 'name', columns: withMore([
+    'name', 'city',
+    { column_name: 'credit_limit', column_type: 'Currency', tier: 'restricted' },
+    { column_name: 'since', column_type: 'Date' },
+  ], more.client) })
+  await makeTable(admin, { name: PROJECT.name, id_pattern: 'prompt', title_column: 'title', columns: withMore(PROJECT_COLUMNS, more.project) })
+  await makeTable(admin, { name: TASK.name, id_pattern: 'prompt', title_column: 'title', columns: withMore(TASK_COLUMNS, more.task) })
+  await admin.put(PROJECT.defUrl, { columns: withMore([...PROJECT_COLUMNS, ...PROJECT_COUNTS], more.project) })
+  await admin.post(CLIENT.url, { row_id: 'Acme', name: 'Acme', city: 'Kochi', credit_limit: 5000, since: '2024-03-01' })
+  await admin.post(CLIENT.url, { row_id: 'Zenith', name: 'Zenith', city: 'Chennai', credit_limit: 90, since: '2025-07-15' })
+  await admin.post(PROJECT.url, { row_id: 'P-1', title: 'Harbour Bridge', client: 'Acme' })
+  await admin.post(PROJECT.url, { row_id: 'P-2', title: 'Metro Depot', client: 'Zenith' })
+  await admin.post(PROJECT.url, { row_id: 'P-3', title: 'Ring Road' })
+  await admin.post(TASK.url, { row_id: 'T-1', title: 'Survey', project: 'P-1', status: 'Open' })
+  await admin.post(TASK.url, { row_id: 'T-2', title: 'Soil test', project: 'P-1', status: 'Open', parent_task: 'T-1' })
+  await admin.post(TASK.url, { row_id: 'T-3', title: 'Permit', project: 'P-1', status: 'Done', parent_task: 'T-1' })
+}
+
+const FIELDS = ['row_id', 'client_city', 'client_limit', 'client_since', 'tasks', 'open_tasks']
+type Row = Record<string, unknown>
+const list = async (as: TestClient, fields = FIELDS, more: Record<string, unknown> = {}) =>
+  (await as.get<{ data: Row[] }>(PROJECT.listUrl({ fields, order_by: 'row_id asc', ...more }))).data
+const project = (as: TestClient, id = 'P-1') => as.get<Row>(PROJECT.rowUrl(id))
+const of = (rows: Row[], column: string) => rows.map((row) => row[column])
+
+/** A person with these roles, each a plain read of one Table unless the grant says more. */
+async function reader(admin: TestClient, createUser: CreateUser, grants: Record<string, Record<string, unknown>>): Promise<Who> {
+  const roles: string[] = []
+  for (const [table, grant] of Object.entries(grants)) {
+    const role = `Lk ${table} ${JSON.stringify(grant)}`.slice(0, 60)
+    await grantRole(admin, { role, table, can_read: true, ...grant })
+    roles.push(role)
+  }
+  return createUser({ roles }) as Promise<Who>
+}
+
+describe('a Lookup and a Count, read by someone who may read everything', () => {
+  test('a list and a row show the linked row\'s value and the number of rows that link here', async ({ admin }) => {
+    await office(admin)
+    expect(await list(admin)).toEqual([
+      { row_id: 'P-1', client_city: 'Kochi', client_limit: '5000.000000000', client_since: expect.anything(), tasks: 3, open_tasks: 2 },
+      { row_id: 'P-2', client_city: 'Chennai', client_limit: '90.000000000', client_since: expect.anything(), tasks: 0, open_tasks: 0 },
+      { row_id: 'P-3', client_city: null, client_limit: null, client_since: null, tasks: 0, open_tasks: 0 },
+    ])
+    expect(await project(admin)).toMatchObject({ client_city: 'Kochi', client_limit: '5000.000000000', tasks: 3, open_tasks: 2 })
+    expect(await project(admin, 'P-3')).toMatchObject({ client_city: null, tasks: 0, open_tasks: 0 })
+  })
+
+  test('the value is the linked row\'s as it is now, and a save that sends one changes nothing', async ({ admin }) => {
+    await office(admin)
+    await patchDoc(admin, CLIENT.rowUrl('Acme'), { city: 'Thrissur' })
+    expect((await project(admin)).client_city).toBe('Thrissur')
+    await patchDoc(admin, PROJECT.rowUrl('P-1'), { title: 'Harbour Bridge II', client_city: 'Madurai', tasks: 99 })
+    expect(await project(admin)).toMatchObject({ title: 'Harbour Bridge II', client_city: 'Thrissur', tasks: 3 })
+    expect((await admin.get<Row>(CLIENT.rowUrl('Acme'))).city).toBe('Thrissur')
+  })
+
+  test('a Table looks up and counts its own rows', async ({ admin }) => {
+    await office(admin)
+    const tasks = (await admin.get<{ data: Row[] }>(TASK.listUrl({ fields: ['row_id', 'parent_title', 'sub_tasks'], order_by: 'row_id asc' }))).data
+    expect(tasks).toEqual([
+      { row_id: 'T-1', parent_title: null, sub_tasks: 2 },
+      { row_id: 'T-2', parent_title: 'Survey', sub_tasks: 0 },
+      { row_id: 'T-3', parent_title: 'Survey', sub_tasks: 0 },
+    ])
+    expect(await admin.get<Row>(TASK.rowUrl('T-2'))).toMatchObject({ parent_title: 'Survey', sub_tasks: 0 })
+  })
+
+  test('a list sorts and filters by either, and counts its rows by a filter on one', async ({ admin }) => {
+    await office(admin)
+    await admin.post(TASK.url, { row_id: 'T-9', title: 'Fence', project: 'P-2', status: 'Open' })
+    expect(of(await list(admin, ['row_id'], { filters: [['client_city', '=', 'Kochi']] }), 'row_id')).toEqual(['P-1'])
+    expect(of(await list(admin, ['row_id'], { filters: [['client_city', 'like', '%nn%']] }), 'row_id')).toEqual(['P-2'])
+    expect(of(await list(admin, ['row_id'], { filters: [['client_city', 'is blank', null]] }), 'row_id')).toEqual(['P-3'])
+    expect(of(await list(admin, ['row_id'], { filters: [['tasks', '>', 0]] }), 'row_id')).toEqual(['P-1', 'P-2'])
+    expect(of(await list(admin, ['row_id'], { order_by: 'tasks desc' }), 'row_id')).toEqual(['P-1', 'P-2', 'P-3'])
+    expect(of(await list(admin, ['row_id'], { order_by: 'client_city asc', filters: [['client_city', 'is not blank', null]] }), 'row_id')).toEqual(['P-2', 'P-1'])
+    const counted = await admin.get<{ total: number }>(PROJECT.listUrl({ filters: [['open_tasks', '>=', 2]] }))
+    expect(counted.total).toBe(1)
+  })
+
+  test('a Count leaves retired rows out, as a list does; a Lookup still shows a retired row\'s value', async ({ admin }) => {
+    await office(admin)
+    await admin.post(`${TASK.rowUrl('T-3')}:retire`, { reason: 'Not needed' })
+    await admin.post(`${CLIENT.rowUrl('Acme')}:retire`, { reason: 'Closed' })
+    expect(await project(admin)).toMatchObject({ tasks: 2, open_tasks: 2, client_city: 'Kochi' })
+  })
+})
+
+describe('a Lookup never shows more than the viewer may read on the linked Table', () => {
+  test('with no right to read the linked Table it is empty, in the list and on the row, and the list still opens', async ({ admin, createUser }) => {
+    await office(admin)
+    const coordinator = await reader(admin, createUser, { [PROJECT.name]: {} })
+    const rows = await list(coordinator)
+    expect(of(rows, 'row_id')).toEqual(['P-1', 'P-2', 'P-3'])
+    expect(of(rows, 'client_city')).toEqual([null, null, null])
+    expect(of(rows, 'client_limit')).toEqual([null, null, null])
+    expect(await project(coordinator)).toMatchObject({ client: 'Acme', client_city: null, client_limit: null, client_since: null })
+  })
+
+  test('a column above their tier on the linked Table is empty, and the others show', async ({ admin, createUser }) => {
+    await office(admin)
+    const coordinator = await reader(admin, createUser, { [PROJECT.name]: {}, [CLIENT.name]: {} })
+    expect(of(await list(coordinator), 'client_city')).toEqual(['Kochi', 'Chennai', null])
+    expect(of(await list(coordinator), 'client_limit')).toEqual([null, null, null])
+    expect(await project(coordinator)).toMatchObject({ client_city: 'Kochi', client_limit: null })
+  })
+
+  test('a linked row outside the rows they may read is empty; their own shows', async ({ admin, createUser }) => {
+    await office(admin)
+    const coordinator = await reader(admin, createUser, { [PROJECT.name]: {}, [CLIENT.name]: { own_rows_only: true, can_create: true } })
+    await coordinator.post(CLIENT.url, { row_id: 'Mine', name: 'Mine', city: 'Salem' })
+    await admin.post(PROJECT.url, { row_id: 'P-4', title: 'Bypass', client: 'Mine' })
+    expect(of(await list(coordinator), 'client_city')).toEqual([null, null, null, 'Salem'])
+    expect((await project(coordinator)).client_city).toBeNull()
+    expect((await project(coordinator, 'P-4')).client_city).toBe('Salem')
+  })
+
+  test('with the Reference column itself above their tier, what it leads to is empty too', async ({ admin, createUser }) => {
+    await office(admin, { project: [{ column_name: 'client', tier: 'restricted' }] })
+    const coordinator = await reader(admin, createUser, { [PROJECT.name]: {}, [CLIENT.name]: {} })
+    expect(of(await list(coordinator), 'client_city')).toEqual([null, null, null])
+    const row = await project(coordinator)
+    expect(row).not.toHaveProperty('client')
+    expect(row.client_city).toBeNull()
+  })
+
+  test('a Lookup above their tier on its own Table is not theirs to read or to name', async ({ admin, createUser }) => {
+    await office(admin, { project: [{ column_name: 'client_city', tier: 'restricted' }] })
+    const coordinator = await reader(admin, createUser, { [PROJECT.name]: {}, [CLIENT.name]: {} })
+    expect(await project(coordinator)).not.toHaveProperty('client_city')
+    await expectRefused(coordinator.get(PROJECT.listUrl({ fields: ['row_id', 'client_city'] })), 417)
+    await expectRefused(coordinator.get(PROJECT.listUrl({ filters: [['client_city', '=', 'Kochi']] })), 417)
+  })
+
+  test('a filter or a sort on it tells them nothing of what they may not read', async ({ admin, createUser }) => {
+    await office(admin)
+    const coordinator = await reader(admin, createUser, { [PROJECT.name]: {} })
+    expect(await list(coordinator, ['row_id'], { filters: [['client_city', '=', 'Kochi']] })).toEqual([])
+    expect(await list(coordinator, ['row_id'], { filters: [['client_city', 'like', '%']] })).toEqual([])
+    expect(of(await list(coordinator, ['row_id'], { filters: [['client_city', 'is blank', null]] }), 'row_id')).toEqual(['P-1', 'P-2', 'P-3'])
+    expect(of(await list(coordinator, ['row_id'], { order_by: 'client_city desc' }), 'row_id')).toEqual(['P-1', 'P-2', 'P-3'])
+    const limited = await reader(admin, createUser, { [PROJECT.name]: {}, [CLIENT.name]: {} })
+    expect(await list(limited, ['row_id'], { filters: [['client_limit', '>', 100]] })).toEqual([])
+  })
+
+  test('a row opened through a share shows what its reader may read on the linked Table, no more', async ({ admin, createUser }) => {
+    await office(admin)
+    await grantRole(admin, { table: 'Person', role: 'Lk People', can_read: true })
+    const guest = await createUser({ roles: ['Lk People'] }) as Who
+    await admin.post('/api/shares', { table: PROJECT.name, row_id: 'P-1', person: guest.user, may: 'view' })
+    expect(await project(guest)).toMatchObject({ title: 'Harbour Bridge', client: 'Acme', client_city: null, tasks: null })
+    const clientReader = await reader(admin, createUser, { [CLIENT.name]: {}, Person: {} })
+    await admin.post('/api/shares', { table: PROJECT.name, row_id: 'P-1', person: clientReader.user, may: 'view' })
+    expect(await project(clientReader)).toMatchObject({ client_city: 'Kochi', client_limit: null, tasks: null })
+  })
+})
+
+describe('a Count counts only the rows the viewer may read', () => {
+  test('with no right to read the counted Table it is empty, not zero', async ({ admin, createUser }) => {
+    await office(admin)
+    const coordinator = await reader(admin, createUser, { [PROJECT.name]: {} })
+    expect(of(await list(coordinator), 'tasks')).toEqual([null, null, null])
+    expect(await project(coordinator)).toMatchObject({ tasks: null, open_tasks: null })
+  })
+
+  test('with only their own rows of it, it counts those', async ({ admin, createUser }) => {
+    await office(admin)
+    const coordinator = await reader(admin, createUser, { [PROJECT.name]: {}, [TASK.name]: { own_rows_only: true, can_create: true } })
+    await coordinator.post(TASK.url, { row_id: 'T-8', title: 'Mine', project: 'P-1', status: 'Done' })
+    expect(of(await list(coordinator), 'tasks')).toEqual([1, 0, 0])
+    expect(of(await list(coordinator), 'open_tasks')).toEqual([0, 0, 0])
+    expect(await project(coordinator)).toMatchObject({ tasks: 1, open_tasks: 0 })
+    expect((await project(admin)).tasks).toBe(4)
+  })
+
+  test('with its Reference column above their tier there, or a column its filter names, it is empty', async ({ admin, createUser }) => {
+    await office(admin, { task: [{ column_name: 'status', tier: 'restricted' }] })
+    const coordinator = await reader(admin, createUser, { [PROJECT.name]: {}, [TASK.name]: {} })
+    expect(await project(coordinator)).toMatchObject({ tasks: 3, open_tasks: null })
+    await admin.put(TASK.defUrl, { columns: TASK_COLUMNS.map((column) => (typeof column === 'string' ? { column_name: column, column_type: 'Data' }
+      : column.column_name === 'project' ? { ...column, tier: 'restricted' } : column)) })
+    expect(await project(coordinator)).toMatchObject({ tasks: null, open_tasks: null })
+  })
+})
+
+describe('a Lookup or a Count must name what exists', () => {
+  const refused = async (admin: TestClient, table: string, column: Record<string, unknown>, message: string) => {
+    const stored = (await admin.get<{ columns: Record<string, unknown>[] }>(`${tableRef(table).url}:meta`)).columns
+    const res = await expectRefused(admin.fetch(tableRef(table).defUrl, { method: 'PUT', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ columns: [...stored, { column_name: 'extra', ...column }] }) }), 417)
+    expect(`${res.message} ${JSON.stringify(res.fields)}`).toContain(message)
+  }
+  const lookup = (lookup_reference?: string, lookup_column?: string) => ({ column_type: 'Lookup', lookup_reference, lookup_column })
+  const count = (count_table?: string, count_reference?: string, more: object = {}) => ({ column_type: 'Count', count_table, count_reference, ...more })
+
+  test('a Lookup names a Reference column of its Table and a stored column of the Table it points at', async ({ admin }) => {
+    await office(admin)
+    await refused(admin, PROJECT.name, lookup(), 'A Lookup column names a Reference column of this Table (lookup_reference) and a column of the Table it points at (lookup_column)')
+    await refused(admin, PROJECT.name, lookup('title', 'city'), 'title is not a Reference column of Lk Project')
+    await refused(admin, PROJECT.name, lookup('nowhere', 'city'), 'nowhere is not a Reference column of Lk Project')
+    await refused(admin, PROJECT.name, lookup('client', 'town'), 'Lk Client has no column town')
+    await refused(admin, TASK.name, lookup('project', 'client_city'), 'client_city of Lk Project is itself a Lookup: a Lookup shows a stored column, one step away')
+    await refused(admin, TASK.name, lookup('project', 'tasks'), 'tasks of Lk Project is itself a Count: a Lookup shows a stored column, one step away')
+  })
+
+  test('a Count names a Table and a Reference column of it that points here', async ({ admin }) => {
+    await office(admin)
+    await refused(admin, PROJECT.name, count(), 'A Count column names a Table (count_table) and a Reference column of it that points here (count_reference)')
+    await refused(admin, PROJECT.name, count('Lk Nowhere', 'project'), 'Lk Nowhere does not exist')
+    await refused(admin, PROJECT.name, count(TASK.name, 'title'), 'title of Lk Task is not a Reference to Lk Project')
+    await refused(admin, PROJECT.name, count(TASK.name, 'parent_task'), 'parent_task of Lk Task is not a Reference to Lk Project')
+    await refused(admin, PROJECT.name, count(TASK.name, 'project', { count_filters: [['stage', '=', 'Open']] }), 'Lk Task has no column stage to filter by')
+    await refused(admin, PROJECT.name, count(TASK.name, 'project', { count_filters: [['status', 'related', { table: 'Lk Task' }]] }), 'a Count filters by plain values')
+  })
+
+  test('only a Lookup or a Count carries their properties, and neither takes a default, a required or a unique mark', async ({ admin }) => {
+    await office(admin)
+    await refused(admin, PROJECT.name, { column_type: 'Data', lookup_reference: 'client', lookup_column: 'city' }, 'Only a Lookup column names lookup_reference and lookup_column')
+    await refused(admin, PROJECT.name, { column_type: 'Data', count_table: TASK.name, count_reference: 'project' }, 'Only a Count column names count_table, count_reference and count_filters')
+    await refused(admin, PROJECT.name, { ...lookup('client', 'city'), reqd: true }, 'is worked out, so it cannot be required, unique or have a default')
+    await refused(admin, PROJECT.name, { ...count(TASK.name, 'project'), unique: true }, 'is worked out, so it cannot be required, unique or have a default')
+  })
+
+  test('a column a Lookup or a Count is worked out from cannot be removed from under it', async ({ admin }) => {
+    await office(admin)
+    const columns = [...PROJECT_COLUMNS, ...PROJECT_COUNTS].map((column) => (typeof column === 'string' ? { column_name: column, column_type: 'Data' } : column))
+    const res = await expectRefused(admin.fetch(PROJECT.defUrl, { method: 'PUT', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ columns: columns.filter((column) => column.column_name !== 'client'), remove_columns: ['client'] }) }), 417)
+    expect(`${res.message} ${JSON.stringify(res.fields)}`).toContain('client is not a Reference column of Lk Project')
+  })
+})
