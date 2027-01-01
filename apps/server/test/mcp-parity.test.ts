@@ -310,7 +310,7 @@ describe('#1806 a tool reaches only its own routes', () => {
     expect(listed.table_actions.map((a) => a.action)).toEqual(expect.arrayContaining(['purge_preview']))
     expect(listed.table_actions.map((a) => a.action)).not.toEqual(expect.arrayContaining(['purge']))
     expect(words(await agent.call('run_table_action', { table: 'Parity Task', action: 'purge', args: { ids: [one], links: 'clear', reason: 'tidy', confirm: true } })))
-      .toBe('ValidationError: Deleting rows for good with their history is for your person to do on the screen. Retire the row, or use delete_row')
+      .toBe('ValidationError: Deleting rows for good with their history is for your person to do on the screen. Use delete_row, which keeps the row so that it can come back')
     expect((await agent.ok<{ total: number }>('query_rows', { table: 'Parity Task' })).total).toBe(2)
   })
 

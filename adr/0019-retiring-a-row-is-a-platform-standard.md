@@ -15,10 +15,17 @@ need to know about it.
 Retiring is one mechanism for every Table that stores its own rows. Three standard columns,
 `retired_at`, `retired_by` and `retired_reason`, sit beside `created_at` and the others, and their
 names are reserved. Retire and Reactivate are engine row actions: retire needs the delete right,
-reactivate the write right, and a reason is required. The server's list reads (list, count,
+reactivate the write right (or having retired it), and a reason may be given. The server's list reads (list, count,
 group count, aggregate, summary) leave retired rows out unless the request asks for them; the
 permission predicate, `related` filters and scope providers do not, so retiring never changes
 access. Each retire and reactivate is a history entry.
+
+**Changed 01-Jan-2027 (#1966).** The owner: "We can just say everything is deleted, and then inside, we just
+archive. … Every button should be just called 'Delete'." So on a person's own Tables and an app's Tables,
+Delete is this retirement: it is never refused for what the row has gathered, no reason is asked, and the
+screens say Delete, Deleted and Restore. The rule this ADR began from (a row with history cannot be deleted)
+now holds only for a row removed outright, which is what an Undo of adding one asks for (`as_if_never`). The
+platform's own records keep Retire and Reactivate, and their own ends.
 
 ## Consequences
 

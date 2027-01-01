@@ -26,7 +26,7 @@ type Share = { id: string; person: string; may: string; ends_on: string | null }
 const OWN_TOOL: Readonly<Record<string, string>> = {
   import: 'Use check_import and run_import for this: they check the file first',
   'import-revert': 'Use undo_import for this',
-  purge: 'Deleting rows for good with their history is for your person to do on the screen. Retire the row, or use delete_row',
+  purge: 'Deleting rows for good with their history is for your person to do on the screen. Use delete_row, which keeps the row so that it can come back',
 }
 
 /** A read action takes its arguments in the address, where a list or an object travels as JSON. */
@@ -55,7 +55,7 @@ export function registerRecordTools(tool: RegisterTool, api: Api) {
 
   tool('run_table_action',
     'Run one of the actions list_table_actions gives: on one row (pass id) or on the Table as a whole (no id), under the same rules as on the row\'s page. '
-    + 'To take a row out of use, retire it: action "retire" with args { reason }. It keeps the row and its history, and "reactivate" brings it back; delete_row is for good. '
+    + 'delete_row takes a row out of use and keeps it with its history; action "reactivate" brings it back. Action "retire" does the same with a reason, args { reason }, which is kept with it. '
     + 'An action that only reads changes nothing. Ask your person before one that deletes.',
     {
       table: tableArg,

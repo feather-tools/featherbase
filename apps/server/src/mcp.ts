@@ -187,8 +187,9 @@ function buildServer(api: Api, tokenId: string): McpServer {
     ({ table, id, values, updated_at }) => api('PATCH', rowPath(table, id), { ...values, updated_at }))
 
   tool('delete_row',
-    'Delete a row for good, under the same rules as deleting it in Featherbase. To take a row out of use and keep it and its history, retire it instead '
-    + '(run_table_action, action "retire"): that can be undone. Pass the row\'s updated_at as you last read it; '
+    'Delete a row, under the same rules as deleting it in Featherbase. A row of a person\'s or an app\'s own Table is kept: it leaves every list, and '
+    + 'run_table_action with action "reactivate" brings it back, so nothing is lost. One of Featherbase\'s own records (a comment, a file, a tag) is removed for good. '
+    + 'Pass the row\'s updated_at as you last read it; '
     + 'where Featherbase keeps a version check for the row, the delete is refused if someone changed it since.',
     { table: tableArg, id: idArg, updated_at: versionArg }, ALTERS,
     async ({ table, id, updated_at }) => {
