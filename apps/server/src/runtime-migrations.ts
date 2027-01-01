@@ -270,9 +270,11 @@ function renameLinks(state: State, from: string, to: string) {
   for (const t of state) for (const c of t.columns) {
     if (c.reference_table === from) c.reference_table = to
     if (c.row_table === from) c.row_table = to
+    // #2001: a Count of the Table's rows keeps counting them.
+    if (c.count_table === from) c.count_table = to
   }
 }
-function renameColumnIn(table: DeclaredTable, from: string, to: string) {
+function renameColumnIn(state: State, table: DeclaredTable, from: string, to: string) {
   columnIn(table, from, `renameColumn ${table.name}.${from}`).column_name = to
   // #1505: a declared row's value follows its column.
   for (const row of table.rows ?? []) if (from in row) {
@@ -287,6 +289,16 @@ function renameColumnIn(table: DeclaredTable, from: string, to: string) {
   if (table.person_column === from) table.person_column = to
   // needs-column: and what needs it.
   for (const c of table.columns) if (c.needs_column === from) c.needs_column = to
+  // #2001: and the Lookups and Counts that name it, on this Table and the app's others, as the rename does in the
+  // database (table-rename.ts).
+  for (const c of table.columns) if (c.lookup_reference === from) c.lookup_reference = to
+  for (const other of state) for (const c of other.columns) {
+    const through = c.column_type === 'Lookup' && c.lookup_column === from ? other.columns.find((r) => r.column_name === c.lookup_reference) : undefined
+    if (through?.reference_table === table.name) c.lookup_column = to
+    if (c.count_table !== table.name) continue
+    if (c.count_reference === from) c.count_reference = to
+    if (c.count_filters?.some(([column]) => column === from)) c.count_filters = c.count_filters.map(([column, operator, value]) => [column === from ? to : column, operator, value])
+  }
   table.id_pattern = renameNamingColumn(table.id_pattern, from, to)
 }
 function setProperties(target: Column, values: Alterable) {
@@ -462,7 +474,7 @@ function forward(app: string, state: State, op: Operation) {
       columnIn(table, op.from, what)
       if (RESERVED_COLUMNS.includes(op.to)) refuse(`${what}: ${op.to} is a standard column name`)
       if (table.columns.some(c => c.column_name === op.to)) refuse(`${what}: ${op.table} already has a column ${op.to}`)
-      renameColumnIn(table, op.from, op.to)
+      renameColumnIn(state, table, op.from, op.to)
       return
     }
     case 'dropColumn': {
@@ -622,7 +634,7 @@ function backward(state: State, op: Operation) {
       return
     }
     case 'renameColumn':
-      renameColumnIn(tableIn(state, op.table, `renameColumn ${op.table}.${op.to}`), op.to, op.from)
+      renameColumnIn(state, tableIn(state, op.table, `renameColumn ${op.table}.${op.to}`), op.to, op.from)
       return
     case 'renameTable':
       tableIn(state, op.to, `renameTable ${op.to}`).name = op.from
