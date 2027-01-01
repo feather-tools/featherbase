@@ -14,6 +14,8 @@ const writes = { write: true, upload: true }
 const readerCapabilities = {
   write: false, rename: false, delete: false, submit: false, cancel: false,
   amend: false, retire: false, reactivate: false, purge: false, assign: false, tag: true, comment: false, upload: false,
+  // #1966: what a Delete of the row would do, whoever asks: here it keeps it.
+  keeps: true,
 }
 
 describe('#800 row action capabilities', () => {
@@ -23,7 +25,7 @@ describe('#800 row action capabilities', () => {
     await grantRole(admin, { role: 'Cap800 Settings Reader', table: settings.name, tier: 'basic', can_read: true })
     const user = await createUser({ roles: ['Cap800 Settings Reader'] })
     // #1656: one record has no others to share a tag with.
-    const reads = { ...readerCapabilities, tag: false }
+    const reads = { ...readerCapabilities, tag: false, keeps: false }
     expect(await user.get(`${url}:capabilities`)).toEqual(reads)
     const [write] = await grantRole(admin, { role: 'Cap800 Settings Reader', table: settings.name, tier: 'basic', can_write: true })
     expect(await user.get(`${url}:capabilities`)).toEqual({ ...reads, ...writes })

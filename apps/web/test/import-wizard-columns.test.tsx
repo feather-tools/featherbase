@@ -138,20 +138,20 @@ async function retiredStock(admin: Parameters<typeof renderApp>[1], retired: str
   }
 }
 
-test('Check with a match key says the one matched row that is retired stays retired', async ({ admin }) => {
+test('Check with a match key says the one matched row that is deleted stays deleted', async ({ admin }) => {
   const user = await openOnStock(admin, 'iwc_sku,iwc_qty\nA-1,5\nA-2,6\n')
   await retiredStock(admin, ['A-1'])
   await user.selectOptions(screen.getByTestId('iw-key-0'), 'iwc_sku')
   await user.click(screen.getByTestId('iw-check'))
-  expect(await screen.findByTestId('iw-check-fields-0', undefined, { timeout: 8000 })).toHaveTextContent('1 matched row is retired and stays retired')
+  expect(await screen.findByTestId('iw-check-fields-0', undefined, { timeout: 8000 })).toHaveTextContent('1 matched row is deleted and stays deleted')
   clearSession()
 })
 
-test('Check with a match key counts the matched rows that are retired and stay retired', async ({ admin }) => {
+test('Check with a match key counts the matched rows that are deleted and stay deleted', async ({ admin }) => {
   const user = await openOnStock(admin, 'iwc_sku,iwc_qty\nA-1,5\nA-2,6\n')
   await retiredStock(admin, ['A-1', 'A-2'])
   await user.selectOptions(screen.getByTestId('iw-key-0'), 'iwc_sku')
   await user.click(screen.getByTestId('iw-check'))
-  expect(await screen.findByTestId('iw-check-fields-0', undefined, { timeout: 8000 })).toHaveTextContent('2 matched rows are retired and stay retired')
+  expect(await screen.findByTestId('iw-check-fields-0', undefined, { timeout: 8000 })).toHaveTextContent('2 matched rows are deleted and stay deleted')
   clearSession()
 })
