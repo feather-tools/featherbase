@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { tableHref } from 'shared'
+import { isWorkedOutColumn, tableHref, workedOutFrom } from 'shared'
 import { DrillPane, PaneSection, RecordLink, RoundTick, TextArea, buttonClasses, inputClasses, labelClasses, raisedClasses, Select } from '@featherbase/ui-kit'
 import { ApiError, api } from '../lib/api'
 import { COLUMN_TYPES, NO_COLUMN_TYPES, isSystemWritten, isView, type ColumnDef, type TableMeta } from '../lib/meta'
@@ -31,6 +31,8 @@ export function columnsModeOf(meta: TableMeta | undefined): ColumnsMode | null {
 
 const nameOf = (c: ColumnDef) => c.label ?? c.column_name
 const listable = (c: ColumnDef) => !NO_COLUMN_TYPES.has(c.column_type) && !c.hidden
+/** #2001: a column nobody fills in (a Lookup or a Count) is never required, waits for no other column and has no choices of its own. */
+const filledIn = (c: ColumnDef) => !NO_COLUMN_TYPES.has(c.column_type) && !isWorkedOutColumn(c)
 const titleable = (def: TableMeta, c: ColumnDef) =>
   def.kind !== 'settings' && (def.title_column === c.column_name || (TITLE_CHOICE_TYPES.has(c.column_type) && !c.hidden))
 const choiceLines = (choices: string | null) => (choices ?? '').split('\n').map((t) => t.trim()).filter(Boolean)
@@ -91,7 +93,7 @@ export function ColumnsList({ def, mode, open, onOpen, onAdd }: {
         ) },
         { key: 'type', header: 'Type', cell: (c) => (
           <>
-            {typeWords(c.column_type, true)}
+            {c.worked_out ?? typeWords(c.column_type, true)}
             {/* #1728: the platform's or an app's to say, so shown and not offered. */}
             {(c.column_type === 'Attach' || c.column_type === 'Attach Image') && (
               <span className="ml-2 text-xs text-ink-muted" data-testid={`column-files-${c.column_name}`}
@@ -103,7 +105,7 @@ export function ColumnsList({ def, mode, open, onOpen, onAdd }: {
         ) },
         { key: 'details', header: 'Details', cell: (c) => <ColumnDetails column={c} /> },
         // An outside database decides what its rows must hold; a platform Table's rule is the platform's.
-        ...(mode !== 'own' ? [] : [{ key: 'reqd', header: 'Required', cell: (c: ColumnDef) => !NO_COLUMN_TYPES.has(c.column_type) && (
+        ...(mode !== 'own' ? [] : [{ key: 'reqd', header: 'Required', cell: (c: ColumnDef) => filledIn(c) && (
           <RoundTick label={`Required: ${nameOf(c)}`} checked={shown(c, 'reqd')} saving={busy(c)} disabled={save.isPending && !busy(c)}
             onChange={(v) => tick(c, 'reqd', v)} testid={`column-reqd-${c.column_name}`} />
         ) }]),
@@ -118,6 +120,9 @@ export function ColumnsList({ def, mode, open, onOpen, onAdd }: {
 
 /** A Choice column's choices, or the Table a link points at. */
 function ColumnDetails({ column }: { column: ColumnDef }) {
+  // #2001: a Lookup or a Count says what it is worked out from, in the words an agent is told too.
+  const from = workedOutFrom(column)
+  if (from) return <span data-testid={`column-worked-out-${column.column_name}`}>{from}</span>
   if (column.column_type === 'Choice') return <>{choiceLines(column.choices).join(', ')}</>
   if (column.column_type === 'Reference' && column.reference_table && !column.table_column)
     return <>To <RecordLink table="Table" rowId={column.reference_table} name={column.reference_table} href={tableHref(column.reference_table)} /></>
@@ -134,7 +139,7 @@ export function ColumnPane({ def, mode, column, onClose }: { def: TableMeta; mod
   const [choices, setChoices] = useState(choiceLines(column.choices).join('\n'))
   const [removing, setRemoving] = useState(false)
   const [done, setDone] = useState<string | null>(null)
-  const isChoice = own && column.column_type === 'Choice'
+  const isChoice = own && column.column_type === 'Choice' && !isWorkedOutColumn(column)
   const dirty = label.trim() !== nameOf(column) || (isChoice && choices.trim() !== choiceLines(column.choices).join('\n'))
   const change = (patch: Partial<ColumnDef>, message?: string) =>
     save.mutate({ columns: def.columns.map((c) => (c.column_name === column.column_name ? { ...c, ...patch } : c)) },
@@ -184,7 +189,7 @@ export function ColumnPane({ def, mode, column, onClose }: { def: TableMeta; mod
             <span aria-hidden className="text-sm text-ink">In List</span>
           </span>
         )}
-        {own && !NO_COLUMN_TYPES.has(column.column_type) && (
+        {own && filledIn(column) && (
           <span className="inline-flex items-center gap-2">
             <RoundTick label="Required" checked={Boolean(column.reqd)} saving={save.isPending} onChange={(v) => change({ reqd: v })} testid="column-pane-reqd" />
             <span aria-hidden className="text-sm text-ink">Required</span>
@@ -198,13 +203,13 @@ export function ColumnPane({ def, mode, column, onClose }: { def: TableMeta; mod
         )}
       </div>
 
-      {!NO_COLUMN_TYPES.has(column.column_type) && (
+      {filledIn(column) && (
         <PaneSection title="Needs">
           {/* needs-column: the column that must be filled first. Saved at once; the server refuses a required column. */}
           <Select aria-label="Needs" value={column.needs_column ?? ''} disabled={save.isPending}
             onChange={(e) => change({ needs_column: e.target.value || null })} data-testid="column-pane-needs">
             <option value="">Nothing</option>
-            {def.columns.filter((c) => c.column_name !== column.column_name && !NO_COLUMN_TYPES.has(c.column_type)).map((c) => (
+            {def.columns.filter((c) => c.column_name !== column.column_name && filledIn(c)).map((c) => (
               <option key={c.column_name} value={c.column_name}>{nameOf(c)}</option>
             ))}
           </Select>

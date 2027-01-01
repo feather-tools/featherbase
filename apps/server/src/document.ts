@@ -2297,7 +2297,8 @@ export function writableCells(table: string, columns: string[], rowIds: string[]
   return appOperation(() => withStablePermissionReads(async () => {
     const meta = await getMeta(table)
     const asked = columns.map((name) => {
-      const column = meta.columns.find((c) => c.column_name === name && !NO_COLUMN_TYPES.has(c.column_type))
+      // #2001: a list may ask about a Lookup or a Count, which it draws as the column each shows; none of its cells is offered.
+      const column = meta.columns.find((c) => c.column_name === name && (!NO_COLUMN_TYPES.has(c.column_type) || isWorkedOutColumn(c)))
       if (!column) throw new AppError('ValidationError', `Unknown writable field ${name}`, { [name]: `Unknown field ${name}` })
       return column
     })
@@ -2311,7 +2312,7 @@ export function writableCells(table: string, columns: string[], rowIds: string[]
     const privileged = await isPrivileged(user)
     const open: typeof asked = []
     for (const column of asked) {
-      if (column.read_only || (workflow && stateField(workflow) === column.column_name)) continue
+      if (column.read_only || isWorkedOutColumn(column) || (workflow && stateField(workflow) === column.column_name)) continue
       if (!privileged && await directWriteRestriction(meta.name, column.column_name) === 'access') continue
       open.push(column)
     }
