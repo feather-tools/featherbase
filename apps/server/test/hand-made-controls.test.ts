@@ -12,6 +12,7 @@ test.each<[string, string, Partial<Record<ControlKind, number>>]>([
   ['a field that is typed in, whatever its type', '<input /><input type="date" /><input type={kind} />', { input: 3 }],
   ['not a tick, a radio button, a file or a hidden value, which the kit has no part for', '<input onChange={(e) => e.x > 1} type="checkbox" /><input type=\'radio\' /><input type={"file"} /><input\n type="hidden" />', {}],
   ['a tick\'s type does not excuse the field before it', '<input value={a} /><input type="checkbox" />', { input: 1 }],
+  ['a field whose end is not found, rather than excuse it', '<input label={`${a}` type="checkbox"', { input: 1 }],
   ['a list to choose from and a text box', '<select><option /></select><textarea rows={2} />', { select: 1, textarea: 1 }],
   ['a window, as an element or by its role', '<dialog open /><div role="dialog" /><div role={\'alertdialog\'} /><div role={open ? "dialog" : undefined} />', { window: 4 }],
   ['a menu or pick list by its role', '<div role="menu" /><ul role="listbox" /><div role="menuitem" />', { menu: 2 }],
