@@ -1,0 +1,118 @@
+// #1970: within one request, an app's read asks once for what cannot change while it runs. A page that lists who is
+// waiting for the app took many seconds on a large site: every list it read asked again whether the Table's app is
+// installed and whose view the Table is, counted rows nobody wanted, and every person waiting had every installed
+// app listed again. Who is let in, and what a read answers, is tested in app-gate.test.ts; here, only how often.
+import { afterEach, describe, expect, vi } from 'vitest'
+import { resolve } from 'node:path'
+import { appendFile, cp, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import type { TestClient } from 'feather-testing-postgres'
+import { test } from './pg-test'
+import { expectStatus, makePerson } from './fixtures'
+
+const seen = vi.hoisted(() => ({ statements: [] as string[] }))
+vi.mock('../src/db', async (original) => {
+  const db = await original<typeof import('../src/db')>()
+  return { ...db, sql: new Proxy(db.sql, { apply(target, self, args) {
+    // A statement or a part of one, as written; sql(...) helpers are not.
+    if (Array.isArray(args[0]) && 'raw' in args[0]) seen.statements.push((args[0] as string[]).join('?').replace(/\s+/g, ' ').trim())
+    return Reflect.apply(target as never, self, args)
+  } }) }
+})
+
+const { discoverPackages } = await import('../src/runtime-packages')
+const { requestAccess } = await import('../src/waiting-for-access')
+const { sql } = await import('../src/db')
+
+const BAR_PROOF = resolve('../..', 'test-apps/fixtures/bar-proof')
+const directories: string[] = []
+afterEach(async () => { for (const directory of directories.splice(0)) await rm(directory, { recursive: true, force: true }) })
+
+/** bar-proof with a gate that reads the person's note, and reads that list its notes once or ten times. */
+async function installed(admin: TestClient) {
+  const directory = await mkdtemp(resolve('test/.b5-1970-once-'))
+  directories.push(directory)
+  await cp(BAR_PROOF, directory, { recursive: true })
+  const file = resolve(directory, 'featherbase.json')
+  const manifest = JSON.parse(await readFile(file, 'utf8'))
+  const tableRead = { policy: { kind: 'table' }, authorization: { kind: 'generic' } }
+  manifest.roles = ['Bar Reader', 'Bar Approver']
+  manifest.reads.operations = { ...manifest.reads.operations, by_note: tableRead, waiting_list: tableRead, list_once: tableRead, list_often: tableRead }
+  manifest.baseTables = { read: { 'barproof.note': ['body'] } }
+  manifest.access = { gate: 'by_note', approvers: ['Bar Approver'] }
+  await writeFile(file, JSON.stringify(manifest))
+  await appendFile(resolve(directory, 'server.mjs'), `
+reads.by_note = async ({ authorization, documents }) => (await documents.list('barproof.note', { fields: ['row_id', 'body'] })).some((row) => row.row_id === authorization.user && row.body === 'open')
+reads.waiting_list = ({ people }) => people.waitingForAccess()
+const listed = async ({ documents, baseTables }, times) => {
+  let rows = 0
+  for (let i = 0; i < times; i++) rows += (await documents.list('barproof.note', { fields: ['body'] })).length + (await baseTables.list('barproof.note', { fields: ['body'] })).length
+  return rows
+}
+reads.list_once = (context) => listed(context, 1)
+reads.list_often = (context) => listed(context, 10)
+`)
+  expect(await discoverPackages([directory])).toEqual([])
+  await admin.post('/api/install_app', { name: 'barproof' })
+  await admin.post('/api/save_row', { table: 'barproof.note', row: { row_id: 'n1', body: 'kept' } })
+}
+
+/** The statements one read sends, once a first call has filled what the server keeps between requests. */
+async function statementsOf(client: TestClient, read: string): Promise<{ result: unknown; statements: string[] }> {
+  const call = async () => {
+    const response = await client.fetch(`/api/app_reads/barproof/${read}`, {
+      method: 'POST', headers: { 'content-type': 'application/json', 'X-Featherbase-App-Version': 'barproof@1.0.0' }, body: JSON.stringify({ payload: {} }),
+    })
+    await expectStatus(response, 200)
+    return (await response.json() as { result: unknown }).result
+  }
+  await call()
+  seen.statements.length = 0
+  const result = await call()
+  return { result, statements: [...seen.statements] }
+}
+const asking = (statements: string[], what: RegExp) => statements.filter((statement) => what.test(statement)).length
+/** Is this app installed and switched on? */
+const INSTALLED = /from installed_app where name = /
+/** Every installed app's whole record. */
+const EVERY_APP = /^select \* from installed_app /
+/** Whose view is this Table? */
+const VIEW_OF = /->>'view_of'/
+/** How many rows match, which a list's `total` is. */
+const COUNTED = /^select count\(\*\)::int as count from/
+/** Whole statements, without the parts they are built from. */
+const whole = (statements: string[]) => statements.filter((statement) => /^(select|with|insert|update|delete) /.test(statement) && !/^select \? from \?$/.test(statement))
+
+describe("what an app's read asks the database", () => {
+  test('listing a Table ten times asks no more about its app or its view than listing it once, and counts no rows', async ({ admin }) => {
+    await installed(admin)
+    const once = await statementsOf(admin, 'list_once')
+    const often = await statementsOf(admin, 'list_often')
+    expect([once.result, often.result]).toEqual([2, 20])
+    for (const what of [INSTALLED, VIEW_OF]) expect([what, asking(often.statements, what)]).toEqual([what, asking(once.statements, what)])
+    expect(asking(often.statements, COUNTED)).toBe(0)
+    // Each list after the first is one statement: its rows. Two lists a turn, nine more turns.
+    expect(whole(often.statements).length - whole(once.statements).length).toBe(18)
+  })
+
+  test('listing who is waiting asks about the apps as often for twelve people as for three', async ({ admin }) => {
+    await installed(admin)
+    // They hold the app's role and its gate refuses them, so each one waits, and the gate is asked about each.
+    const waits = async (n: number) => {
+      const person = await makePerson({ full_name: `Waiting ${n}`, email: `waiting-${n}@example.test` })
+      expect(await requestAccess(person, 'barproof')).toMatchObject({ state: 'waiting' })
+      await sql`insert into has_role (row_id, parent, parenttype, parentfield, role, created_by, updated_by)
+        values (${`hr-${person}`}, ${person}, 'Person', 'roles', 'Bar Reader', 'Administrator', 'Administrator')`
+    }
+    for (let n = 0; n < 3; n++) await waits(n)
+    const three = await statementsOf(admin, 'waiting_list')
+    for (let n = 3; n < 12; n++) await waits(n)
+    const twelve = await statementsOf(admin, 'waiting_list')
+    expect([(three.result as unknown[]).length, (twelve.result as unknown[]).length]).toEqual([3, 12])
+    for (const what of [INSTALLED, EVERY_APP, VIEW_OF]) expect([what, asking(twelve.statements, what)]).toEqual([what, asking(three.statements, what)])
+    expect(asking(twelve.statements, COUNTED)).toBe(0)
+    // What is left for each person is theirs alone: whether they are enabled, their name and roles, and the gate's own list.
+    expect((whole(twelve.statements).length - whole(three.statements).length) / 9).toBe(PER_PERSON)
+  })
+})
+/** The statements one more waiting person costs. It was 22. */
+const PER_PERSON = 7
