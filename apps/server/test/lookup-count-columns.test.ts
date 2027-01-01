@@ -7,6 +7,7 @@ import type { TestClient } from 'feather-testing-postgres'
 import { patchDoc, test } from './pg-test'
 import { expectRefused, grantRole, makeTable, tableRef, type ColumnSpec } from './fixtures'
 import { sql } from '../src/db'
+import { invalidateMeta } from '../src/meta'
 import { discoverPackages } from '../src/runtime-packages'
 import { indexCountedLinks, storedRelation } from '../src/table-engine'
 
@@ -34,6 +35,9 @@ const TASK_COLUMNS: ColumnSpec[] = [
   { column_name: 'parent_task', column_type: 'Reference', reference_table: TASK.name },
   { column_name: 'parent_title', column_type: 'Lookup', lookup_reference: 'parent_task', lookup_column: 'title' },
   { column_name: 'sub_tasks', column_type: 'Count', count_table: TASK.name, count_reference: 'parent_task' },
+  { column_name: 'hours', column_type: 'Int' },
+  { column_name: 'due', column_type: 'Date' },
+  { column_name: 'billable', column_type: 'Check' },
 ]
 
 /** Acme (Kochi) has Harbour Bridge, with three tasks, two of them open; Zenith (Chennai) has Metro Depot, with none;
@@ -263,6 +267,19 @@ describe('a Count counts only the rows the viewer may read', () => {
     expect(await project(coordinator)).toMatchObject({ tasks: null, open_tasks: null })
   })
 
+  test('and so is its total: no sum of a Count they may not work out, overall or by group', async ({ admin, createUser }) => {
+    await office(admin)
+    const coordinator = await reader(admin, createUser, { [PROJECT.name]: {} })
+    const q = (value: unknown) => encodeURIComponent(JSON.stringify(value))
+    expect(await coordinator.get(`${PROJECT.url}:aggregate?sum=tasks`)).toEqual({ count: 3, sum: null })
+    expect(await admin.get(`${PROJECT.url}:aggregate?sum=tasks`)).toEqual({ count: 3, sum: '3' })
+    const summary = await coordinator.get<{ sums: Row; groups: { value: unknown; sums: Row }[] }>(`${PROJECT.url}:summary?group_by=client&sums=${q(['tasks', 'open_tasks'])}`)
+    expect(summary.sums).toEqual({ tasks: null, open_tasks: null })
+    expect(summary.groups.map((group) => group.sums)).toEqual([{ tasks: null, open_tasks: null }, { tasks: null, open_tasks: null }, { tasks: null, open_tasks: null }])
+    // Someone who may work it out still gets 0 where nothing points: a fact they may read.
+    expect((await admin.get<{ sum: string }>(`${PROJECT.url}:aggregate?sum=tasks&filters=${q([['row_id', '=', 'P-3']])}`)).sum).toBe('0')
+  })
+
   test('with only their own rows of it, it counts those', async ({ admin, createUser }) => {
     await office(admin)
     const coordinator = await reader(admin, createUser, { [PROJECT.name]: {}, [TASK.name]: { own_rows_only: true, can_create: true } })
@@ -288,7 +305,7 @@ describe('a Lookup or a Count must name what exists', () => {
     const stored = (await admin.get<{ columns: Record<string, unknown>[] }>(`${tableRef(table).url}:meta`)).columns
     const res = await expectRefused(admin.fetch(tableRef(table).defUrl, { method: 'PUT', headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ columns: [...stored, { column_name: 'extra', ...column }] }) }), 417)
-    expect(`${res.message} ${JSON.stringify(res.fields)}`).toContain(message)
+    expect(`${res.message} ${Object.values(res.fields ?? {}).join(' ')}`).toContain(message)
   }
   const lookup = (lookup_reference?: string, lookup_column?: string) => ({ column_type: 'Lookup', lookup_reference, lookup_column })
   const count = (count_table?: string, count_reference?: string, more: object = {}) => ({ column_type: 'Count', count_table, count_reference, ...more })
@@ -311,6 +328,30 @@ describe('a Lookup or a Count must name what exists', () => {
     await refused(admin, PROJECT.name, count(TASK.name, 'parent_task'), 'parent_task of Lk Task is not a Reference to Lk Project')
     await refused(admin, PROJECT.name, count(TASK.name, 'project', { count_filters: [['stage', '=', 'Open']] }), 'Lk Task has no column stage to filter by')
     await refused(admin, PROJECT.name, count(TASK.name, 'project', { count_filters: [['status', 'related', { table: 'Lk Task' }]] }), 'a Count filters by plain values')
+  })
+
+  test('a Count filter\'s value fits the column it filters by', async ({ admin }) => {
+    await office(admin)
+    const filtered = (...count_filters: unknown[]) => count(TASK.name, 'project', { count_filters })
+    await refused(admin, PROJECT.name, filtered(['hours', '>', 'abc']), 'hours of Lk Task is a whole number, which "abc" is not')
+    await refused(admin, PROJECT.name, filtered(['hours', '>', 2.5]), 'hours of Lk Task is a whole number, which 2.5 is not')
+    await refused(admin, PROJECT.name, filtered(['due', '>=', 'soon']), 'due of Lk Task is a date (2026-03-31), which "soon" is not')
+    await refused(admin, PROJECT.name, filtered(['billable', '=', 'perhaps']), 'billable of Lk Task is yes or no (true or false), which "perhaps" is not')
+    await refused(admin, PROJECT.name, filtered(['status', 'in', 'Open']), 'in takes a list of values')
+    await refused(admin, PROJECT.name, filtered(['hours', 'in', [1, 'two']]), 'hours of Lk Task is a whole number, which "two" is not')
+    await refused(admin, PROJECT.name, filtered(['updated_at', '>', 'lately']), 'updated_at of Lk Task is a date and time, which "lately" is not')
+    const stored = (await admin.get<{ columns: Row[] }>(PROJECT.metaUrl)).columns
+    await admin.put(PROJECT.defUrl, { columns: [...stored, { column_name: 'long_tasks', ...filtered(['hours', '>', '3'], ['due', '>=', '2026-01-01'], ['billable', '=', true], ['status', 'in', ['Open', 'Done']], ['title', 'is not blank', null]) }] })
+    await admin.post(TASK.url, { row_id: 'T-9', title: 'Piling', project: 'P-1', status: 'Open', hours: 8, due: '2026-04-01', billable: true })
+    expect(await project(admin)).toMatchObject({ long_tasks: 1 })
+  })
+
+  test('a filter value that no longer fits its column makes the Count empty, and the row still opens', async ({ admin }) => {
+    await office(admin)
+    await sql`update column_def set count_filters = ${sql.json([['hours', '>', 'abc']])} where parent = ${PROJECT.name} and column_name = 'open_tasks'`
+    invalidateMeta()
+    expect(await project(admin)).toMatchObject({ tasks: 3, open_tasks: null })
+    expect(of(await list(admin), 'open_tasks')).toEqual([null, null, null])
   })
 
   test('only a Lookup or a Count carries their properties, and neither takes a default, a required or a unique mark', async ({ admin }) => {

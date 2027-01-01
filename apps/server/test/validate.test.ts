@@ -285,6 +285,8 @@ describe('references between apps', () => {
   test('a Count through a column that is no Reference to its Table, or of a Table its app does not declare, is an error', async () => {
     const wrong = await validate({ paths: [workedOut([{ column_name: 'items', column_type: 'Count', count_table: 'shelf.item', count_reference: 'sku' }]).root] })
     expect(wrong.errors).toEqual([expect.objectContaining({ where: 'apps/stock', message: expect.stringContaining('sku of shelf.item is not a Reference to stock.bin') })])
+    const misfit = await validate({ paths: [workedOut([{ column_name: 'items', column_type: 'Count', count_table: 'shelf.item', count_reference: 'bin', count_filters: [['sku', 'in', 'A-1']] }]).root] })
+    expect(misfit.errors).toEqual([expect.objectContaining({ where: 'apps/stock', message: expect.stringContaining('in takes a list of values') })])
     const missing = await validate({ paths: [workedOut([{ column_name: 'crates', column_type: 'Count', count_table: 'shelf.crate', count_reference: 'bin' }]).root] })
     expect(missing.errors).toEqual([expect.objectContaining({ where: 'apps/stock', message: expect.stringContaining('shelf.crate does not exist') })])
   })
