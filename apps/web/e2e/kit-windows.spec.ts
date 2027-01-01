@@ -29,21 +29,16 @@ async function seed(request: APIRequestContext) {
 
 /** From a record's actions menu: the menu closes as the window opens, so its button is where the focus goes back to. */
 const fromRecordActions = (testId: string) => async (page: Page) => {
-  const menu = page.getByRole('button', { name: 'Record actions' })
-  await menu.click()
+  await page.getByRole('button', { name: 'Record actions' }).click()
   await page.getByTestId(testId).click()
-  return menu
 }
 
-const WINDOWS: { name: string; url: (made: { person: string }) => string; open: (page: Page) => Promise<unknown>; window: string; starts: string }[] = [
-  { name: 'Delete a record', url: () => recordUrl('W-1'), open: fromRecordActions('form-delete'), window: 'delete-row-dialog', starts: 'Cancel' },
-  { name: 'Retire', url: () => recordUrl('W-1'), open: fromRecordActions('form-retire'), window: 'retire-row-dialog', starts: 'Reason' },
-  { name: 'Merge Into…', url: ({ person }) => `/featherbase/admin/table/person/row/${person}`, window: 'merge-dialog', starts: 'The Other Record',
-    open: async (page) => {
-      await page.getByRole('button', { name: 'Record actions' }).click()
-      await page.getByRole('button', { name: 'Merge Into…' }).click()
-    } },
-  { name: 'Delete a Table', url: () => listUrl, window: 'delete-table-dialog', starts: 'Cancel',
+const WINDOWS: { name: string; url: (made: { person: string }) => string; open: (page: Page) => Promise<unknown>; window: string; starts: string; back: string }[] = [
+  { name: 'Delete a record', url: () => recordUrl('W-1'), open: fromRecordActions('form-delete'), window: 'delete-row-dialog', starts: 'Cancel', back: 'Record actions' },
+  { name: 'Retire', url: () => recordUrl('W-1'), open: fromRecordActions('form-retire'), window: 'retire-row-dialog', starts: 'Reason', back: 'Record actions' },
+  // Its field opens its list as soon as it is reached, so the window itself has the focus until the person goes there.
+  { name: 'Merge Into…', url: ({ person }) => `/featherbase/admin/table/person/row/${person}`, open: fromRecordActions('form-merge'), window: 'merge-dialog', starts: 'the window', back: 'Record actions' },
+  { name: 'Delete a Table', url: () => listUrl, window: 'delete-table-dialog', starts: 'Cancel', back: 'Delete Table…',
     open: async (page) => {
       if (!await page.getByTestId('delete-table').isVisible()) {
         await page.getByRole('button', { name: 'More' }).click()
@@ -51,7 +46,7 @@ const WINDOWS: { name: string; url: (made: { person: string }) => string; open: 
       }
       await page.getByTestId('delete-table').click()
     } },
-  { name: "Make This the Table's Default", url: () => listUrl, window: 'table-default-dialog', starts: 'Make Default',
+  { name: "Make This the Table's Default", url: () => listUrl, window: 'table-default-dialog', starts: 'Make Default', back: 'Views',
     open: async (page) => {
       await page.getByRole('button', { name: 'Views' }).click()
       await page.getByRole('button', { name: "Make This the Table's Default…" }).click()
@@ -72,7 +67,8 @@ for (const each of WINDOWS) {
       .step('it opens with the focus where the work starts', async ({ page }) => {
         await each.open(page)
         await expect(page.getByTestId(each.window)).toBeVisible()
-        await expect(page.getByTestId(each.window).getByLabel(each.starts).or(page.getByTestId(each.window).getByRole('button', { name: each.starts })).first()).toBeFocused()
+        const window = page.getByTestId(each.window)
+        await expect(each.starts === 'the window' ? window : window.getByLabel(each.starts).or(window.getByRole('button', { name: each.starts }))).toBeFocused()
       })
       .step('Tab and Shift+Tab never reach the page behind', async ({ page }) => {
         for (const key of ['Tab', 'Tab', 'Tab', 'Tab', 'Tab', 'Shift+Tab', 'Shift+Tab', 'Shift+Tab']) {
@@ -94,11 +90,11 @@ for (const each of WINDOWS) {
         await page.mouse.up()
         await expect(page.getByTestId(each.window)).toBeVisible()
       })
-      .step('Escape closes it even when the focus is nowhere in it, and the focus is back on the page', async ({ page }) => {
+      .step('Escape closes it even when the focus is nowhere in it, and the focus is back where it was opened', async ({ page }) => {
         await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur())
         await page.keyboard.press('Escape')
         await expect(page.getByTestId(each.window)).toHaveCount(0)
-        await expect.poll(() => page.evaluate(() => document.activeElement !== document.body), { message: 'the focus is on a control, not lost' }).toBe(true)
+        await expect(page.getByRole('button', { name: each.back })).toBeFocused()
       })
       .step('a click outside closes it too', async ({ page }) => {
         await each.open(page)
@@ -108,3 +104,42 @@ for (const each of WINDOWS) {
       })
   })
 }
+
+test('Merge Into…: with the list of people open, the first Escape closes the list and the second the window', async ({ session, request }) => {
+  const { person } = await seed(request)
+  await session
+    .visit(`/featherbase/admin/table/person/row/${person}`)
+    .step('open the list', async ({ page }) => {
+      await fromRecordActions('form-merge')(page)
+      await expect(page.getByTestId('merge-dialog')).toBeFocused()
+      await page.keyboard.press('Tab')
+      const box = page.getByTestId('merge-dialog').getByRole('combobox', { name: 'The Other Record' })
+      await expect(box).toBeFocused()
+      await expect(box).toHaveAttribute('aria-expanded', 'true')
+    })
+    .step('Escape, twice', async ({ page }) => {
+      await page.keyboard.press('Escape')
+      await expect(page.getByTestId('merge-dialog').getByRole('combobox', { name: 'The Other Record' })).toHaveAttribute('aria-expanded', 'false')
+      await expect(page.getByTestId('merge-dialog')).toBeVisible()
+      await page.keyboard.press('Escape')
+      await expect(page.getByTestId('merge-dialog')).toHaveCount(0)
+    })
+})
+
+test('a record open beside its list: Escape in its window closes the window, not the record', async ({ session, request }) => {
+  await seed(request)
+  await session
+    .visit(listUrl)
+    .step('open the record beside the list, and ask to delete it', async ({ page }) => {
+      await page.getByText('Desk W-1', { exact: true }).first().click()
+      await fromRecordActions('form-delete')(page)
+      await expect(page.getByTestId('delete-row-dialog')).toBeVisible()
+    })
+    .step('Escape', async ({ page }) => {
+      const at = page.url()
+      await page.keyboard.press('Escape')
+      await expect(page.getByTestId('delete-row-dialog')).toHaveCount(0)
+      await expect(page.getByRole('button', { name: 'Record actions' })).toBeFocused()
+      expect(page.url()).toBe(at)
+    })
+})
