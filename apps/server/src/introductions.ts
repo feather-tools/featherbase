@@ -101,7 +101,17 @@ export async function introductionOf(person: string, viewer: string): Promise<In
 /** Somebody has given them access, so what a consultant or vendor said stands on their Person, where nobody has written
  *  anything of the kind. */
 export async function acceptIntroduction(person: string, by: string): Promise<void> {
-  const [row] = await sql`select i.they_are, i.what_they_do, i.company, p.updated_at from introduction i join person p on p.row_id = i.person
-    where i.person = ${person} and i.they_are in ('Consultant', 'Vendor') and p.external_label is null and p.external_position is null and p.external_company is null`
-  if (row) await runAsSystemActor(by, () => saveDoc('Person', { row_id: person, updated_at: row.updated_at, external_label: row.they_are, external_position: row.what_they_do, external_company: row.company }, by))
+  // #2005: several requests let the same person in at the same moment. The one that finds the Person changed under it
+  // looks again: another has written it by then, and nothing is left to do.
+  for (let tries = 1; ; tries++) {
+    const [row] = await sql`select i.they_are, i.what_they_do, i.company, p.updated_at from introduction i join person p on p.row_id = i.person
+      where i.person = ${person} and i.they_are in ('Consultant', 'Vendor') and p.external_label is null and p.external_position is null and p.external_company is null`
+    if (!row) return
+    try {
+      await runAsSystemActor(by, () => saveDoc('Person', { row_id: person, updated_at: row.updated_at, external_label: row.they_are, external_position: row.what_they_do, external_company: row.company }, by))
+      return
+    } catch (error) {
+      if (tries === 3 || !(error instanceof AppError) || error.type !== 'ConflictError') throw error
+    }
+  }
 }

@@ -21,6 +21,7 @@ import { copyTarget } from './read-only-copy'
 import { errorMessage } from './errors'
 import { TEST_FILE, packageImportProblems, sourceFiles } from './package-imports'
 import { browserWrites } from './browser-writes'
+import { handMadeReport } from './hand-made-controls'
 
 type Declaration = Awaited<ReturnType<typeof readPackageDeclaration>>
 type Manifest = Declaration['manifest']
@@ -87,7 +88,7 @@ function problem(error: unknown): string {
 const git = (folder: string, ...args: string[]) => execFileSync('git', ['-C', folder, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim()
 /** The commit a change is measured from: where the branch left `since`, so
  *  what others added there meanwhile is not read as removed here. */
-function baseCommit(folder: string, since: string): string | null {
+export function baseCommit(folder: string, since: string): string | null {
   try {
     const commit = git(folder, 'rev-parse', '--verify', '--quiet', `${since}^{commit}`)
     try { return git(folder, 'merge-base', commit, 'HEAD') } catch { return commit }
@@ -107,7 +108,7 @@ function earlierManifest(json: unknown): Record<string, any> | undefined {
   try { return parseManifest(declared) } catch { return declared as Record<string, any> }
 }
 /** A JSON file of `folder` as it was at `commit`; undefined when it was not there. */
-function before(folder: string, commit: string, file: string): unknown {
+export function before(folder: string, commit: string, file: string): unknown {
   try { return JSON.parse(git(folder, 'show', `${commit}:./${file}`)) } catch { return undefined }
 }
 
@@ -239,9 +240,12 @@ export async function validate(options: ValidateOptions): Promise<ValidateReport
     if (declaration) apps.push({ folder, manifest: declaration.manifest, version: declaration.pkg.version })
     for (const message of packageImportProblems(folder)) errors.push({ where: name(folder), message }) // ADR 0037 §4: only the names ui-kit and sdk export
     // #1800: shown, not refused. A sign-in or words not yet sent belong in the browser; only its author can tell.
-    const writes = sourceFiles(folder).filter((file) => !TEST_FILE.test(file)).sort()
-      .flatMap((file) => browserWrites(readFileSync(join(folder, file), 'utf8')).map((line) => `${file}:${line}`))
+    const sources = sourceFiles(folder).filter((file) => !TEST_FILE.test(file)).sort()
+      .map((file) => ({ file, source: readFileSync(join(folder, file), 'utf8') }))
+    const writes = sources.flatMap(({ file, source }) => browserWrites(source).map((line) => `${file}:${line}`))
     if (writes.length) listed.push({ where: name(folder), message: `keeps something in the browser's own storage (${writes.join(', ')}): if it is a person's choice, useSavedChoice of @featherbase/ui-kit keeps it on every device` })
+    // #1990: shown, not refused. An app may need a control the kit does not have yet.
+    for (const message of handMadeReport(sources.filter(({ file }) => /\.(tsx|jsx)$/.test(file)))) listed.push({ where: name(folder), message })
   }
 
   // 2. Each site: its apps, its settings, the Tables it links.

@@ -14,10 +14,12 @@ function showFullTextIfClipped(event: MouseEvent<HTMLElement>) {
   else box.removeAttribute('title')
 }
 
-/** One clipped value, at most as wide as `className` allows. */
+/** One clipped value, at most as wide as `className` allows. It takes up one line of words whatever it holds, so a
+ *  chip, which is taller, adds nothing to its row; the padding, given back by the margin, is where the chip and a focus
+ *  ring show. Under a finger it is as tall as its link's touch target. */
 export function OneLine({ children, className = 'max-w-80' }: { children: ReactNode; className?: string }) {
   return (
-    <div className={`truncate ${className}`} onMouseEnter={showFullTextIfClipped}>
+    <div className={`-my-1.5 h-[calc(1lh+0.75rem)] truncate py-1.5 pointer-coarse:h-auto ${className}`} onMouseEnter={showFullTextIfClipped}>
       {children}
     </div>
   )

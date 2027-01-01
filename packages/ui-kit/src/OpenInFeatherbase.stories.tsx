@@ -18,13 +18,14 @@ function OnAPage({ admin }: { admin: boolean }) {
 /** OpenInFeatherbase: from an app's own page of a record to the Admin's page of it. */
 const meta = {
   title: 'Shop floor/OpenInFeatherbase',
-  component: OnAPage,
+  component: OpenInFeatherbase,
   tags: ['autodocs'],
   parameters: { layout: 'padded' },
-  args: { admin: true },
-} satisfies Meta<typeof OnAPage>
+  render: () => <OnAPage admin />,
+} satisfies Meta<typeof OpenInFeatherbase>
 export default meta
-type Story = StoryObj<typeof meta>
+// Each story draws it on a page with a made-up platform.
+type Story = StoryObj
 
 export const CanUseTheAdmin: Story = {
   play: async ({ canvasElement }) => {
@@ -32,4 +33,4 @@ export const CanUseTheAdmin: Story = {
   },
 }
 
-export const CannotUseTheAdmin: Story = { args: { admin: false } }
+export const CannotUseTheAdmin: Story = { render: () => <OnAPage admin={false} /> }

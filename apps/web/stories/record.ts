@@ -41,7 +41,11 @@ async function seed() {
     if (!res.ok() && !/exists/i.test(await res.text())) throw new Error(`row in ${table}: ${res.status()} ${await res.text()}`)
   }
   await def({ name: TARGET, id_pattern: 'prompt', title_column: 'cluster_name', columns: [{ column_name: 'cluster_name', column_type: 'Data', label: 'Cluster name', in_list_view: true }] })
-  await row(TARGET, { row_id: 'C1', cluster_name: 'The Northern Coastal Cluster' })
+  const isEmpty = async (table: string) => {
+    const existing = (await (await ctx.get(`/api/table/${encodeURIComponent(table)}?limit_page_length=1`, { headers })).json()) as { data: unknown[] }
+    return !existing.data.length
+  }
+  if (await isEmpty(TARGET)) await row(TARGET, { row_id: 'C1', cluster_name: 'The Northern Coastal Cluster' })
   await def({
     name: WIDE,
     title_column: 'site_name',
@@ -55,8 +59,7 @@ async function seed() {
       ...EXTRA.map((c) => ({ column_name: c, column_type: 'Int', label: `Column ${c}`, in_list_view: true })),
     ],
   })
-  const existing = (await (await ctx.get(`/api/table/${encodeURIComponent(WIDE)}?limit_page_length=1`, { headers })).json()) as { data: unknown[] }
-  if (!existing.data.length)
+  if (await isEmpty(WIDE))
     for (let i = 0; i < 3; i++)
       await row(WIDE, {
         site_name: `Site ${i}`,
@@ -86,7 +89,11 @@ async function record(name: string, url: string, settle: (page: import('@playwri
   await page.getByRole('button', { name: 'Sign in', exact: true }).click()
   await page.waitForURL((u) => u.pathname === url.split('?')[0])
   await settle(page)
-  await page.waitForLoadState('networkidle')
+  // The page keeps a connection open for live changes, so the network is never idle: a second with no new answer will do.
+  for (let seen = -1; seen !== answers.length; ) {
+    seen = answers.length
+    await page.waitForTimeout(1_000)
+  }
   const out = fileURLToPath(new URL(`./recordings/${name}.json`, import.meta.url))
   writeFileSync(out, JSON.stringify({ url, answers } satisfies Recording, null, 1) + '\n')
   console.log(`recorded ${answers.length} answers for ${url} → stories/recordings/${name}.json`)
@@ -99,14 +106,15 @@ const SCREENS: Record<string, () => Promise<void>> = {
     await seed()
     await record('wide-list', `/featherbase/admin/table/${tableSlug(WIDE)}`, async (page) => {
       await page.getByTestId('list-total').filter({ hasText: '3 total' }).waitFor()
-      // The link filter's values and the Compact layout are part of the screen's story.
-      await page.getByRole('group', { name: 'List layout' }).getByRole('button', { name: 'Compact' }).click()
-      await page.getByRole('group', { name: 'List layout' }).getByRole('button', { name: 'Table' }).click()
+      // Compact Rows is part of the screen's story.
+      await page.getByRole('button', { name: 'Views' }).click()
+      await page.getByRole('button', { name: 'Compact Rows' }).click()
+      await page.getByRole('button', { name: 'Comfortable' }).click()
     })
   },
   'admin-home': async () => {
     await record('admin-home', '/featherbase/admin', async (page) => {
-      await page.getByTestId('theme-dark').waitFor()
+      await page.getByTestId('theme-button').waitFor()
     })
   },
 }

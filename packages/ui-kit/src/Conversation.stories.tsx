@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { useState } from 'react'
-import { expect, userEvent, within } from 'storybook/test'
+import { expect, userEvent, waitFor, within } from 'storybook/test'
 import { panelClasses } from './Card'
 import { Conversation, type ConversationComment, type ConversationPeople, type ConversationProps } from './Conversation'
 
@@ -266,21 +266,32 @@ export const InANarrowPanel: Story = {
   },
 }
 
-/** While typing, the blue line goes round the box; the look of its kind stays inside it, on a page that scrolls too. */
+/** While typing, the box has one thin line, in the colour of the kind being written (#1895), whole on a page that scrolls. */
 export const TypingInEachKind: Story = {
   args: empty,
   decorators: [(Story) => <div data-testid="page" style={{ overflow: 'auto' }}><Story /></div>],
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
+    const colour = (token: string) => {
+      const probe = canvasElement.appendChild(document.createElement('i'))
+      probe.style.color = `var(--color-${token})`
+      const { color } = getComputedStyle(probe)
+      probe.remove()
+      return color
+    }
     await userEvent.click(c.getByRole('button', { name: 'Write a comment' }))
-    for (const kind of ['Question', 'Note', 'Decision', 'Comment']) {
+    for (const [kind, token] of [['Question', 'chip-violet-ink'], ['Note', 'chip-teal-ink'], ['Decision', 'chip-blue-ink'], ['Comment', 'focus']] as const) {
       await userEvent.click(within(c.getByRole('group', { name: 'Kind' })).getByRole('button', { name: kind }))
       await userEvent.type(within(c.getByRole('region', { name: 'Write' })).getAllByRole('textbox')[0]!, 'a')
-      const { outlineStyle, outlineWidth, outlineOffset } = getComputedStyle(c.getByRole('region', { name: 'Write' }).firstElementChild!)
-      const reach = parseFloat(outlineOffset) + parseFloat(outlineWidth)
-      const [page, box] = [c.getByTestId('page'), c.getByRole('region', { name: 'Write' }).firstElementChild!].map((el) => el!.getBoundingClientRect())
-      await expect({ kind, outlineStyle, outlineWidth, outside: parseFloat(outlineOffset) >= 0, whole: box!.left - reach >= page!.left && box!.right + reach <= page!.right })
-        .toEqual({ kind, outlineStyle: 'solid', outlineWidth: '2px', outside: true, whole: true })
+      const box = c.getByRole('region', { name: 'Write' }).firstElementChild!
+      const kindColour = colour(token)
+      // The colour fades in.
+      await waitFor(() => {
+        const { borderStyle, borderWidth, borderColor, outlineStyle } = getComputedStyle(box)
+        const [page, edge] = [c.getByTestId('page'), box].map((el) => el.getBoundingClientRect())
+        return expect({ kind, borderStyle, borderWidth, borderColor, outlineStyle, whole: edge!.left >= page!.left && edge!.right <= page!.right })
+          .toEqual({ kind, borderStyle: 'solid', borderWidth: '1px', borderColor: kindColour, outlineStyle: 'none', whole: true })
+      })
     }
   },
 }
