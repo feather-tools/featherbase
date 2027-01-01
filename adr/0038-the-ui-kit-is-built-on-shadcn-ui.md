@@ -26,6 +26,8 @@
 
 - Good: a window, and later a menu and a picker, is written once and behaves the same everywhere.
 - Good: mockups drawn with the look kit keep working, since no colour name changes.
-- Bad: the run-time module an app's page loads grows by Base UI's share (measured in the PR for #1991).
+- Bad: the JavaScript an app's page loads grows, and keeps growing as kinds of control arrive. The first window added about 131 KB minified (37 KB gzipped) to the run-time modules. About half of that is `cn`: taught the kit's sizes through `cn/config` it is about 72 KB, against 27 KB untaught. Another window is nearly free, but each new kind is not: measured in the review of #1991, the total is about 206 KB with a popover added and about 299 KB with a menu and a select too.
+- Bad: an app's page loads this twice, once in the Admin's build that draws the bar and once in the run-time modules, as it already did the kit itself.
+- To do: `cn` can be made smaller. Its `cn build` works out the merge tables when the kit is built, as a Vite plugin, so the page carries less than the 72 KB. It has to be set up in every build that compiles the kit (the Admin, the run-time modules, the tests, an app's own tests), so it is a piece of work, not a line.
 - Bad: a shadcn file is restyled as it arrives, so taking an upstream update of one is a merge by hand.
 - Known gap: two copies of the kit on one page, each with a modal open ([Base UI #6211](https://github.com/mui/base-ui/issues/6211)).
