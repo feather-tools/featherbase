@@ -31,9 +31,9 @@ export interface JobRecordsPurge {
 
 /** A queue row the schedule made: a legacy row, older than the trigger column, says so by repeating. */
 const scheduled = sql`(b.trigger = 'schedule' or (b.trigger is null and b.repeat_every is not null))`
-/** When this site took the rule that an empty run writes no record (migration 0241). What was written before is its
+/** When this site took the rule that an empty run writes no record (migration 0242). What was written before is its
  *  backlog; a run recorded since is never taken for empty, whatever it holds. */
-const before1978 = (column: ReturnType<typeof sql>) => sql`${column} < (select applied_at from migration where name = '0241_job_records.sql')`
+const before1978 = (column: ReturnType<typeof sql>) => sql`${column} < (select applied_at from migration where name = '0242_job_records.sql')`
 /** A Job Execution from before that says nothing: the schedule's own run, worked first time, no result. */
 const emptyRun = sql`e.outcome = 'success' and e.attempt = 1 and e.result is null and ${before1978(sql`coalesce(e.started_at, e.created_at)`)}
   and exists (select 1 from background_job b where b.row_id = e.job and ${scheduled})`

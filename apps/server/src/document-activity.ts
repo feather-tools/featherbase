@@ -17,7 +17,7 @@ import { recordFiles } from './record-files'
 import { readsRow } from './runtime-mail'
 import type { ActingMark } from './view-as-context'
 import { rowTitles } from './row-titles'
-import { MOTHERDUCK_ACCOUNT, type MotherDuckAccountEntry, type ReasonEntry, type SharingEntry, type TagEntry } from 'shared'
+import { MOTHERDUCK_ACCOUNT, type MergeEntry, type MotherDuckAccountEntry, type ReasonEntry, type SharingEntry, type TagEntry } from 'shared'
 
 // Platform records that name one row by its id in plain text, beside a column
 // naming its Table: its timeline, attachments, shares, assignments, tags,
@@ -201,7 +201,7 @@ export async function documentActivity(table: string, name: string, user: string
   const reasons = versions.flatMap((version) => (version.data as { reason?: ReasonEntry } | null)?.reason ?? [])
   const tickets = await openTickets(reasons.flatMap((reason) => reason.ticket ?? []), user)
   const visibleVersions = versions.map((version) => {
-    const data = version.data as { changed?: [string, unknown, unknown][]; created?: boolean; import_run?: string; resolution?: { field: string; decision: string; incoming: unknown }; retirement?: { action: string; reason?: string }; sharing?: SharingEntry; tag?: TagEntry; reason?: ReasonEntry; motherduck_account?: MotherDuckAccountEntry; agent?: { token_id: string; token_label: string }; acting?: ActingMark; undo?: { session: string; by: string; restored: boolean } } | null
+    const data = version.data as { changed?: [string, unknown, unknown][]; created?: boolean; import_run?: string; resolution?: { field: string; decision: string; incoming: unknown }; retirement?: { action: string; reason?: string }; sharing?: SharingEntry; tag?: TagEntry; reason?: ReasonEntry; motherduck_account?: MotherDuckAccountEntry; merge?: MergeEntry; agent?: { token_id: string; token_label: string }; acting?: ActingMark; undo?: { session: string; by: string; restored: boolean } } | null
     return {
       ...withAuthor(version),
       data: {
@@ -220,6 +220,8 @@ export async function documentActivity(table: string, name: string, user: string
         // #1922: why it was done; who asked reads by name, below, and the ticket is a link where the viewer may open it.
         ...(data?.reason ? { reason: { ...data.reason, ...(tickets.has(data.reason.ticket ?? '') ? { ticket_opens: true } : {}) } } : {}),
         ...(data?.motherduck_account ? { motherduck_account: { ...data.motherduck_account, account_name: accountName(data.motherduck_account.account)! } } : {}),
+        // #1952: the other record of a merge is named below, with the people a change names.
+        ...(data?.merge ? { merge: data.merge } : {}),
         ...(data?.resolution && visibleFields.has(data.resolution.field) ? { resolution: data.resolution } : {}),
         changed: (data?.changed ?? []).filter(([field]) => visibleFields.has(field)),
       },
@@ -230,7 +232,7 @@ export async function documentActivity(table: string, name: string, user: string
   const shaped = await shapeComments(comments, user)
   // Who each person here is, as this viewer may see them. A person a change names (who a ticket is with) is named to
   // everyone (#1771), and a link to whoever may open them.
-  const changedPeople = visibleVersions.flatMap((version) => version.data.changed.flatMap(([, from, to]) => [from, to])).filter((v): v is string => typeof v === 'string' && /^psn_\w+$/.test(v)).concat(reasons.flatMap((reason) => reason.asked_by ?? []))
+  const changedPeople = visibleVersions.flatMap((version) => version.data.changed.flatMap(([, from, to]) => [from, to])).filter((v): v is string => typeof v === 'string' && /^psn_\w+$/.test(v)).concat(reasons.flatMap((reason) => reason.asked_by ?? []), visibleVersions.flatMap((version) => version.data.merge?.other ?? []))
   const shown = [...ids, ...sharedNames.keys(), ...acted.flatMap((mark) => [mark.tester, mark.person]), ...peopleIn(shaped)]
   const [labels, openable] = await Promise.all([personLabels([...shown, ...changedPeople], user), openablePeople([...shown, ...changedPeople], user)])
   const changedNames = await namesFor(user, [], changedPeople)
