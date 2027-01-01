@@ -6,6 +6,7 @@ import { AppNotRunningError, appOperation, assertAppAvailable } from './app-life
 import { actionTransaction } from './action-transaction'
 import { assertPermission, getRoles, getScopeMap, isPrivileged } from './permissions'
 import { hasApp, installedRights, readRefusal, usableActions } from './app-rights'
+import { askRightsAgain } from './rights-once'
 import { getMeta, type TableMeta } from './meta'
 import { tableRelation, type TableDef } from './table-engine'
 import { AppError } from './errors'
@@ -159,6 +160,7 @@ interface AccessRequest {
 }
 
 async function currentAccess(request: AccessRequest, declaration: AppOperationDeclaration): Promise<Set<string>> {
+  askRightsAgain()
   const { user, app, entryTable, kind } = request
   const [enabled] = await sql`select enabled from person where row_id = ${user}
     union all select enabled from service_account where row_id = ${user}`

@@ -131,6 +131,7 @@ import { readGlossary, takeAppWording } from './glossary'
 import { viewerOf, who, type Env } from './route-context'
 import { access } from './declared-access'
 import { recordPageClicks, requestLog } from './request-log'
+import { rememberingRights } from './rights-once'
 import { recordAppView } from './app-views'
 import { noteCaller, noteTarget } from './request-context'
 import { OAUTH_STATE_COOKIE, OAUTH_VERIFIER_COOKIE, authCredential, clearLoginChallengeCookies, clearWaitingSignIn, externalOrigin, oauthRedirectUri, setLoginChallengeCookies, setSidCookie } from './session-cookies'
@@ -947,7 +948,9 @@ app.use('/api/*', async (c, next) => {
     // #642: the top bar's options are app reads too (Codex round 1 on #643).
     const appRead = c.req.path.startsWith('/api/app_reads/') || c.req.path.startsWith('/api/app_bar/')
     // #971: a copy reads its source with no lifecycle lock and takes it to apply.
-    const run = () => appRead || isCopyRequest(c.req.method, c.req.path) ? next() : appOperation(next)
+    // #2013: under the lock, so no app comes or goes while the caller's rights are remembered; and not for the two
+    // above, which may wait on an outside source for minutes.
+    const run = () => appRead || isCopyRequest(c.req.method, c.req.path) ? next() : appOperation(() => rememberingRights(next))
     // #1211: /mcp's own inner request (marked in-process, never by a header)
     // has no client to go stale; a browser's must name the version it loaded.
     return agentMark() ? withInstalledAppVersions(run) : withAppClientVersion(c.req.header('X-Featherbase-App-Version') ?? '', run)

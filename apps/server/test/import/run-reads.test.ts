@@ -1,5 +1,6 @@
 import { describe, expect } from 'vitest'
 import { test } from '../pg-test'
+import { makePerson } from '../fixtures'
 import { sql } from '../../src/db'
 import { saveDoc } from '../../src/document'
 import { getMeta } from '../../src/meta'
@@ -40,13 +41,22 @@ describe('#1074: an import asks each person-and-Table question once', () => {
 
   test('a Table whose controller runs hooks is read row by row, since a hook may change what was read', async ({ admin, createUser }) => {
     await admin.post('/api/table_def', { name: DT, columns: [{ column_name: 'title', column_type: 'Data' }] })
-    const controller = { table: DT, hooks: { validate: () => {} } }
+    const importer = await createUser({ roles: ['System Manager'] })
+    const other = await makePerson()
+    let given = 0
+    // #2013: the importer's roles are asked again only when something changed a role, so this hook gives one.
+    const give = async () => {
+      const row_id = `run_reads_${++given}`
+      await sql`insert into has_role ${sql({ row_id, created_by: 'Administrator', updated_by: 'Administrator', parent: other, parenttype: 'Person', parentfield: 'roles', role: 'System Manager' })}`
+    }
+    const controller = { table: DT, hooks: { validate: give } }
     registerController(controller)
     try {
-      const importer = await createUser({ roles: ['System Manager'] })
       const roles = await scans('has_role')
+      const scripts = await scans('server_script')
       await importer.post(PATH, { rows: rows() })
       expect(await scans('has_role') - roles).toBeGreaterThanOrEqual(ROWS)
+      expect(await scans('server_script') - scripts).toBeGreaterThanOrEqual(ROWS)
     } finally {
       clearControllers(DT)
     }
