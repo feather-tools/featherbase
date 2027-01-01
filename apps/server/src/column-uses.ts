@@ -2,7 +2,7 @@
 // columns it works on in a place of its own; this is the one place that reads them all. It refuses nothing: it shows,
 // and the person decides. It runs as the person: a use in a record they may not open is not named, only that there is
 // more. What a rename carries is table-rename.ts's renameColumn; each use here says whether it is carried.
-import { MAX_RELATED_DEPTH, RELATED_OPS, checkPageHtml, namingColumn, pageHref, rowHref, tableHref } from 'shared'
+import { MAX_RELATED_DEPTH, RELATED_OPS, appHref, checkPageHtml, namingColumn, pageHref, rowHref, tableHref } from 'shared'
 import { policyColumns } from './access-policy'
 import { sql } from './db'
 import { AppError, orWhenRefused } from './errors'
@@ -10,7 +10,7 @@ import { getBacklinks, getMeta, resolveTableName, type ColumnDef, type TableMeta
 import { assertPermission, hasPermission, includesColumn, isPrivileged, permittedColumns } from './permissions'
 import { countDocs } from './query'
 import { rowTitles } from './row-titles'
-import { installedPackageDeclarations } from './runtime-packages'
+import { appsUserMayOpen, installedPackageDeclarations } from './runtime-packages'
 import { tableRelation } from './table-engine'
 import { filterColumns, linkTargetNames, storedTable, viewsOf } from './views'
 
@@ -28,6 +28,8 @@ export interface ColumnUse {
   /** Where it opens, or null when this person has no page for it. */
   href: string | null
   after_rename: AfterRename
+  /** Removing the column is refused while this use stands. */
+  stops_removal?: true
   /** It is switched off or retired, so it does nothing now. */
   off?: true
 }
@@ -58,6 +60,8 @@ interface Asked {
   user: string
   /** They run the platform (Administrator, System Manager). */
   manages: boolean
+  /** The apps they may open, by name, as the app switcher lists them. */
+  apps: ReadonlySet<string>
   /** The stored Table, never a view of it. */
   meta: TableMeta
   column: ColumnDef
@@ -102,33 +106,35 @@ const templateNames = (template: unknown, col: string) => new RegExp(`\\{\\{\\s*
 async function inDefinitions({ user, manages, meta, column, col }: Asked): Promise<Found[]> {
   // As stored, not as shown: an override that names the column is a record of its own (inRules).
   const [def] = await sql`select * from table_def where name = ${meta.name}`
-  const own = (how: string, after_rename: AfterRename): Found => ({
-    kind: 'This Table', name: meta.label || meta.name, how, after_rename, seen: true,
+  // The definition is checked whole when a column goes, so a setting left naming it refuses the removal.
+  const own = (how: string, after_rename: AfterRename, stops = true): Found => ({
+    kind: 'This Table', name: meta.label || meta.name, how, after_rename, ...(stops ? { stops_removal: true } : {}), seen: true,
     record: { table: 'Table', row_id: meta.name }, href: settingsOf(meta.name),
   })
   const names = (list: unknown) => listOf(list).includes(col)
   const layout = asObject(def.reading_presentation)
   const inId = namingColumn(def.id_pattern)?.column === col
   const found: Found[] = [
-    ...(def.title_column === col ? [own('names each row', 'follows')] : []),
+    ...(def.title_column === col ? [own('names each row', 'follows', false)] : []),
     ...(inId ? [own("makes each new row's id", 'follows')] : []),
     ...(names(def.search_columns) ? [own('search matches it', 'follows')] : []),
     ...(def.person_column === col ? [own('says whose record each row is', 'follows')] : []),
     ...(names(def.scope_on) ? [own('Data Scope limits the rows people reach by it', 'follows')] : []),
-    ...(column.tier === 'restricted' ? [own('only people given restricted columns may read it', 'follows')] : []),
+    ...(column.tier === 'restricted' ? [own('only people given restricted columns may read it', 'follows', false)] : []),
     ...(def.sort_column === col ? [own('its list is sorted by it', 'keeps')] : []),
     ...(String(def.correction_path ?? '').includes(`{${col}}`) ? [own('the address where a row is corrected carries it', 'keeps')] : []),
     ...(Object.values(layout).flat().includes(col) ? [own('its reading layout shows it', 'keeps')] : []),
     ...(policyColumns(def.access_policy).includes(col) ? [own('decides who may reach each row', 'refused')] : []),
   ]
+  const readable = await permittedColumns(user, meta.name, 'read')
   for (const other of meta.columns) {
-    const beside = (how: string): Found => ({ ...own(how, 'follows'), kind: 'Column', name: other.label || other.column_name })
+    const beside = (how: string): Found => ({ ...own(how, 'follows'), kind: 'Column', name: other.label || other.column_name, seen: includesColumn(readable, other) })
     if (other.needs_column === col) found.push(beside('needs it filled first'))
     if (other.table_column === col) found.push(beside('links to a row of the Table it names'))
   }
   for (const view of await viewsOf(meta.name))
     if (filterColumns(view.filters).includes(col))
-      found.push({ kind: 'View', name: view.name, how: 'chooses its rows by it', after_rename: 'refused', seen: true,
+      found.push({ kind: 'View', name: view.name, how: 'chooses its rows by it', after_rename: 'refused', stops_removal: true, seen: true,
         record: { table: 'Table', row_id: view.name }, href: tableHref(view.name) })
   // Other Tables' links hold a row's id and show its name: both come from a column of this one.
   if (inId || def.title_column === col)
@@ -146,7 +152,7 @@ async function inDefinitions({ user, manages, meta, column, col }: Asked): Promi
 // ---- Lists, reports and dashboards -------------------------------------------
 
 async function inLists(asked: Asked): Promise<Found[]> {
-  const { user, manages, meta, col, names } = asked
+  const { user, manages, apps, meta, col, names } = asked
   const found: Found[] = []
   const views = await sql`select row_id, ref_table, label, filters, shared, created_by, retired_at from saved_view where strpos(filters::text, ${col}) > 0`
   for (const view of views) {
@@ -162,11 +168,16 @@ async function inLists(asked: Asked): Promise<Found[]> {
 
   const defaults = await sql`select distinct on (ref_table, page) page, settings from table_view_default
     where ref_table in ${sql([...names])} order by ref_table, page, created_at desc, row_id desc`
+  let titles: Map<string, string> | undefined
   for (const { page, settings } of defaults) {
     const { shownCols, hiddenCols, sort, group } = asObject(settings)
-    if ([...listOf(shownCols), ...listOf(hiddenCols), asObject(sort).field, group].includes(col))
-      found.push({ kind: 'Default view', name: page ? `The list on ${String(page)}` : `${meta.label || meta.name}'s list`, how: 'shows, hides, groups or sorts by it',
-        after_rename: 'keeps', seen: true, href: tableHref(meta.name) })
+    if (![...listOf(shownCols), ...listOf(hiddenCols), asObject(sort).field, group].includes(col)) continue
+    const use = { kind: 'Default view', how: 'shows, hides, groups or sorts by it', after_rename: 'keeps' as const }
+    if (!page) { found.push({ ...use, name: `${meta.label || meta.name}'s list`, seen: true, href: tableHref(meta.name) }); continue }
+    // A page is kept as "<app>:<its list's name>", with no address: the app is as near as a link can come.
+    const [app = '', ...list] = String(page).split(':')
+    titles ??= new Map((await installedPackageDeclarations()).map(({ manifest }) => [manifest.name, manifest.title]))
+    found.push({ ...use, name: `The list "${list.join(':')}" in ${titles.get(app) ?? app}`, seen: manages || apps.has(app), href: apps.has(app) ? appHref(app) : null })
   }
 
   // A person's own choices are theirs: counted for who manages, never said whose.
@@ -245,6 +256,7 @@ async function inRules({ meta, col, names }: Asked): Promise<Found[]> {
       found.push({ kind: 'Setting', name: `${meta.label || meta.name}: ${property}`, how: `sets its ${property} here`, after_rename: 'follows', record })
     else if (!set.column_name && /_columns?$/.test(property) && String(set.value).split(/[,\n]/).map((name) => name.trim()).includes(col))
       found.push({ kind: 'Setting', name: `${meta.label || meta.name}: ${property}`, how: 'names it', record,
+        ...(property === 'title_column' ? {} : { stops_removal: true }),
         after_rename: ['search_columns', 'person_column'].includes(property) ? 'follows' : 'keeps' })
   }
   return found
@@ -267,11 +279,11 @@ async function inAccess({ column, meta }: Asked): Promise<Found[]> {
 // ---- Apps and pages ----------------------------------------------------------
 
 async function inApps(asked: Asked): Promise<Found[]> {
-  const { manages, col, names } = asked
+  const { manages, apps, col, names } = asked
   const found: Found[] = []
-  // An app's name is told to anyone who reads the Table, as the rules it adds are.
   for (const { manifest } of await installedPackageDeclarations()) {
-    const say = (how: string) => found.push({ kind: 'App', name: manifest.title, how, after_rename: 'keeps', seen: true, href: manages ? '/featherbase/admin/apps' : null })
+    const say = (how: string) => found.push({ kind: 'App', name: manifest.title, how, after_rename: 'keeps', 
+      seen: manages || apps.has(manifest.name), href: manages ? '/featherbase/admin/apps' : appHref(manifest.name) })
     const has = (columns: readonly unknown[] | undefined) => Boolean(columns?.includes(col))
     const of = <T>(byTable: Record<string, T> | undefined): T[] => Object.entries(byTable ?? {}).flatMap(([table, value]) => (names.has(table) ? [value] : []))
 
@@ -323,7 +335,7 @@ async function inImports({ user, manages, meta, column, col }: Asked): Promise<F
     const how = rule.master_table === meta.name && (Object.hasOwn(rule.columns, col) || rule.inactive?.column === col) ? 'fills it'
       : rule.link.table === meta.name && ['system_column', 'key_column', 'master_column', 'kind_column'].some((key) => rule.link[key] === col) ? 'finds each row by it'
         : copied_table === meta.name && Object.values(rule.columns).some((spec) => spec.source === col) ? `copies it into ${rule.master_table}` : null
-    if (how) found.push({ kind: 'Data sync', name: `${copied_table} into ${rule.master_table}`, how, after_rename: 'follows', 
+    if (how) found.push({ kind: 'Data sync', name: `${copied_table} into ${rule.master_table}`, how, after_rename: 'follows',
       seen: await hasPermission(user, copied_table, 'read') && await hasPermission(user, rule.master_table, 'read'),
       record: { table: 'Table', row_id: copied_table }, href: tableHref(copied_table) })
   }
@@ -361,7 +373,7 @@ export async function whatUsesColumn(table: string, col: string, user: string): 
   const column = meta.columns.find((c) => c.column_name === col)
   if (!column || !includesColumn(await permittedColumns(user, meta.name, 'read'), column))
     throw new AppError('NotFoundError', `${meta.name} has no column ${col}`)
-  const asked: Asked = { user, manages: await isPrivileged(user), meta, column, col, names: new Set(await linkTargetNames(meta.name)) }
+  const asked: Asked = { user, manages: await isPrivileged(user), apps: await appsUserMayOpen(user), meta, column, col, names: new Set(await linkTargetNames(meta.name)) }
 
   const found = (await Promise.all([inDefinitions, inLists, inRules, inAccess, inApps, inImports].map((kind) => kind(asked)))).flat()
   // One question for every record whose own read decides: the list's own rule, asked once per Table.

@@ -255,7 +255,7 @@ function RemoveColumn({ def, column, onCancel, onRemoved }: { def: TableMeta; co
         <p className="mb-3 text-sm text-ink-muted">
           It leaves every form and list of {def.name}. Its values are kept: adding a column named <code>{column.column_name}</code> back brings them back.
         </p>
-        <div className="mb-3 max-h-[min(50vh,22rem)] overflow-y-auto"><ColumnUses table={def.name} column={column.column_name} asking="removal" /></div>
+        <div className="mb-3 max-h-[min(50vh,22rem)] overflow-y-auto rounded-lg border border-border p-2"><ColumnUses table={def.name} column={column.column_name} asking="removal" /></div>
         {save.isError && <p className="mb-3 text-sm text-negative" data-testid="remove-column-error">{errorOf(save.error, 'Could not remove the column')}</p>}
         <div className="flex justify-end gap-2">
           <button type="button" autoFocus className={buttonClasses()} onClick={cancel} disabled={save.isPending}>Cancel</button>
