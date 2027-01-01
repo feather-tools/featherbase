@@ -409,3 +409,30 @@ test('one button gives the record the page and takes it back (#1937)', async () 
   fireEvent.click(screen.getByRole('button', { name: 'Back To The List' }))
   expect(at.setFull.mock.calls).toEqual([[true], [false]])
 })
+
+// Found by the second independent check of #1944.
+test('a list that has stepped aside for the list inside it does not say that its own record was opened', async () => {
+  const said: string[] = [], hear = (event: Event) => { const { row, here } = (event as CustomEvent).detail; said.push(`${row} ${here}`) }
+  window.addEventListener('featherbase:record-opened', hear)
+  const at = (open: string): ListPlace => ({ open, full: false, layout: null, group: null })
+  // One address for both, loaded anew: a project with one of its tasks open.
+  render(<PlatformProvider calls={calls}><ToastProvider>
+    <RecordList {...pieces({ name: 'yards', testid: 'outer', opensFirst: false, aside: true, place: at('J-2'), onMove: () => {},
+      record: () => <RecordList {...pieces({ opensFirst: false, place: at('J-1'), onMove: () => {} })} /> })} />
+  </ToastProvider></PlatformProvider>)
+  await screen.findByRole('heading', { name: 'Paint the fence' })
+  await act(() => new Promise((done) => setTimeout(done, 20)))
+  expect(said).toEqual(['J-1 true'])
+  window.removeEventListener('featherbase:record-opened', hear)
+})
+
+test('a row is said under the Table its name links to, so a click on the name is one visit and not two', async () => {
+  const said: string[] = [], hear = (event: Event) => { said.push((event as CustomEvent).detail.table) }
+  window.addEventListener('featherbase:record-opened', hear)
+  // A list over a view: its stars are its base Table's, its records open as the view's.
+  await draw(<RecordList {...pieces({ opensFirst: false, table: 'planner.open_jobs', starTable: 'planner.job' })} />)
+  await click(row('Fix the gate'))
+  await act(() => new Promise((done) => setTimeout(done, 20)))
+  expect(said).toEqual(['planner.open_jobs'])
+  window.removeEventListener('featherbase:record-opened', hear)
+})

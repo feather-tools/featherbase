@@ -52,7 +52,8 @@ export function recordLinkAction(app: { name: string }, link: { table?: string; 
  *  record, else where a record without a page of its own is remembered. */
 export function openedRecordAction(app: { name: string }, { table, row, name, here: leads }: OpenedRecord, mayUseAdmin = false): RecentAction | null {
   const here = withoutOpenRecord(sitePath(window.location.href)!)
-  const names = leads || [...new URL(here, window.location.origin).searchParams.values(), ...here.split(/[/?#&=]/)].some((part) => part === row || part === encodeURIComponent(row))
+  // A page that says whether its address leads to the record is believed. One that says nothing is read from its address.
+  const names = leads ?? [...new URL(here, window.location.origin).searchParams.values(), ...here.split(/[/?#&=]/)].some((part) => part === row || part === encodeURIComponent(row))
   return recordLinkAction(app, { table, row, name, href: names ? here : withOpenRecord(`/${app.name}/`, { table, row }) }, mayUseAdmin)
 }
 

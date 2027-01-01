@@ -19,7 +19,7 @@ import { test, expect, renderApp } from './pg-test'
 import { clearSession } from '../src/lib/api'
 import { pageLoad } from '../src/lib/page-load'
 import { useNavigationSettings } from '../src/lib/nav-settings'
-import { appPageAction, useAppVisits } from '../src/lib/app-visits'
+import { appPageAction, openedRecordAction, useAppVisits } from '../src/lib/app-visits'
 import { clearVisitJournal, flushPendingEvents } from '../src/lib/recents'
 import { setSidebarRows } from '@featherbase/ui-kit/sidebar'
 
@@ -140,6 +140,16 @@ scenario('A record opened by its row in a list', async ({ admin }, step) => {
   opened()
   await waitFor(() => expect(within(recents).getByRole('link', { name: /Administrator/ })).toHaveAttribute('href', withOpenRecord('/barproof/', { table: 'Person', row: 'Administrator' })), WAIT)
 }, 30_000)
+
+// The second check of #1944: the list said no, and the row's id only happens to stand in the page's address.
+test('a page that says its address does not lead to the record is believed, whatever its address holds', () => {
+  window.history.replaceState(null, '', '/barproof/?page=bed&bed=2')
+  const open = withOpenRecord('/barproof/', { table: 'Plant', row: '2' })
+  expect(openedRecordAction({ name: 'barproof' }, { table: 'Plant', row: '2', name: 'Plant 2', here: false })?.path).toBe(open)
+  // One that says nothing is still read from its address, and one that says yes is taken at its word.
+  expect(openedRecordAction({ name: 'barproof' }, { table: 'Plant', row: '2', name: 'Plant 2' })?.path).toBe('/barproof/?page=bed&bed=2')
+  expect(openedRecordAction({ name: 'barproof' }, { table: 'Plant', row: '9', name: 'Plant 9', here: true })?.path).toBe('/barproof/?page=bed&bed=2')
+})
 
 test('One entry per record', async ({ admin }) => {
   await installBarProof(admin)
