@@ -8,7 +8,7 @@ import { createUserWithRole, grantRole, makePerson, makeTable, patchDoc } from '
 import { sql, withTransaction } from '../src/db'
 import { saveDoc } from '../src/document'
 import { getRoles, getScopeMap, hasPermission } from '../src/permissions'
-import { RIGHTS_TABLES, mayChangeRights, rememberingRights } from '../src/rights-once'
+import { RIGHTS_TABLES, askRightsAgain, mayChangeRights, rememberingRights, rightsOnce } from '../src/rights-once'
 import { runViewingAs } from '../src/view-as-context'
 
 const ROLES = /join featherbase\.has_role h on h\.parent/
@@ -127,6 +127,18 @@ describe('inside one request', () => {
       expect(await rightsReadBy(() => rememberingRights(() => getRoles(person)))).toMatchObject({ roles: 1 })
       await rememberingRights(async () => { await give() })
       expect(await mayRead()).toBe(true)
+    })
+  })
+
+  test('a question that failed is asked again, and so is every one after askRightsAgain', async () => {
+    let reads = 0
+    const read = async () => { if (++reads === 1) throw new Error('lost connection'); return reads }
+    await rememberingRights(async () => {
+      await expect(rightsOnce('k', read)).rejects.toThrow('lost connection')
+      expect(await rightsOnce('k', read)).toBe(2)
+      expect(await rightsOnce('k', read)).toBe(2)
+      askRightsAgain()
+      expect(await rightsOnce('k', read)).toBe(3)
     })
   })
 
