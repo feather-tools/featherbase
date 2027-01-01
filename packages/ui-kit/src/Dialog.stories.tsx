@@ -3,9 +3,11 @@ import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { expect, userEvent, waitFor, within } from 'storybook/test'
 import { Button } from './Button'
+import { ConfirmDialog } from './ConfirmDialog'
 import { Dialog, type DialogProps } from './Dialog'
 import { Field, TextInput } from './Field'
 import { LookOnly, Writes } from './LookOnly'
+import { OPEN_WINDOW } from './open-window'
 
 type Args = Partial<DialogProps>
 
@@ -172,5 +174,64 @@ export const ViewingOnlyOverIt: Story = {
     await keys.keyboard('{Escape}')
     await waitFor(() => expect(over).not.toBeInTheDocument())
     await expect(under).toBeVisible()
+  },
+}
+
+/** A part of a page that can hold the focus itself, as a record pane does, with a window whose answer takes a moment and
+ *  is then refused. */
+function Refuses({ question }: { question: boolean }) {
+  const [open, setOpen] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [problem, setProblem] = useState<string>()
+  const send = () => { setProblem(undefined); setBusy(true) }
+  const close = () => setOpen(false)
+  return (
+    <section tabIndex={-1} aria-label="Shelf 1" className="flex flex-col items-start gap-3 p-4">
+      <TextInput aria-label="A field on the page behind" defaultValue="The page behind" />
+      <Button onClick={() => setOpen(true)}>Rename the shelf</Button>
+      <button type="button" hidden={!busy} data-testid="refuse" onClick={() => { setBusy(false); setProblem('Shelf 1 is being counted.') }}>The server refuses</button>
+      {question
+        ? <ConfirmDialog open={open} title="Rename Shelf 1" body="Its rows move with it." cancel="Cancel" confirm="Rename" busy={busy} busyWords="Renaming…" problem={problem} onCancel={close} onConfirm={send} />
+        : <Dialog open={open} title="Rename Shelf 1" body="Its rows move with it." busy={busy} problem={problem} onClose={close}
+            actions={<><Button disabled={busy} onClick={close}>Cancel</Button><Button disabled={busy} variant="primary" onClick={send}>Rename</Button></>} />}
+    </section>
+  )
+}
+
+const staysThroughARefusal: Story['play'] = async ({ canvasElement }) => {
+  const page = within(canvasElement)
+  const go = opener(canvasElement)
+  await userEvent.click(go)
+  const window = await waitFor(() => canvasElement.querySelector<HTMLElement>(OPEN_WINDOW) ?? Promise.reject(new Error('not open yet')))
+  const keys = await realKeys() ?? userEvent
+  within(window).getByRole('button', { name: 'Rename' }).focus()
+  await keys.keyboard('{Enter}')
+  for (const key of ['{Tab}', '{Tab}', '{Tab}', '{Shift>}{Tab}{/Shift}', '{Escape}', '{Tab}']) {
+    await keys.keyboard(key)
+    await expect(window.contains(document.activeElement), `${key} while it is carried out`).toBe(true)
+  }
+  page.getByTestId('refuse').click()
+  await expect(await within(window).findByRole('alert')).toHaveTextContent('Shelf 1 is being counted.')
+  await expect(window.contains(document.activeElement), 'after the refusal').toBe(true)
+  await keys.keyboard('{Escape}')
+  await waitFor(() => expect(window).not.toBeInTheDocument())
+  await waitFor(() => expect(go).toHaveFocus())
+}
+
+/** While its action is carried out every button is off, and the focus waits on the window; refused, it is still there. */
+export const WaitsAndIsRefused: Story = { render: () => <Refuses question={false} />, play: staysThroughARefusal }
+/** The same for a question (ConfirmDialog). */
+export const AQuestionWaitsAndIsRefused: Story = { render: () => <Refuses question />, play: staysThroughARefusal }
+
+/** A click outside closes a window opened from a part of a page that can hold the focus itself, and the focus still goes
+ *  back to the button, not to that part. */
+export const InsideAFocusablePart: Story = {
+  render: () => <Refuses question={false} />,
+  play: async ({ canvasElement }) => {
+    const go = opener(canvasElement)
+    await userEvent.click(go)
+    await userEvent.click((await opened(canvasElement)).parentElement!)
+    await gone(canvasElement)
+    await waitFor(() => expect(go).toHaveFocus())
   },
 }

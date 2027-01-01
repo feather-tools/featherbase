@@ -360,6 +360,7 @@ test('an installed app is disabled after a confirmation, and enabled again in on
     await userEvent.click(within(details).getByRole('button', { name: 'Disable app' }))
     const dialog = screen.getByRole('alertdialog', { name: 'Disable Other tasks?' })
     expect(dialog).toHaveTextContent('Disabling Other tasks stops its pages, actions and jobs for everyone. Its data stays, and you can enable it again.')
+    await waitFor(() => expect(within(dialog).getByRole('button', { name: 'Cancel' })).toHaveFocus())
     await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }))
     expect(await admin.get('/api/apps')).toMatchObject({ installed: [expect.objectContaining({ name: 'other', enabled: true })] })
     // Escape, or a click outside the question, leaves it too.
