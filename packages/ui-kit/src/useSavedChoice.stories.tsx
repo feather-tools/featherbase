@@ -39,10 +39,11 @@ function Shelves() {
  *
  * Not for what the person typed and has not sent, nor for data others should see. Here, with no app, it is ordinary state.
  */
-const meta = { title: 'Platform/useSavedChoice', component: Shelves, tags: ['autodocs'] } satisfies Meta<typeof Shelves>
+const meta = { title: 'Platform/useSavedChoice', tags: ['autodocs'], render: () => <Shelves /> } satisfies Meta
 export default meta
-type Story = StoryObj<typeof meta>
+type Story = StoryObj
 
+/** `const [layout, setLayout] = useSavedChoice('shelves.layout', 'List', { valid: LAYOUTS })`: like `useState`, and the choice follows the person to every device. */
 export const Layout: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement)

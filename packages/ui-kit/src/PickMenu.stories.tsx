@@ -46,9 +46,10 @@ const allReached = (people: HTMLElement[]) => waitFor(() => expect(people.filter
  * A small box opened from a button, a row or a card (`anchor`). It stays inside the window: when its choices come late it
  * moves up, and what is taller than the window scrolls. What has been typed in it stays, and so does the focus.
  */
-const meta = { title: 'Overlays/PickMenu', component: Late, parameters: { layout: 'fullscreen' } } satisfies Meta<typeof Late>
+const meta = { title: 'Overlays/PickMenu', component: PickMenu, parameters: { layout: 'fullscreen' }, render: () => <Late /> } satisfies Meta<typeof PickMenu>
 export default meta
-type Story = StoryObj<typeof meta>
+// Each story draws a button that opens the menu.
+type Story = StoryObj
 
 /** Opened low at the right edge, before its choices are there. */
 export const ChoicesComeLate: Story = {
@@ -60,11 +61,11 @@ export const ChoicesComeLate: Story = {
 }
 
 /** The same for choices that float under the box. */
-export const FloatingChoicesComeLate: Story = { args: { floats: true }, play: ChoicesComeLate.play }
+export const FloatingChoicesComeLate: Story = { render: () => <Late floats />, play: ChoicesComeLate.play }
 
 /** More choices than the window is tall: each can be scrolled to. */
 export const TallerThanTheWindow: Story = {
-  args: { count: 40, floats: true },
+  render: () => <Late count={40} floats />,
   play: async ({ canvasElement }) => {
     const { people, typed } = await openAndType(canvasElement)
     for (const person of [people[39]!, people[0]!]) {
