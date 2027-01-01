@@ -1,5 +1,5 @@
 export { DEFAULT_ID_PATTERN, namingColumn, columnNamingPattern, idFromColumn, renameNamingColumn } from './naming'
-export { tableSchemaToZod, zodFieldErrors, readingPresentationSchema, type ReadingPresentation, type ColumnDef } from './schema'
+export { NO_STORED_VALUE_TYPES, WORKED_OUT_COLUMN_TYPES, isWorkedOutColumn, workedOutFrom, workedOutKind, type WorkedOutKind, tableSchemaToZod, zodFieldErrors, readingPresentationSchema, type ReadingPresentation, type ColumnDef } from './schema'
 export { NOTICES_AT_ONCE, NOTICES_MOST, type Notice, type Notices } from './notices'
 export { choiceLabel } from './choice-label'
 export { filterTags, tagFilter, tagKey, TAGGED } from './tag-key'

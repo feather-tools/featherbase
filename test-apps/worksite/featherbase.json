@@ -1,0 +1,49 @@
+{
+  "manifestVersion": 1,
+  "platformVersion": "2026-10",
+  "name": "worksite",
+  "version": "1.0.0",
+  "title": "Worksite",
+  "client": "client",
+  "entryTable": "worksite.project",
+  "roles": ["Site Coordinator"],
+  "tables": [
+    {
+      "name": "worksite.client", "label": "Client", "module": "Worksite", "id_pattern": "CL-.###", "title_column": "client_name",
+      "columns": [
+        {"column_name": "client_name", "label": "Client name", "column_type": "Data", "reqd": true, "in_list_view": true},
+        {"column_name": "city", "label": "City", "column_type": "Choice", "choices": "Kochi\nChennai\nMadurai", "in_list_view": true},
+        {"column_name": "since", "label": "Client since", "column_type": "Date", "in_list_view": true}
+      ]
+    },
+    {
+      "name": "worksite.project", "label": "Project", "module": "Worksite", "id_pattern": "PR-.###", "title_column": "title",
+      "columns": [
+        {"column_name": "title", "label": "Title", "column_type": "Data", "reqd": true, "in_list_view": true},
+        {"column_name": "client", "label": "Client", "column_type": "Reference", "reference_table": "worksite.client", "in_list_view": true},
+        {"column_name": "client_city", "label": "Client city", "column_type": "Lookup", "lookup_reference": "client", "lookup_column": "city", "in_list_view": true,
+          "description": "The city of the project's client, as it is on the client now."},
+        {"column_name": "client_since", "label": "Client since", "column_type": "Lookup", "lookup_reference": "client", "lookup_column": "since"},
+        {"column_name": "tasks", "label": "Tasks", "column_type": "Count", "count_table": "worksite.task", "count_reference": "project", "in_list_view": true},
+        {"column_name": "open_tasks", "label": "Open tasks", "column_type": "Count", "count_table": "worksite.task", "count_reference": "project",
+          "count_filters": [["status", "=", "Open"]], "in_list_view": true, "description": "The project's tasks that are still open."}
+      ]
+    },
+    {
+      "name": "worksite.task", "label": "Task", "module": "Worksite", "id_pattern": "TK-.###", "title_column": "title",
+      "columns": [
+        {"column_name": "title", "label": "Title", "column_type": "Data", "reqd": true, "in_list_view": true},
+        {"column_name": "project", "label": "Project", "column_type": "Reference", "reference_table": "worksite.project", "in_list_view": true},
+        {"column_name": "project_client", "label": "Client", "column_type": "Lookup", "lookup_reference": "project", "lookup_column": "client", "in_list_view": true},
+        {"column_name": "status", "label": "Status", "column_type": "Choice", "choices": "Open\nDone", "in_list_view": true}
+      ]
+    }
+  ],
+  "permissions": [
+    {"table": "worksite.client", "role": "All", "can_read": true},
+    {"table": "worksite.project", "role": "All", "can_read": true},
+    {"table": "worksite.task", "role": "All", "can_read": true},
+    {"table": "worksite.project", "role": "Site Coordinator", "can_read": true, "can_create": true, "can_write": true},
+    {"table": "worksite.task", "role": "Site Coordinator", "can_read": true, "can_create": true, "can_write": true}
+  ]
+}

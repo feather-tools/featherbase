@@ -25,14 +25,14 @@ import { enqueue } from './jobs'
 import { assertSystemManager, getRoles } from './permissions'
 import { mailTransport } from './email'
 import { who, type Env } from './route-context'
+import { access } from './declared-access'
 import { externalOrigin, oauthRedirectUri, setLoginChallengeCookies } from './session-cookies'
 
 export const peopleRoutes = new Hono<Env>()
 
 // person-identities D6: linked sign-ins. System Managers manage anyone's;
 // a person sees and removes their own and links Google by proving it.
-peopleRoutes.get('/api/people/:id/identities', async (c) => {
-  await assertSystemManager(who(c))
+peopleRoutes.get('/api/people/:id/identities', access.systemManager, async (c) => {
   const user = c.req.param('id')
   const [row] = await sql`select exists (select 1 from person_credential c where c.person_id = person.row_id) as has_password, email, expects_google_sign_in, expects_microsoft_sign_in from person where row_id = ${user}`
   if (!row) throw new AppError('NotFoundError', `Person ${user} not found`)
@@ -64,12 +64,10 @@ peopleRoutes.get('/api/people/:id/standing', async (c) => {
 // #1271: Leavers Who Can Still Sign In. Its rows are the "Leaver Sign In" Table
 // (System Managers only, read like any Table); these give its header line and
 // its Refresh Now, which queues the rebuild job (it changes nobody).
-peopleRoutes.get('/api/leaver_sign_in/status', async (c) => {
-  await assertSystemManager(who(c))
+peopleRoutes.get('/api/leaver_sign_in/status', access.systemManager, async (c) => {
   return c.json(await leaverSignInStatus())
 })
-peopleRoutes.post('/api/leaver_sign_in/refresh', async (c) => {
-  await assertSystemManager(who(c))
+peopleRoutes.post('/api/leaver_sign_in/refresh', access.systemManager, async (c) => {
   await enqueue(LEAVER_SIGN_IN_JOB, {}, { maxAttempts: 1 })
   return c.json({ queued: true }, 202)
 })
@@ -77,17 +75,14 @@ peopleRoutes.post('/api/leaver_sign_in/refresh', async (c) => {
 // #1396: MotherDuck Accounts › Link to people. The list the screen works from
 // (a link itself is the account's Person, saved like any row), and Close their
 // tickets now, which queues the sync that closes a linked account's ticket.
-peopleRoutes.get('/api/motherduck_accounts/linking', async (c) => {
-  await assertSystemManager(who(c))
+peopleRoutes.get('/api/motherduck_accounts/linking', access.systemManager, async (c) => {
   return c.json({ accounts: await reviewedAccounts(who(c)), changes: await unexplainedChanges() })
 })
 // #1922: one person against one login, and what was decided about it.
-peopleRoutes.get('/api/motherduck_accounts/:id/check', async (c) => {
-  await assertSystemManager(who(c))
+peopleRoutes.get('/api/motherduck_accounts/:id/check', access.systemManager, async (c) => {
   return c.json(await checkedPick(who(c), c.req.param('id'), c.req.query('person') ?? ''))
 })
-peopleRoutes.post('/api/motherduck_accounts/:id/decide', async (c) => {
-  await assertSystemManager(who(c))
+peopleRoutes.post('/api/motherduck_accounts/:id/decide', access.systemManager, async (c) => {
   const said = z.object({ person: z.string().nullish(), outside_kind: z.enum(OUTSIDE_KINDS).nullish(), put_back: z.boolean().optional(), why: z.string().max(2000).optional(),
     asked_by: z.string().nullish(), ticket: z.string().max(2000, 'Keep it under 2,000 characters').optional(), updated_at: z.string() }).safeParse(await c.req.json().catch(() => null))
   const long = said.error?.issues.find((issue) => issue.path[0] === 'ticket' && issue.code === 'too_big')
@@ -95,16 +90,14 @@ peopleRoutes.post('/api/motherduck_accounts/:id/decide', async (c) => {
   if (!said.success) throw new AppError('ValidationError', 'That is not a decision about a MotherDuck account')
   return c.json(await decideAccount(who(c), c.req.param('id'), said.data satisfies Decision))
 })
-peopleRoutes.post('/api/motherduck_accounts/sync', async (c) => {
-  await assertSystemManager(who(c))
+peopleRoutes.post('/api/motherduck_accounts/sync', access.systemManager, async (c) => {
   await enqueue(MOTHERDUCK_ACCOUNT_JOB, {}, { maxAttempts: 1 })
   return c.json({ queued: true }, 202)
 })
 
 // #1257: send (or send again) a password invite to a person with no way in.
 // A new link voids the earlier ones; a failed send is the answer (503).
-peopleRoutes.post('/api/people/:id/password_invite', async (c) => {
-  await assertSystemManager(who(c))
+peopleRoutes.post('/api/people/:id/password_invite', access.systemManager, async (c) => {
   assertCanChangeAccess(c.get('user'))
   const invite = await sendPasswordInvite(c.req.param('id'), who(c), externalOrigin(c).origin)
   return c.json({ password_invite: invite, invitation_email: { status: 'sent' } }, 201)
@@ -113,8 +106,7 @@ peopleRoutes.post('/api/people/:id/password_invite', async (c) => {
 // #667: why a person sees nothing from an app's datasets: the provider's
 // places for them, and which each dataset applies or drops. System Manager
 // only, the person themself included.
-peopleRoutes.get('/api/people/:id/scope', async (c) => {
-  await assertSystemManager(who(c))
+peopleRoutes.get('/api/people/:id/scope', access.systemManager, async (c) => {
   const { explainPersonScope } = await import('./scope-explain')
   return c.json(await explainPersonScope(who(c), c.req.param('id'), c.req.query('app') ?? ''))
 })
@@ -145,8 +137,7 @@ peopleRoutes.get('/api/people/pick', async (c) => {
   return c.json({ people: await pickPeople(c.req.query('q') ?? '', who(c), Number(c.req.query('limit') ?? 10)) })
 })
 
-peopleRoutes.post('/api/people/:id/identities', async (c) => {
-  await assertSystemManager(who(c))
+peopleRoutes.post('/api/people/:id/identities', access.systemManager, async (c) => {
   assertCanChangeAccess(c.get('user'))
   const body = (await c.req.json().catch(() => ({}))) as {
     method?: string; subject?: string; sign_in_name?: string; email?: string; send_invitation_email?: boolean
@@ -175,8 +166,7 @@ peopleRoutes.post('/api/people/:id/identities', async (c) => {
 
 // #430: send a pending invite's email again, at most once in ten minutes. A
 // failed send is the answer here (503), since the email is all this does.
-peopleRoutes.post('/api/identities/:id/resend_invitation', async (c) => {
-  await assertSystemManager(who(c))
+peopleRoutes.post('/api/identities/:id/resend_invitation', access.systemManager, async (c) => {
   assertCanChangeAccess(c.get('user'))
   const sent = await sendInvitation(c.req.param('id'), who(c), externalOrigin(c).origin)
   if (sent.invitation_email.status === 'failed') throw new AppError('ServiceUnavailableError', sent.invitation_email.error)
@@ -224,8 +214,7 @@ peopleRoutes.delete('/api/identifiers/:id', async (c) => {
 
 // person-resolution D2: the Identifier System form's Advanced settings, each
 // with its preset, which differ, and which options are refused and why.
-peopleRoutes.get('/api/identifier_systems/:key/defaults', async (c) => {
-  await assertSystemManager(who(c))
+peopleRoutes.get('/api/identifier_systems/:key/defaults', access.systemManager, async (c) => {
   return c.json(await systemDefaults(c.req.param('key')))
 })
 
@@ -237,15 +226,13 @@ peopleRoutes.get('/api/identifiers', async (c) => {
   return c.json({ people: await findByIdentifier(system, value, who(c)) })
 })
 
-peopleRoutes.patch('/api/identities/:identityId', async (c) => {
-  await assertSystemManager(who(c))
+peopleRoutes.patch('/api/identities/:identityId', access.systemManager, async (c) => {
   assertCanChangeAccess(c.get('user'))
   const body = (await c.req.json().catch(() => ({}))) as { sign_in_name?: string | null; person_id?: string }
   return c.json(await updateIdentity(c.req.param('identityId'), { sign_in_name: body.sign_in_name, person_id: body.person_id }, who(c)))
 })
 
-peopleRoutes.delete('/api/identities/:identityId', async (c) => {
-  await assertSystemManager(who(c))
+peopleRoutes.delete('/api/identities/:identityId', access.systemManager, async (c) => {
   assertCanChangeAccess(c.get('user'))
   await getIdentity(c.req.param('identityId'))
   await unlinkIdentity(c.req.param('identityId'), who(c))
@@ -362,8 +349,7 @@ peopleRoutes.delete('/api/access_tokens/:id', async (c) => {
 })
 
 // #131: service accounts — System Manager territory end to end.
-peopleRoutes.post('/api/service_accounts', async (c) => {
-  await assertSystemManager(who(c))
+peopleRoutes.post('/api/service_accounts', access.systemManager, async (c) => {
   // person-rename: the id is minted (`svc_…`); the caller names the account.
   const body = (await c.req.json().catch(() => ({}))) as { label?: string; roles?: string[] }
   if (typeof body.label !== 'string') throw new AppError('ValidationError', 'Expected { label }', { label: 'required' })
@@ -371,13 +357,11 @@ peopleRoutes.post('/api/service_accounts', async (c) => {
   return c.json(await createServiceAccount(body.label, roles, who(c)), 201)
 })
 
-peopleRoutes.get('/api/service_accounts', async (c) => {
-  await assertSystemManager(who(c))
+peopleRoutes.get('/api/service_accounts', access.systemManager, async (c) => {
   return c.json({ service_accounts: await listServiceAccounts() })
 })
 
-peopleRoutes.patch('/api/service_accounts/:id', async (c) => {
-  await assertSystemManager(who(c))
+peopleRoutes.patch('/api/service_accounts/:id', access.systemManager, async (c) => {
   const body = (await c.req.json().catch(() => ({}))) as { enabled?: unknown; label?: unknown; display_name?: unknown }
   if (typeof body?.display_name === 'string' && body.label === undefined && body.enabled === undefined)
     return c.json(await setServiceAccountDisplayName(c.req.param('id'), body.display_name, who(c)))
@@ -390,8 +374,7 @@ peopleRoutes.patch('/api/service_accounts/:id', async (c) => {
 
 // person-rename R2: a service account's roles change only here, never
 // through the generic row path. The list replaces the current one.
-peopleRoutes.post('/api/service_accounts/:id/roles', async (c) => {
-  await assertSystemManager(who(c))
+peopleRoutes.post('/api/service_accounts/:id/roles', access.systemManager, async (c) => {
   const body = (await c.req.json().catch(() => ({}))) as { roles?: unknown }
   if (!Array.isArray(body.roles) || body.roles.some((r) => typeof r !== 'string'))
     throw new AppError('ValidationError', 'Expected { roles: [...] }', { roles: 'a list of role names' })

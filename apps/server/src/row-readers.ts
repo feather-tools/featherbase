@@ -1,4 +1,6 @@
+import { isWorkedOutColumn } from 'shared'
 import { sql } from './db'
+import { workedOutValues } from './worked-out-columns'
 import { getMeta, type TableMeta } from './meta'
 import { NOBODYS_ROW, ownsRow, type StoredRow } from './own-rows'
 import { ALL_COLUMNS, coversRow, filterReadFields, hasPermission, hasSharedRow, includesColumn, isPrivileged, isSharedWith, permissionGrants, permittedColumns, type ColumnSelection } from './permissions'
@@ -85,7 +87,12 @@ export async function restrictRow(meta: TableMeta, row: RowValues, reader: RowRe
 // when the row is opened, a share shows every column.
 export async function rowForCaller(table: string, row: RowValues, user: string): Promise<RowValues> {
   const shared = row.row_id != null && (await isSharedWith(user, table, String(row.row_id), 'read'))
-  return restrictRow(await getMeta(table), row, shared ? FULL_READER : await readerFor(user, table, 'read', row))
+  const meta = await getMeta(table)
+  const reader = shared ? FULL_READER : await readerFor(user, table, 'read', row)
+  const readable = await restrictRow(meta, row, reader)
+  // #2001: with its Lookups and Counts, as when the row is opened.
+  const workedOut = row.row_id == null ? [] : meta.columns.filter((c) => isWorkedOutColumn(c) && includesColumn(reader.columns, c))
+  return { ...readable, ...await workedOutValues(meta, workedOut, readable, user) }
 }
 
 // #342: Comment and Version rows are about one row each (ref_table,

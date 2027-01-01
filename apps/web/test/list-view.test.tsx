@@ -353,9 +353,11 @@ test('Act on many rows at once: selected rows can be deleted together', async ({
   await waitFor(() => expect(screen.getByTestId('bulk-count')).toHaveTextContent('2 selected'))
   fireEvent.click(await screen.findByTestId('bulk-delete'))
   // #327: it asks first, naming how many rows will go.
-  const dialog = screen.getByRole('dialog', { name: 'Delete 2 rows?' })
+  // #1991: a question that must be answered is an alert dialog to a screen reader.
+  const dialog = screen.getByRole('alertdialog', { name: 'Delete 2 rows?' })
   expect(dialog).toHaveTextContent('The selected rows will be permanently deleted. This cannot be undone.')
-  expect(screen.getByTestId('bulk-delete-cancel')).toHaveFocus()
+  // The focus arrives a moment after the window is drawn.
+  await waitFor(() => expect(screen.getByTestId('bulk-delete-cancel')).toHaveFocus())
   fireEvent.click(screen.getByTestId('bulk-delete-confirm'))
 
   await waitFor(() => expect(cellTexts('title')).toHaveLength(2))
@@ -370,7 +372,7 @@ test('Act on many rows at once: backing out of the delete confirmation deletes n
   fireEvent.click(within(rowsEl()).getAllByTestId('row-check')[0])
 
   fireEvent.click(await screen.findByTestId('bulk-delete'))
-  expect(screen.getByRole('dialog', { name: 'Delete 1 row?' })).toBeInTheDocument()
+  expect(screen.getByRole('alertdialog', { name: 'Delete 1 row?' })).toBeInTheDocument()
   fireEvent.click(screen.getByTestId('bulk-delete-cancel'))
   expect(screen.queryByTestId('bulk-delete-dialog')).not.toBeInTheDocument()
 
@@ -380,7 +382,7 @@ test('Act on many rows at once: backing out of the delete confirmation deletes n
   ;(document.activeElement as HTMLElement).blur()
   fireEvent.keyDown(document.body, { key: 'Escape' })
   expect(screen.queryByTestId('bulk-delete-dialog')).not.toBeInTheDocument()
-  expect(screen.getByTestId('bulk-delete')).toHaveFocus()
+  await waitFor(() => expect(screen.getByTestId('bulk-delete')).toHaveFocus())
 
   fireEvent.click(screen.getByTestId('bulk-delete'))
   fireEvent.click(screen.getByTestId('bulk-delete-dialog').parentElement!)
