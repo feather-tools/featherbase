@@ -1,12 +1,16 @@
 // #2013: what a person may do is asked of the database once in a request, and never answered from another person's, an
 // earlier request's, or what the request read before it changed a right itself.
+import { AsyncLocalStorage } from 'node:async_hooks'
+import { tracingChannel } from 'node:diagnostics_channel'
 import { describe, expect } from 'vitest'
 import type { TestClient } from 'feather-testing-postgres'
 import { test } from './pg-test'
 import { QueryCount, countingQueries } from '../src/query-count'
-import { createUserWithRole, grantRole, makePerson, makeTable, patchDoc } from './fixtures'
+import { createUserWithRole, expectRefused, grantRole, makePerson, makeTable, patchDoc } from './fixtures'
 import { sql, withTransaction } from '../src/db'
+import { clearControllers, registerController } from '../src/controllers'
 import { saveDoc } from '../src/document'
+import { tableAccessPolicy } from '../src/mandatory-access'
 import { getRoles, getScopeMap, hasPermission } from '../src/permissions'
 import { RIGHTS_TABLES, askRightsAgain, mayChangeRights, rememberingRights, rightsOnce } from '../src/rights-once'
 import { runViewingAs } from '../src/view-as-context'
@@ -30,12 +34,12 @@ async function notes(admin: TestClient, createUser: Parameters<typeof createUser
 }
 
 describe('one request', () => {
-  test('a list, one row and a save each read the roles and the permissions once', async ({ admin, createUser }) => {
+  test('a list and one row read the roles and the permissions once; a save, once before its lock and once after', async ({ admin, createUser }) => {
     const { table, clerk, row, updated_at } = await notes(admin, createUser)
     const once = { roles: 1, permissions: 1 }
     expect(await rightsReadBy(() => clerk.get(table.url))).toEqual(once)
     expect(await rightsReadBy(() => clerk.get(row))).toEqual(once)
-    expect(await rightsReadBy(() => patchDoc(clerk, row, { title: 'Second', updated_at }))).toEqual(once)
+    expect(await rightsReadBy(() => patchDoc(clerk, row, { title: 'Second', updated_at }))).toEqual({ roles: 2, permissions: 2 })
   })
 
   test('a role given between two requests counts on the next, and so does one taken away', async ({ admin, createUser }) => {
@@ -103,7 +107,7 @@ describe('inside one request', () => {
     })
   })
 
-  test('each person is answered for themself, also while viewed or acted as', async ({ admin }) => {
+  test('each person is answered for themself, and still is while someone views or acts as them', async ({ admin }) => {
     const { table, person: tester, mayRead, give } = await outsider(admin)
     await give()
     const person = await makePerson({ full_name: 'Ro Viewed' })
@@ -116,6 +120,25 @@ describe('inside one request', () => {
           expect(await hasPermission(person, table.name, 'read')).toBe(false)
         })
       expect(await getRoles(tester)).toContain('Ro Keeper')
+    })
+  })
+
+  test("each person's data scopes are their own", async ({ admin }) => {
+    const { table, person: scoped } = await outsider(admin)
+    const open = await makePerson({ full_name: 'Ro Open' })
+    await saveDoc('Data Scope', { person: scoped, allow_table: table.name, for_value: 'A' }, 'Administrator', 'insert')
+    await rememberingRights(async () => {
+      expect([...await getScopeMap(scoped)]).toEqual([[table.name, new Set(['A'])]])
+      expect([...await getScopeMap(open)]).toEqual([])
+    })
+  })
+
+  test("each Table's access policy is its own", async ({ admin }) => {
+    const { table: open } = await outsider(admin)
+    const kept = await makeTable(admin, { name: 'Ro Private', access_policy: { version: 1, roles: ['Ro Keeper'] }, columns: ['title'] })
+    await rememberingRights(async () => {
+      expect(await tableAccessPolicy(kept.name)).toMatchObject({ roles: ['Ro Keeper'] })
+      expect(await tableAccessPolicy(open.name)).toBeUndefined()
     })
   })
 
@@ -156,6 +179,65 @@ describe('inside one request', () => {
   })
 })
 
+// While a call waits for a lock, someone else may take a right away. What is checked after the wait sees that.
+describe('access taken away while a call waits for a lock', () => {
+  /** Runs `call`; the first lock it takes that `lock` matches finds the person's roles gone when it is given. */
+  async function losingRolesAt(lock: RegExp, person: string, call: () => Promise<unknown>): Promise<void> {
+    const asSomeoneElse = AsyncLocalStorage.snapshot()
+    let taken = 0
+    const channel = tracingChannel<{ query: string | null }, { query: string | null }>('postgres:query')
+    const watch = {
+      start: ({ query }: { query: string | null }) => {
+        if (taken || !lock.test(query ?? '')) return
+        taken++
+        // Behind the lock on the test's one connection, and ahead of whatever the call asks next.
+        queueMicrotask(() => asSomeoneElse(() => { void sql`delete from has_role where parent = ${person}`.execute() }))
+      },
+      end() {}, asyncStart() {}, asyncEnd() {}, error() {},
+    }
+    channel.subscribe(watch)
+    try { await call() } finally { channel.unsubscribe(watch) }
+    expect(taken).toBe(1)
+  }
+
+  const ROW = /"ro_slip"[\s\S]* for update/
+  const post = (suffix: string, body: unknown) => (clerk: TestClient, row: string) => clerk.post(`${row}:${suffix}`, body)
+  test.for<[string, RegExp, (clerk: TestClient, row: string, updated_at: string, other: string) => Promise<unknown>]>([
+    ['a save', ROW, (clerk, row, updated_at) => patchDoc(clerk, row, { title: 'Changed', updated_at })],
+    ['a submit', ROW, post('submit', {})],
+    ['a delete', ROW, (clerk, row) => clerk.delete(row)],
+    ['a retirement', ROW, post('retire', { reason: 'Not needed' })],
+    ['a rename', ROW, post('rename', { new_name: 'slip-2' })],
+    ['a workflow action', ROW, post('apply_workflow_action', { action: 'Send' })],
+    ['a share', /pg_advisory_xact_lock/, (clerk, _row, _at, other) => clerk.post('/api/shares', { table: 'Ro Slip', row_id: 'slip-1', person: other, may: 'view' })],
+  ])('%s is refused', async ([what, lock, call], { admin, createUser }) => {
+    const slips = await makeTable(admin, { name: 'Ro Slip', title_column: 'title', id_pattern: 'prompt', is_submittable: what === 'a submit', columns: ['title'] })
+    const clerk = await createUserWithRole(admin, createUser, { role: 'Ro Clerk', table: slips.name,
+      can_read: true, can_write: true, can_create: true, can_delete: true, can_submit: true })
+    if (what === 'a workflow action')
+      await admin.post('/api/save_row', { table: 'Workflow', row: { row_id: 'Ro Flow', ref_table: slips.name, is_active: true,
+        states: [{ state: 'Here', target_status: 'draft' }, { state: 'Sent', target_status: 'draft' }],
+        transitions: [{ state: 'Here', action: 'Send', next_state: 'Sent', allowed: 'Ro Clerk' }] } })
+    const { updated_at } = await admin.post<{ updated_at: string }>('/api/save_row', { table: slips.name, row: { row_id: 'slip-1', title: 'First' } })
+    const other = await makePerson({ full_name: 'Ro Other' })
+    await losingRolesAt(lock, clerk.user!, () => expectRefused(call(clerk, `${slips.url}/slip-1`, updated_at, other), 403))
+    expect((await admin.get<{ data: { title: string }[] }>(`${slips.url}?fields=${encodeURIComponent('["row_id","title"]')}`)).data).toMatchObject([{ row_id: 'slip-1', title: 'First' }])
+  })
+})
+
+// An import can run for minutes, and takes no lock for a row it adds.
+test('a role taken away partway through an import refuses the rows after it', async ({ admin, createUser }) => {
+  const table = await makeTable(admin, { name: 'Ro Bulk', columns: ['title'] })
+  const clerk = await createUserWithRole(admin, createUser, { role: 'Ro Clerk', table: table.name, can_read: true, can_create: true })
+  const asSomeoneElse = AsyncLocalStorage.snapshot()
+  registerController({ table: table.name, hooks: { after_insert: async ({ row }) => {
+    if (row.title === 'Row 2') await asSomeoneElse(async () => { await sql`delete from has_role where parent = ${clerk.user}` })
+  } } })
+  try {
+    await expectRefused(clerk.post(`${table.url}:import`, { rows: [1, 2, 3, 4].map((n) => ({ title: `Row ${n}` })) }), 403)
+  } finally { clearControllers(table.name) }
+})
+
 // A right remembered past a change of it is a right someone should not have, so the change must be noticed however it
 // is written, and whichever Table it is in.
 describe('a statement that may change a right', () => {
@@ -168,6 +250,9 @@ describe('a statement that may change a right', () => {
     ['alter table featherbase.qc_visit add column x text', true],
     ['do $$ begin perform 1; end $$', true],
     ['', true],
+    ['insert into /* whoever asked */ featherbase.has_role values ($1)', true],
+    ['update -- the grant\n featherbase.permission set operation = $1', true],
+    ["select '--'; delete from featherbase.has_role", true],
     ['select * from featherbase.has_role for update', false],
     ['insert into featherbase.version (person, role) values ($1, $2)', false],
     ['update featherbase.person_credential set password_hash = $1', false],
