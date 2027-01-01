@@ -18,6 +18,8 @@ export interface SiteVersion {
 
 /** Where a page that stopped working says what failed. */
 export const PAGE_CRASH_PATH = '/api/page_crash'
+/** The longest a page sends of each. */
+export const PAGE_CRASH_LIMITS = { message: 500, stack: 4000 }
 export interface PageCrash {
   message: string
   stack: string

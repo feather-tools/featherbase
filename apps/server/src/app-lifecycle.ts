@@ -122,8 +122,8 @@ export async function servingIdentity(app: string): Promise<string> {
  *  the check passes, so nothing is written for an app changed meanwhile. */
 export function assertStillServing(app: string, identity: string, then: () => Promise<void>): Promise<void> {
   return appOperation(async () => {
-    const [installed] = await sql`select enabled, activation_pending from installed_app where name = ${app}`
-    if (installed?.enabled && installed.activation_pending) throw new AppUpdatingError()
+    const [installed] = await sql`select enabled, activation_pending, package_version from installed_app where name = ${app}`
+    if (installed?.enabled && (installed.activation_pending || (await import('./runtime-packages')).runsBefore(app, String(installed.package_version)))) throw new AppUpdatingError()
     if (!installed?.enabled || !activeApps.has(app))
       throw new AppError('PermissionError', `App ${app} is disabled or unavailable`)
     if (await servingIdentity(app) !== identity) throw siteUpdated()

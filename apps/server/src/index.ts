@@ -5,6 +5,7 @@ import { SHUTDOWN_DEADLINE_MS, drainServer, exitOnShutdownSignal } from './grace
 import { Hono, type Context } from 'hono'
 import { cors } from 'hono/cors'
 import { getCookie, setCookie, deleteCookie } from 'hono/cookie'
+import { bodyLimit } from 'hono/body-limit'
 import { etag } from 'hono/etag'
 import { secureHeaders } from 'hono/secure-headers'
 import { config } from './config'
@@ -118,7 +119,7 @@ import { ACCOUNT_SIGN_IN_METHODS_PATH, APP_ROOT_PATTERN, LEGACY_HUMAN_ROOT_PATTE
 import { appOperation, appOperationApart, ofAvailableApps, withAppClientVersion, withInstalledAppVersions } from './app-lifecycle'
 import { agentMark } from './agent-context'
 import { barAddress, composeRuntimeShell } from './runtime-shell'
-import { SITE_UPDATING_PAGE, crashForTheLog, siteVersion } from './site-version'
+import { CRASH_REPORT_BYTES, crashForTheLog, siteUpdatingPage, siteVersion, takesReport } from './site-version'
 import { servePlatformModules, withPlatformModules } from './platform-modules'
 import { servePageFrame } from './page-frame'
 import { privacyNoticePage } from './privacy-notice'
@@ -1012,7 +1013,7 @@ app.get('*', async (c, next) => {
       user = viewing?.user ?? signedIn
       // #1960: nothing of the app is served in two versions at once; the page tries again by itself.
       if ((!asset || c.req.header('accept')?.includes('text/html')) && !path.extname(asset) && (await appsUpdating()).includes(name))
-        return c.html(SITE_UPDATING_PAGE, 503, { 'Cache-Control': 'no-store', [SITE_HEADER]: 'updating' satisfies SiteState })
+        return c.html(siteUpdatingPage(name), 503, { 'Cache-Control': 'no-store', [SITE_HEADER]: 'updating' satisfies SiteState })
       const open = (as: string) => appAsset(name, asset, as, c.req.header('accept')?.includes('text/html'))
       const as = viewing
       resource = as ? await runViewingAs(as.as, () => open(as.user.row_id)) : await open(signedIn.row_id)
@@ -1160,8 +1161,10 @@ app.get(SITE_VERSION_PATH, async (c) => {
   c.header('Cache-Control', 'no-store')
   return c.json(await siteVersion(webDist))
 })
-app.post(PAGE_CRASH_PATH, async (c) => {
-  console.error('[page crash]', JSON.stringify(crashForTheLog(await c.req.json().catch(() => null))))
+const tooLong = () => { throw new AppError('ValidationError', 'The report is too long') }
+app.post(PAGE_CRASH_PATH, bodyLimit({ maxSize: CRASH_REPORT_BYTES, onError: tooLong }), async (c) => {
+  if (!takesReport(c.get('user').row_id)) throw new AppError('RateLimitError', 'Too many reports; try again in a minute')
+  console.error('[page crash]', JSON.stringify(await crashForTheLog(await c.req.json().catch(() => null), webDist)))
   return c.json({ ok: true })
 })
 

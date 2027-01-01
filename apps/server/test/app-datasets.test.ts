@@ -1318,7 +1318,7 @@ describe('a place a dataset cannot apply', () => {
       await sql`update installed_app set package_version = '1.1.0', artifact_digest = 'another-artifact' where name = 'datasetproof'`
       return context.datasets.active('sales')
     }
-    await withPlaces(FLOOR_PLACES, () => expectApiError(reader.post(read + 'outside', { payload: {} }), { status: 409 }))
+    await withPlaces(FLOOR_PLACES, () => expectApiError(reader.post(read + 'outside', { payload: {} }), { status: 503 }))
     expect(await recordedDrops()).toEqual([])
   })
 

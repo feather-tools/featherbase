@@ -18,6 +18,7 @@ export function watchApp(app: string, stopped: () => void): () => void {
     if (!error) return
     setTimeout(() => {
       if (drawn(document.body)) return
+      window.removeEventListener('error', heard, true)
       reportCrash(error, `/${app}/`)
       stopped()
     }, SETTLES)

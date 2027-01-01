@@ -5,10 +5,12 @@
 // the files this process loaded: what a release leaves between its database step and the new server.
 import { resolve } from 'node:path'
 import type { TestClient } from 'feather-testing-postgres'
-import { beforeEach, describe, expect, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, vi, type MockInstance } from 'vitest'
 import { SITE_HEADER, SITE_VERSION_PATH, PAGE_CRASH_PATH, type SiteVersion } from 'shared'
 import { sql } from '../../src/db'
 import { discoverPackages } from '../../src/runtime-packages'
+import { assertStillServing, servingIdentity } from '../../src/app-lifecycle'
+import { CRASH_REPORT_BYTES, forgetReports, siteUpdatingPage } from '../../src/site-version'
 import { expectRefused } from '../fixtures'
 import { test } from '../pg-test'
 import { scenarioFor } from '../scenario'
@@ -20,6 +22,7 @@ beforeEach(async () => { await discoverPackages([TICKETS]) })
 const page = (as: TestClient) => as.fetch('/tickets/', { headers: { accept: 'text/html' } })
 const site = (as: TestClient) => as.get<SiteVersion>(SITE_VERSION_PATH)
 const versionInstalled = async () => String((await sql`select package_version from installed_app where name = 'tickets'`)[0]!.package_version)
+const send = (as: TestClient, report: object) => as.fetch(PAGE_CRASH_PATH, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(report) })
 const install = (version: string) => sql`update installed_app set package_version = ${version} where name = 'tickets'`
 
 describe('while the site switches over', () => {
@@ -60,6 +63,20 @@ describe('while the site switches over', () => {
     expect((await admin.fetch('/api/table/Person?fields=["row_id"]')).status).toBe(200)
     await install(running)
     expect(await site(admin)).toMatchObject({ updating: false, apps: [`tickets@${running}`] })
+  })
+
+  test('a long read that ends before the new server is up is asked again, not taken for one from before the update', async ({ admin }) => {
+    await admin.post('/api/install_app', { name: 'tickets' })
+    const ran = await servingIdentity('tickets')
+    await install('99.0.0')
+    await expect(assertStillServing('tickets', ran, async () => {})).rejects.toMatchObject({ type: 'SiteUpdatingError' })
+  })
+
+  test('an app that stays like that is asked for less and less often', () => {
+    const every = (after: number) => Number(/refresh" content="(\d+)"/.exec(siteUpdatingPage('made_up', after * 1000))![1])
+    expect([0, 20, 60, 120, 200, 300, 400, 500, 600, 700].map(every)).toEqual([3, 3, 6, 12, 20, 30, 40, 50, 60, 60])
+    // Another update, later.
+    expect(every(5000)).toBe(3)
   })
 
   test('another app, the search bar and the linked records go on meanwhile', async ({ admin }) => {
@@ -105,23 +122,56 @@ describe('a page from before an update', () => {
 })
 
 describe('what the log keeps of a page that stopped working', () => {
+  let log!: MockInstance<typeof console.error>
+  beforeEach(() => { forgetReports(); log = vi.spyOn(console, 'error').mockImplementation(() => {}) })
+  afterEach(() => log.mockRestore())
+  const logged = () => log.mock.calls.filter(([tag]) => tag === '[page crash]').map(([, line]) => JSON.parse(String(line)))
+
   test("the kind of error, the kind of page and where in the code: nothing of the record", async ({ admin }) => {
-    const log = vi.spyOn(console, 'error').mockImplementation(() => {})
+    await admin.post('/api/install_app', { name: 'tickets' })
     const stack = `TypeError: Cannot read properties of undefined (reading 'Lakeside')
-      at Lakeside (https://made-up.test/assets/index-Ab_1.js?v=Lakeside:12:345)
+      at Lakeside (https://made-up.test/assets/index-Ab_1cdE2.js?v=Lakeside:12:345)
       at https://made-up.test/featherbase/bar.js?v=123:1:2
+      at https://made-up.test/tickets/main.js:5:6
       at https://made-up.test/featherbase/admin/table/Store/Lakeside:3:4`
-    await admin.post(PAGE_CRASH_PATH, { message: "Cannot read properties of undefined (reading 'Lakeside')", stack, page: '/featherbase/admin/table/$table/$name' })
-    await admin.post(PAGE_CRASH_PATH, { message: 'No such store: Lakeside', stack: '', page: '/planner/' })
-    await admin.post(PAGE_CRASH_PATH, { message: 'Minified React error #130; visit https://react.dev/errors/130?args[]=Lakeside', stack: '', page: '/planner/' })
-    const lines = log.mock.calls.map(([tag, line]) => [tag, JSON.parse(String(line))])
-    expect(lines).toEqual([
-      ['[page crash]', { what: 'Cannot read properties of undefined', page: '/featherbase/admin/table/$table/$name', at: ['/assets/index-Ab_1.js:12:345', '/featherbase/bar.js:1:2'] }],
-      ['[page crash]', { what: 'an error in other words', page: '/planner/', at: [] }],
-      ['[page crash]', { what: 'Minified React error #130', page: '/planner/', at: [] }],
+    await admin.post(PAGE_CRASH_PATH, { message: "Cannot read properties of undefined (reading 'Lakeside')", stack, page: '/featherbase/admin/table/$table/row/$name' })
+    await admin.post(PAGE_CRASH_PATH, { message: 'No such store: Lakeside', stack: '', page: '/tickets/' })
+    await admin.post(PAGE_CRASH_PATH, { message: 'Minified React error #130; visit https://react.dev/errors/130?args[]=Lakeside', stack: '', page: '/$app/$record' })
+    expect(logged()).toEqual([
+      { what: 'Cannot read properties of undefined', page: '/featherbase/admin/table/$table/row/$name', at: ['/assets/gone-Ab_1cdE2.js:12:345', '/featherbase/bar.js:1:2', '/tickets/main.js:5:6'] },
+      { what: 'an error in other words', page: '/tickets/', at: [] },
+      { what: 'Minified React error #130', page: '/$app/$record', at: [] },
     ])
-    log.mockRestore()
-    await expectRefused(admin.post(PAGE_CRASH_PATH, { message: 'x', stack: '', page: '/planner/?job=Lakeside' }), 417)
     await expectRefused(admin.post(PAGE_CRASH_PATH, 'nothing'), 417)
+  })
+
+  test('a report made by hand puts no words of its own in the log', async ({ admin }) => {
+    for (const page of ['/Lakeside/', '/featherbase/admin/table/Lakeside', '/planner/?job=Lakeside', 'Lakeside', '/$Lakeside/'])
+      await admin.post(PAGE_CRASH_PATH, { message: 'Lakeside is not defined', page,
+        stack: ['/assets/Lakeside.js', '/Lakeside/main.js', '/featherbase/modules/Lakeside/x.js', '/featherbase/Lakeside.js', '/src/Lakeside.js'].map((file) => `at ${file}:1:2`).join('\n') })
+    expect(logged()).toHaveLength(5)
+    expect(logged()[0]).toEqual({ what: 'is not defined', page: 'another page',
+      at: ['/assets/gone:1:2', 'another script:1:2', 'a module of the platform:1:2', 'another script:1:2', 'another script:1:2'] })
+    expect(JSON.stringify(logged())).not.toContain('Lakeside')
+  })
+
+  test('a long report is refused, and so is one person sending many', async ({ admin, createUser }) => {
+    const report = { message: 'x', stack: '', page: '/featherbase' }
+    await expectRefused(admin.post(PAGE_CRASH_PATH, { ...report, message: 'x'.repeat(501) }), 417)
+    await expectRefused(admin.post(PAGE_CRASH_PATH, { ...report, stack: 'x'.repeat(4001) }), 417)
+    await expectRefused(admin.post(PAGE_CRASH_PATH, { ...report, more: 'x'.repeat(CRASH_REPORT_BYTES) }), 417)
+    const nila = await createUser({ email: 'nila@people.example.test' }), ravi = await createUser({ email: 'ravi@people.example.test' })
+    const statuses = []
+    for (let n = 0; n < 12; n++) statuses.push((await send(nila, report)).status)
+    expect(statuses).toEqual([...Array(10).fill(200), 429, 429])
+    expect((await send(ravi, report)).status).toBe(200)
+    expect(logged()).toHaveLength(11)
+  })
+
+  test('a page that stops working while somebody acts or views as another is told of, and names neither', async ({ admin, createUser }) => {
+    const nila = await createUser({ email: 'nila@people.example.test' })
+    await admin.post('/api/view_as/start', { person: nila.user })
+    expect((await send(admin, { message: 'x is not a function', stack: '', page: '/featherbase' })).status).toBe(200)
+    expect(logged()).toEqual([{ what: 'is not a function', page: '/featherbase', at: [] }])
   })
 })
