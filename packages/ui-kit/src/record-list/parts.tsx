@@ -3,6 +3,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefO
 import { useRowSelection } from '../BulkBar'
 import { buttonClasses, iconButtonClasses } from '../Button'
 import { cx } from '../cx'
+import { OPEN_WINDOW } from '../open-window'
 import { rowsBetween } from './rules'
 
 /** A button that fits on a list's own lines. */
@@ -40,7 +41,7 @@ export function useWidth(of: RefObject<HTMLElement | null>): number {
 }
 
 const TYPING = 'input:not([type=checkbox]),textarea,select,[contenteditable=true],[role=separator],featherbase-sidebar,featherbase-bar'
-const ASKING = ':is([role=dialog],[role=menu],[role=listbox])'
+const ASKING = `:is(${OPEN_WINDOW},[role=menu],[role=listbox])`
 
 /** The keys that move through a page. Not while somebody types, nor while a menu or a question is open. `keys` says
  *  whether it took the key. */
