@@ -310,7 +310,7 @@ Undoing SHALL restore the end date of the row the change ended, and SHALL end th
 
 ### Requirement: A workflow action is a save like any other
 
-When a workflow action moves a row, the Table's own checks SHALL run as on any save: a script attached to the Table, and an app's rules. A check that refuses SHALL leave the row in the state it was in.
+When a workflow action moves a row, the Table's own checks SHALL run as on any save: a script attached to the Table, and an app's rules. A check that refuses SHALL leave the row in the state it was in. The checks may refuse the action; a change they make to the row SHALL NOT be stored by the action.
 
 #### Scenario: A script refuses the approval
 

@@ -365,7 +365,7 @@ Then the Task's history tells the user that Priya added "urgent" and later remov
 
 ### Requirement: The person a rule records is written as a save
 
-When an assignment rule records the person it picked in the row, the Table's own checks SHALL run as on any save. A check that refuses SHALL leave that field empty, and the row SHALL still be assigned to the person.
+When an assignment rule records the person it picked in the row, the Table's own checks SHALL run as on any save. A check that refuses SHALL leave that field empty, and the row SHALL still be assigned to the person. A change the checks make to the row SHALL NOT be stored by this step.
 
 #### Scenario: A script refuses the person the rule picked
 
