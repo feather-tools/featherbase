@@ -27,7 +27,14 @@ async function accounts() {
 const listed = (group: string) => { const under = screen.queryByRole('rowgroup', { name: group }); return under ? within(under).getAllByTestId('row').map((row) => row.getAttribute('data-row')!.replace('md-', '')) : [] }
 const reads = (group: string, logins: string[]) => waitFor(() => expect(listed(group)).toEqual(logins))
 const row = (id: string) => document.querySelector<HTMLElement>(`[data-testid=row][data-row="${id}"]`)!
-const open = async (id: string) => { await waitFor(() => expect(row(id)).toBeInTheDocument()); await userEvent.click(row(id)); await shows(id) }
+/** Two clicks on one row at once give it the whole page. A person who opens a login a second time is not that quick. */
+const clicked: Record<string, number> = {}
+const open = async (id: string) => {
+  await waitFor(() => expect(row(id)).toBeInTheDocument())
+  await new Promise((done) => setTimeout(done, Math.max(0, (clicked[id] ?? 0) + 500 - Date.now())))
+  await userEvent.click(row(id)); clicked[id] = Date.now()
+  await shows(id)
+}
 const current = () => screen.queryByTestId('md-review')?.getAttribute('data-username')
 const NAMES: Record<string, string> = { 'md-priya': 'priya', 'md-zed': 'zed_nobody', 'md-done': 'done_one' }
 const shows = (id: string) => waitFor(() => expect(current()).toBe(NAMES[id] ?? id.replace('md-', '')))
@@ -203,6 +210,31 @@ test('a login changed meanwhile is not decided over: that is said, and what was 
   await reads('Not Linked', ['priya'])
   expect(await kindOf('md-priya')).toBe('Consultant')
   expect(screen.getByRole('textbox', { name: 'Note (Optional)' })).toHaveValue('Sends the stock files')
+  // Before it is saved over what they decided, it says what that is.
+  expect(screen.getByTestId('md-now')).toHaveTextContent('Now not linked: Consultant.')
+})
+
+test('a login that is not linked says why as it is opened, and another reason can be chosen there', async ({ admin }) => {
+  await accounts()
+  await sql`update motherduck_account set outside_kind = 'Vendor' where row_id = 'md-priya'`
+  await renderApp(`${PAGE}?account=md-priya`, admin)
+  await shows('md-priya')
+  const why = () => within(screen.getByRole('group', { name: 'Why it will not be linked' }))
+  expect(why().getByRole('button', { name: 'Vendor' })).toHaveAttribute('aria-pressed', 'true')
+  expect(screen.queryByRole('form', { name: 'Your decision' })).toBeNull()
+  await userEvent.click(why().getByRole('button', { name: 'Consultant' }))
+  await onScreen().clickButton('Save As Consultant').assertText('priya will not be linked: Consultant')
+  expect(await kindOf('md-priya')).toBe('Consultant')
+})
+
+test('a program’s account is not marked along with others', async ({ admin }) => {
+  await accounts()
+  await renderApp(PAGE, admin)
+  await reads('Service Accounts', ['bot'])
+  await tick('md-priya')
+  expect(screen.getByRole('button', { name: 'Don’t Link' })).toBeEnabled()
+  await tick('md-bot')
+  expect(screen.getByRole('button', { name: 'Don’t Link' })).toBeDisabled()
 })
 
 test('↑ and ↓ move through the list, but not while typing; Close Their Tickets Now queues the sync, also where there is no room for its words', async ({ admin }) => {

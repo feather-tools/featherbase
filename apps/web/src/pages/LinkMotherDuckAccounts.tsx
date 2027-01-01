@@ -127,11 +127,11 @@ export function LinkMotherDuckAccounts({ address, go }: { address: MotherDuckAdd
             groupedBy({ name: 'motherduck', label: 'In MotherDuck', by: (a) => a.account_status, order: ['Active', 'Deprovisioned', 'Removed'] }),
             noGroups(),
           ]}
-          search={(a) => [a.username, a.full_name, a.email, belongsTo(a), a.person?.label?.code, ...a.candidates.map((who) => who.name)]} searchLabel="Search login, name or email"
+          search={(a) => [a.username, a.full_name, a.email, belongsTo(a), a.person?.label?.code, ...a.candidates.flatMap((who) => [who.name, who.label?.code])]} searchLabel="Search login, name or email"
           card={(a) => <span className="grid min-w-0 flex-1 gap-1"><RowName table={ACCOUNT} row={a.row_id} name={a.username} /><span className="min-w-0 text-xs text-ink-muted"><Belongs of={a} /></span><span className="min-w-0 empty:hidden [&>*]:max-w-full [&>*]:overflow-hidden"><Know of={a} draft={logins.of(a.row_id)} /></span></span>}
           picked={({ rows }) => <>
             <Button variant="secondary" className={IN_LINE} disabled={busy || !rows.every(plainMatch)} title="For logins to review whose checks all pass" onClick={() => setAsking(rows)}>Link To Their Match</Button>
-            <Button variant="secondary" className={IN_LINE} disabled={busy} aria-haspopup="menu" onClick={(e) => setMenu({ at: anchorOf(e.currentTarget), rows })}>Don’t Link</Button>
+            <Button variant="secondary" className={IN_LINE} disabled={busy || rows.some((a) => a.service_account)} title="For people’s logins, not a program’s" aria-haspopup="menu" onClick={(e) => setMenu({ at: anchorOf(e.currentTarget), rows })}>Don’t Link</Button>
           </>}
           record={(a, at) => <MotherDuckLogin account={a} at={at} draft={logins.of(a.row_id)} onDraft={(draft) => logins.keep(a.row_id, draft)} onDecided={(words, answer) => decided(a, words, answer)} onRefused={() => void reread()} />}
           empty={{ title: 'No MotherDuck accounts', body: 'The sync brings them in once a day.' }}

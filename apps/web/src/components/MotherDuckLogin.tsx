@@ -96,12 +96,14 @@ export function MotherDuckLogin({ account: a, at, draft, onDraft, onDecided, onR
           {found.isError && <Notice tone="negative">This person could not be checked.</Notice>}
         </div>
 
+        {/* Also with nothing else picked: why it is not linked, and where that is changed. */}
+        {dont && <div className="px-3 pt-3"><span className={labelClasses()}>Why It Will Not Be Linked</span>
+          <Segmented label="Why it will not be linked" value={kind ?? ''} onChange={(each) => choose({ kind: each as OutsideKind })} options={OUTSIDE_KINDS.map((each) => ({ value: each, label: each }))} className="max-w-full !w-fit flex-wrap" />
+          {!kind && <p className="m-0 mt-1.5 text-sm text-ink-muted">Pick one.</p>}
+          {kind === 'Resigned' && a.account_status === 'Active' && <p className="m-0 mt-1.5 text-sm text-caution">This login still works. Switch it off in MotherDuck too.</p>}</div>}
         {unsaved && (
           <form aria-label="Your decision" className="mt-3 flex flex-col gap-3 rounded-card bg-subtle p-4" onSubmit={(e) => { e.preventDefault(); save.mutate() }}>
-            {dont && <div><span className={labelClasses()}>Why It Will Not Be Linked</span>
-              <Segmented label="Why it will not be linked" value={kind ?? ''} onChange={(each) => choose({ kind: each as OutsideKind })} options={OUTSIDE_KINDS.map((each) => ({ value: each, label: each }))} className="max-w-full !w-fit flex-wrap" />
-              {!kind && <p className="m-0 mt-1.5 text-sm text-ink-muted">Pick one.</p>}</div>}
-            {dont && kind === 'Resigned' && a.account_status === 'Active' && <p className="m-0 text-sm text-caution">This login still works. Switch it off in MotherDuck too.</p>}
+            {now && <p className="m-0 text-sm text-ink" data-testid="md-now">Now {a.person ? `linked to ${a.person.name}` : `not linked: ${a.outside_kind}`}.</p>}
             <Field label={dont ? 'Note (Optional)' : needsWhy ? 'Reason' : 'Reason (Optional)'} hint={needsWhy ? 'The checks don’t all agree with this pick, so say why it is right.' : undefined} error={fields?.why}>
               <TextArea rows={2} value={why} required={needsWhy} onChange={(e) => change({ why: e.target.value })} /></Field>
             <div className="grid grid-cols-2 gap-3">

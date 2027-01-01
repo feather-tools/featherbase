@@ -33,7 +33,7 @@ And the record of "store_shared" lists the change
 
 ### Requirement: Going through the logins to review
 
-Once a login to review is decided, the next one to review SHALL open. What is picked or written on a login SHALL stay with it while the user looks at others, until it is saved or cancelled.
+Once a login to review is decided, the next one to review SHALL open. What is picked or written on a login SHALL stay with it while the user looks at others, until it is saved or cancelled. An open login that is not linked SHALL say why, where that can be changed; while something else is picked on a decided one, it SHALL still say how it stands now.
 
 #### Scenario: From one login to the next
 
@@ -47,7 +47,7 @@ Then "zed_nobody" opens
 
 ### Requirement: Several logins are decided at once
 
-A System Manager SHALL be able to tick several logins and say once why none of them will be linked, or link each to its best match. Linking SHALL be offered only where every one is to be reviewed, has not come back after Resigned, and has nothing speaking against its best match. It SHALL first ask, naming each login and person. Each login SHALL be held to the same rules as one decided alone. Those that are refused SHALL be named with why, and the others stay decided.
+A System Manager SHALL be able to tick several logins and say once why none will be linked, except a program's, or link each to its best match. Linking SHALL be offered only where every one is to be reviewed, has not come back after Resigned, and has nothing speaking against its best match. It SHALL first ask, naming each login and person. Each login SHALL be held to the same rules as one decided alone. Those that are refused SHALL be named with why, and the others stay decided.
 
 #### Scenario: Three logins are linked, and one was changed meanwhile
 
