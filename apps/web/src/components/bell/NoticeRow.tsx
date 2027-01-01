@@ -1,6 +1,6 @@
 import type { MouseEvent, ReactNode } from 'react'
 import type { Notice } from 'shared'
-import { Check, CircleHelp, PersonLabel, RecordLink, Writes, cx, fmtInstant, fmtShortDay, fmtTimeOfDay, fmtTimelineDay, iconButtonClasses } from '@featherbase/ui-kit'
+import { Check, CircleHelp, IconButton, PersonLabel, RecordLink, Writes, cx, fmtInstant, fmtShortDay, fmtTimeOfDay, fmtTimelineDay } from '@featherbase/ui-kit'
 
 /** What a row does, the same on the card and in the list. */
 export interface RowActions {
@@ -46,11 +46,11 @@ export function NoticeRow({ notice, brief = false, visit, opened, tick }: { noti
       </div>
       {tick && !notice.read && (
         <Writes>
-          <button type="button" title="Mark As Read" aria-label={`Mark as read: ${named(notice)}`} data-tick onClick={() => tick(notice)}
+          <IconButton label={`Mark as read: ${named(notice)}`} title="Mark As Read" data-tick onClick={() => tick(notice)}
             // Shown with the row under the pointer or the keyboard; always where the row itself opens nothing, or nothing hovers.
-            className={iconButtonClasses(cx('size-7 hover:bg-fill-hover focus-visible:opacity-100 pointer-coarse:size-control pointer-coarse:opacity-100', notice.link ? 'opacity-0 group-hover:opacity-100 group-focus-within:opacity-100' : ''))}>
+            className={cx('size-7 hover:bg-fill-hover focus-visible:opacity-100 pointer-coarse:size-control pointer-coarse:opacity-100', notice.link ? 'opacity-0 group-hover:opacity-100 group-focus-within:opacity-100' : '')}>
             <Check aria-hidden size={16} />
-          </button>
+          </IconButton>
         </Writes>
       )}
     </li>

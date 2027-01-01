@@ -1,5 +1,5 @@
 import { useEffect, useRef, type ReactNode } from 'react'
-import { Bell as BellIcon, Button, EmptyState, Notice as Message, RecordPagesProvider, Skeleton, Writes, buttonClasses, fmtCount, fmtDayHeading, timelineDayKey } from '@featherbase/ui-kit'
+import { Bell as BellIcon, Button, EmptyState, Notice as Message, RecordPagesProvider, Skeleton, Writes, fmtCount, fmtDayHeading, timelineDayKey } from '@featherbase/ui-kit'
 import { useRecordPagesInTheFrame } from '../OpenInApp'
 import { NoticeRow, type RowActions } from './NoticeRow'
 import type { Bell } from './notices'
@@ -24,7 +24,7 @@ export function NoticeHead({ bell, brief = false, end, children }: { bell: Bell;
         <span className="ml-auto" />
         {mayMark && (
           <Writes>
-            <button type="button" data-all onClick={() => { handsOn.current = true; bell.markAll() }} className={buttonClasses({ variant: 'quiet', className: 'min-h-8 px-2 text-[13px] whitespace-nowrap' })}>Mark All As Read</button>
+            <Button variant="quiet" data-all onClick={() => { handsOn.current = true; bell.markAll() }} className="min-h-8 px-2 text-[13px] whitespace-nowrap">Mark All As Read</Button>
           </Writes>
         )}
         {end}
@@ -34,7 +34,7 @@ export function NoticeHead({ bell, brief = false, end, children }: { bell: Bell;
         <div role="status" className="mx-3 mb-2 flex items-center justify-between rounded-control bg-subtle px-3 py-1 text-[13px] text-ink-muted">
           {fmtCount(bell.marked.count)} marked as read
           <Writes>
-            <button type="button" data-undo onClick={() => { handsOn.current = true; bell.marked!.undo() }} className={buttonClasses({ variant: 'quiet', className: 'min-h-7 px-2 text-[13px]' })}>Undo</button>
+            <Button variant="quiet" data-undo onClick={() => { handsOn.current = true; bell.marked!.undo() }} className="min-h-7 px-2 text-[13px]">Undo</Button>
           </Writes>
         </div>
       )}

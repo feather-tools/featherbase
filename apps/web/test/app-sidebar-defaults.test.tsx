@@ -81,7 +81,7 @@ test("someone who can use the Admin sees the bell at the top of an app's sidebar
   await installBarProof(admin)
   const { inside } = openAppPage(admin)
   const top = await inside.findByTestId('sidebar-top', {}, WAIT)
-  expect(await within(top).findByTestId('notif-bell', {}, WAIT)).toHaveTextContent('Notifications')
+  expect(await within(top).findByTestId('notif-bell', {}, WAIT)).toHaveAccessibleName(/^Notifications/)
 })
 
 test("an @mention shows the unread count on an app page's bell with no reload", async ({ admin, createUser }) => {

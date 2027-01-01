@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type 
 import { createPortal } from 'react-dom'
 import { useRouter } from '@tanstack/react-router'
 import { NOTICES_AT_ONCE } from 'shared'
-import { Bell as BellIcon, ChevronLeft, X, buttonClasses, cx, fmtCount, iconButtonClasses, panelClasses, raisedClasses, useMediaQuery, useTopLayer, useTopLayerCover } from '@featherbase/ui-kit'
+import { Bell as BellIcon, Button, ChevronLeft, IconButton, X, cx, fmtCount, panelClasses, raisedClasses, useMediaQuery, useTopLayer, useTopLayerCover } from '@featherbase/ui-kit'
 import { useBarAddress } from '../../lib/bar-address'
 import { useCurrentPageTitle } from '../../lib/page-title'
 import { SIDEBAR_DRAWER_QUERY, setSidebarDrawerOpen, useSidebar, useSidebarSlots } from '../../lib/sidebar-collapsed'
@@ -80,23 +80,23 @@ export function Bell({ place }: { place: 'sidebar' | 'rail' | 'bar' }) {
       // Only a pointer that hovers: touch and the keyboard go straight to the list.
       onPointerEnter={(e) => { if (e.pointerType !== 'touch' && !panel) peek(true, OPENS_AFTER) }}
       onPointerLeave={(e) => { if (e.pointerType !== 'touch') peek(false, CLOSES_AFTER) }}>
-      <button ref={button} type="button" data-testid="notif-bell" aria-expanded={Boolean(list)} onClick={() => (list ? close() : open())}
+      {/* No words of its own on resting there: the card says more. */}
+      <IconButton ref={button} testid="notif-bell" label={`Notifications${unread > 0 ? `, ${fmtCount(unread)} unread` : ''}`} title="" aria-expanded={Boolean(list)} onClick={() => (list ? close() : open())}
         onKeyDown={(e) => { if (e.key === 'Escape' && list) { e.stopPropagation(); close() } }}
-        className={iconButtonClasses(cx('hover:bg-fill-hover aria-expanded:bg-action-tint aria-expanded:text-action', place === 'rail' ? 'size-10' : 'size-8'))}>
+        className={cx('hover:bg-fill-hover aria-expanded:bg-action-tint aria-expanded:text-action', place === 'rail' ? 'size-10' : 'size-8')}>
         <BellIcon aria-hidden size={place === 'rail' ? 18 : 16} />
-        <span className="sr-only">Notifications{unread > 0 && `, ${fmtCount(unread)} unread`}</span>
         {unread > 0 && (
           <span aria-hidden data-testid="unread-count" className="absolute -top-1 -right-1 flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-action px-1 text-xs leading-none font-bold text-action-ink">
             {unread > 99 ? '99+' : unread}
           </span>
         )}
-      </button>
+      </IconButton>
       {showsCard && (
         <Card place={place}>
           <NoticeHead bell={bell} brief />
           <NoticeList bell={bell} brief visit={visit} />
           <div className="mt-1 flex justify-center border-t border-ink/10 pt-1">
-            <button type="button" onClick={open} className={buttonClasses({ variant: 'quiet' })}>Show All</button>
+            <Button variant="quiet" onClick={open}>Show All</Button>
           </div>
         </Card>
       )}
@@ -157,11 +157,11 @@ function Panel({ panel, bell, floats, visit, onBack, onClose }: {
       className={cx(floats
         ? raisedClasses(cx('fixed inset-y-2 m-0 h-auto max-h-none w-[24rem] max-w-[calc(100vw-1rem)] max-md:inset-x-2 max-md:w-auto', OVER[floats]))
         : panelClasses('sidebar-panel my-2 mr-2 shrink-0'), 'flex flex-col text-ink outline-none')}>
-      <NoticeHead bell={bell} end={<button type="button" aria-label="Close Notifications" title="Close" onClick={onClose} className={iconButtonClasses('size-8')}><X aria-hidden size={16} /></button>}>
+      <NoticeHead bell={bell} end={<IconButton label="Close Notifications" title="Close" onClick={onClose}><X aria-hidden size={16} /></IconButton>}>
         <div className="px-3 pb-1">
-          <button type="button" onClick={onBack} className={buttonClasses({ variant: 'quiet', className: 'min-h-7 max-w-full gap-1 px-2 text-[13px] font-normal' })}>
+          <Button variant="quiet" onClick={onBack} className="min-h-7 max-w-full gap-1 px-2 text-[13px] font-normal">
             <ChevronLeft aria-hidden size={14} className="shrink-0" /><span className="truncate">Back{panel.from.name && ` To ${panel.from.name}`}</span>
-          </button>
+          </Button>
         </div>
       </NoticeHead>
       {/* `relative`: a row's words for a screen reader stand where the row does, or they would lengthen the page itself. */}
@@ -169,7 +169,7 @@ function Panel({ panel, bell, floats, visit, onBack, onClose }: {
         <NoticeList bell={bell} visit={visit} noneLeft={() => box.current?.focus()} />
         {bell.list?.earlier && (
           <div className="flex justify-center pt-2">
-            <button type="button" onClick={() => keepInPanel({ limit: (panel.limit ?? NOTICES_AT_ONCE) + NOTICES_AT_ONCE })} className={buttonClasses({ variant: 'quiet' })}>Show Earlier</button>
+            <Button variant="quiet" onClick={() => keepInPanel({ limit: (panel.limit ?? NOTICES_AT_ONCE) + NOTICES_AT_ONCE })}>Show Earlier</Button>
           </div>
         )}
       </div>

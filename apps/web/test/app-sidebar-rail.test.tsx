@@ -320,7 +320,7 @@ test("a running app's rows named like the platform's own pieces are drawn, and t
   expect(await inside.findByTestId('keyboard-shortcuts-item')).toBeInTheDocument()
   fireEvent.click(inside.getByTestId('theme-button'))
   expect(await inside.findByTestId('theme-choice')).toBeInTheDocument()
-  expect(await inside.findByTestId('notif-bell')).toHaveTextContent('Notifications')
+  expect(await inside.findByTestId('notif-bell')).toHaveAccessibleName(/^Notifications/)
   expect(window.location.href).toBe(before)
 })
 
