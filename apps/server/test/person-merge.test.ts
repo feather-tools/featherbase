@@ -225,7 +225,8 @@ describe('who may not merge, whatever their roles', () => {
     await expectRefused(merge(merger, kept, closed), 404, 'no such person to keep')
     // Nor are they shown: the comparison would say what is on a record that is not theirs to open.
     await expectRefused(preview(merger, kept, closed), 404, 'no such person to keep')
-    await expectRefused(merger.get(action(closed, 'merges')), 404)
+    await expectRefused(merger.get(action(closed, 'merges')), 403, 'not yours to open')
+    await expectRefused(merger.get(action('psn_nobodyatallnobodyatal', 'merges')), 404)
     expect(await person(closed)).toMatchObject({ enabled: true, replaced_by: null })
   })
 })

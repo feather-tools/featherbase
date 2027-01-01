@@ -457,7 +457,8 @@ export async function undoMerge(user: string, closedId: string): Promise<MergeUn
 /** What a person's page needs to offer a merge or its undo. */
 export async function mergeState(user: string, personId: string): Promise<MergeState> {
   const [person] = [...(await readPeople([personId])).values()]
-  if (!person || !(await readablePeople([personId], user)).has(personId)) throw new AppError('NotFoundError', 'There is no such person.')
+  if (!person) throw new AppError('NotFoundError', 'There is no such person.')
+  if (!(await readablePeople([personId], user)).has(personId)) throw new AppError('PermissionError', 'This record is not yours to open.')
   const may = await mayMerge(user)
   const merge = person.replaced_by ? await standingMerge(personId) : null
   const others = [...new Set([person.replaced_by, merge?.merged_by].filter((id): id is string => Boolean(id)))]
