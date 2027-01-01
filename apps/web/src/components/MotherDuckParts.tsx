@@ -78,7 +78,7 @@ export const Pill = ({ of }: { of?: { tone: StatusTone; words: string } }) => of
 /** An open record: the line above it says what it is, and has the whole page and close. */
 export function OpenRecord({ table, id, at, children }: { table: string; id: string; at: RecordAt; children: ReactNode }) {
   return <>
-    <div className="flex min-h-[3.25rem] shrink-0 items-center gap-2 px-5 pt-1">
+    <div className="flex min-h-13 shrink-0 items-center gap-2 px-5 pt-1">
       <span className="min-w-0 flex-1 truncate text-sm"><RecordLink table={table} rowId={id} name={table} /></span>
       {!at.phone && <Button variant="quiet" className="min-h-8 shrink-0 px-3 !text-sm whitespace-nowrap" onClick={() => at.setFull(!at.full)}>{at.full ? 'Back To The List' : 'Open Full Page'}</Button>}
       <IconButton label="Close" testid="close" onClick={at.close}><X size={17} aria-hidden /></IconButton>
