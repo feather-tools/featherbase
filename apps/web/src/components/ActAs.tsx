@@ -267,7 +267,7 @@ export function ExitActAs({ session, changes, people, onExit, onClose }: { sessi
   // The window has the focus from here on, not "Keep them": a second Enter must not exit before the result is seen.
   const next = (to: 'show' | 'undo') => { setBusy(true); setStep(to) }
   return (
-    <Dialog open testId="exit-act-as" className="max-w-xl bg-subtle shadow-none" startOn={keep} busy={busy} onClose={onClose}
+    <Dialog open testId="exit-act-as" className="max-w-xl" startOn={keep} busy={busy} onClose={onClose}
       title={`You made ${countOf(changes)} as ${people}`}
       body={step === 'ask' && <span data-testid="exit-act-as-limits">{UNDO_LIMITS}</span>}
       actions={<>

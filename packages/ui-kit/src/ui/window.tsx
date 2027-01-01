@@ -10,9 +10,13 @@
 //   Backdrop is gone, and so are its animations: the kit's windows open at once.
 import * as React from 'react'
 import { Dialog as DialogPrimitive } from '@base-ui/react/dialog'
+import { raisedClasses } from '../Card'
 import { OPEN_WINDOW, useOpenQuestion } from '../open-window'
 import { TOP_LAYER_COVER, useTopLayerCover } from '../TopLayer'
 import { cn } from '../lib/utils'
+
+/** The one look of a window: white (raised) with a shadow. A window says its size (`max-w-2xl`), never its surface. */
+export const windowClasses = (...size: (string | undefined)[]) => cn(raisedClasses('w-full p-4 outline-none'), ...size)
 
 /** Draws the window where this stands, not at the end of <body>: the one place that says where windows go. */
 export function WindowPortal({ children, ...props }: Omit<DialogPrimitive.Portal.Props, 'container'>) {

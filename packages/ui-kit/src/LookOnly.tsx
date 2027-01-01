@@ -121,7 +121,7 @@ function ViewingOnlyWindow({ viewing, name, act, onClose }: { viewing: Viewing; 
   const acts = viewing.mayAct && viewing.person
   const go = async () => { setBusy(true); setProblem(null); try { await act(viewing.person!) } catch (e) { setProblem((e as Error).message); setBusy(false) } }
   return (
-    <Dialog open place="upper" testId="look-only-window" className="bg-subtle shadow-none [&>:last-child]:mt-4" startOn={main} busy={busy} problem={problem} onClose={onClose}
+    <Dialog open place="upper" testId="look-only-window" className="[&>:last-child]:mt-4" startOn={main} busy={busy} problem={problem} onClose={onClose}
       title={`You're viewing as ${name}, for viewing only`}
       body={acts
         ? `Nothing can be changed while viewing. Act as ${name} to change this; what you change is saved as theirs, and you can undo it from the bar.`

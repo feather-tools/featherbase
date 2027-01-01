@@ -9,7 +9,7 @@ The windows people fill in or act from, such as Retire with its reason or Merge 
 - While a window's action is being carried out, Escape and a click outside do nothing, and a refusal is said in the window, which stays open.
 - Text selected from inside a window to outside it no longer closes the window.
 - A menu's item that closes the menu leaves the focus on the menu's button.
-- In this slice: Retire, "viewing only", Delete a record, Delete a Table, Disable an app, Exit Act as, Make This the Table's Default, Merge Into…. They look as they did.
+- In this slice: Retire, "viewing only", Delete a record, Delete a Table, Disable an app, Exit Act as, Make This the Table's Default, Merge Into…. They look as they did, but for Make This the Default, Exit Act as and viewing only, which are now white and raised like the rest.
 - **Unchanged for now**: the form windows (Archive, Rename, Change Password, Delete With History, Save as View, Remove Column, sign-in methods, access tokens), the View as picker, and a record pane that is merely open. #2017 lists them.
 
 ## Capabilities

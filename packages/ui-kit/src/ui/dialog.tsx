@@ -7,15 +7,15 @@
 // - A window taller than the page scrolls inside itself.
 import * as React from 'react'
 import { Dialog as DialogPrimitive } from '@base-ui/react/dialog'
-import { raisedClasses } from '../Card'
 import { cn } from '../lib/utils'
-import { WindowCover, WindowPortal } from './window'
+import { WindowCover, WindowPortal, windowClasses } from './window'
 
 function Dialog({ ...props }: DialogPrimitive.Root.Props) {
   return <DialogPrimitive.Root data-slot="dialog" {...props} />
 }
 
-function DialogContent({ className, coverClassName, busy, ...props }: DialogPrimitive.Popup.Props & {
+function DialogContent({ className, coverClassName, busy, ...props }: Omit<DialogPrimitive.Popup.Props, 'className'> & {
+  className?: string
   /** Its action is being carried out. */
   busy?: boolean
   /** The cover's own classes: where on the page the window stands. */
@@ -26,7 +26,7 @@ function DialogContent({ className, coverClassName, busy, ...props }: DialogPrim
       <WindowCover className={coverClassName} busy={busy}>
         <DialogPrimitive.Popup
           data-slot="dialog-content"
-          className={cn(raisedClasses('max-h-[90vh] w-full max-w-md overflow-y-auto p-4 outline-none'), className)}
+          className={windowClasses('max-h-[90vh] max-w-md overflow-y-auto', className)}
           {...props}
         />
       </WindowCover>

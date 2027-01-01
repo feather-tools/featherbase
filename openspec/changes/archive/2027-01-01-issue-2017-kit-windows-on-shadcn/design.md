@@ -41,6 +41,10 @@ shadcn's class joiner (`cn`) worked out its rules from a description each time a
 
 Rejected: generating them in each build. The kit is also read as source, by the apps' tests and the packs, so every one of those builds would need the step.
 
+### 6. One surface for every window
+
+Make This the Default, Exit Act as and viewing only were grey and flat where the rest are white and raised. Every window now has the one surface, set in the kit, and says only its size (decided by the manager, 1-Jan-2027, after the first build had kept the three as they were).
+
 ## Risks / Trade-offs
 
-- Three windows (Make This the Default, Exit Act as, viewing only) are grey with no shadow where the rest are white and raised. They keep their look here, since this change is not to alter it; whether they should match is the owner's call.
+- The focus waits on the window itself while an answer is carried out, and stays there after a refusal: the next Tab reaches its first control.

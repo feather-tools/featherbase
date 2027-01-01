@@ -8,9 +8,8 @@
 import * as React from 'react'
 import { AlertDialog as AlertDialogPrimitive } from '@base-ui/react/alert-dialog'
 import { buttonClasses } from '../Button'
-import { raisedClasses } from '../Card'
 import { cn } from '../lib/utils'
-import { WindowCover, WindowPortal } from './window'
+import { WindowCover, WindowPortal, windowClasses } from './window'
 
 function AlertDialog({ ...props }: AlertDialogPrimitive.Root.Props) {
   return <AlertDialogPrimitive.Root data-slot="alert-dialog" {...props} />
@@ -25,7 +24,8 @@ function AlertDialogContent({
   onOutsidePress,
   busy,
   ...props
-}: AlertDialogPrimitive.Popup.Props & {
+}: Omit<AlertDialogPrimitive.Popup.Props, 'className'> & {
+  className?: string
   /** A press on the cover, outside the window. Base UI never closes an alert dialog for one; the kit's windows
    *  take it as the safe answer. */
   onOutsidePress?: () => void
@@ -42,7 +42,7 @@ function AlertDialogContent({
         onClick={(e) => { if (e.target === e.currentTarget && !fromInside.current) onOutsidePress?.(); fromInside.current = false }}>
         <AlertDialogPrimitive.Popup
           data-slot="alert-dialog-content"
-          className={cn(raisedClasses('w-full max-w-lg p-4 outline-none'), className)}
+          className={windowClasses('max-w-lg', className)}
           {...props}
         />
       </WindowCover>

@@ -35,7 +35,7 @@ export function TableDefaultDialog({ table, view, words, onClose }: { table: str
     }
   }
   return (
-    <Dialog open testId="table-default-dialog" className="bg-subtle shadow-none" busy={busy} onClose={onClose} onSubmit={() => void save()} startOn={main}
+    <Dialog open testId="table-default-dialog" busy={busy} onClose={onClose} onSubmit={() => void save()} startOn={main}
       title={`Make This the ${table} Default?`}
       body={`Everyone opens ${table} like this:`}
       problem={error && `Couldn't save the default. ${table} opens as it did.`} problemTestId="table-default-error"
