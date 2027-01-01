@@ -648,6 +648,27 @@ describe('one individual with two records, merged (#1952)', () => {
   })
 })
 
+describe('what uses a column (#2010), where jobs name it', () => {
+  const usesOf = async (client: TestClient, table: string, column: string) =>
+    (await client.get<{ uses: { kind: string; name: string; how: string }[]; more: boolean }>(`/api/table_def/${encodeURIComponent(table)}/columns/${column}/uses`))
+  const lines = (answer: Awaited<ReturnType<typeof usesOf>>) => answer.uses.map((use) => `${use.kind} · ${use.name} · ${use.how}`)
+
+  test('it names the rule or the job that names the column, never the permissions compiled from them', async ({ admin, createUser }) => {
+    await installBoth(admin)
+    const asha = await createUser({ roles: [] })
+    await give(admin, asha, 'claims', 'manager')
+    await allow(admin, asha, 'admin', 'link_motherduck_accounts')
+    expect(lines(await usesOf(admin, 'claims.claim', 'status'))).toEqual([
+      'App · Claims · declares it, so its code may read it', 'App · Claims · lets only its actions set it', 'App · Claims · shows its buttons by it'])
+    // A column no rule names: the jobs reach it as they reach the whole Table, which is no use of it.
+    expect(lines(await usesOf(admin, 'claims.claim', 'amount'))).toEqual(['App · Claims · declares it, so its code may read it'])
+    expect(await usesOf(asha, 'claims.claim', 'amount')).toMatchObject({ more: false })
+    expect(lines(await usesOf(admin, 'MotherDuck Account', 'outside_kind'))).toEqual(['Job · Link MotherDuck Accounts · lets its holders change it'])
+    // Someone who only holds the job is told there is more, as of any record they may not open.
+    expect(await usesOf(asha, 'MotherDuck Account', 'outside_kind')).toMatchObject({ uses: [], more: true })
+  })
+})
+
 describe('a mistake is caught before the app is installed', () => {
   const manifest = () => JSON.parse(readFileSync(resolve(folders[0], 'featherbase.json'), 'utf8'))
   const refused = (change: (m: any) => void) => {

@@ -252,6 +252,16 @@ Table that stops being givable SHALL lose the rights its jobs gave at once.
 - **WHEN** an installed app declares a role named like an Admin job and a person holds it
 - **THEN** the person holds no Admin job and no right the job gives
 
+### Requirement: What uses a column names the job, not what it is compiled into
+
+Asking what uses a column SHALL name an app's rule that only its actions set it, the buttons an app shows by it, and
+each Admin job that names it. The permissions a job is compiled into SHALL NOT be listed: nobody edits them.
+
+#### Scenario: A column only an action sets
+
+- **WHEN** a System Manager asks what uses the status of a claim, which only the actions of Claims set
+- **THEN** Claims is named with that rule, and no compiled permission is
+
 ### Requirement: Merging two people carries what was given
 
 When one person's record is merged into another, the apps and jobs given to the closed record SHALL move to the kept

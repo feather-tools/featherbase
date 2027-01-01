@@ -56,6 +56,7 @@ export const REACH: Readonly<Record<string, Reach>> = {
   'POST /api/table_def/:name/rename': out('operator'),
   'PUT /api/table_def/:name/id_pattern': out('operator'),
   'GET /api/table_def/:name/rules': out('later'),
+  'GET /api/table_def/:name/columns/:column/uses': by('change_column', 'rename_column', 'remove_column'),
   'GET /api/import/batches': out('later', 'list_imports lists a Table\'s imports.'),
   'GET /api/import/batches/:id': out('later', 'list_imports lists a Table\'s imports.'),
   'POST /api/import/batches/:id/delete_tables': out('operator'),
