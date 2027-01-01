@@ -123,6 +123,41 @@ function countProblem(table: TableShape, column: ShapeColumn, known: OtherTable)
     if (!filtered || isWorkedOutColumn(filtered) || NOTHING_TO_SHOW.has(filtered.column_type) || isSensitiveColumn(name))
       return `${counted.name} has no column ${name} to filter by`
   }
+  return filterValueProblem(counted, filters as Filter[])
+}
+
+/** What a value must be to be compared with a column of each type; any other type takes any plain value. */
+const FITS: Record<string, { words: string; fits: (value: unknown) => boolean }> = {
+  Int: { words: 'a whole number', fits: (v) => (typeof v === 'number' ? Number.isSafeInteger(v) : typeof v === 'string' && /^-?\d{1,15}$/.test(v)) },
+  Float: { words: 'a number', fits: (v) => (typeof v === 'number' ? Number.isFinite(v) : typeof v === 'string' && /^-?\d+(\.\d+)?$/.test(v)) },
+  Check: { words: 'yes or no (true or false)', fits: (v) => typeof v === 'boolean' || v === 'true' || v === 'false' },
+  Date: { words: 'a date (2026-03-31)', fits: (v) => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) && new Date(`${v}T00:00:00Z`).toISOString().startsWith(v) },
+  Datetime: { words: 'a date and time', fits: (v) => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}/.test(v) && !Number.isNaN(Date.parse(v)) },
+}
+FITS.Currency = FITS.Float!
+const ROW_COLUMN_TYPES: Record<string, string> = { created_at: 'Datetime', updated_at: 'Datetime' }
+
+/**
+ * What is wrong with the values a Count filters by, or null: each must be one its column can be compared with. The
+ * database would refuse the comparison, and since the Count is part of every read of its Table, no row would open.
+ * Asked when the Count is saved, and again when it is worked out: a filter that stopped fitting (its column changed
+ * type) makes the Count empty.
+ */
+function filterValueProblem(counted: TableShape, filters: Filter[]): string | null {
+  for (const [name, operator, value] of filters) {
+    if (operator === 'is blank' || operator === 'is not blank') continue
+    const listed = operator === 'in' || operator === 'not in'
+    if (listed && !Array.isArray(value)) return `${operator} takes a list of values`
+    if ((operator === 'like' || operator === 'not like') && typeof value !== 'string') return `${operator} takes text`
+    const type = ROW_COLUMN_TYPES[name] ?? counted.columns.find((c) => c.column_name === name)?.column_type ?? 'Data'
+    const kind = FITS[type]
+    for (const one of listed ? (value as unknown[]) : [value]) {
+      const said = `${name} of ${counted.name} is ${kind?.words ?? 'a plain value'}, which ${JSON.stringify(one) ?? String(one)} is not`
+      if (one === null && (operator === '=' || operator === '!=') && !listed) continue
+      if (one === null || typeof one === 'object' || one === undefined) return said
+      if (kind && !(operator.endsWith('like')) && !kind.fits(one)) return said
+    }
+  }
   return null
 }
 
@@ -202,7 +237,7 @@ export async function workedOutExpression(meta: TableMeta, column: ColumnDef, us
   }
   if (!column.count_table || !column.count_reference) return { frag: NO_COUNT }
   const countedMeta = await getMeta(await storedTable(column.count_table)).catch((error: unknown) => (error instanceof AppError ? null : Promise.reject(error)))
-  if (!countedMeta) return { frag: NO_COUNT }
+  if (!countedMeta || filterValueProblem(countedMeta, (column.count_filters ?? []) as Filter[])) return { frag: NO_COUNT }
   // As a list of those rows would: retired ones are left out.
   const counted = await readAs(user, column.count_table, hideRetired(countedMeta, (column.count_filters ?? []) as Filter[]))
   const reference = counted?.meta.columns.find((c) => c.column_name === column.count_reference && c.column_type === 'Reference' && !c.table_column)

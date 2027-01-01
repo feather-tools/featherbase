@@ -769,10 +769,15 @@ async function aggregateDocsImpl(
       sum: `${sumField} is not a summable column`,
     })
   const [row] = await sql`
-    select count(*)::int as count, coalesce(sum(${readExpression(sumField)}), 0)::text as sum
+    select count(*)::int as count, ${summed(sumCol, readExpression(sumField))}::text as sum
     from ${sql(tbl)} where ${where}`
-  return { count: row.count as number, sum: row.sum as string }
+  return { count: row.count as number, sum: row.sum as string | null }
 }
+
+/** A column's total over the rows. Nothing to add up is 0, but not for a Count (#2001): one the reader may not work
+ *  out is empty on every row, and its total is empty too, never a 0 about rows they may not read. */
+const summed = (column: { column_type: string }, value: ReturnType<typeof sql>): ReturnType<typeof sql> =>
+  isWorkedOutColumn(column) ? sql`sum(${value})` : sql`coalesce(sum(${value}), 0)`
 
 // #330: a summary view's totals — the count and the chosen sums overall and
 // per value of one column, over EVERY matching row (same permission scope and
@@ -781,8 +786,8 @@ async function aggregateDocsImpl(
 // strings for the same precision reason as aggregateDocs.
 export interface Summary {
   count: number
-  sums: Record<string, string>
-  groups: { value: string | null; count: number; sums: Record<string, string> }[]
+  sums: Record<string, string | null>
+  groups: { value: string | null; count: number; sums: Record<string, string | null> }[]
 }
 export function summarizeDocs(...args: Parameters<typeof summarizeDocsImpl>) {
   return appOperation(() => readFiltered(args[1], () => summarizeDocsImpl(...args)))
@@ -825,11 +830,11 @@ async function summarizeDocsImpl(
   }
   if (groupBy) assertColumn(cols, groupBy, 'group_by')
   const sumSelect = sumFields.reduce(
-    (acc, f, i) => sql`${acc}, coalesce(sum(${readExpression(f)}), 0)::text as ${sql(`s${i}`)}`,
+    (acc, f, i) => sql`${acc}, ${summed(meta.columns.find((c) => c.column_name === f)!, readExpression(f))}::text as ${sql(`s${i}`)}`,
     sql``,
   )
   const sumsOf = (row: Record<string, unknown>) =>
-    Object.fromEntries(sumFields.map((f, i) => [f, row[`s${i}`] as string]))
+    Object.fromEntries(sumFields.map((f, i) => [f, row[`s${i}`] as string | null]))
   const [total] = await sql`
     select count(*)::int as count ${sumSelect} from ${sql(tbl)} where ${where}`
   const groups = groupBy
