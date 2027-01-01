@@ -367,8 +367,8 @@ describe('a Lookup or a Count must name what exists', () => {
     await refused(admin, PROJECT.name, filtered(['due', '>', '0000-01-01']), 'due of Lk Task is a date (2026-03-31), which "0000-01-01" is not')
     await refused(admin, PROJECT.name, filtered(['rate', '>', `1${'0'.repeat(400)}`]), 'rate of Lk Task is a number, which')
     const stored = (await admin.get<{ columns: Row[] }>(PROJECT.metaUrl)).columns
-    await admin.put(PROJECT.defUrl, { columns: [...stored, { column_name: 'long_tasks', ...filtered(['hours', '>', '3'], ['rate', '<', '99.5'], ['updated_at', '>', '2026-03-31'], ['created_at', '>', '2026-03-31 10:00'], ['updated_at', '>', '2026-03-31T10:00:00.123Z'], ['updated_at', '>', '2026-03-31 10:00:00+05:30'], ['due', '>=', '2026-01-01'], ['billable', '=', true], ['status', 'in', ['Open', 'Done']], ['title', 'is not blank', null]) }] })
-    await admin.post(TASK.url, { row_id: 'T-9', title: 'Piling', project: 'P-1', status: 'Open', hours: 8, due: '2026-04-01', billable: true })
+    await admin.put(PROJECT.defUrl, { columns: [...stored, { column_name: 'long_tasks', ...filtered(['hours', '>', '3'], ['rate', '<', '99.5'], ['updated_at', '>', '2020-03-31'], ['created_at', '>', '2020-03-31 10:00'], ['updated_at', '>', '2020-03-31T10:00:00.123Z'], ['updated_at', '>', '2020-03-31 10:00:00+05:30'], ['due', '>=', '2026-01-01'], ['billable', '=', true], ['status', 'in', ['Open', 'Done']], ['title', 'is not blank', null]) }] })
+    await admin.post(TASK.url, { row_id: 'T-9', title: 'Piling', project: 'P-1', status: 'Open', hours: 8, due: '2026-04-01', billable: true, rate: 50 })
     expect(await project(admin)).toMatchObject({ long_tasks: 1 })
   })
 

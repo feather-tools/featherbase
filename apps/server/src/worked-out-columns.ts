@@ -127,12 +127,19 @@ function countProblem(table: TableShape, column: ShapeColumn, known: OtherTable)
 }
 
 /** What a value must be to be compared with a column of each type; any other type takes any plain value. */
+// Each check is as strict as the database: a value it would refuse must never reach a query, on save or on read.
+const isDay = (v: string) => /^\d{4}-\d{2}-\d{2}$/.test(v) && !v.startsWith('0000') && new Date(`${v}T00:00:00Z`).toISOString().startsWith(v)
+const TIME = /^(\d{2}):(\d{2})(?::(\d{2})(?:\.\d{1,6})?)?(?:Z|[+-](\d{2})(?::?(\d{2}))?)?$/
+function isTime(v: string): boolean {
+  const [, hour, minute, second = '0', zoneHour = '0', zoneMinute = '0'] = TIME.exec(v) ?? []
+  return hour !== undefined && Number(hour) < 24 && Number(minute) < 60 && Number(second) < 60 && Number(zoneHour) < 15 && Number(zoneMinute) < 60
+}
 const FITS: Record<string, { words: string; fits: (value: unknown) => boolean }> = {
   Int: { words: 'a whole number', fits: (v) => (typeof v === 'number' ? Number.isSafeInteger(v) : typeof v === 'string' && /^-?\d{1,15}$/.test(v)) },
-  Float: { words: 'a number', fits: (v) => (typeof v === 'number' ? Number.isFinite(v) : typeof v === 'string' && /^-?\d+(\.\d+)?$/.test(v)) },
+  Float: { words: 'a number', fits: (v) => (typeof v === 'number' ? Number.isFinite(v) && Math.abs(v) < 1e15 : typeof v === 'string' && /^-?\d{1,15}(\.\d{1,15})?$/.test(v)) },
   Check: { words: 'yes or no (true or false)', fits: (v) => typeof v === 'boolean' || v === 'true' || v === 'false' },
-  Date: { words: 'a date (2026-03-31)', fits: (v) => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) && new Date(`${v}T00:00:00Z`).toISOString().startsWith(v) },
-  Datetime: { words: 'a date and time', fits: (v) => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}/.test(v) && !Number.isNaN(Date.parse(v)) },
+  Date: { words: 'a date (2026-03-31)', fits: (v) => typeof v === 'string' && isDay(v) },
+  Datetime: { words: 'a date and time', fits: (v) => typeof v === 'string' && isDay(v.slice(0, 10)) && (v.length === 10 || (/[T ]/.test(v[10]!) && isTime(v.slice(11)))) },
 }
 FITS.Currency = FITS.Float!
 const ROW_COLUMN_TYPES: Record<string, string> = { created_at: 'Datetime', updated_at: 'Datetime' }
