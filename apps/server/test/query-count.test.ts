@@ -6,6 +6,7 @@ import { config } from '../src/config'
 import { sql, withTransaction } from '../src/db'
 import { QueryCount, countingQueries, uncounted } from '../src/query-count'
 import { test } from './pg-test'
+import { atMostQueries } from './fixtures'
 
 const ask = () => sql`select 1 as one`
 const wait = (ms: number) => new Promise((done) => setTimeout(done, ms))
@@ -70,5 +71,13 @@ describe('how long it waited for the database', () => {
     await wait(50)
     expect(count.databaseMs).toBeGreaterThan(before + 25)
     await running
+  })
+})
+
+describe('a call held to a number of queries', () => {
+  test('within the number the answer comes back; past it the failure says what was asked, the most repeated first', async ({}) => {
+    const work = async () => { await sql`select 'a store'`; await ask(); await ask(); return 'done' }
+    expect(await atMostQueries(3, work)).toBe('done')
+    await expect(atMostQueries(2, work)).rejects.toThrow("expected at most 2 queries, and the call made 3:\n  2 x select 1 as one\n  1 x select 'a store'")
   })
 })

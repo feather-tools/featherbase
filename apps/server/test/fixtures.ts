@@ -6,8 +6,8 @@
 // drifted; this module is the one place they live now.
 //
 // These are *plumbing* helpers only. They never assert (except
-// `expectApiError`, `expectRefused` and `expectStatus`, whose whole job is
-// the assertion) and they take every
+// `expectApiError`, `expectRefused`, `expectStatus` and `atMostQueries`, whose
+// whole job is the assertion) and they take every
 // name as an argument, so a file keeps owning its own Table and role
 // constants — the sandbox still rolls all of it back per test.
 //
@@ -16,6 +16,7 @@
 
 import { expect } from 'vitest'
 import { TestApiError, type CreateUserFn, type TestClient } from 'feather-testing-postgres'
+import { QueryCount, countingQueries } from '../src/query-count'
 
 // ---------------------------------------------------------------- requests
 
@@ -119,6 +120,30 @@ export async function expectStatus(res: Response, status: number): Promise<Respo
     expect(res.status, `${res.status} response body: ${body}`).toBe(status)
   }
   return res
+}
+
+// Check that a call asks the database at most `most` times (#1997), so one that
+// starts to ask once per row fails here and not in front of a person. Give the
+// call enough rows that asking once per row would pass `most`. The failure
+// lists what was asked, the most repeated first. Transactions' own statements
+// and the Request Log's writing are not counted (src/query-count.ts).
+//
+// The first call after a Table is made also reads its description, which is
+// then kept: make the call once before, to pin what every later one costs.
+//
+//   const list = await atMostQueries(9, () => user.get(table.url))
+export async function atMostQueries<T>(most: number, call: () => Promise<T>): Promise<T> {
+  const asked = new Map<string, number>()
+  const count = new QueryCount((text) => {
+    const line = text.replace(/\s+/g, ' ').trim()
+    asked.set(line, (asked.get(line) ?? 0) + 1)
+  })
+  const answer = await countingQueries(count, async () => await call())
+  if (count.queries > most) {
+    const lines = [...asked].sort((a, b) => b[1] - a[1]).map(([text, times]) => `  ${times} x ${text.slice(0, 200)}`)
+    throw new Error(`expected at most ${most} queries, and the call made ${count.queries}:\n${lines.join('\n')}`)
+  }
+  return answer
 }
 
 // ------------------------------------------------------------------ tables
