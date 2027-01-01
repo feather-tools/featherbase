@@ -30,16 +30,18 @@ function OnAPage({ retired = false, may = true }: { retired?: boolean; may?: boo
 /** RecordRetirement: one record taken out of use with a reason, and put back, on any app's page. */
 const meta = {
   title: 'Shop floor/RecordRetirement',
-  component: OnAPage,
+  component: RecordRetirement,
   tags: ['autodocs'],
   parameters: { layout: 'padded' },
-} satisfies Meta<typeof OnAPage>
+  render: () => <OnAPage />,
+} satisfies Meta<typeof RecordRetirement>
 export default meta
-type Story = StoryObj<typeof meta>
+// Each story draws it on a page with a made-up platform.
+type Story = StoryObj
 
 export const InUse: Story = {}
-export const Retired: Story = { args: { retired: true } }
-export const RetiredForAReader: Story = { args: { retired: true, may: false } }
+export const Retired: Story = { render: () => <OnAPage retired /> }
+export const RetiredForAReader: Story = { render: () => <OnAPage retired may={false} /> }
 export const RetireAndBringBack: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement)
