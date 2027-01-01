@@ -32,7 +32,8 @@ export const config = {
   port: Number(readVariable('PORT') ?? 8000),
   environment,
   databaseUrl:
-    readVariable('DATABASE_URL') ??
+    // `||`: .env.example ships the line blank, and a blank name would reach whatever database is called after the login.
+    readVariable('DATABASE_URL')?.trim() ||
     `postgres://postgres:postgres@127.0.0.1:5432/${defaultDatabase}`,
   // API-008: origins allowed to call the API cross-origin (the Admin dev
   // server by default; comma-separated WEB_ORIGINS overrides).

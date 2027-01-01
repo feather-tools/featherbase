@@ -9,7 +9,7 @@
     "pre-deploy": "tsx src/pre-deploy.ts",
     "migrate": "tsx --env-file-if-exists=../../.env.local src/migrate.ts",
     "baseline:generate": "tsx scripts/generate-baseline.ts",
-    "cli": "tsx src/cli.ts",
+    "cli": "tsx --env-file-if-exists=../../.env.local src/cli.ts",
     "lint:sql": "tsx scripts/check-sql-escapes.ts",
     "lint:env": "tsx scripts/check-env-reads.ts",
     "generate:env": "tsx scripts/generate-env-docs.ts",
