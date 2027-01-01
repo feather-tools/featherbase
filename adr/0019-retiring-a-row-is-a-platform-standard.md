@@ -28,6 +28,10 @@ now holds only for a row removed outright, which is what an Undo of adding one a
 platform's own records keep Retire and Reactivate, and their own ends. So does a Table whose rows, or nested
 rows, decide who reaches what (`decides_scope`): retiring never changes access, so a Delete that only retired
 such a row would say "deleted" and end nothing. There a Delete removes the row, as before.
+What reads rows unasked treats a deleted row as gone: a filter by the rows that link here ("has an order"), the
+lines of a deleted order, search, jobs, master sync, imports, change requests and workflow. A scope provider still sees
+a retired row, but not one that somebody deleted, whatever its Table has become since. Whoever deleted a row may
+bring it back, only where a Delete keeps the row.
 
 ## Consequences
 
