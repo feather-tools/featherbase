@@ -255,6 +255,15 @@ backlog is excluded unless the owner opts it in.
 
 ### UI rules
 
+- **Build a screen from what the platform has. A screen of one's own is the last resort** (owner, 01-Jan-2027).
+  In this order:
+  1. **Use the shared part.** A list of records is the Record List, with its Table, Board and Cards. Something
+     written about a record is written the way a comment is: the same box, with its kinds. The parts are the names in
+     `packages/ui-kit/src/index.ts`, drawn in the look kit's gallery.
+  2. **Where the part lacks something, extend the platform** (tabs over a list, say), so that every screen gets
+     it. Don't build it beside the part.
+  3. **Only where neither is possible, build it for that screen, and tell the owner before building**: what is
+     custom, and why the first two did not do.
 - **Every Featherbase record shown on any screen is a RecordLink. A plain-text
   record name is a bug.** The owner's navigation rule (16-Nov-2026, #1227):
   "everything that is a record in FB has to be presented as a link". Use
