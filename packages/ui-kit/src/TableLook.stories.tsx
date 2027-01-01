@@ -42,7 +42,8 @@ export const ChipsKeepEveryRowLevel: StoryObj = {
       <div className="flex flex-col gap-4">
         <div data-testid="DataList"><DataList caption="Shelves" rows={SHELVES} rowKey={(s) => s.row_id} empty={NONE}
           columns={[{ key: 'what', header: 'What', cell: (s) => s.what }, { key: 'value', header: 'Value', cell: (s) => s.value }]} /></div>
-        <div data-testid="Grid"><Grid label="Shelves" rows={SHELVES.map((s) => ({ id: s.row_id, title: s.what, titleNode: s.value }))} columns={[{ id: 'a', label: 'A', header: 'A' }]}
+        {/* The Grid draws its own values, each a pill. */}
+        <div data-testid="Grid"><Grid label="Shelves" rows={SHELVES.map((s) => ({ id: s.row_id, title: s.what }))} columns={[{ id: 'a', label: 'A', header: 'A' }]}
           steps={[{ value: 'own', label: 'Own' }]} saved={() => 'own'} waiting={new Map()} onStep={() => undefined} tooltip={() => ''} /></div>
         <div data-testid="RecordList"><RecordList<Shelf> name="shelves" label="Shelves" rows={SHELVES} nameOf={(s) => s.what} record={false}
           columns={[{ name: 'what', label: 'What', cell: (s) => s.what }, { name: 'value', label: 'Value', cell: (s) => s.value }]}
