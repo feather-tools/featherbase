@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { afterCommitOf } from './action-transaction'
+import { keepsDeleted } from 'shared'
 import { sql, withTransaction } from './db'
 import { AppError } from './errors'
 import { viewsOf } from './views'
@@ -455,7 +456,7 @@ async function assertNoSettingsFixtures(manifest: AppManifest): Promise<void> {
 // declaration order, so dependents go before what they reference) and BEFORE
 // the app's tables drop — a fixture may live on an app-owned table. Runs the
 // real delete lifecycle (on_trash hooks, child-row cleanup). A row the user
-// already deleted is skipped quietly — the goal state is "gone" either way.
+// already deleted is skipped quietly — it is out of use either way.
 async function teardownFixtures(fixtures: FixtureRef[]): Promise<void> {
   for (const ref of [...fixtures].reverse()) {
     // An install before #465 may have recorded a System Settings fixture. A
@@ -463,6 +464,12 @@ async function teardownFixtures(fixtures: FixtureRef[]): Promise<void> {
     // so uninstall leaves them as they are.
     if (await isSettingsTable(ref.table)) continue
     try {
+      // #1966: a row the user deleted is kept where deleted rows are, with its history. It stays there.
+      const meta = await getMeta(ref.table)
+      if (keepsDeleted(meta)) {
+        const [row] = await sql`select retired_at from ${sql(await tableRelation(ref.table))} where ${sql(meta.row_key)} = ${ref.row_id}`
+        if (row?.retired_at != null) continue
+      }
       await deleteDoc(ref.table, ref.row_id, undefined, { trusted: true })
     } catch (err) {
       if (err instanceof AppError && err.type === 'NotFoundError') continue

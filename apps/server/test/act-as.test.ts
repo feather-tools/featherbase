@@ -130,8 +130,13 @@ describe('Act as: a change runs as the person, and is marked', () => {
     expect(await answer(send(priya, 'POST', '/api/table/Shelf Count:bulk-delete', { rows: [three.row_id] }))).toEqual([201, ''])
     expect((await changes()).map((c) => [c.ref_name, c.kind, c.person])).toEqual([
       [one.row_id, 'created', meena.user], [two.row_id, 'created', meena.user], [three.row_id, 'created', meena.user], [one.row_id, 'changed', meena.user], [two.row_id, 'changed', meena.user],
-      [one.row_id, 'changed', meena.user], [one.row_id, 'changed', meena.user], [three.row_id, 'deleted', meena.user]])
-    expect(await sql`select submission_status, updated_by from ${sql(await tableRelation('Shelf Count'))} order by row_id`).toEqual([{ submission_status: 'cancelled', updated_by: meena.user }, { submission_status: 'draft', updated_by: meena.user }])
+      [one.row_id, 'changed', meena.user], [one.row_id, 'changed', meena.user],
+      // #1966: the deleted row is kept, so what is recorded is the change that took it out of use. The session's list reads it as deleted.
+      [three.row_id, 'changed', meena.user]])
+    expect(await sql`select submission_status, updated_by, retired_by from ${sql(await tableRelation('Shelf Count'))} order by row_id`).toEqual([
+      { submission_status: 'cancelled', updated_by: meena.user, retired_by: null }, { submission_status: 'draft', updated_by: meena.user, retired_by: null },
+      // The one deleted from the list is kept, deleted by the person acted as.
+      { submission_status: 'draft', updated_by: meena.user, retired_by: meena.user }])
     // Any other row or list action is closed to acting.
     for (const path of [`/api/table/Shelf Count/${one.row_id}:rename`, `/api/table/Shelf Count/${one.row_id}:apply_workflow_action`, '/api/table/Shelf Count:import', '/api/table/Shelf Count:purge'])
       expect(await answer(send(priya, 'POST', path, {})), path).toEqual([403, expect.stringContaining(NOT_ACTING)])

@@ -2065,7 +2065,7 @@ async function setRetirement(
       const read = retire.deleting.expectUpdatedAt
       if (meta.owner_app && (!read || !Number.isFinite(Date.parse(read)) || new Date(existing.updated_at as string).getTime() !== Date.parse(read)))
         throw new AppError('ConflictError', `${table} ${name} has been modified after you loaded it; supply its current updated_at`)
-      await runHooks('on_trash', { row: existing as RowValues, meta, user, isNew: false, tx: stx })
+      await runHooks('on_trash', { row: existing as RowValues, meta, user, isNew: false, tx: stx, kept: true })
     }
     // #1966: whoever deleted it may bring it back, as an Undo does, whatever they may edit.
     const ownDelete = !retire && existing.retired_at != null && existing.retired_by === user

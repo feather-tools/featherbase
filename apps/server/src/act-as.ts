@@ -38,6 +38,11 @@ const STAMPS = new Set(['updated_at', 'updated_by', 'created_at', 'created_by'])
  * recorded too. `shown` keeps the columns the person may read, so the session's list never shows
  * more of a row than the tester already saw as them.
  */
+/** #1966: a delete that kept the row. It is recorded as the change it is, its retirement, which Undo takes back like any
+ *  other; to the tester it reads as the delete they made. */
+const keptDelete = (change: { kind?: unknown; before?: unknown; after?: unknown }) => change.kind === 'changed'
+  && (change.after as Row | null)?.retired_at != null && (change.before as Row | null)?.retired_at == null
+
 export async function recordActingChange(ctx: HookContext, kind: 'created' | 'changed' | 'deleted'): Promise<void> {
   // Called only while a tester is acting (controllers.ts).
   const as = actingAs()!
@@ -208,7 +213,7 @@ export async function actSession(user: SessionUser, id: string) {
     if (!opens.has(key)) opens.set(key, await readsRow(opensAs, String(change.ref_table), String(change.ref_name)))
     out.push({
       id: Number(change.id), table: String(change.ref_table), row: String(change.ref_name), title: (change.title as string | null) ?? String(change.ref_name),
-      kind: String(change.kind), person: String(change.person), person_name: names.get(String(change.person)) ?? 'Unknown person',
+      kind: keptDelete(change) ? 'deleted' : String(change.kind), person: String(change.person), person_name: names.get(String(change.person)) ?? 'Unknown person',
       at: iso(change.created_at), changed: changedFields(change), can_open: opens.get(key)!,
       undone: change.undone_at != null, skipped: (change.skipped as string | null) ?? null,
     })
@@ -303,7 +308,7 @@ async function undoAsOneself(user: SessionUser, id: string) {
       const meta = await getMeta(table).catch(() => null)
       const state: (typeof rows)[number] = { table, row: rowId, title: (newest.title as string | null) ?? rowId, from: newest.after as Row | null, meta: meta ?? undefined }
       // Made and deleted within the session: it was not there before, nor after. Nothing to undo.
-      if (changes.at(-1)!.kind === 'created' && newest.kind === 'deleted') {
+      if (changes.at(-1)!.kind === 'created' && (newest.kind === 'deleted' || keptDelete(newest))) {
         for (const change of changes) await mark(change, null)
         continue
       }
