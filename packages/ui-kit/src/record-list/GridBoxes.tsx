@@ -29,15 +29,15 @@ export function GridBoxes<R extends RecordRow>({ list, grid, rows, searching }: 
         <colgroup><col className="w-48" />{boxes.across.map((a) => <col key={a} />)}{total && <col />}</colgroup>
         <thead className="sticky top-0 z-10">
           <tr>
-            <th scope="col" className={cx(HEAD, 'sticky left-0 z-[1] h-10 px-2 text-left')}>{down.label}</th>
-            {boxes.across.map((a) => <th key={a} scope="col" className={cx(HEAD, 'px-0.5 text-center leading-tight')}>{name(a, { across: a }, 'line-clamp-2 break-words text-center mx-auto')}</th>)}
-            {total && <th scope="col" className={cx(HEAD, 'px-0.5 text-center')}>{total}</th>}
+            <th scope="col" className={cx(HEAD, 'sticky left-0 z-[1] h-10 px-2')}>{down.label}</th>
+            {boxes.across.map((a) => <th key={a} scope="col" className={cx(HEAD, 'px-0.5 leading-tight')}>{name(a, { across: a }, 'line-clamp-2 break-words text-center mx-auto')}</th>)}
+            {total && <th scope="col" className={cx(HEAD, 'px-0.5')}><span className="block text-center">{total}</span></th>}
           </tr>
         </thead>
         <tbody>
           {boxes.down.map((d) => (
             <tr key={d} data-testid="grid-row">
-              <th scope="row" className="sticky left-0 z-[1] bg-surface px-2 text-left text-sm font-medium">{name(d, { down: d }, 'block truncate text-left')}</th>
+              <th scope="row" className="sticky left-0 z-[1] bg-surface px-2 text-sm font-medium">{name(d, { down: d }, 'block truncate text-left')}</th>
               {boxes.across.map((a) => box(a, boxes.at(d, a), { down: d, across: a }))}
               {total && box('', boxes.ofDown(d), { down: d }, true)}
             </tr>
@@ -45,7 +45,7 @@ export function GridBoxes<R extends RecordRow>({ list, grid, rows, searching }: 
         </tbody>
         {total && <tfoot className="sticky bottom-0 z-10">
           <tr data-testid="grid-total" className="bg-surface">
-            <th scope="row" className="sticky left-0 z-[1] bg-surface px-2 text-left text-sm font-semibold">{total}</th>
+            <th scope="row" className="sticky left-0 z-[1] bg-surface px-2 text-sm font-semibold">{total}</th>
             {boxes.across.map((a) => box(a, boxes.ofAcross(a), { across: a }, true))}
             {box('', rows, {}, true)}
           </tr>

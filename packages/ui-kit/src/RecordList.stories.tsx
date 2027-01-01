@@ -216,8 +216,9 @@ export const AsAGrid: Story = {
     </div>
   },
   play: async ({ canvasElement }) => {
-    const grid = within(within(canvasElement).getByTestId('grid')), box = grid.getAllByTestId('box').find((each) => each.dataset.tone)!
-    await expect(getComputedStyle(box.firstElementChild!).backgroundColor).not.toBe('rgba(0, 0, 0, 0)')
+    const grid = within(within(canvasElement).getByTestId('grid')), boxes = grid.getAllByTestId('box'), fill = (box: HTMLElement) => getComputedStyle(box.firstElementChild!).backgroundColor
+    // A box with a tone has a colour; one with no rows has none.
+    await expect(fill(boxes.find((each) => each.dataset.tone)!)).not.toBe(fill(boxes.find((each) => !each.dataset.tone)!))
   },
 }
 /** Less room than the columns need: the rest scrolls sideways, and the box, the star and the name stay. */
