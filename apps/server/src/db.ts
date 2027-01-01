@@ -156,7 +156,8 @@ async function rootTransaction<T>(fn: (tx: TxSql) => T | Promise<T>, reads = fal
 }
 
 // Connections that only hold a lock; none is open while no lock is held.
-const lockHolders = postgres(config.databaseUrl, { max: CONNECTIONS, onnotice: ignoreNotice, prepare: false, idle_timeout: 1 })
+// Ten, as before #1974 raised the connections above: copies that wait on their sources gain nothing from more.
+const lockHolders = postgres(config.databaseUrl, { max: 10, onnotice: ignoreNotice, prepare: false, idle_timeout: 1 })
 
 /**
  * Runs `work` while no other server or call runs work under the same `name`; they wait. `work` is in no transaction, so it
