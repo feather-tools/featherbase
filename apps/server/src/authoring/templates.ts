@@ -161,8 +161,7 @@ ${made ? `  expect(await answer.json()).toMatchObject({ result: ${kind === 'acti
   const refuses = `test('${name} says what is missing', async ({ admin }) => {
   await install(admin)
   const refused = await act(admin, '${name}')
-  expect(refused.status).toBe(400)
-  expect(await refused.text()).toContain('first')
+  expect(await refused.json()).toMatchObject({ error: { type: 'ValidationError', message: expect.stringContaining('first') } })
 })
 `
   const tests = kind === 'read' ? [works] : sample ? [works, refuses] : [refuses]

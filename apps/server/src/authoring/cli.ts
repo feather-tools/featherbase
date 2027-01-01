@@ -36,7 +36,7 @@ export async function main(argv: string[], io: CommandIO): Promise<number> {
     if (!generate) throw new Error(`Unknown command "${command}"`)
     const [name, ...columns] = rest
     const made = await generate({ cwd, name, columns, app: values.app, table: values.table, title: values.title })
-    io.out(json ? JSON.stringify(made, null, 2) : formatMade(made))
+    io.out(json ? JSON.stringify({ ok: true, ...made }, null, 2) : formatMade(made))
     return 0
   } catch (error) {
     const { message } = error as Error

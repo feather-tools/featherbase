@@ -2,7 +2,7 @@
 // An app's featherbase.json is written by hand, so writing it out whole would reformat it.
 import { findNodeAtLocation, parseTree, type JSONPath, type Node } from 'jsonc-parser'
 
-const WIDTH = 120
+const WIDTH = 140
 
 function oneLine(value: unknown): string {
   if (Array.isArray(value)) return `[${value.map(oneLine).join(', ')}]`

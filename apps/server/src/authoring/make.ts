@@ -220,7 +220,7 @@ async function makeApp({ cwd, name: asked, title: said, table, columns }: Reques
   change.create(at('featherbase.json'), `${jsonText({
     manifestVersion: 1, platformVersion: SUPPORTED_PLATFORM_VERSIONS.at(-1), name, version: '0.1.0', title,
     server: 'dist/server.mjs', entryTable: first.table.name, roles: [role], tables: [first.table], permissions: [first.grant],
-  }, '', 121)}\n`)
+  }, '', 141)}\n`)
   change.create(at('package.json'), template.packageJson(name))
   change.create(at('tsconfig.json'), template.tsconfig)
   change.create(at('vite.server.config.ts'), template.serverConfig)
@@ -230,12 +230,12 @@ async function makeApp({ cwd, name: asked, title: said, table, columns }: Reques
   change.create(at('src/reads/index.ts'), template.operationIndex('read'))
   change.create(at('platform-test/site.ts'), template.siteTs(name))
   change.create(at('platform-test/app.test.ts'), template.appTest(role, first.table.name))
-  const next = repository(change, cwd, name)
+  const next = repository(change, cwd, name, role)
   return { app: name, version: '0.1.0', ...await change.apply(folder), next }
 }
 
 /** What the folder of a client's apps needs once (docs/GETTING-STARTED.md, "One install per repository"): what is there is kept. */
-function repository(change: Change, cwd: string, app: string): string[] {
+function repository(change: Change, cwd: string, app: string, role: string): string[] {
   const at = (file: string) => join(cwd, file)
   const next: string[] = []
   if (!existsSync(at('package.json'))) change.create(at('package.json'), `${JSON.stringify({ private: true, workspaces: [app] }, null, 2)}\n`)
@@ -251,7 +251,7 @@ function repository(change: Change, cwd: string, app: string): string[] {
   const sites = existsSync(at('sites')) ? readdirSync(at('sites')).filter((file) => file.endsWith('.json')) : []
   if (sites.length) next.push(`Put "${app}" in the "packages" of the site that should have it: ${sites.map((file) => `sites/${file}`).join(', ')}`)
   else {
-    change.create(at('sites/main.json'), `${jsonText({ packages: [app], settings: {}, environments: { local: { settings: {} }, dev: { settings: {} }, staging: { settings: {} }, production: { settings: {} } } }, '', 121)}\n`)
+    change.create(at('sites/main.json'), `${jsonText({ packages: [app], settings: {}, environments: { local: { settings: {} }, dev: { settings: {} }, staging: { settings: {} }, production: { settings: {} } } }, '', 141)}\n`)
     let hasName = true
     try { repoNameOf(cwd, platformRoot) } catch { hasName = existsSync(at('featherbase-repo.json')) }
     if (!hasName) {
@@ -259,7 +259,7 @@ function repository(change: Change, cwd: string, app: string): string[] {
       change.create(at('featherbase-repo.json'), `${JSON.stringify({ name: repo }, null, 2)}\n`)
     }
   }
-  next.push('See it: featherbase start', `Give the people who use it the role "${titleCase(app)} User"`)
+  next.push('See it: featherbase start', `Give the people who use it the role "${role}"`)
   return next
 }
 

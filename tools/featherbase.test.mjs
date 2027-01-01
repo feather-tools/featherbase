@@ -115,3 +115,26 @@ test('validate checks apps and sites with no database, and says so in its exit c
   assert.match(unknown.stderr, /Unknown option --frobnicate/)
   assert.match(command('validate', '--help').stdout, /no database/)
 })
+
+test('make and doctor work from any folder, with no database', () => {
+  const apps = mkdtempSync(join(tmpdir(), 'featherbase-make-cli-'))
+  try {
+    const run = (...args) => command(...args, `--cwd=${apps}`)
+    const made = run('make:app', 'workshop')
+    assert.equal(made.status, 0, made.stderr)
+    assert.match(made.stdout, /\+ workshop\/featherbase\.json/)
+    const again = run('make:app', 'workshop')
+    assert.equal(again.status, 1)
+    assert.match(again.stderr, /workshop is already there/)
+    const report = run('doctor', '--quick', '--json')
+    assert.equal(report.status, 1, 'nothing is installed yet')
+    assert.deepEqual(JSON.parse(report.stdout).checks.map(({ check, status }) => `${check} ${status}`),
+      ['validate passed', 'versions skipped', 'types failed', 'tests skipped'])
+  } finally {
+    rmSync(apps, { recursive: true, force: true })
+  }
+  const all = command('make', '--help').stdout
+  for (const what of ['app', 'table', 'column', 'page', 'action', 'read', 'step']) assert.match(all, new RegExp(`featherbase make:${what} `))
+  assert.match(command('doctor', '--help').stdout, /--quick/)
+  assert.equal(command('make:nothing').status, 1)
+})
