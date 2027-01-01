@@ -31,7 +31,7 @@ const ALLOWED: Record<string, Counts> = {
   'apps/web/src/components/ColumnParts.tsx': { button: 7, input: 1 },
   'apps/web/src/components/CommandPalette.tsx': { button: 4, input: 1, window: 1, menu: 1 },
   'apps/web/src/components/FormArrangement.tsx': { button: 5, menu: 1 },
-  'apps/web/src/components/FormView.tsx': { button: 21, input: 1, window: 1 },
+  'apps/web/src/components/FormView.tsx': { button: 17, input: 1 },
   'apps/web/src/components/HomePageView.tsx': { button: 1 },
   'apps/web/src/components/HomeRecall.tsx': { button: 5 },
   'apps/web/src/components/ImportOverview.tsx': { button: 2, input: 1 },

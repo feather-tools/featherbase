@@ -2,7 +2,7 @@
 // parts are the same in the Admin and on any app's page (#1653): they read and write through the page's
 // PlatformCalls (platform.ts). The server owns every rule (the delete right to retire, the write right to reactivate,
 // a reason required); these only ask and show.
-import { useEffect, useState, type ReactNode, type RefObject } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import type { RowPeople, RowPerson } from 'shared'
 import { Button, buttonClasses } from './Button'
 import { Dialog } from './Dialog'
@@ -115,11 +115,10 @@ export function RetiredNotice({ table, row, record, className = 'mb-3' }: { tabl
 
 /** Asks for the reason, then retires the record. `name`: the record's readable name, `kind`: what it is ("Task").
  *  `onSubmit` runs as it is sent. `onRetired` runs once it is retired, before the question closes, for a page that
- *  keeps the record elsewhere too. `returnFocusTo`: where the focus goes when it closes, where what opened it is gone by
- *  then (a menu's item). */
-export function RetireDialog({ table, row, name, kind, onClose, onSubmit, onRetired, returnFocusTo }: {
+ *  keeps the record elsewhere too. */
+export function RetireDialog({ table, row, name, kind, onClose, onSubmit, onRetired }: {
   table: string; row: string; name: ReactNode; kind?: string
-  onClose: () => void; onSubmit?: () => void; onRetired?: () => unknown; returnFocusTo?: RefObject<HTMLElement | null>
+  onClose: () => void; onSubmit?: () => void; onRetired?: () => unknown
 }) {
   const send = useRetirementCall(table, row)
   const [reason, setReason] = useState('')
@@ -141,7 +140,7 @@ export function RetireDialog({ table, row, name, kind, onClose, onSubmit, onReti
   }
 
   return (
-    <Dialog open testId="retire-row-dialog" busy={busy} onClose={onClose} returnFocusTo={returnFocusTo}
+    <Dialog open testId="retire-row-dialog" busy={busy} onClose={onClose}
       title={<>Retire {kind && `${kind}: `}{name}?</>}
       body="It stays, with its history, but lists and pickers stop offering it. You can reactivate it later."
       problem={error} problemTestId="retire-row-error"
