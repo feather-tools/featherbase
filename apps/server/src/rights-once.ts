@@ -31,6 +31,12 @@ export async function rememberingRights<T>(work: () => Promise<T>): Promise<T> {
   finally { own.holds = false }
 }
 
+/** For a check made again on purpose, after a wait in which someone else may have taken a right away: what was answered
+ *  before it is dropped, and the request remembers from here. */
+export function askRightsAgain(): void {
+  request.getStore()?.answers.clear()
+}
+
 /** `key` names the question and whom it is about. Whoever is viewed or acted as is part of it too. */
 export function rightsOnce<T>(key: string, read: () => Promise<T>): Promise<T> {
   const own = request.getStore()

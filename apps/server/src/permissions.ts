@@ -113,7 +113,7 @@ function rolesFrom(rows: readonly Record<string, unknown>[]): string[] {
 }
 
 // #620 (D4): an app role is held through any role bound to it (App Role
-// Binding), read fresh on every call. Only a role the app itself declares, of
+// Binding), read once in a request (rights-once.ts). Only a role the app itself declares, of
 // an enabled and available app, and never a platform role: a binding cannot
 // hand out System Manager. One level: a role held only through a binding
 // binds nothing further.
