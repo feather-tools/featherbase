@@ -7,14 +7,15 @@ import { actionTransaction } from './action-transaction'
 import { sql } from './db'
 import { getDoc, saveDoc } from './document'
 import { AppError } from './errors'
-import { MOTHERDUCK_ACCOUNT_TABLE, answerLeft, nameKey } from './motherduck-accounts'
+import { MOTHERDUCK_ACCOUNT_TABLE, MOTHERDUCK_CHANGE_TABLE, answerLeft, nameKey } from './motherduck-accounts'
 import { nameIn } from './person-name'
 import { personLabels } from './person-labels'
 import { peopleDescriberState } from './person-standing'
 import { recordBeside } from './record-history'
 
-/** One check, in words. `wrong`: it speaks against the pick; `unsure`: nothing speaks for it. */
-export interface Check { tone: 'wrong' | 'unsure'; words: string }
+/** One check, in words. `wrong`: it speaks against the pick; `unsure`: nothing speaks for it. `short`: two or three words
+ *  for it, where a list has no room for more. */
+export interface Check { tone: 'wrong' | 'unsure'; short: string; words: string }
 /** Where the login's email is: at one of the group's domains, outside it, or not to be told. */
 export interface EmailDomain { name: string | null; is: 'group' | 'outside' | 'unknown'; company?: string }
 export interface Candidate { person: string; name: string; label?: PersonLabel; email: string | null; match: 'email' | 'name' | 'near' | 'chosen'; checks: Check[] }
@@ -66,20 +67,20 @@ function checksOf(account: Account, who: Found, alike: number, { staffRoles, des
   const checks: Check[] = []
   // Someone from outside has an outside address; only an employee shouldn't.
   const fromOutside = ['consultant', 'vendor', 'external'].includes(who.label?.standing ?? '')
-  if (account.domain.is === 'outside' && !fromOutside) checks.push({ tone: 'wrong', words: `The email is at ${account.domain.name}, not one of the group's domains` })
-  if (who.label?.standing === 'left') checks.push({ tone: 'unsure', words: `${who.name} has left` })
-  if (describes && !who.label?.standing) checks.push({ tone: 'unsure', words: `Whether ${who.name} is on the staff could not be read just now` })
+  if (account.domain.is === 'outside' && !fromOutside) checks.push({ tone: 'wrong', short: 'Outside email', words: `The email is at ${account.domain.name}, not one of the group's domains` })
+  if (who.label?.standing === 'left') checks.push({ tone: 'unsure', short: 'Has left', words: `${who.name} has left` })
+  if (describes && !who.label?.standing) checks.push({ tone: 'unsure', short: 'Staff list not read', words: `Whether ${who.name} is on the staff could not be read just now` })
   if (who.differs && who.match !== 'email' && !wordsOf(account.full_name!).some((word) => wordsOf(who.name).includes(word)))
-    checks.push({ tone: 'unsure', words: `MotherDuck has the login in the name of ${account.full_name}` })
+    checks.push({ tone: 'unsure', short: 'Another name', words: `MotherDuck has the login in the name of ${account.full_name}` })
   const plain = who.match === 'email' || (who.match === 'name' && !who.differs && account.domain.is === 'group' && !alike)
   if (!plain) {
-    if (who.match === 'chosen') checks.push({ tone: 'unsure', words: `Neither the name nor the email leads to ${who.name}` })
-    else checks.push({ tone: 'unsure', words: `Only the name ${who.match === 'name' ? 'matches' : 'is alike'}${alike ? `, and ${alike} ${alike === 1 ? 'other person reads' : 'other people read'} like it` : ''}` })
-    if (!who.email) checks.push({ tone: 'unsure', words: `There is no email for ${who.name} to compare` })
+    if (who.match === 'chosen') checks.push({ tone: 'unsure', short: 'Chosen by hand', words: `Neither the name nor the email leads to ${who.name}` })
+    else checks.push({ tone: 'unsure', short: who.match === 'name' ? 'Only the name' : 'Near name', words: `Only the name ${who.match === 'name' ? 'matches' : 'is alike'}${alike ? `, and ${alike} ${alike === 1 ? 'other person reads' : 'other people read'} like it` : ''}` })
+    if (!who.email) checks.push({ tone: 'unsure', short: 'No email to compare', words: `There is no email for ${who.name} to compare` })
   }
-  if (who.email && who.match !== 'email') checks.push({ tone: 'unsure', words: `${who.name} has another email here: ${who.email}` })
+  if (who.email && who.match !== 'email') checks.push({ tone: 'unsure', short: 'Another email', words: `${who.name} has another email here: ${who.email}` })
   const staffRole = account.domain.is === 'outside' ? (account.roles ?? '').split(',').map((role) => role.trim()).find((role) => staffRoles.includes(role.toLowerCase())) : undefined
-  if (staffRole) checks.push({ tone: 'unsure', words: `The login has the staff role ${staffRole}` })
+  if (staffRole) checks.push({ tone: 'unsure', short: 'Staff role', words: `The login has the staff role ${staffRole}` })
   return checks
 }
 
@@ -150,11 +151,48 @@ export async function checkedPick(viewer: string, id: string, person: string): P
   return checked({ full_name: login.full_name, email: login.email, roles: row.roles as string | null, domain: domainOf(login.email, set) }, { ...who, ...(labels.has(person) ? { label: labels.get(person)! } : {}) }, all, set)
 }
 
-/** A person, or why it will never have one, or `put_back`: neither, to be reviewed again. */
-export interface Decision { person?: string | null; outside_kind?: OutsideKind | null; put_back?: boolean; why?: string; asked_by?: string | null; ticket?: string; updated_at: string }
+/** A change to the account that a decision explained, as of then. */
+export type Answered = { row_id: string; updated_at: string }
+/** A person, or why it will never have one, or `put_back`: neither, to be reviewed again. Or `undo` (#2021): the last
+ *  decision taken back, with the changes it had `answered`. */
+export interface Decision { person?: string | null; outside_kind?: OutsideKind | null; put_back?: boolean; undo?: { answered: Answered[] }; why?: string; asked_by?: string | null; ticket?: string; updated_at: string }
 
-/** Saves whose login it is, or why it is not linked, with why, who asked and the ticket in the account's history. */
-export async function decideAccount(user: string, id: string, decision: Decision): Promise<{ updated_at: string }> {
+const stamp = (value: unknown) => new Date(value as string).toISOString()
+
+/** What the newest change recorded of a row replaced, by column. */
+async function replaced(table: string, id: string): Promise<Record<string, unknown>> {
+  const [last] = await sql`select data->'changed' as changed from version where ref_table = ${table} and ref_name = ${id} and jsonb_array_length(data->'changed') > 0 order by created_at desc, row_id limit 1`
+  return Object.fromEntries(((last?.changed ?? []) as [string, unknown, unknown][]).map(([column, from]) => [column, from]))
+}
+
+/** #2021: takes back the decision the account was last saved with. What it was before is read from its history, not taken
+ *  from the page; whoever it was linked to was checked, or given a reason for, when that was decided. Saved as of
+ *  `updated_at`, so what somebody else has changed since stays, and the whole Undo is refused. */
+async function undoDecision(user: string, id: string, updated_at: string, answered: Answered[]): Promise<{ updated_at: string; answered: Answered[] }> {
+  return actionTransaction(async () => {
+    const now = await getDoc(MOTHERDUCK_ACCOUNT_TABLE, id, user), was = await replaced(MOTHERDUCK_ACCOUNT_TABLE, id)
+    if (stamp(now.updated_at) !== stamp(updated_at)) throw new AppError('ConflictError', `${String(now.username)} has been changed since, so it was not undone`)
+    if (!('person' in was) && !('outside_kind' in was)) throw new AppError('ValidationError', 'There is no decision to undo')
+    const before = { person: 'person' in was ? was.person : now.person, outside_kind: 'outside_kind' in was ? was.outside_kind : now.outside_kind }
+    // Refused if they are gone, or were replaced, since.
+    if (before.person) await checkedPick(user, id, String(before.person))
+    // A login that came back after Resigned waits for somebody to decide again: the sync does not link it by itself.
+    const saved = await saveDoc(MOTHERDUCK_ACCOUNT_TABLE, { row_id: id, updated_at, ...before }, user, 'upsert', { managedValues: { came_back_on: was.came_back_on ?? null } })
+    for (const change of answered) {
+      const [row] = await sql`select updated_at from motherduck_account_change where row_id = ${change.row_id} and account = ${id} and reason = 'Left'`
+      // What somebody has said on it since stays.
+      if (row && stamp(row.updated_at) === stamp(change.updated_at))
+        await saveDoc(MOTHERDUCK_CHANGE_TABLE, { row_id: change.row_id, updated_at: row.updated_at, ...(await replaced(MOTHERDUCK_CHANGE_TABLE, change.row_id)) }, user)
+    }
+    await recordBeside(user, MOTHERDUCK_ACCOUNT_TABLE, id, { reason: { about: before.person ? 'Linked' : before.outside_kind ? `Marked ${String(before.outside_kind)}` : 'Put back to review', why: 'The decision before this was undone' } })
+    return { updated_at: stamp(saved.updated_at), answered: [] }
+  })
+}
+
+/** Saves whose login it is, or why it is not linked, with why, who asked and the ticket in the account's history.
+ *  Answers with what an Undo of it needs. */
+export async function decideAccount(user: string, id: string, decision: Decision): Promise<{ updated_at: string; answered: Answered[] }> {
+  if (decision.undo) return undoDecision(user, id, decision.updated_at, decision.undo.answered)
   const { person = null, outside_kind = null, updated_at } = decision
   const [why, ticket] = [decision.why?.trim(), decision.ticket?.trim()]
   if ([person, outside_kind, decision.put_back].filter(Boolean).length > 1) throw new AppError('ValidationError', 'A login has a person, is not linked, or is put back to review: one of them')
@@ -167,11 +205,11 @@ export async function decideAccount(user: string, id: string, decision: Decision
   return actionTransaction(async () => {
     const before = await getDoc(MOTHERDUCK_ACCOUNT_TABLE, id, user)
     // Before the save, which answers it too, not knowing who asked.
-    if (outside_kind === 'Resigned') await answerLeft(user, id, { asked_by: decision.asked_by, ticket })
+    const answered = outside_kind === 'Resigned' ? await answerLeft(user, id, { asked_by: decision.asked_by, ticket }) : []
     const saved = await saveDoc(MOTHERDUCK_ACCOUNT_TABLE, { row_id: id, updated_at, person, outside_kind }, user, 'upsert', { managedValues: { came_back_on: null } })
     const about = person ? 'Linked' : outside_kind ? `Marked ${outside_kind}` : before.person ? 'Unlinked' : 'Put back to review'
     if (why || decision.asked_by || ticket)
       await recordBeside(user, MOTHERDUCK_ACCOUNT_TABLE, id, { reason: { about, ...(why ? { why } : {}), ...(decision.asked_by ? { asked_by: decision.asked_by } : {}), ...(ticket ? { ticket } : {}) } })
-    return { updated_at: new Date(saved.updated_at as string).toISOString() }
+    return { updated_at: stamp(saved.updated_at), answered }
   })
 }
