@@ -6,7 +6,7 @@
 // longer than COUNT_MS is left out rather than hold up the page.
 // Outside sources, views, sub-tables and settings have no count.
 import { sql } from './db'
-import { AppError } from './errors'
+import { AppError, becauseOfAnUpdate } from './errors'
 import { getRoles } from './permissions'
 import { scopedWhere } from './query'
 
@@ -51,7 +51,7 @@ async function countOne(name: string, user: string, ofApp: boolean): Promise<num
 /** null for a Table this viewer may not read, or an app's that is off or
  *  awaiting activation; any other failure is thrown on. */
 export function skipRefused(error: unknown, ofApp: boolean): null {
-  if (error instanceof AppError && (error.type === 'PermissionError' || (ofApp && error.type === 'ConflictError'))) return null
+  if (error instanceof AppError && (error.type === 'PermissionError' || (ofApp && becauseOfAnUpdate(error)))) return null
   throw error
 }
 

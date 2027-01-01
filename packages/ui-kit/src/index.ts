@@ -60,7 +60,7 @@ export { FieldGrid, type FieldGridField, type FieldGridGroup } from './FieldGrid
 export { ConfirmDialog, type ConfirmDialogProps } from './ConfirmDialog'
 export { Dialog, type DialogProps } from './Dialog'
 export { OPEN_WINDOW, pressedIn, questionIsOpen } from './open-window'
-export { LeaveWarning } from './LeaveWarning'
+export { LeaveWarning, UnsavedDialog } from './LeaveWarning'
 export { ChangedElsewhere, SaveNotice, useChangedElsewhere, useRecordForm, type RecordForm } from './RecordForm'
 export { SaveState } from './SaveState'
 export { DrillPane, PaneSection } from './DrillPane'

@@ -75,6 +75,57 @@ describe('a read during a deploy', () => {
   })
 })
 
+// #1960: a release puts an app's new version in place before the new server starts. Until then the old server answers for
+// that app, and its ping, with X-Featherbase-Site: updating.
+describe('while the old server still answers for an updated app', () => {
+  const UPDATING = { 'content-type': 'application/json', 'x-featherbase-site': 'updating' }
+  const notYet = () => new Response('{"error":{"type":"SiteUpdatingError","message":"The site is being updated."}}', { status: 503, headers: UPDATING })
+  /** A server that runs the old version until `done()`. */
+  function switchingOver() {
+    let over = false
+    const { fetch, calls } = scripted(() => (over ? OK('{"rows":[1]}') : notYet()))
+    const base = (async (input: RequestInfo | URL, init?: RequestInit) => (String(input).endsWith('/api/ping') && !over ? new Response('{}', { headers: UPDATING }) : fetch(input, init))) as typeof globalThis.fetch
+    return { base, calls, done: () => { over = true } }
+  }
+
+  test.each([['a row', '/api/table/Store/LKS', undefined], ['the names a page shows', '/api/row_titles', { method: 'POST', body: '{"rows":[]}' }]])('%s is held, with the notice, and read again once the new one answers', async (_what, path, init) => {
+    const { base, calls, done } = switchingOver()
+    const onUpdated = vi.fn()
+    const answer = waitThroughDeploys(base, { onWaiting, onUpdated })(path, init)
+    await vi.advanceTimersByTimeAsync(20_000)
+    expect([calls.length, notices, onUpdated.mock.calls.length]).toEqual([1, [true], 0])
+    done()
+    await vi.advanceTimersByTimeAsync(1100)
+    expect(await (await answer).json()).toEqual({ rows: [1] })
+    // The page looks at once whether it is now older than the site.
+    expect([calls.length, notices, onUpdated.mock.calls.length]).toEqual([2, [true, false], 1])
+  })
+
+  test('a change is not sent twice, and says it may not have been saved', async () => {
+    const { base, calls, done } = switchingOver()
+    const answer = waitThroughDeploys(base, { onWaiting })('/api/save_row', { method: 'POST', body: '{}' })
+    await vi.advanceTimersByTimeAsync(2000)
+    done()
+    await vi.advanceTimersByTimeAsync(1100)
+    expect([(await (await answer).json()).error.message, calls.length]).toEqual([INTERRUPTED_WRITE, 1])
+  })
+
+  test('a long report shows no notice meanwhile: the server is there', async () => {
+    const { base } = switchingOver()
+    const slow = ((input: RequestInfo | URL, init?: RequestInit) => (String(input).endsWith('/api/report') ? new Promise<Response>((r) => setTimeout(() => r(OK()), 8000)) : base(input, init))) as typeof globalThis.fetch
+    const answer = waitThroughDeploys(slow, { onWaiting })('/api/report')
+    await vi.advanceTimersByTimeAsync(8100)
+    expect([(await answer).status, notices]).toEqual([200, []])
+  })
+
+  test('an answer that says the page is from before an update has the page look at once', async () => {
+    const onUpdated = vi.fn()
+    const { fetch } = scripted(() => new Response('{}', { status: 409, headers: { 'x-featherbase-site': 'updated' } }))
+    expect((await waitThroughDeploys(fetch, { onWaiting, onUpdated })('/api/rows')).status).toBe(409)
+    expect(onUpdated).toHaveBeenCalledTimes(1)
+  })
+})
+
 describe('a write during a deploy', () => {
   // Codex (#1260): x-railway-fallback says the edge wrote the answer, not that
   // Featherbase never ran the request (Railway answers 502 for a slow app

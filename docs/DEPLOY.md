@@ -75,6 +75,7 @@ only a source using `MOTHERDUCK_URL` or marked as holding a read-scaling token.
 | `FEATHERBASE_ENV` | **yes**, this or `NODE_ENV`, for a release | no | `NODE_ENV`, then `development` | which environment this process is: `production`, `dev` or `staging` (hosted trial instances), `development` or `test`; it wins over `NODE_ENV`. The release (and `cli boot-check`) refuses when neither is set (#430). Only `development` and `test` allow zero-setup Administrator credentials |
 | `NODE_ENV` | no | no | `development` | read only when `FEATHERBASE_ENV` is unset (Vitest sets it to `test`) |
 | `DATABASE_URL` | **yes**, outside development and test | yes | local `featherbase` (`featherbase_test` under test) | Postgres connection string. `db.ts` sets `prepare: false`, which transaction-mode poolers (such as Supabase on port 6543) require (must differ across environments) |
+| `DATABASE_POOL_SIZE` | no | no | `20` | the most Postgres connections this process keeps for its work, 8 or more; it may open as many again that only hold locks. Tests set 8, so that several test processes fit on one Postgres |
 | `PORT` | no | no | `8000` | HTTP and WebSocket port |
 | `WEB_ORIGINS` | no | no | `http://localhost:5173,http://127.0.0.1:5173` | comma-separated CORS allowlist; needed only when the SPA is served from another origin |
 | `INSTANCE_ADDRESSES` | **yes**, outside development and test | no |  | a JSON array saying what each web address of this instance opens (`admin` or an app) and which one emailed links use. See [Instance addresses](#instance-addresses). Unset (development and test only), the server falls back to the request, trusting the first `x-forwarded-proto` hop |
@@ -94,8 +95,8 @@ only a source using `MOTHERDUCK_URL` or marked as holding a read-scaling token.
 | `MAIL_FROM` | no | no |  | the From of every SMTP message (`Dash <noreply@example.com>`); it wins over any Email Account address. Unset, the default Email Account's address is used |
 | `SMTP_NAME` | no | no |  | the `EHLO` hostname. Unset, the domain of `MAIL_FROM`, then the host of the `INSTANCE_ADDRESSES` entry marked for emails, then the sender's domain |
 | `PREAUTH_WINDOW_MS` | no | no | `900000` | pre-auth fixed window, in milliseconds |
-| `PREAUTH_LOGIN_MAX` | no | no | `60` | password and delegated sign-in submissions per source and window |
-| `PREAUTH_PASSWORD_MAX` | no | no | `5` | per provider, username and source |
+| `PREAUTH_LOGIN_MAX` | no | no | `60` | password and delegated sign-in submissions, and requests for a reset email, per source and window |
+| `PREAUTH_PASSWORD_MAX` | no | no | `5` | per provider, username and source; requests for a reset email are counted apart, per name and source |
 | `PREAUTH_OAUTH_LOGIN_MAX` | no | no | `30` | OAuth initiations per source and window |
 | `PREAUTH_OAUTH_CALLBACK_MAX` | no | no | `30` | OAuth callbacks per source and window |
 | `PREAUTH_LOOKUP_MAX` | no | no | `300` | searches for a colleague or a company by someone new, while their first sign-in waits (#1213), per source and window |

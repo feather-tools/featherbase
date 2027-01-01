@@ -63,7 +63,7 @@ describe('#1211 /mcp on an upgraded app', () => {
       const read = (headers: Record<string, string>) => admin.fetch('/api/table/other.task', { headers })
       const stale = await read({ 'X-Featherbase-App-Version': 'other@0.0.1' })
       await expectStatus(stale, 409)
-      expect(await stale.json()).toMatchObject({ error: { type: 'ConflictError', message: expect.stringMatching(/App other was upgraded/) } })
+      expect(await stale.json()).toMatchObject({ error: { type: 'SiteUpdatedError' } })
       // A browser request naming no version is a stale client too: the server fills nothing in for it.
       await expectStatus(await read({}), 409)
       await expectStatus(await read({ 'X-Featherbase-App-Version': 'other@2.0.0' }), 200)
