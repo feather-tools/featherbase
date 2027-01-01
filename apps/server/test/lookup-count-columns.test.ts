@@ -8,6 +8,7 @@ import { patchDoc, test } from './pg-test'
 import { expectRefused, grantRole, makeTable, tableRef, type ColumnSpec } from './fixtures'
 import { sql } from '../src/db'
 import { invalidateMeta } from '../src/meta'
+import { operationSchema, replayForward } from '../src/runtime-migrations'
 import { discoverPackages } from '../src/runtime-packages'
 import { indexCountedLinks, storedRelation } from '../src/table-engine'
 
@@ -409,6 +410,40 @@ describe('a Lookup and a Count follow a rename of what they name', () => {
     expect(await project(admin)).toMatchObject({ tasks: 3, open_tasks: 2 })
     await admin.post(`/api/table_def/${encodeURIComponent(TASK.name)}/rename`, { to: 'Lk Job' })
     expect(await project(admin)).toMatchObject({ tasks: 3, open_tasks: 2 })
+  })
+})
+
+describe("an app's upgrade step that renames what a Lookup or a Count names", () => {
+  const declared = () => [
+    { name: 'ws.client', columns: [{ column_name: 'city', column_type: 'Data' }] },
+    { name: 'ws.project', columns: [
+      { column_name: 'client', column_type: 'Reference', reference_table: 'ws.client' },
+      { column_name: 'client_city', column_type: 'Lookup', lookup_reference: 'client', lookup_column: 'city' },
+      { column_name: 'open_tasks', column_type: 'Count', count_table: 'ws.task', count_reference: 'project', count_filters: [['status', '=', 'Open'], ['title', 'is not blank', null]] },
+    ] },
+    { name: 'ws.task', columns: [
+      { column_name: 'title', column_type: 'Data' },
+      { column_name: 'project', column_type: 'Reference', reference_table: 'ws.project' },
+      { column_name: 'status', column_type: 'Choice', choices: 'Open\nDone' },
+    ] },
+  ] as unknown as Parameters<typeof replayForward>[1]
+  const after = (...steps: object[]) => {
+    const state = replayForward('ws', declared(), steps.map((step) => operationSchema.parse(step)))
+    const project = state.find((table) => table.name === 'ws.project')!
+    return Object.fromEntries(project.columns.map((column) => [column.column_name, column as Row]))
+  }
+
+  test('a renameColumn step carries the Reference a Lookup goes through and the column it shows', () => {
+    expect(after({ kind: 'renameColumn', table: 'ws.project', from: 'client', to: 'customer' }).client_city).toMatchObject({ lookup_reference: 'customer', lookup_column: 'city' })
+    expect(after({ kind: 'renameColumn', table: 'ws.client', from: 'city', to: 'town' }).client_city).toMatchObject({ lookup_reference: 'client', lookup_column: 'town' })
+    // A column of the same name on another Table is not the one shown.
+    expect(after({ kind: 'renameColumn', table: 'ws.task', from: 'title', to: 'city' }, { kind: 'renameColumn', table: 'ws.task', from: 'city', to: 'town' }).client_city).toMatchObject({ lookup_column: 'city' })
+  })
+
+  test('and the Reference a Count counts through, a column it filters by, and the Table it counts', () => {
+    expect(after({ kind: 'renameColumn', table: 'ws.task', from: 'project', to: 'job' }).open_tasks).toMatchObject({ count_reference: 'job' })
+    expect(after({ kind: 'renameColumn', table: 'ws.task', from: 'status', to: 'state' }).open_tasks).toMatchObject({ count_filters: [['state', '=', 'Open'], ['title', 'is not blank', null]] })
+    expect(after({ kind: 'renameTable', from: 'ws.task', to: 'ws.job' }).open_tasks).toMatchObject({ count_table: 'ws.job', count_reference: 'project' })
   })
 })
 
