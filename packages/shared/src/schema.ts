@@ -58,7 +58,10 @@ export function workedOutFrom(column: MaybeWorkedOut): string | null {
   return null
 }
 
-const NO_VALUE_TYPES = new Set(['Sub-table', 'Section Break', 'Column Break', ...WORKED_OUT_COLUMN_TYPES])
+/** The column types a row stores no value of its own for: a Sub-table's rows are rows of another Table, the two
+ *  breaks are layout, and a Lookup or a Count is worked out. The one list: a new such type is added here. */
+export const NO_STORED_VALUE_TYPES: ReadonlySet<string> = new Set(['Sub-table', 'Section Break', 'Column Break', ...WORKED_OUT_COLUMN_TYPES])
+const NO_VALUE_TYPES = NO_STORED_VALUE_TYPES
 
 // A row arrives as JSON, so a function is never a value: it is a built-in
 // that a column named after an Object.prototype key (constructor) inherited

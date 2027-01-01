@@ -11,7 +11,7 @@ import { AppError } from './errors'
 import { ArchivedTableError } from './system-written'
 import { logAccess } from './audit'
 import { coversPersonScope, narrowPersonScope, resolvePersonScope, NoPersonScope, type ScopeProviderBinding } from './person-scope'
-import { personScopeSchema } from 'shared'
+import { NO_STORED_VALUE_TYPES, personScopeSchema } from 'shared'
 import { IDENTIFIER_SYSTEM_KEY } from './identifiers'
 import { secretName } from './app-settings'
 
@@ -102,7 +102,7 @@ export function validateOperationFacts(operation: AppOperationDeclaration, table
     for (const declaration of source?.facts ?? []) {
       const table = declared(declaration.table)
       for (const column of table ? declaration.columns : [])
-        if (!table!.columns.some(c => c.column_name === column && !['Sub-table', 'Section Break', 'Column Break', 'Lookup', 'Count'].includes(c.column_type))) throw new Error('Authorization fact column is missing or unsupported')
+        if (!table!.columns.some(c => c.column_name === column && !NO_STORED_VALUE_TYPES.has(c.column_type))) throw new Error('Authorization fact column is missing or unsupported')
     }
   }
 }
@@ -192,7 +192,7 @@ async function withFacts<T>(declarations: AppFactDeclaration[], fn: (facts: AppS
       if (!declaration || typeof rowId !== 'string' || !rowId) refuseAppAccess('facts')
       const meta = await getMeta(table)
       if (!localTable(meta) || declaration.columns.some(column => !meta.columns.some(c => c.column_name === column
-        && !['Sub-table', 'Section Break', 'Column Break', 'Lookup', 'Count'].includes(c.column_type)))) refuseAppAccess('facts')
+        && !NO_STORED_VALUE_TYPES.has(c.column_type)))) refuseAppAccess('facts')
       const [row] = await sql`select ${sql([...new Set([meta.row_key, ...declaration.columns])])}
         from ${sql(await tableRelation(table))} where ${sql(meta.row_key)} = ${rowId} for update`
       if (!row) refuseAppAccess()

@@ -1,6 +1,7 @@
 // #1454: an app declares which of its own Tables are about places, mapping the scope filters to columns as a
 // dataset does. The platform then reads every such Table only within each person's places, on every read path
 // (place-scope.ts); this file is the declaration and its check when the app is loaded.
+import { NO_STORED_VALUE_TYPES } from 'shared'
 import { z } from 'zod'
 
 const identifier = z.string().regex(/^[a-z][a-z0-9_]{0,63}$/)
@@ -36,7 +37,7 @@ export function validateScopedTables(app: string, tables: readonly { name: strin
     for (const column of [...declaration.keys, ...Object.values(declaration.filters)]) {
       const found = table.columns.find((c) => c.column_name === column)
       const mapped = Object.values(declaration.filters).includes(column)
-      if (!found || (mapped ? !FILTERABLE.has(found.column_type) : ['Sub-table', 'Section Break', 'Column Break', 'Lookup', 'Count'].includes(found.column_type)))
+      if (!found || (mapped ? !FILTERABLE.has(found.column_type) : NO_STORED_VALUE_TYPES.has(found.column_type)))
         throw new Error(`The scoped Table ${declaration.table} cannot be filtered on ${column}: it is not one of its plain columns`)
     }
   }

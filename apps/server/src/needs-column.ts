@@ -8,14 +8,14 @@
 //     it emptied, unless this save picked the value.
 // The checks of where it is declared (neededColumnProblems) run for a Table's
 // definition and for an app's declaration alike.
-import { isEmptyFor, pickFirstMessage, prettifyLabel } from 'shared'
+import { NO_STORED_VALUE_TYPES, isEmptyFor, pickFirstMessage, prettifyLabel } from 'shared'
 import { AppError } from './errors'
 import { sameStoredValue } from './permissions'
 
 type Column = { column_name: string; column_type: string; label?: string | null; reqd?: boolean | null; needs_column?: string | null }
 type Row = Record<string, unknown>
 
-const NO_VALUE = new Set(['Sub-table', 'Section Break', 'Column Break', 'Lookup', 'Count'])
+const NO_VALUE = NO_STORED_VALUE_TYPES
 const labelOf = (c: Column) => c.label || prettifyLabel(c.column_name)
 
 /** What is wrong with the needed columns of a Table's columns, by the column that names one. */
