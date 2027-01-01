@@ -22,7 +22,13 @@ const meta: Meta<typeof AppScreen> = {
 export default meta
 type Story = StoryObj<typeof meta>
 
-const ROW_ONE_LINE = 44 // px: a row of one line of text, with its padding
+// px: a row of one line, at each height the Rows choice offers (#1348, packages/ui-kit/src/TableLook.tsx).
+const COMFORTABLE_ROW = 44
+const COMPACT_ROW = 32
+const HEADER_ROW = 36
+// Under a finger a row makes room for its links' 48px targets.
+const COMFORTABLE_TOUCH_ROW = 72
+const COMPACT_TOUCH_ROW = 60
 
 /** Waits until the list has drawn its three rows. */
 async function listShown(canvasElement: HTMLElement) {
@@ -38,12 +44,28 @@ export const EveryRowIsOneLine: Story = {
   name: 'Every row and the header are one line',
   play: async ({ canvasElement }) => {
     await listShown(canvasElement)
-    const heights = rowHeights(canvasElement)
-    await expect(Math.max(...heights)).toBeLessThan(ROW_ONE_LINE)
-    // The last row alone has no line under it.
-    await expect(Math.max(...heights) - Math.min(...heights)).toBeLessThanOrEqual(1)
-    const header = canvasElement.querySelector('[data-testid="list-table-scroll"] thead tr')!
-    await expect(header.getBoundingClientRect().height).toBeLessThan(ROW_ONE_LINE)
+    await expect(rowHeights(canvasElement)).toEqual([COMFORTABLE_ROW, COMFORTABLE_ROW, COMFORTABLE_ROW])
+    const header = canvasElement.querySelector('[data-testid="list-rows"]')!.closest('table')!.querySelector('thead tr')!
+    await expect(header.getBoundingClientRect().height).toBe(HEADER_ROW)
+  },
+}
+
+export const TouchKeepsItsTargets: Story = {
+  name: 'Under a finger every row is as tall as its links need',
+  tags: ['touch', '!autodocs'],
+  play: async ({ canvasElement }) => {
+    const canvas = await listShown(canvasElement)
+    await expect(matchMedia('(pointer: coarse)').matches).toBe(true)
+    await expect(rowHeights(canvasElement)).toEqual([COMFORTABLE_TOUCH_ROW, COMFORTABLE_TOUCH_ROW, COMFORTABLE_TOUCH_ROW])
+    await userEvent.click(canvas.getByRole('button', { name: 'Views' }))
+    await userEvent.click(await canvas.findByRole('button', { name: 'Compact Rows' }))
+    await waitFor(() => expect(rowHeights(canvasElement)).toEqual([COMPACT_TOUCH_ROW, COMPACT_TOUCH_ROW, COMPACT_TOUCH_ROW]))
+    // The box that clips a name leaves the whole target to press: the star beside it makes the row tall either way.
+    for (const name of ['Site 0', 'Site 1', 'Site 2']) {
+      const link = within(canvas.getByTestId('list-rows')).getByRole('link', { name })
+      const [target, clip] = [link.getBoundingClientRect(), link.closest('.truncate')!.getBoundingClientRect()]
+      await expect({ name, height: target.height, whole: target.top >= clip.top && target.bottom <= clip.bottom }).toEqual({ name, height: 48, whole: true })
+    }
   },
 }
 
@@ -73,8 +95,10 @@ export const MoreColumnsToTheRight: Story = {
     const before = name.getBoundingClientRect().x
     await userEvent.click(within(more).getByRole('button'))
     await waitFor(() => expect(scroll.scrollLeft).toBeGreaterThan(0))
-    scroll.scrollLeft = scroll.scrollWidth
-    await waitFor(() => expect(canvas.queryByTestId('list-more-columns')).toBeNull())
+    await waitFor(() => {
+      scroll.scrollLeft = scroll.scrollWidth // again each time: the arrow's own smooth scroll may still be running
+      return expect(canvas.queryByTestId('list-more-columns')).toBeNull()
+    })
     const after = name.getBoundingClientRect().x
     await expect(after).toBeGreaterThanOrEqual(scroll.getBoundingClientRect().x)
     await expect(after).toBeLessThanOrEqual(before)
@@ -83,15 +107,19 @@ export const MoreColumnsToTheRight: Story = {
   },
 }
 
-export const CompactFits: Story = {
-  name: 'Compact fits without the sideways hint, and stays one line',
+export const CompactRows: Story = {
+  name: 'Compact Rows are shorter, still one line, and keep every column',
   play: async ({ canvasElement }) => {
     const canvas = await listShown(canvasElement)
-    await userEvent.click(within(canvas.getByRole('group', { name: 'List layout' })).getByRole('button', { name: 'Compact' }))
-    await waitFor(() => expect(canvas.queryByTestId('list-more-columns')).toBeNull())
-    await expect(Math.max(...rowHeights(canvasElement))).toBeLessThan(ROW_ONE_LINE)
-    // When everything fits, a column is as wide as its content.
-    const nameCell = canvasElement.querySelector('[data-testid="list-rows"] tr td:nth-child(2)')!
+    const columns = () => [...canvas.getByTestId('list-rows').closest('table')!.querySelectorAll('thead th')].map((th) => th.textContent)
+    const before = columns()
+    await userEvent.click(canvas.getByRole('button', { name: 'Views' }))
+    await userEvent.click(await canvas.findByRole('button', { name: 'Compact Rows' }))
+    await waitFor(() => expect(rowHeights(canvasElement)).toEqual([COMPACT_ROW, COMPACT_ROW, COMPACT_ROW]))
+    await expect(before).toContain('Column juliet')
+    await expect(columns()).toEqual(before)
+    // A column is as wide as its content.
+    const nameCell = canvasElement.querySelector('[data-testid="list-rows"] [data-title-cell]')!
     await expect(nameCell.getBoundingClientRect().width).toBeLessThan(120)
   },
 }
@@ -111,7 +139,9 @@ export const FilterBoxesLineUp: Story = {
   name: 'The filter boxes line up',
   play: async ({ canvasElement }) => {
     const canvas = await listShown(canvasElement)
-    const boxes = [...canvas.getByTestId('standard-filters').querySelectorAll('input, select')].map((e) => {
+    // The name has no box of its own: the search box looks in it (#1289).
+    const controls = [canvas.getByTestId('list-search'), ...canvas.getByTestId('standard-filters').querySelectorAll('input, select')]
+    const boxes = controls.map((e) => {
       const r = e.getBoundingClientRect()
       return { top: r.top, height: r.height }
     })
@@ -132,7 +162,7 @@ export const FirstRowStartsHigh: Story = {
 }
 
 export const WideFontStaysOnOneLine: Story = {
-  name: 'A wider font keeps the filters and layout choices on one line',
+  name: 'A wider font keeps the filters and Views on one line',
   play: async ({ canvasElement }) => {
     const canvas = await listShown(canvasElement)
     const style = document.createElement('style')
@@ -140,8 +170,8 @@ export const WideFontStaysOnOneLine: Story = {
     document.head.appendChild(style)
     try {
       const filter = canvas.getByTestId('standard-filters').querySelector('input, select')!.getBoundingClientRect()
-      const layout = canvas.getByRole('group', { name: 'List layout' }).getBoundingClientRect()
-      await expect(layout.y).toBeLessThan(filter.y + filter.height)
+      const views = canvas.getByRole('button', { name: 'Views' }).getBoundingClientRect()
+      await expect(views.y).toBeLessThan(filter.y + filter.height)
     } finally {
       style.remove()
     }
