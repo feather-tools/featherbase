@@ -20,13 +20,26 @@ const patch = (client: { fetch: (path: string, init?: RequestInit) => Promise<Re
     method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
 
 describe('PATCH to a row that is not there', () => {
-  test('a PATCH to a deleted row is refused as not found and makes nothing', async ({ admin }) => {
+  // #1966: a plain Delete keeps the row, so the row that is not there is one taken back as if it had never been.
+  test('a PATCH to a row taken back as if it had never been is refused as not found and makes nothing', async ({ admin }) => {
     const job = await jobTable(admin)
-    const deleted = await admin.fetch(`/api/table/${encodeURIComponent(TABLE)}/JOB-1?updated_at=${encodeURIComponent(job.updated_at)}`, { method: 'DELETE' })
+    const deleted = await admin.fetch(`/api/table/${encodeURIComponent(TABLE)}/JOB-1?as_if_never=1&updated_at=${encodeURIComponent(job.updated_at)}`, { method: 'DELETE' })
     expect(deleted.status).toBe(200)
     const refused = await answer(await patch(admin, 'JOB-1', { stage: 'Done', updated_at: job.updated_at }))
     expect(refused).toMatchObject({ status: 404, body: { error: { type: 'NotFoundError' } } })
     expect((await admin.fetch(`/api/table/${encodeURIComponent(TABLE)}/JOB-1`)).status).toBe(404)
+  })
+
+  // #1966: a deleted row is kept, so the PATCH is of a row changed since it was read. It stays deleted, as it was.
+  test('a PATCH to a deleted row, as read before the delete, is refused as changed since and leaves it deleted', async ({ admin }) => {
+    const job = await jobTable(admin)
+    const deleted = await admin.fetch(`/api/table/${encodeURIComponent(TABLE)}/JOB-1?updated_at=${encodeURIComponent(job.updated_at)}`, { method: 'DELETE' })
+    expect(deleted.status).toBe(200)
+    const refused = await answer(await patch(admin, 'JOB-1', { stage: 'Done', updated_at: job.updated_at }))
+    expect(refused).toMatchObject({ status: 409, body: { error: { type: 'ConflictError' } } })
+    const kept = await answer(await admin.fetch(`/api/table/${encodeURIComponent(TABLE)}/JOB-1`))
+    expect(kept).toMatchObject({ status: 200, body: { stage: 'Open', retired_by: 'Administrator' } })
+    expect(kept.body.retired_at).not.toBeNull()
   })
 
   test('a PATCH to a row that never existed is refused as not found and makes nothing', async ({ admin }) => {

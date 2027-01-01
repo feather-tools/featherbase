@@ -38,19 +38,22 @@ describe('#859 retire and reactivate a row', () => {
     expect(read.retired_reason).toBe('Not a real location')
   })
 
-  test('a reason is required, and nothing changes without one', async ({ admin }) => {
+  // #1966: no reason is asked any more. Without one the row is retired all the same, and records none.
+  test('a reason is not required: without one the row is retired, and records none', async ({ admin }) => {
     const { plant } = await plants(admin)
-    for (const reason of [undefined, '', '   ', 42])
-      await expectApiError(retire(admin, plant, 'Sample plant', reason), { status: 417, fields: { retired_reason: 'Required' } })
-    const read = await admin.get<Record<string, unknown>>(plant.rowUrl('Sample plant'))
-    expect(read.retired_at).toBeNull()
+    for (const reason of [undefined, '', '   ', 42]) {
+      const row = await retire(admin, plant, 'Sample plant', reason)
+      expect(row).toMatchObject({ retired_by: 'Administrator', retired_reason: null })
+      expect(Number.isFinite(Date.parse(String(row.retired_at)))).toBe(true)
+      await reactivate(admin, plant, 'Sample plant')
+    }
   })
 
   test('only a row in use is retired, and only a retired row reactivated', async ({ admin }) => {
     const { plant } = await plants(admin)
-    await expectApiError(reactivate(admin, plant, 'Sample plant'), { status: 417, message: expect.stringContaining('is not retired') })
+    await expectApiError(reactivate(admin, plant, 'Sample plant'), { status: 417, message: expect.stringContaining('is not deleted') })
     await retire(admin, plant, 'Sample plant', 'Not a real location')
-    await expectApiError(retire(admin, plant, 'Sample plant', 'again'), { status: 417, message: expect.stringContaining('already retired') })
+    await expectApiError(retire(admin, plant, 'Sample plant', 'again'), { status: 417, message: expect.stringContaining('already deleted') })
     const back = await reactivate(admin, plant, 'Sample plant')
     expect(back).toMatchObject({ retired_at: null, retired_by: null, retired_reason: null })
   })
@@ -159,17 +162,21 @@ describe('#859 imports keep a retired row retired', () => {
   })
 })
 
+// #1966: a plain Delete keeps the row and is not refused for these. The refusals below, and how they name rows (#959),
+// are of a row taken back as if it had never been.
+const never = (url: string) => `${url}?as_if_never=1`
+
 describe('#859 a refused delete offers to retire', () => {
   test('the history rule and a link both name Retire as the way out', async ({ admin }) => {
     const { plant, order } = await plants(admin)
     await admin.post('/api/table/Comment', { ref_table: PLANT, ref_name: 'Sample plant', content: 'keep' })
-    await expectApiError(admin.delete(plant.rowUrl('Sample plant')), {
+    await expectApiError(admin.delete(never(plant.rowUrl('Sample plant'))), {
       status: 417,
       message: expect.stringContaining('Retire it instead'),
       fields: { retire: 'available', comments: '1' },
     })
     await admin.post(order.url, { plant: 'Riverside' })
-    await expectApiError(admin.delete(plant.rowUrl('Riverside')), {
+    await expectApiError(admin.delete(never(plant.rowUrl('Riverside'))), {
       status: 417,
       message: expect.stringContaining('Retire it instead'),
       fields: { retire: 'available' },
@@ -195,10 +202,10 @@ describe('#959 a refused delete names rows readably', () => {
   test('the row kept by its history and the row linking to it read by their titles', async ({ admin }) => {
     const { unit } = await units(admin)
     await admin.post('/api/table/Comment', { ref_table: UNIT, ref_name: 'U-HIST', content: 'keep' })
-    await expectApiError(admin.delete(unit.rowUrl('U-HIST')), {
+    await expectApiError(admin.delete(never(unit.rowUrl('U-HIST'))), {
       status: 417, message: expect.stringContaining('Rt Named Unit "Historic unit" cannot be deleted: it has 1 comment.'),
     })
-    await expectApiError(admin.delete(unit.rowUrl('U-LINK')), {
+    await expectApiError(admin.delete(never(unit.rowUrl('U-LINK'))), {
       status: 417, message: expect.stringContaining('Cannot delete Rt Named Unit "Linked unit": it is linked from Rt Named Store "Store one".'),
     })
   })
@@ -216,16 +223,16 @@ describe('#959 a refused delete names rows readably', () => {
     await admin.post('/api/table/Rt%20Named%20Bin', { row_id: 'B-1', bin_name: 'Front bin' })
     await admin.post('/api/table/Comment', { ref_table: 'Rt Named Bin', ref_name: 'B-1', content: 'keep' })
     // A stand-in built from the shelf's values would read as the unit's own id.
-    await expectApiError(admin.delete(unit.rowUrl('U-HIST')), {
+    await expectApiError(admin.delete(never(unit.rowUrl('U-HIST'))), {
       status: 417, message: expect.stringContaining('Cannot delete Rt Named Unit "Historic unit": it is linked from Rt Named Shelf SH-1.'),
     })
     // A title column holding the id itself says no more than the id.
     await admin.post('/api/table/Rt%20Named%20Unit', { row_id: 'U-SAME', unit_name: 'U-SAME' })
     await admin.post('/api/table/Comment', { ref_table: UNIT, ref_name: 'U-SAME', content: 'keep' })
-    await expectApiError(admin.delete(unit.rowUrl('U-SAME')), {
+    await expectApiError(admin.delete(never(unit.rowUrl('U-SAME'))), {
       status: 417, message: expect.stringContaining('Rt Named Unit U-SAME cannot be deleted'),
     })
-    await expectApiError(admin.delete('/api/table/Rt%20Named%20Bin/B-1'), {
+    await expectApiError(admin.delete(never('/api/table/Rt%20Named%20Bin/B-1')), {
       status: 417, message: expect.stringContaining('Rt Named Bin B-1 cannot be deleted'),
     })
   })
@@ -233,7 +240,7 @@ describe('#959 a refused delete names rows readably', () => {
   test('a linking row the caller cannot read keeps its id, so its title is never shown', async ({ admin, createUser }) => {
     const { unit } = await units(admin)
     const deleter = await createUserWithRole(admin, createUser, { role: 'Rt Unit Only Deleter', table: UNIT, can_read: true, can_delete: true })
-    await expectApiError(deleter.delete(unit.rowUrl('U-LINK')), {
+    await expectApiError(deleter.delete(never(unit.rowUrl('U-LINK'))), {
       status: 417, message: expect.stringContaining('Cannot delete Rt Named Unit "Linked unit": it is linked from Rt Named Store S-ONE.'),
     })
   })

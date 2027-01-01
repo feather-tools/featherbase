@@ -110,7 +110,8 @@ describe('declared transactional runtime actions', () => {
     await member.post(action + 'transform', { ...request, payload: { ...request.payload, fail: false } })
   })
 
-  test('guard reports retained history and refuses stale deletion; successful deletion replays', async ({ admin }) => {
+  // #1966: what an app deletes is kept, so a row's discussion no longer refuses the delete: it stays with the row.
+  test('guard reports retained history and refuses stale deletion; deletion keeps the row and its discussion, and replays', async ({ admin }) => {
     await discoverPackages([directory]); await admin.post('/api/install_app', { name: 'actionproof' })
     const source = await admin.post<any>('/api/save_row', { table: 'actionproof.work', row: { row_id: 'accident', title: 'Discard me' } })
     const request = { idempotencyKey: 'delete', payload: { source: 'accident', updatedAt: source.updated_at } }
@@ -118,12 +119,15 @@ describe('declared transactional runtime actions', () => {
     const deleted = await admin.post(action + 'discard', request)
     expect(deleted).toEqual({ result: { deleted: true, source: 'accident' } })
     expect(await admin.post(action + 'discard', request)).toEqual(deleted)
-    await expectRefused(admin.post('/api/save_row', { table: 'Comment', row: { ref_table: 'actionproof.work', ref_name: 'accident', content: 'Too late' } }), 404)
+    const keptAs = () => sql`select row_id, retired_by, retired_at is not null as deleted from actionproof.work order by row_id`
+    expect(await keptAs()).toEqual([{ row_id: 'accident', retired_by: 'Administrator', deleted: true }])
     const retained = await admin.post<any>('/api/save_row', { table: 'actionproof.work', row: { row_id: 'retained', title: 'Keep me' } })
     await admin.post('/api/save_row', { table: 'Comment', row: { ref_table: 'actionproof.work', ref_name: 'retained', content: 'Keep this discussion' } })
     const guard = { idempotencyKey: 'guard', payload: { source: 'retained', updatedAt: retained.updated_at } }
-    await expectRefused(admin.post(action + 'discard', guard), 417)
-    expect(await admin.post(action + 'discard', { ...guard, payload: { ...guard.payload, explain: true } })).toEqual({ result: { deleted: false, counts: { comments: 1, versions: 0, references: 0, files: 0, shares: 0 } } })
+    expect(await admin.post(action + 'discard', { ...guard, idempotencyKey: 'explain', payload: { ...guard.payload, explain: true } })).toEqual({ result: { deleted: false, counts: { comments: 1, versions: 0, references: 0, files: 0, shares: 0 } } })
+    expect(await admin.post(action + 'discard', guard)).toEqual({ result: { deleted: true, source: 'retained' } })
+    expect(await keptAs()).toEqual([{ row_id: 'accident', retired_by: 'Administrator', deleted: true }, { row_id: 'retained', retired_by: 'Administrator', deleted: true }])
+    expect(await sql`select content from comment where ref_table = 'actionproof.work' and ref_name = 'retained'`).toEqual([{ content: 'Keep this discussion' }])
   })
 
   committedTest('effects wait for result commit, never run on rollback/replay, and disable waits through a failed effect', async ({ admin: unpinnedAdmin }) => {
@@ -394,7 +398,10 @@ export const reads = {
     await admin.post(action + 'delete_shared', {
       idempotencyKey: 'shared-delete', payload: { source: row.row_id, updatedAt: row.updated_at },
     })
-    await expectStatus(await admin.fetch(`/api/table/Shared%20Action%20Note/${row.row_id}`), 404)
+    // #1966: the row is kept, as deleted by the person acting.
+    const kept = await admin.get<Record<string, unknown>>(`/api/table/Shared%20Action%20Note/${row.row_id}`)
+    expect(kept).toMatchObject({ row_id: row.row_id, retired_by: 'Administrator', retired_reason: null })
+    expect(kept.retired_at).not.toBeNull()
   })
 
   extensionTest('a failing unawaited operation preserves its validation error and rolls back earlier writes and history', async ({ admin, artifactDirectory }) => {

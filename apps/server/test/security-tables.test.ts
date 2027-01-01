@@ -408,13 +408,25 @@ describe('#559: a Table marked as deciding scope', () => {
     return { user, sheet, lines }
   }
 
-  test('a non-manager cannot delete a parent that holds marked child rows; a System Manager can', async ({ admin, createUser }) => {
+  // #1966: a plain Delete keeps the parent and its child rows (below). What removes the marked rows is a delete as if never.
+  const never = (url: string) => `${url}?as_if_never=1`
+  test('a non-manager cannot delete, as if never, a parent that holds marked child rows; a System Manager can', async ({ admin, createUser }) => {
     const { user, sheet, lines } = await sheetWithMarkedLines(admin, createUser)
-    await expectRefused(user.delete(tableRef('Roster Sheet 559').rowUrl(sheet.row_id)), 403)
-    expect(await admin.get(tableRef('Roster Sheet 559').rowUrl(sheet.row_id))).toMatchObject({ title: 'shared' })
+    await expectRefused(user.delete(never(tableRef('Roster Sheet 559').rowUrl(sheet.row_id))), 403)
+    expect(await admin.get(tableRef('Roster Sheet 559').rowUrl(sheet.row_id))).toMatchObject({ title: 'shared', retired_at: null })
     expect(await lines(sheet.row_id)).toEqual(['South'])
-    await admin.delete(tableRef('Roster Sheet 559').rowUrl(sheet.row_id))
+    await admin.delete(never(tableRef('Roster Sheet 559').rowUrl(sheet.row_id)))
     expect(await lines(sheet.row_id)).toEqual([])
+  })
+
+  // #1966: as retiring it always did, a plain Delete removes none of the marked rows, so it is the parent's own delete right that decides.
+  test('a non-manager\'s plain Delete of a parent that holds marked child rows keeps the parent and every marked row', async ({ admin, createUser }) => {
+    const { user, sheet, lines } = await sheetWithMarkedLines(admin, createUser)
+    await user.delete(tableRef('Roster Sheet 559').rowUrl(sheet.row_id))
+    const kept = await admin.get<Record<string, unknown>>(tableRef('Roster Sheet 559').rowUrl(sheet.row_id))
+    expect(kept).toMatchObject({ title: 'shared', retired_by: user.user, lines: [expect.objectContaining({ place: 'South' })] })
+    expect(kept.retired_at).not.toBeNull()
+    expect(await lines(sheet.row_id)).toEqual(['South'])
   })
 
   test('a non-manager cannot rename a parent that holds marked child rows', async ({ admin, createUser }) => {
@@ -423,10 +435,10 @@ describe('#559: a Table marked as deciding scope', () => {
     expect(await lines(sheet.row_id)).toEqual(['South'])
   })
 
-  test('a non-manager may delete a parent whose marked Sub-table holds no rows', async ({ admin, createUser }) => {
+  test('a non-manager may delete, as if never, a parent whose marked Sub-table holds no rows', async ({ admin, createUser }) => {
     const { user } = await sheetWithMarkedLines(admin, createUser)
     const empty = await admin.post<{ row_id: string }>(tableRef('Roster Sheet 559').url, { title: 'empty' })
-    await user.delete(tableRef('Roster Sheet 559').rowUrl(empty.row_id))
+    await user.delete(never(tableRef('Roster Sheet 559').rowUrl(empty.row_id)))
     await expectRefused(admin.get(tableRef('Roster Sheet 559').rowUrl(empty.row_id)), 404)
   })
 

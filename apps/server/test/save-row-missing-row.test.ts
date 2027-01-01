@@ -19,12 +19,24 @@ async function jobTable(admin: { post: <T>(path: string, body: unknown) => Promi
 }
 
 describe('a save of a row the caller read, after it was deleted', () => {
-  test('is refused as not found, and the row does not come back', async ({ admin }) => {
+  // #1966: a plain Delete keeps the row, so the row that is gone is one taken back as if it had never been.
+  test('taken back as if it had never been, is refused as not found, and the row does not come back', async ({ admin }) => {
     const read = await jobTable(admin)
-    expect((await admin.fetch(`${rowUrl('JOB-1')}?updated_at=${encodeURIComponent(read.updated_at)}`, { method: 'DELETE' })).status).toBe(200)
+    expect((await admin.fetch(`${rowUrl('JOB-1')}?as_if_never=1&updated_at=${encodeURIComponent(read.updated_at)}`, { method: 'DELETE' })).status).toBe(200)
     const refused = await answer(await save(admin, { row_id: 'JOB-1', title: 'Paint the hall', stage: 'Done', updated_at: read.updated_at }))
     expect(refused).toMatchObject({ status: 404, body: { error: { type: 'NotFoundError' } } })
     expect((await admin.fetch(rowUrl('JOB-1'))).status).toBe(404)
+  })
+
+  // #1966: a deleted row is kept, so the save is of a row changed since it was read. It stays deleted, as it was.
+  test('deleted and kept, is refused as changed since, and the row stays deleted', async ({ admin }) => {
+    const read = await jobTable(admin)
+    expect((await admin.fetch(`${rowUrl('JOB-1')}?updated_at=${encodeURIComponent(read.updated_at)}`, { method: 'DELETE' })).status).toBe(200)
+    const refused = await answer(await save(admin, { row_id: 'JOB-1', title: 'Paint the hall', stage: 'Done', updated_at: read.updated_at }))
+    expect(refused).toMatchObject({ status: 409, body: { error: { type: 'ConflictError' } } })
+    const kept = await answer(await admin.fetch(rowUrl('JOB-1')))
+    expect(kept).toMatchObject({ status: 200, body: { stage: 'Open', retired_by: 'Administrator' } })
+    expect(kept.body.retired_at).not.toBeNull()
   })
 
   test('someone who may not write gets the same answer as for a row that is there', async ({ admin, createUser }) => {
