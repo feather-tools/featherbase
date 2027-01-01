@@ -72,7 +72,7 @@ async function notWaiting(person: string, target: AccessTarget): Promise<AccessA
 }
 
 /** #1938: how many requests are checked at once. An app's gate runs in a
- *  transaction, and only five may be open at once (db.ts), so saves keep a place. */
+ *  transaction that takes one of the ten places for reads (db.ts, #1974), so other reads keep theirs. */
 const CHECKED_AT_ONCE = 3
 
 /** Removes every request whose person is no longer waiting for its app, or

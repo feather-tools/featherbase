@@ -1,4 +1,4 @@
-import type { MotherDuckAccountEntry, SharingEntry, TagEntry } from 'shared'
+import type { MergeEntry, MotherDuckAccountEntry, SharingEntry, TagEntry } from 'shared'
 import { useMeta } from './meta'
 import { formatValue, useSettings } from './settings'
 
@@ -17,6 +17,8 @@ export interface ChangeData {
   tag?: TagEntry
   /** #1942: a MotherDuck account linked to the person, or unlinked. */
   motherduck_account?: MotherDuckAccountEntry
+  /** #1952: merged into another person's record, or took one in. */
+  merge?: MergeEntry
 }
 
 // #421, #825: a changed value reads the way the rest of the Admin shows it (a
