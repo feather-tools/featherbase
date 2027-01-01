@@ -347,6 +347,21 @@ describe('#2010: what stops a removal', () => {
       await holds(admin)
     })
 
+  // The server checks the settings as they stand, overrides included: one that is replaced stops nothing.
+  const person = (column_name: string) => ({ column_name, column_type: 'Reference', reference_table: 'Person' })
+  for (const [property, stored] of [['sort_column', 'city'], ['search_columns', ['city']], ['person_column', 'city']] as const)
+    test(`a stored ${property} that a setting changed here replaces does not stop it`, async ({ admin }) => {
+      await customers(admin, { columns: [person('city'), person('helper')], [property]: stored })
+      await save(admin, 'Metadata Override', { table_name: DT, property, value: 'helper' })
+      expect(await holds(admin)).toBe(200)
+    })
+
+  test('a person column set here that is no link to a person has no effect, so it does not stop it', async ({ admin }) => {
+    await customers(admin)
+    await save(admin, 'Metadata Override', { table_name: DT, property: 'person_column', value: 'city' })
+    expect(await holds(admin)).toBe(200)
+  })
+
   test('a view that filters on it stops it; a saved view does not', async ({ admin }) => {
     await customers(admin)
     await admin.post('/api/saved_views', { table: DT, label: 'Chennai', filters: [['city', '=', 'Chennai']] })

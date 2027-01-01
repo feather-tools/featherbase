@@ -55,6 +55,14 @@ describe('#2010: what a narrow reader is told', () => {
     await onlyMore(admin, await world(admin, createUser), ORDER, { column: 'customer_name' })
   })
 
+  test('a link column they may not read, of a Table they can', async ({ admin, createUser }) => {
+    await world(admin, createUser)
+    await makeTable(admin, { name: 'Cur Visit', module: 'Custom', columns: ['note', { column_name: 'visited', label: 'Visited', column_type: 'Reference', reference_table: DT, tier: 'restricted' }] })
+    await grantRole(admin, { role: 'Cur Visit Reader', table: 'Cur Visit', can_read: true })
+    const reader = await createUser({ roles: ['Cur Reader', 'Cur Visit Reader'] })
+    await onlyMore(admin, reader, 'Cur Visit', { column: 'customer_name', words: ['Cur Visit', 'Visited'] })
+  })
+
   test('a shared saved view on a Table they cannot read', async ({ admin, createUser }) => {
     const reader = await world(admin, createUser)
     await admin.post('/api/saved_views', { table: ORDER, label: 'Orders from Chennai', shared: true, filters: [['customer', 'related', { table: DT, filters: CITY }]] })
