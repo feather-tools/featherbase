@@ -231,7 +231,7 @@ test('unfolding a line whose row was deleted meanwhile shows nothing under it', 
   await seedSites(admin, { profitCentres: 0 })
   await openTree(admin, SITE, 'ENK')
   const plant = await line('Enchakkal Textiles · 1504')
-  await admin.delete(`/api/table/${encodeURIComponent(PLANT)}/1504`)
+  await admin.delete(`/api/table/${encodeURIComponent(PLANT)}/1504?as_if_never=1`)
   unfold(plant)
   // Its read fails, so it has nothing to unfold.
   await waitFor(() => expect(plant).not.toHaveAttribute('aria-expanded'))

@@ -42,7 +42,6 @@ test('a bulk delete that meets a row the server will not delete deletes nothing 
   // Submitted meanwhile: a submitted row cannot be deleted.
   await admin.post(`/api/table/${enc('Lrf Bulk')}/r2:submit`)
   fireEvent.click(await screen.findByTestId('bulk-delete'))
-  fireEvent.click(await screen.findByTestId('bulk-delete-confirm'))
   expect(await screen.findByTestId('bulk-error')).toHaveTextContent(
     'No rows were deleted. r2: Lrf Bulk r2 is submitted and cannot be deleted (cancel it first)',
   )
@@ -121,7 +120,6 @@ test('a bulk delete the network drops says the bulk delete failed', async ({ adm
   fireEvent.click(within(rows).getAllByTestId('row-check')[0])
   dropNetwork((url) => url.includes(':bulk-delete'))
   fireEvent.click(await screen.findByTestId('bulk-delete'))
-  fireEvent.click(screen.getByTestId('bulk-delete-confirm'))
   expect(await screen.findByTestId('bulk-error')).toHaveTextContent('Bulk delete failed')
 })
 
@@ -146,6 +144,5 @@ test("a bulk delete refused for a reason about no one row says it in the server'
   // Someone renames the Table meanwhile.
   await admin.post(`/api/table_def/${enc('Lrf Whole')}/rename`, { to: 'Lrf Moved' })
   fireEvent.click(screen.getByTestId('bulk-delete'))
-  fireEvent.click(await screen.findByTestId('bulk-delete-confirm'))
   expect(await screen.findByTestId('bulk-error')).toHaveTextContent(/Lrf Whole was renamed to Lrf Moved/)
 })

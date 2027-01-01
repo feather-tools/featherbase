@@ -19,7 +19,7 @@ async function installActionProof(admin: { post: (path: string, body: unknown) =
   await admin.post('/api/install_app', { name: 'actionproof' })
 }
 
-test('generic form deletes a fresh app-owned row using the revision it loaded', async ({ admin }) => {
+test('generic form deletes a fresh app-owned row using the revision it loaded, and the row is kept', async ({ admin }) => {
   await installActionProof(admin)
   const row = await saveDoc(TABLE, { row_id: 'fresh-delete', title: 'Remove 37 crates' }, 'Administrator', 'insert')
   const rowId = String(row.row_id)
@@ -29,14 +29,16 @@ test('generic form deletes a fresh app-owned row using the revision it loaded', 
 
   const user = userEvent.setup()
   await user.click(screen.getByRole('button', { name: 'Record actions' }))
+  // #1966: Delete asks nothing, and the row is kept, deleted.
   await user.click(screen.getByTestId('form-delete'))
-  await user.click(screen.getByTestId('delete-row-confirm'))
+  expect(screen.queryByTestId('delete-row-dialog')).not.toBeInTheDocument()
 
   expect(await screen.findByTestId('list-view')).toBeInTheDocument()
-  expect(await sql`select row_id from actionproof.work where row_id = ${rowId}`).toEqual([])
+  expect(await screen.findByTestId('deleted-notice')).toHaveTextContent(/^“Remove 37 crates” deleted$/)
+  expect(await sql`select row_id, retired_at is not null as deleted from actionproof.work where row_id = ${rowId}`).toEqual([{ row_id: rowId, deleted: true }])
 })
 
-test('generic form refuses a stale app-owned delete and preserves the newer row', async ({ admin }) => {
+test('generic form says a stale app-owned delete was refused, and the newer row stays in use', async ({ admin }) => {
   await installActionProof(admin)
   const created = await saveDoc(TABLE, { row_id: 'stale-delete', title: 'Original 19 crates' }, 'Administrator', 'insert')
   const rowId = String(created.row_id)
@@ -57,12 +59,13 @@ test('generic form refuses a stale app-owned delete and preserves the newer row'
 
   const user = userEvent.setup()
   await user.click(screen.getByRole('button', { name: 'Record actions' }))
+  // #1966: nothing is asked first, so the refusal is said in the form's banner, and the person stays on the form.
   await user.click(screen.getByTestId('form-delete'))
-  await user.click(screen.getByTestId('delete-row-confirm'))
 
-  await waitFor(() => expect(screen.getByTestId('delete-row-error')).toHaveTextContent('has been modified after you loaded it'))
-  expect(screen.getByTestId('delete-row-dialog')).toBeInTheDocument()
-  expect(await sql`select row_id, title, updated_at from actionproof.work where row_id = ${rowId}`).toEqual([
-    { row_id: 'stale-delete', title: 'Newer 83 crates', updated_at: newerRevision },
+  await waitFor(() => expect(screen.getByTestId('form-banner')).toHaveTextContent('has been modified after you loaded it'))
+  expect(screen.getByTestId('form-view')).toBeInTheDocument()
+  expect(screen.queryByTestId('deleted-notice')).not.toBeInTheDocument()
+  expect(await sql`select row_id, title, updated_at, retired_at from actionproof.work where row_id = ${rowId}`).toEqual([
+    { row_id: 'stale-delete', title: 'Newer 83 crates', updated_at: newerRevision, retired_at: null },
   ])
 })

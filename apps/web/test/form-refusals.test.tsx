@@ -248,7 +248,7 @@ test('a file attached to a row deleted meanwhile is refused and nothing is attac
   await seedNotes(admin)
   await renderApp(`/featherbase/admin/table/frf-note/row/note-1`, admin)
   await waitFor(() => expect(field('scan')).toBeInTheDocument(), { timeout: 8000 })
-  await admin.delete(`/api/table/${enc('Frf Note')}/note-1`)
+  await admin.delete(`/api/table/${enc('Frf Note')}/note-1?as_if_never=1`)
   await useNodeMultipart()
   const file = pickedFile('scan.txt', 'scan bytes')
   fireEvent.change(document.querySelector('[data-attach-input=scan]')!, { target: { files: [file] } })

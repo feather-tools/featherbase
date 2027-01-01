@@ -270,10 +270,12 @@ test('a client script whose load handler fails says so instead of breaking the f
   expect(screen.getByTestId('form-view')).toBeInTheDocument()
 })
 
-test('the delete confirmation can be backed out of with Cancel, Escape or a click outside', async ({ admin }) => {
+// #1966: a Table that keeps its deleted rows asks nothing before a delete; the platform's own records, which are not
+// kept, still ask, so the confirmation is backed out of on one of those (a letterhead).
+test("the delete confirmation of one of the platform's own records can be backed out of with Cancel, Escape or a click outside", async ({ admin }) => {
   const user = userEvent.setup()
-  await seed(admin)
-  await renderApp(`/featherbase/admin/table/fx-visit/row/visit-1`, admin)
+  await admin.post('/api/save_row', { table: 'Letter Head', row: { row_id: 'Fx Head', header_html: '<p>Head</p>' } })
+  await renderApp(`/featherbase/admin/table/letter-head/row/${enc('Fx Head')}`, admin)
   const open = async () => {
     await user.click(await screen.findByRole('button', { name: 'Record actions' }))
     await user.click(await screen.findByTestId('form-delete', {}, { timeout: 8000 }))
@@ -285,5 +287,5 @@ test('the delete confirmation can be backed out of with Cancel, Escape or a clic
   expect(screen.queryByTestId('delete-row-dialog')).not.toBeInTheDocument()
   fireEvent.click((await open()).parentElement!)
   expect(screen.queryByTestId('delete-row-dialog')).not.toBeInTheDocument()
-  expect((await stored(admin)).row_id).toBe('visit-1')
+  expect(await admin.get(`/api/table/${enc('Letter Head')}/${enc('Fx Head')}`)).toMatchObject({ row_id: 'Fx Head', retired_at: null })
 })

@@ -80,6 +80,8 @@ describe("the real menus draw their items as rows", () => {
     expect(menu.lastElementChild).toBe(danger)
     expect(classes(danger.className)).toEqual(expect.arrayContaining(['mt-2', 'first:mt-0']))
     expect(within(danger).getAllByRole('button').map((b) => b.textContent)).toEqual(['Delete With History…', 'Delete'])
-    expect(within(menu).getByRole('group', { name: 'Record' })).toHaveTextContent(/Print.*Rename.*Retire/)
+    // #1966: a Table that keeps its deleted rows has no Retire: its Delete is the one way to put a row away.
+    expect(within(menu).getByRole('group', { name: 'Record' })).toHaveTextContent(/Print.*Rename$/)
+    expect(within(menu).queryByTestId('form-retire')).not.toBeInTheDocument()
   })
 })

@@ -499,26 +499,30 @@ test('A rename that cannot reach the server keeps the new name to retry, and ren
   await expect(admin.get(`/api/table/${enc('Core Bin')}/bin-old`)).rejects.toMatchObject({ status: 404 })
 })
 
-test('A delete that cannot reach the server keeps its confirmation to retry, and deletes once connected', async ({ admin }) => {
+// #1966: Delete asks nothing on a Table that keeps its deleted rows, so a failure is said in the form's banner.
+test('A delete that cannot reach the server says it failed and keeps the row, and deletes once connected', async ({ admin }) => {
   vi.spyOn(console, 'error').mockImplementation(() => {})
   const row = await seedNote(admin)
   const { router } = await renderApp(`/featherbase/admin/table/core-note/row/${row.row_id}`, admin)
   await waitFor(() => expect(field('title')).toHaveValue('first'))
-  fireEvent.click(await screen.findByRole('button', { name: 'Record actions' }))
-  fireEvent.click(await screen.findByTestId('form-delete', {}, { timeout: 8000 }))
-  const dialog = screen.getByTestId('delete-row-dialog')
-  expect(dialog).toHaveTextContent('Delete Core Note: first?')
+  const pressDelete = async () => {
+    fireEvent.click(await screen.findByRole('button', { name: 'Record actions' }))
+    fireEvent.click(await screen.findByTestId('form-delete', {}, { timeout: 8000 }))
+  }
 
   const network = goOffline((path, method) => path === `/api/table/${enc('Core Note')}/${row.row_id}` && method === 'DELETE')
-  fireEvent.click(within(dialog).getByTestId('delete-row-confirm'))
-  await waitFor(() => expect(screen.getByTestId('delete-row-error')).toHaveTextContent('Delete failed'))
-  expect(screen.getByTestId('delete-row-dialog')).toHaveTextContent('Delete Core Note: first?')
-  expect(screen.getByTestId('delete-row-confirm')).toBeEnabled()
+  await pressDelete()
+  expect(screen.queryByTestId('delete-row-dialog')).not.toBeInTheDocument()
+  await waitFor(() => expect(screen.getByTestId('form-banner')).toHaveTextContent('Delete failed'))
   expect(pathOf(router)).toBe(`/featherbase/admin/table/core-note/row/${row.row_id}`)
-  expect(await titleOf(admin, row.row_id)).toBe('first')
+  expect(screen.queryByTestId('deleted-notice')).not.toBeInTheDocument()
+  expect(await admin.get(`/api/table/${enc('Core Note')}/${row.row_id}`)).toMatchObject({ title: 'first', retired_at: null })
 
   network.reconnect()
-  fireEvent.click(screen.getByTestId('delete-row-confirm'))
+  await pressDelete()
   await waitFor(() => expect(pathOf(router)).toBe('/featherbase/admin/table/core-note'))
-  await expect(admin.get(`/api/table/${enc('Core Note')}/${row.row_id}`)).rejects.toMatchObject({ status: 404 })
+  expect(await screen.findByTestId('deleted-notice')).toHaveTextContent('“first” deleted')
+  expect((await admin.get<{ retired_at: string | null }>(`/api/table/${enc('Core Note')}/${row.row_id}`)).retired_at).not.toBeNull()
+  const listed = await admin.get<{ data: { row_id: string }[] }>(`/api/table/${enc('Core Note')}`)
+  expect(listed.data.map((r) => r.row_id)).not.toContain(row.row_id)
 })

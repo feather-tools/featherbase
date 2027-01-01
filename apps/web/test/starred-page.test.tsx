@@ -221,7 +221,7 @@ test('a star the server refuses goes back off, and says why', async ({ admin, cr
   const star = await screen.findByRole('button', { name: 'Star: Call the electrician' })
   await waitFor(() => expect(star).toBeEnabled())
   // Deleted by someone else since the list was drawn.
-  await admin.delete(`/api/table/${encodeURIComponent(TASK)}/E-1`)
+  await admin.delete(`/api/table/${encodeURIComponent(TASK)}/E-1?as_if_never=1`)
   fireEvent.click(star)
   await screen.findByText(/Your stars were not changed/)
   expect(await saved(user)).not.toContain('Call the electrician')

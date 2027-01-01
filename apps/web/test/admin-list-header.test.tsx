@@ -64,21 +64,21 @@ test('Search finds rows by their title, as a remembered filter shown in the box;
   expect(screen.queryAllByTestId('filter-chip')).toHaveLength(0)
 })
 
-// #1623: Status reads Active, Retired or All beside the boxes, and starts on Active.
+// #1623: Status reads Active, Deleted or All beside the boxes, and starts on Active.
 test('Status is a labelled choice in the filter row, not on the title line', async ({ admin }) => {
   await seed(admin)
   await admin.post(`/api/table/${encodeURIComponent(DEPT)}/D2:retire`, { reason: 'Merged into Silk' })
   await renderApp(tableHref(DEPT), admin)
   const status = await screen.findByRole('group', { name: 'Status' }, T)
-  expect(within(status).getAllByRole('button').map((b) => b.textContent)).toEqual(['Active', 'Retired', 'All'])
+  expect(within(status).getAllByRole('button').map((b) => b.textContent)).toEqual(['Active', 'Deleted', 'All'])
   expect(within(status).getByRole('button', { name: 'Active' })).toHaveAttribute('aria-pressed', 'true')
   expect(within(screen.getByTestId('list-toolbar')).queryByRole('group', { name: 'Status' })).toBeNull()
   // #1282 A4: it is offered once the person's saved list settings are here.
   await waitFor(() => expect(screen.getByTestId('list-view')).toHaveAttribute('data-settings', 'loaded'), T)
   await waitFor(() => expect(rows()).toHaveLength(2), T)
-  await userEvent.click(within(status).getByRole('button', { name: 'Retired' }))
+  await userEvent.click(within(status).getByRole('button', { name: 'Deleted' }))
   await waitFor(() => expect(rows()).toHaveLength(1), T)
-  expect(within(status).getByRole('button', { name: 'Retired' })).toHaveAttribute('aria-pressed', 'true')
+  expect(within(status).getByRole('button', { name: 'Deleted' })).toHaveAttribute('aria-pressed', 'true')
 })
 
 // #1665: what is picked is what the person sees picked, so another Status starts with nothing picked.

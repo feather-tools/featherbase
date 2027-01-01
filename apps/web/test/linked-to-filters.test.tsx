@@ -117,7 +117,6 @@ test('the list’s sum follows its rows when some are deleted', async ({ admin }
   await waitFor(() => expect(screen.getByTestId('list-sum')).toHaveTextContent(/Σ Cost: \D*1,800/))
   await userEvent.click(within((await screen.findByText('Windshield')).closest('tr')!).getByTestId('row-check'))
   await userEvent.click(await screen.findByTestId('bulk-delete'))
-  await userEvent.click(await screen.findByTestId('bulk-delete-confirm'))
   await waitFor(() => expect(screen.getByTestId('list-sum')).toHaveTextContent(/Σ Cost: \D*1,500/))
 })
 

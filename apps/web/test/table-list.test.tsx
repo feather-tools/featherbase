@@ -420,10 +420,10 @@ test("the list sits on the page's white panel, as the Admin's list does", async 
   expect(screen.getByTestId('table-list').className).toMatch(/\bbg-surface\b/)
 })
 
-test('Status Retired shows only the retired rows', async () => {
+test('Status Deleted shows only the deleted rows', async () => {
   renderList()
   await rowsShown(['Item 25'])
-  await userEvent.click(within(screen.getByRole('group', { name: 'Status' })).getByRole('button', { name: 'Retired' }))
+  await userEvent.click(within(screen.getByRole('group', { name: 'Status' })).getByRole('button', { name: 'Deleted' }))
   await waitFor(() => expect(names()).toEqual(['Old Figs']))
 })
 
@@ -434,17 +434,17 @@ test('Status All shows the retired rows beside the rest', async () => {
   await waitFor(() => expect(screen.getByTestId('list-total')).toHaveTextContent('26 total'))
 })
 
-test('a retired row is marked Retired', async () => {
+test('a deleted row is marked Deleted', async () => {
   own = { status: 'retired' }
   renderList()
   await rowsShown(['Old Figs'])
-  expect(within(screen.getByTestId('list-rows')).getByTestId('retired-badge')).toHaveTextContent('Retired')
+  expect(within(screen.getByTestId('list-rows')).getByTestId('retired-badge')).toHaveTextContent(/^Deleted$/)
 })
 
 test("Status is the person's own: it is saved for them, as the Admin's list saves it", async () => {
   const { put } = renderList()
   await rowsShown(['Item 25'])
-  await userEvent.click(within(screen.getByRole('group', { name: 'Status' })).getByRole('button', { name: 'Retired' }))
+  await userEvent.click(within(screen.getByRole('group', { name: 'Status' })).getByRole('button', { name: 'Deleted' }))
   await waitFor(() => expect(put).toHaveBeenCalledWith(`/api/user_settings/${TABLE}`, { status: 'retired' }))
 })
 
@@ -452,7 +452,7 @@ test('a bare open shows the Status the person last chose', async () => {
   own = { status: 'retired' }
   renderList()
   await rowsShown(['Old Figs'])
-  expect(within(screen.getByRole('group', { name: 'Status' })).getByRole('button', { name: 'Retired' })).toHaveAttribute('aria-pressed', 'true')
+  expect(within(screen.getByRole('group', { name: 'Status' })).getByRole('button', { name: 'Deleted' })).toHaveAttribute('aria-pressed', 'true')
 })
 
 test("a Table whose rows can't be retired offers no Status", async () => {
@@ -801,12 +801,13 @@ test('a delete whose answer never came is said, and the list is read again to sh
   post.mockImplementation(async () => { throw new Error('Failed to fetch') })
   const before = rowReads(get)
   await userEvent.click(screen.getByTestId('bulk-delete'))
-  await userEvent.click(screen.getByTestId('bulk-delete-confirm'))
   expect(await screen.findByTestId('bulk-error')).toHaveTextContent('Bulk delete failed')
   await waitFor(() => expect(rowReads(get)).toBeGreaterThan(before))
 })
 
+// #1966: only a Table whose deleted rows are not kept (one of the platform's own) still asks before a delete.
 test('the question before a delete goes with the rows it was about, and does not come back with the next pick', async () => {
+  meta = { ...META, system: true } as typeof META
   const { get, post } = await twoPicked()
   await userEvent.click(screen.getByTestId('bulk-delete'))
   expect(screen.getByTestId('bulk-delete-dialog')).toHaveTextContent('2 rows')
@@ -841,7 +842,6 @@ test('nothing more is asked about the rows a delete is done with', async () => {
   const asked = () => get.mock.calls.filter(([path]) => path.endsWith(':capabilities')).length
   const askedBefore = asked()
   await userEvent.click(screen.getByTestId('bulk-delete'))
-  await userEvent.click(screen.getByTestId('bulk-delete-confirm'))
   await waitFor(() => expect(rowReads(get)).toBeGreaterThan(before))
   await waitFor(() => expect(screen.queryByTestId('bulk-bar')).not.toBeInTheDocument())
   expect(asked()).toBe(askedBefore)
@@ -868,7 +868,7 @@ test("until the person's saved settings are here, a Status or a density pressed 
   const answered = get.getMockImplementation()!
   get.mockImplementation(async (path: string) => { if (path === `/api/user_settings/${TABLE}`) await waiting; return answered(path) as never })
   place()
-  await userEvent.click(within(await screen.findByRole('group', { name: 'Status' })).getByRole('button', { name: 'Retired' }))
+  await userEvent.click(within(await screen.findByRole('group', { name: 'Status' })).getByRole('button', { name: 'Deleted' }))
   await openViews()
   await userEvent.click(screen.getByRole('button', { name: 'Compact Rows' }))
   answer()
