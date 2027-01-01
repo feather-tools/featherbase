@@ -22,8 +22,7 @@ import { LIST_STATUSES, canRetire, choiceLabel, parseFilters, rowDisplayTitle, U
 import { BulkBar, SelectAllRows, SelectRow, useRowSelection } from './BulkBar'
 import { Button } from './Button'
 import { panelClasses } from './Card'
-import { tagClasses } from './Chip'
-import { Indicator, isSourceColumn } from './Indicator'
+import { columnControls } from './column-controls'
 import { cellText, type DisplaySettings } from './display-values'
 import { EmptyState } from './EmptyState'
 import { useFitToWindow } from './fit-to-window'
@@ -357,13 +356,9 @@ function OneTableList({ table, name, fresh, shape }: { table: string; name: stri
   const cellOf = (column: ListColumn, row: Record<string, unknown>): ReactNode => {
     const into = linkTable(column, row)
     const value = row[column.column_name]
-    // #1348: a Choice value is a chip, a source a plain tag, as in the Admin's list.
-    if (column.column_type === 'Choice' && !blank(value))
-      return isSourceColumn(column.column_name)
-        ? <span className={tagClasses()}>{words(column, row)}</span>
-        : <Indicator value={String(value)} label={words(column, row)} />
     if (column.column_type === 'Reference' && blank(value)) return null
-    if (!into || blank(value)) return words(column, row)
+    if (blank(value)) return words(column, row)
+    if (!into) return columnControls.of(column.column_type).cell({ column, value, text: words(column, row) })
     const linked = String(row[column.column_name])
     const linkedName = linkNames.get(`${into}\u0000${linked}`)
     if (linkedName === undefined) return <span className="text-ink-subtle">…</span>
