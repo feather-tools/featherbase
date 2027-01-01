@@ -37,7 +37,7 @@ export function MotherDuckChanges({ changes, drafts, place, onMove, header, sett
       columns={[
         { name: 'login', label: 'Login', sort: (c) => c.username, cell: (c) => <RowName table={CHANGE} row={c.row_id} name={c.username} /> },
         { name: 'what', label: 'What Changed', width: '8.5rem', sort: (c) => c.change_kind, cell: (c) => <span className="block truncate">{c.change_kind}</span> },
-        { name: 'found', label: 'Found On', width: '7.5rem', kind: 'date', newestFirst: true, sort: (c) => c.found_on, cell: (c) => <span className="block truncate" title={found(c)}>{found(c)}</span> },
+        { name: 'found', label: 'Found On', width: '7.5rem', shows: (room) => room.width > 620, kind: 'date', newestFirst: true, sort: (c) => c.found_on, cell: (c) => <span className="block truncate" title={found(c)}>{found(c)}</span> },
         { name: 'why', label: 'Reason', width: '10rem', sort: (c) => c.reason ?? '', cell: (c) => <Why of={c} /> },
       ]}
       groupings={[groupedBy({ name: 'reason', label: 'Reason', by: (c) => (c.reason ? 'Explained' : 'Needs A Reason'), order: ['Needs A Reason', 'Explained'] }), noGroups()]}

@@ -73,7 +73,7 @@ by its username.
 
 ### Requirement: A System Manager links accounts to people from one screen
 
-The Admin SHALL have a screen, for System Managers only, that lists every MotherDuck Account by where it stands: to review, linked, not linked, or a program's. The list SHALL say who each belongs to, or may belong to, and the one thing to know of it. An open account SHALL show what MotherDuck says of it, and the people it may belong to by email or name, told apart by role, code, place, standing and email. Anyone else can be looked for. Picking SHALL change nothing until it is saved. The screen SHALL also queue the sync on request, so that tickets close without waiting for the daily run.
+The Admin SHALL have a screen, for System Managers only, that lists every MotherDuck Account by where it stands, with who it belongs to, or may belong to, and the one thing to know of it. An open account SHALL show what MotherDuck says of it, and the people its email or name leads to, told apart by role, code, place, standing and email. Anyone else can be looked for. Picking SHALL change nothing until it is saved. The screen SHALL also queue the sync on request, so that tickets close at once.
 
 #### Scenario: Linking a suggested person
 

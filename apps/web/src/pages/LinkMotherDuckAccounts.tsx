@@ -2,7 +2,7 @@ import { useRef, useState } from 'react'
 import { Link } from '@tanstack/react-router'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
-  Button, ChangeSaid, ChoiceMenu, CircleCheck, ConfirmDialog, IconButton, Notice, RecordLink, RecordList, Segmented, anchorOf, buttonClasses, cx, fmtDate, groupedBy, noGroups, useChanges, useToast,
+  Button, ChangeSaid, ChoiceMenu, CircleCheck, ConfirmDialog, IconButton, Notice, RecordLink, RecordList, Segmented, anchorOf, buttonClasses, fmtDate, groupedBy, noGroups, useChanges, useToast,
   type Anchor, type ListAt, type ListHeader, type ListPlace,
 } from '@featherbase/ui-kit'
 import { OUTSIDE_KINDS, type OutsideKind } from 'shared'
@@ -128,7 +128,7 @@ export function LinkMotherDuckAccounts({ address, go }: { address: MotherDuckAdd
             noGroups(),
           ]}
           search={(a) => [a.username, a.full_name, a.email, belongsTo(a), a.person?.label?.code, ...a.candidates.map((who) => who.name)]} searchLabel="Search login, name or email"
-          card={(a) => <span className="grid min-w-0 flex-1 gap-1"><RowName table={ACCOUNT} row={a.row_id} name={a.username} /><span className="truncate text-xs text-ink-muted">{belongsTo(a) ?? (maybe(a) ? `Maybe ${maybe(a)!.name}` : 'Nobody found')}</span><span className="empty:hidden"><Know of={a} draft={logins.of(a.row_id)} /></span></span>}
+          card={(a) => <span className="grid min-w-0 flex-1 gap-1"><RowName table={ACCOUNT} row={a.row_id} name={a.username} /><span className="min-w-0 text-xs text-ink-muted"><Belongs of={a} /></span><span className="min-w-0 empty:hidden [&>*]:max-w-full [&>*]:overflow-hidden"><Know of={a} draft={logins.of(a.row_id)} /></span></span>}
           picked={({ rows }) => <>
             <Button variant="secondary" className={IN_LINE} disabled={busy || !rows.every(plainMatch)} title="For logins to review whose checks all pass" onClick={() => setAsking(rows)}>Link To Their Match</Button>
             <Button variant="secondary" className={IN_LINE} disabled={busy} aria-haspopup="menu" onClick={(e) => setMenu({ at: anchorOf(e.currentTarget), rows })}>Don’t Link</Button>
@@ -161,5 +161,7 @@ const Know = ({ of: a, draft }: { of: Account; draft?: LoginDraft }) => <Pill of
 function Belongs({ of: a }: { of: Account }) {
   const who = a.person ?? (maybe(a) && { ...maybe(a)!, id: maybe(a)!.person })
   if (!who) return belongsTo(a) ? <span className="block truncate">{belongsTo(a)}</span> : <span className="text-ink-subtle">Nobody found</span>
-  return <span className={cx('flex min-w-0 items-center gap-1.5', a.person && 'block')}>{!a.person && <span className="text-ink-subtle">Maybe</span>}<span className="min-w-0 flex-1 [&_[data-testid=person-label]]:!block [&_[data-testid=person-label]]:truncate [&_[data-testid=person-label]_*:not([data-part])]:!inline"><Person who={who} /></span></span>
+  // The name leads to that person's record, not to this login; a click beside it is one on the row.
+  return <span className="flex min-w-0 items-center gap-1.5">{!a.person && <span className="text-ink-subtle">Maybe</span>}
+    <span data-elsewhere className="pointer-events-none min-w-0 flex-1 [&_:is(a,[data-testid=person-more-codes])]:pointer-events-auto [&_[data-testid=person-label]]:!block [&_[data-testid=person-label]]:truncate [&_[data-testid=person-label]_*:not([data-part])]:!inline"><Person who={who} /></span></span>
 }

@@ -47,6 +47,9 @@ test('the logins are listed by where they stand; the one open shows its login an
   expect(screen.queryByTestId('md-review')).toBeNull()
   expect(row('md-priya')).toHaveTextContent('Maybe')
   expect(within(row('md-priya')).getByRole('link', { name: 'Priya Raman' })).toBeInTheDocument()
+  // A person's name leads to that person; it does not open the login it is named on.
+  await userEvent.click(within(row('md-priya')).getByRole('link', { name: 'Priya Raman' }), { pointerEventsCheck: 0 })
+  expect(screen.queryByTestId('md-review')).toBeNull()
   expect(row('md-zed')).toHaveTextContent('Nobody found')
   expect(within(row('md-done')).getByRole('link', { name: 'Done Person' })).toBeInTheDocument()
   await open('md-priya')
