@@ -41,6 +41,7 @@ export const HoldsTheKeyboard: Story = {
     <section tabIndex={-1} aria-label="Order O-1" className="flex flex-col gap-3">
       <LookOnly {...args} />
       <Writes><Button>Approve the order</Button></Writes>
+      <div className="bg-raised" data-testid="raised" />
     </section>
   ),
   play: async ({ canvasElement }) => {
@@ -50,7 +51,7 @@ export const HoldsTheKeyboard: Story = {
     for (const leave of [() => keys.keyboard('{Escape}'), () => userEvent.click(page.getByRole('dialog').parentElement!)]) {
       await userEvent.click(go)
       const window = await page.findByRole('dialog')
-      await expect(getComputedStyle(window).backgroundColor, 'white, as every window is').toBe('rgb(255, 255, 255)')
+      await expect(getComputedStyle(window).backgroundColor, 'raised, as every window is').toBe(getComputedStyle(page.getByTestId('raised')).backgroundColor)
       await waitFor(() => expect(within(window).getByRole('button', { name: 'Act as Asha Made-Up' })).toHaveFocus())
       for (const key of ['{Tab}', '{Tab}', '{Tab}', '{Shift>}{Tab}{/Shift}']) {
         await keys.keyboard(key)
