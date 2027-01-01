@@ -132,8 +132,9 @@ describe('#2001: the Lookups and Counts that name it', () => {
   test('a Count counts through it, and another filters by it: both follow a rename, and a removal empties them', async ({ admin }) => {
     await world(admin)
     expect(lines(await usesOf(admin, 'customer', ORDER)).filter((line) => line.startsWith('Count'))).toEqual([
-      `Count · ${DT} · its Orders counts the rows that point there through it; removing the column leaves that empty for everyone · follows`,
+      // In the order of their column names.
       `Count · ${DT} · its Open Orders counts the rows that point there through it; removing the column leaves that empty for everyone · follows`,
+      `Count · ${DT} · its Orders counts the rows that point there through it; removing the column leaves that empty for everyone · follows`,
     ])
     expect(lines(await usesOf(admin, 'stage', ORDER))).toEqual([
       `Count · ${DT} · its Open Orders counts only the rows it chooses; removing the column leaves that empty for everyone · follows`,
