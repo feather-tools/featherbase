@@ -439,10 +439,15 @@ app.post('/api/logout', async (c) => {
 })
 
 // SET-002: password reset (public — the caller is logged out). The request
-// always returns ok so it can't be used to probe which accounts exist.
-app.post('/api/reset_password_request', async (c) => {
-  const { usr } = (await c.req.json().catch(() => ({}))) as { usr?: string }
-  if (!usr) throw new AppError('ValidationError', 'Expected { usr }')
+// answers the same for every name so it can't be used to probe which accounts
+// exist. #1992: each request can send an email, so it takes login's limits, and
+// the one per name is counted before the account is looked up. Nothing forgives
+// it: a confirmed request is what it counts.
+app.post('/api/reset_password_request', access.public('the caller has forgotten their password'), publicLimit('LOGIN'), async (c) => {
+  const { usr } = (await c.req.json().catch(() => ({}))) as { usr?: unknown }
+  if (typeof usr !== 'string' || !usr) throw new AppError('ValidationError', 'Expected { usr }')
+  const attempt = await passwordAttempt(c, usr, 'reset')
+  if (attempt.refusal) return attempt.refusal
   await requestPasswordReset(usr, externalOrigin(c).origin)
   return c.json({ ok: true })
 })
