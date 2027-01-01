@@ -14,9 +14,9 @@
     "e2e": "E2E_ISOLATED=1 playwright test",
     "e2e:served": "playwright test --config playwright.served.config.ts",
     "tour": "playwright test --config playwright.tours.config.ts",
-    "storybook": "storybook dev -p 6006",
+    "storybook": "storybook dev -p ${STORYBOOK_PORT:-6006} --exact-port",
     "build-storybook": "storybook build",
-    "test:stories": "vitest run --config vitest.storybook.config.ts",
+    "test:stories": "vitest run --config vitest.storybook.config.ts && vitest run --config vitest.touch.config.ts",
     "typecheck": "tsc --noEmit && tsc -p tsconfig.test.json --noEmit && tsc -p tsconfig.stories.json --noEmit"
   },
   "dependencies": {

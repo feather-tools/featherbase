@@ -220,8 +220,8 @@ function Holders({ data }: { data: AppAccess }) {
               {h.duties.map((d) => (
                 <StatusPill key={d.duty} tone={!d.in_force ? 'negative' : levels ? 'caution' : undefined}>
                   <span data-testid="access-holder-duty" title={d.reason ?? undefined}>{levels ? '+ ' : ''}{d.name ?? d.duty}{d.ends_on ? ` ${d.in_force ? 'until' : 'ended'} ${fmtDate(d.ends_on)}` : ''}</span>
-                  <button type="button" className="ml-1.5 font-semibold" aria-label={`Take ${d.name ?? d.duty} from ${h.name}`} data-testid="access-holder-duty-remove"
-                    onClick={() => disallow.mutate({ ...who(h), app: data.app, duty: d.duty })}>×</button>
+                  <Button variant="quiet" className="ml-1.5 min-h-0 px-0 text-inherit font-semibold" aria-label={`Take ${d.name ?? d.duty} from ${h.name}`} data-testid="access-holder-duty-remove"
+                    onClick={() => disallow.mutate({ ...who(h), app: data.app, duty: d.duty })}>×</Button>
                 </StatusPill>
               ))}
               <span className="ml-auto flex items-center gap-3">
@@ -285,8 +285,8 @@ function LevelsAndDuties({ data }: { data: AppAccess }) {
     <Fragment key={duty.key}>
       <tr className="align-top" data-testid={`access-duty-${duty.key}`}>
         <td className="py-1.5 pr-4">
-          <button type="button" className="text-left font-medium text-action hover:underline" data-testid="access-duty-open" aria-expanded={opened === duty.key}
-            onClick={() => setOpened(opened === duty.key ? null : duty.key)}>{duty.name}</button>
+          <Button variant="quiet" className="min-h-0 justify-start px-1 text-left" data-testid="access-duty-open" aria-expanded={opened === duty.key}
+            onClick={() => setOpened(opened === duty.key ? null : duty.key)}>{duty.name}</Button>
           {duty.summary && <div className="text-[13px] text-ink-muted">{duty.summary}</div>}
         </td>
         {data.levels.map((level) => {
@@ -331,7 +331,7 @@ function LevelsAndDuties({ data }: { data: AppAccess }) {
                 <th key={level.key} className={`${columnAlignClasses()} w-32 py-1.5 pr-3 align-bottom font-semibold`} data-testid={`access-level-${level.key}`} title={level.summary ?? undefined}>
                   <div className="text-sm text-ink">{level.name}</div>
                   {level.changed.length > 0 && (
-                    <button type="button" className="font-medium text-action hover:underline" data-testid="access-level-reset" onClick={() => reset.mutate({ app: data.app, level: level.key })}>Put Back ({level.changed.length})</button>
+                    <Button variant="quiet" className="min-h-0 px-1" data-testid="access-level-reset" onClick={() => reset.mutate({ app: data.app, level: level.key })}>Put Back ({level.changed.length})</Button>
                   )}
                 </th>
               ))}

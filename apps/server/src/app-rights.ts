@@ -153,7 +153,7 @@ export const levelActions = (model: RightsModel, level: Level) => actionsOf(mode
 
 /** Whether the app's access is its levels. An app that still declares roles or grants of its own (one not moved
  *  over yet) is left exactly as it was. */
-export function usesLevels(manifest: ManifestForRights): boolean {
+export function usesLevels(manifest: Pick<ManifestForRights, 'rights' | 'roles' | 'permissions'>): boolean {
   return Boolean(manifest.rights) || (!(manifest.permissions ?? []).length && !(manifest.roles ?? []).length)
 }
 

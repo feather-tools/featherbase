@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import { isActingSystemActor } from './system-actor'
 import type { AppAuthorizationContext, AppFactDeclaration, AppOperationDeclaration, AppProductAuthorizer, AppScopeFacts, AppScopeResolver, RuntimeActionAuthorization } from 'shared'
-import { sql, withTransaction } from './db'
+import { sql, withReadTransaction } from './db'
 import { AppNotRunningError, appOperation, assertAppAvailable } from './app-lifecycle'
 import { actionTransaction } from './action-transaction'
 import { assertPermission, getRoles, getScopeMap, isPrivileged } from './permissions'
@@ -253,7 +253,8 @@ export function withAppAuthorization<T>(request: AccessRequest,
     providerKeys?: readonly (readonly string[])[]) => Promise<T>): Promise<T> {
   return appOperation(async () => {
     try {
-      return await (request.kind === 'action' ? actionTransaction : withTransaction)(async () => {
+      // #1974: a read or a discovery takes a read's place, not one kept for saves.
+      return await (request.kind === 'action' ? actionTransaction : withReadTransaction)(async () => {
         const contribution = request.contribution
         if (!contribution) refuseAppAccess('configuration')
         const { declaration, resolver, authorizer } = contribution
