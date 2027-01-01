@@ -21,7 +21,7 @@ const makers = {
   'make:action': { usage: 'make:action <name> [--table <name>]', does: 'An action: what a person does through the app.' },
   'make:read': { usage: 'make:read <name> [--table <name>]', does: 'A read: a question the app answers.' },
   'make:step': { usage: 'make:step <what_changed>', does: 'The next version and its upgrade step, for a declaration you changed by hand.',
-    more: 'The step is empty. A change to a Table also needs the step\'s operations:\nfeatherbase validate names what is missing.' },
+    more: 'The step is empty. A change to a Table also needs the step\'s operations:\nfeatherbase doctor says when they are missing, and which operations there are.' },
 }
 const help = {
   root: `Featherbase — your local platform

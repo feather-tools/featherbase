@@ -5,7 +5,7 @@ import { spawnSync } from 'node:child_process'
 import { existsSync, readFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { errorMessage } from '../errors'
-import { canonical, migrationLedger } from '../runtime-migrations'
+import { canonical, migrationLedger, operationSchema } from '../runtime-migrations'
 import { checkUpgradeDeclarations, parseManifest, readPackageDeclaration } from '../runtime-packages'
 import { ownerLines, validate, type OwnerItem } from '../validate'
 import { mainBranch } from './main-branch'
@@ -47,6 +47,11 @@ function script(check: 'types' | 'tests', name: 'typecheck' | 'test', app: strin
   return made('failed', '', [{ where: app, message: output.slice(-TAIL).join('\n'), next: `Fix what it names, then run npm run ${name} in ${app}` }])
 }
 
+/** What a step can declare, from the grammar itself, so that it never falls behind. */
+const KINDS = operationSchema.options.map((option) => option.shape.kind.value).join(', ')
+const STEP_NEXT = `Make the last step say what changed: steps the main branch has stay as they are. Each change to a Table is one of its "operations", `
+  + `and its "kind" is one of ${KINDS}. Write the kind, and featherbase validate names the fields it takes`
+
 /** Whether a site holding the app as the main branch has it can take the app as it is here. */
 async function versions(app: string, folder: string, since?: string): Promise<Check> {
   const made = (status: Check['status'], note: string, findings: Finding[] = []): Check => ({ check: 'versions', app, status, note, findings })
@@ -74,7 +79,7 @@ async function versions(app: string, folder: string, since?: string): Promise<Ch
       { version: pkg.version, manifest, packageName: pkg.name }, migrationLedger(prior.migrations))
   } catch (error) {
     return failed(`From ${version} on ${main.ref} to ${pkg.version}: ${errorMessage(error)}`,
-      version === leftVersion ? 'Make the last step say what changed: steps the main branch has stay as they are' : `Take in ${main.ref} first, then give this change the version after ${version}`)
+      version === leftVersion ? STEP_NEXT : `Take in ${main.ref} first, then give this change the version after ${version}`)
   }
   return made('passed', `${version} → ${pkg.version}`)
 }
