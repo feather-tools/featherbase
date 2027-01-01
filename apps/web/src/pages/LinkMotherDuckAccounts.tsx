@@ -1,123 +1,165 @@
-import { useEffect, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
 import { Link } from '@tanstack/react-router'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Button, Notice, PageHeader, Segmented, StatusPill, cardClasses, cx, fmtCount } from '@featherbase/ui-kit'
-import { adminPageTitle } from 'shared'
+import {
+  Button, ChangeSaid, ChoiceMenu, CircleCheck, ConfirmDialog, IconButton, Notice, RecordLink, RecordList, Segmented, anchorOf, buttonClasses, cx, fmtDate, groupedBy, noGroups, useChanges, useToast,
+  type Anchor, type ListAt, type ListHeader, type ListPlace,
+} from '@featherbase/ui-kit'
+import { OUTSIDE_KINDS, type OutsideKind } from 'shared'
 import { api } from '../lib/api'
-import { MotherDuckChanges, type MotherDuckChange } from '../components/MotherDuckChanges'
-import { MotherDuckReview, chipOf, statusOf, type Account, type Decided } from '../components/MotherDuckReview'
+import { MotherDuckChanges, type MotherDuckChange, type Said } from '../components/MotherDuckChanges'
+import { MotherDuckLogin, isUnsaved, type LoginDraft } from '../components/MotherDuckLogin'
+import { ACCOUNT, Person, Pill, RowName, STATUSES, decide, plainMatch, standsUnder, toKnow, undoDecision, useDrafts, whyNot, type Account, type Decided, type Decision } from '../components/MotherDuckParts'
 
-// #1396, #1922: MotherDuck Accounts › Link to people. A queue of logins, and the one being reviewed beside it: who it may
-// belong to, what speaks against each, and what is decided (MotherDuckReview). The sync then closes the login's ticket, on
-// its daily run or at once with Close their tickets now.
+// #1396, #1922, #2021: MotherDuck Accounts, on the platform's shared list: every login, by where it stands, with the open
+// one beside it (MotherDuckLogin), and beside them the changes to explain (MotherDuckChanges). The sync then closes a
+// decided login's ticket, on its daily run or at once with Close Their Tickets Now.
 
-const TABLE = 'MotherDuck Account'
-type View = 'open' | 'linked' | 'outside' | 'service' | 'changes'
+/** What the page's address says: the open login (a review ticket's "Link in Featherbase" passes it), or the open change. */
+export interface MotherDuckAddress { account?: string; show?: 'changes'; change?: string; full?: true }
 const KEY = ['motherduck-linking'] as const
-const viewOf = (a: Account): View => (a.service_account ? 'service' : a.person ? 'linked' : a.outside_kind ? 'outside' : 'open')
-const NONE: Record<View, string> = { open: 'Every login a person uses is reviewed.', linked: 'None.', outside: 'None.', service: 'None.', changes: '' }
-const typing = (t: EventTarget | null) => t instanceof HTMLElement && (t.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(t.tagName))
+/** As tall as the line the picked rows' actions are in. */
+const IN_LINE = '!min-h-7 px-3 !text-sm whitespace-nowrap'
+/** From this width on the list's own line has room for the words of Close Their Tickets Now. */
+const WORDS_FIT = 900
+/** And from this width on also for how many are to be reviewed, which the group's own line says too. */
+const COUNT_FITS = 1080
 
-/** `account`: open on this account (a review ticket's "Link in Featherbase" passes it). */
-export function LinkMotherDuckAccounts({ account }: { account?: string } = {}) {
-  const qc = useQueryClient()
-  const list = useQuery({ queryKey: KEY, queryFn: () => api.get<{ accounts: Account[]; changes: MotherDuckChange[] }>('/api/motherduck_accounts/linking') })
-  const [view, setView] = useState<View>('open')
-  const [chosen, setChosen] = useState<string | undefined>(undefined)
-  // What was last decided here, so that a slip is seen and can be opened again.
-  const [last, setLast] = useState<{ account: Account; words: string } | null>(null)
-  const opened = useRef(false)
-  // Something picked or written on the login that is open: the arrow keys leave it alone until it is saved.
-  const touched = useRef(false), [decisions, setDecisions] = useState(0)
+const belongsTo = (a: Account) => a.person?.name ?? a.outside_kind ?? (a.service_account ? 'Service Account' : null)
+const maybe = (a: Account) => (belongsTo(a) ? undefined : a.candidates[0])
+const count = (rows: unknown[]) => `${rows.length} ${rows.length === 1 ? 'login' : 'logins'}`
 
-  const all = list.data?.accounts ?? [], changes = list.data?.changes ?? []
-  const counts = { open: 0, linked: 0, outside: 0, service: 0 }
-  for (const a of all) counts[viewOf(a) as keyof typeof counts]++
-  const shown = all.filter((a) => viewOf(a) === view)
-  const at = Math.max(0, shown.findIndex((a) => a.row_id === chosen))
-  const current = shown[at]
+export function LinkMotherDuckAccounts({ address, go }: { address: MotherDuckAddress; go: (to: MotherDuckAddress, replace?: boolean) => void }) {
+  const qc = useQueryClient(), toast = useToast()
+  const list = useQuery({ queryKey: KEY, queryFn: () => api.get<{ accounts: Account[]; changes: MotherDuckChange[]; explained: MotherDuckChange[] }>('/api/motherduck_accounts/linking') })
   const reread = () => qc.invalidateQueries({ queryKey: KEY })
-  const open = (a: Account) => { setView(viewOf(a)); setChosen(a.row_id) }
-
-  // Once, when the list arrives: go to the asked-for account, on its own tab.
-  useEffect(() => {
-    if (opened.current || !list.data || !account) return
-    opened.current = true
-    const found = list.data.accounts.find((a) => a.row_id === account)
-    if (found) open(found)
-  }, [list.data, account])
-
-  const sync = useMutation({ mutationFn: () => api.post('/api/motherduck_accounts/sync', {}) })
-  const move = (by: 1 | -1) => setChosen(shown[Math.min(Math.max(at + by, 0), shown.length - 1)]?.row_id)
-  useEffect(() => {
-    function onKey(e: KeyboardEvent) {
-      if (view === 'changes' || touched.current || typing(e.target) || e.metaKey || e.ctrlKey || e.altKey) return
-      const by = e.key === 'ArrowDown' || e.key === 'j' ? 1 : e.key === 'ArrowUp' || e.key === 'k' ? -1 : 0
-      if (by) { e.preventDefault(); move(by) }
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
+  const { said, say, run, undo } = useChanges(reread)
+  const logins = useDrafts<LoginDraft>(), reasons = useDrafts<Said>()
+  const [menu, setMenu] = useState<{ at: Anchor; rows: Account[] } | null>(null), [asking, setAsking] = useState<Account[] | null>(null), [busy, setBusy] = useState(false)
+  const sync = useMutation({
+    mutationFn: () => api.post('/api/motherduck_accounts/sync', {}),
+    onSuccess: () => toast({ tone: 'positive', message: 'The sync is queued; see Jobs for its run.' }),
+    onError: (error) => toast({ tone: 'negative', message: whyNot(error) }),
   })
 
-  const decided = async (a: Account, to: Decided) => {
-    // The next one in the queue, not the first again; said once the list has it, so that it can be opened where it now is.
-    const next = shown[at + 1]?.row_id ?? shown[at - 1]?.row_id
-    await reread()
-    setDecisions((n) => n + 1)
-    setChosen(next)
-    setLast({ account: a, words: to.person ? `is linked to ${to.words}` : to.outside_kind ? `will not be linked: ${to.words}` : 'is back under To Review' })
+  const accounts = list.data?.accounts ?? [], changes = list.data?.changes ?? [], showing = address.show ?? 'accounts'
+  const open = (showing === 'accounts' ? address.account : address.change) ?? null, latest = useRef({ accounts, open })
+  latest.current = { accounts, open }
+  const place: ListPlace = { open, full: Boolean(address.full), layout: null, group: null }
+  const onMove = (to: Partial<ListPlace>, replace: boolean) => {
+    const next = { ...place, ...to }, row = next.open ?? undefined
+    // How the list is laid out is kept for the person, not said in the address.
+    if (next.open !== place.open || next.full !== place.full) go({ ...(showing === 'changes' ? { show: 'changes', change: row } : { account: row }), full: (row && next.full) || undefined }, replace)
   }
 
-  return (
-    <div data-testid="link-motherduck-accounts" className="mx-auto flex max-w-7xl flex-col gap-4 p-6">
-      <PageHeader
-        breadcrumb={<><Link to="/featherbase/admin" className="hover:text-ink">Home</Link>{' / '}
-          <Link to="/featherbase/admin/table/$table" params={{ table: TABLE }} search={{ filters: undefined }} className="hover:text-ink">MotherDuck Accounts</Link>{' / Link to people'}</>}
-        title={adminPageTitle('link-motherduck-accounts')}
-        count={list.data && <span>{fmtCount(counts.open)} to review</span>}
-        actions={<Button variant="secondary" disabled={sync.isPending} onClick={() => sync.mutate()}>Close their tickets now</Button>}
-        status={<>Once a login is linked, or marked Don’t Link, the sync closes its ticket on its daily run, or now with Close their tickets now.
-          {sync.isSuccess && <span data-testid="md-sync-queued" className="ml-1 text-positive">The sync is queued; see Jobs for its run.</span>}</>}
-      />
-      <span data-testid="md-filters">
-        <Segmented label="Accounts" value={view} onChange={(to) => { setView(to); setChosen(undefined) }} options={[
-          { value: 'open', label: `To Review · ${fmtCount(counts.open)}` },
-          { value: 'linked', label: `Linked · ${fmtCount(counts.linked)}` },
-          { value: 'outside', label: `Not Linked · ${fmtCount(counts.outside)}` },
-          { value: 'service', label: `Service Accounts · ${fmtCount(counts.service)}` },
-          { value: 'changes', label: `Needs a reason · ${fmtCount(changes.length)}` },
-        ]} />
-      </span>
-      {list.isError && <Notice tone="negative">The accounts could not be read.</Notice>}
-      {last && view !== 'changes' && (
-        <div role="status" data-testid="md-decided" className="flex flex-wrap items-center justify-between gap-2 rounded-card bg-positive-tint px-4 py-2 text-sm text-positive">
-          <span><b className="font-medium">{last.account.username}</b> {last.words}</span>
-          <Button variant="quiet" onClick={() => { const now = all.find((a) => a.row_id === last.account.row_id); if (now) open(now) }}>Open It Again</Button>
-        </div>
-      )}
-      {view === 'changes' && list.data && <MotherDuckChanges changes={changes} onSaved={() => void reread()} />}
-      {view !== 'changes' && list.data && !shown.length && <p className="text-sm text-ink-muted">{NONE[view]}</p>}
-      {view !== 'changes' && current && (
-        <div className="flex flex-col gap-4 lg:flex-row lg:items-start">
-          <ul aria-label="Logins" className="flex max-h-[40rem] w-full shrink-0 flex-col gap-2 overflow-y-auto lg:w-60">
-            {shown.map((a) => {
-              const chip = chipOf(a), status = a.outside_kind && !a.service_account ? statusOf(a) : null, here = a === current
-              return (
-                <li key={a.row_id}>
-                  <button type="button" data-testid="md-account" data-account={a.row_id} data-username={a.username} aria-current={here || undefined} onClick={() => setChosen(a.row_id)}
-                    className={cx(cardClasses('flex w-full flex-col items-start gap-1 p-3 text-left text-sm hover:bg-hover'), here && 'outline-2 -outline-offset-2 outline-action')}>
-                    <span className="font-medium text-ink wrap-anywhere">{a.username}</span>
-                    <span className="text-xs text-ink-muted wrap-anywhere">{a.person ? a.person.name : a.outside_kind ?? a.full_name ?? a.email}</span>
-                    {status && <StatusPill tone={status.tone}>{status.words}</StatusPill>}
-                    {chip && <StatusPill tone={chip.tone}>{chip.words}</StatusPill>}
-                  </button>
-                </li>
-              )
-            })}
-          </ul>
-          <MotherDuckReview key={`${current.row_id}/${decisions}`} account={current} onTouched={(now) => { touched.current = now }} onDecided={(to) => void decided(current, to)} onSkip={view === 'open' && shown.length > 1 ? () => setChosen(shown[(at + 1) % shown.length]!.row_id) : undefined} />
-        </div>
-      )}
+  /** Takes back what was decided about each, those nobody has changed since; the others are named. */
+  const takeBack = (all: { account: Account; answer: Decided }[]) => async () => {
+    const not: string[] = []
+    for (const { account, answer } of all) await undoDecision(account, answer).catch((error) => not.push(whyNot(error)))
+    if (not.length) throw new Error(not.join('. '))
+  }
+  /** Decides about several, each by the same call as one alone, so that the server's rules hold for every one of them. */
+  async function decideEach(rows: Account[], to: (a: Account) => Decision, done: string, not: string) {
+    setBusy(true)
+    await run(async () => {
+      const saved: { account: Account; answer: Decided }[] = [], refused: { account: Account; why: string }[] = []
+      for (const account of rows) {
+        try { saved.push({ account, answer: await decide(account, to(account)) }) } catch (error) { refused.push({ account, why: whyNot(error) }) }
+      }
+      const why = refused.map(({ account, why }) => `${account.username} ${not}: ${why}`).join(' ')
+      if (!saved.length) throw new Error(why)
+      if (why) toast({ tone: 'negative', message: why })
+      for (const { account } of saved) logins.keep(account.row_id, undefined)
+      return { words: `${count(saved)} ${done}${refused.length ? `. Not ${refused.map(({ account }) => account.username).join(', ')}` : ''}`, undo: takeBack(saved) }
+    })
+    setBusy(false)
+  }
+  function dontLink(rows: Account[], kind: OutsideKind) {
+    const others = rows.filter((a) => a.outside_kind !== kind)
+    if (others.length) void decideEach(others, () => ({ outside_kind: kind }), `marked ${kind}`, `was not marked ${kind}`)
+    else toast({ message: `Already marked ${kind}.` })
+  }
+
+  function decided(a: Account, words: string, answer: Decided) {
+    logins.keep(a.row_id, undefined)
+    say({ words, undo: takeBack([{ account: a, answer }]) })
+    void reread()
+    // Somebody who went on to another login while this was being saved stays there.
+    if (standsUnder(a) !== 'To Review' || latest.current.open !== a.row_id) return
+    // The next one to review, not the first again. Not a step for Back: that one is decided.
+    const queue = latest.current.accounts.filter((each) => each.row_id === a.row_id || standsUnder(each) === 'To Review'), at = queue.findIndex((each) => each.row_id === a.row_id)
+    const next = queue[at + 1] ?? queue[at - 1]
+    go({ account: next?.row_id, full: (next && address.full) || undefined }, true)
+  }
+
+  const header = ({ room }: ListAt): ListHeader => ({
+    note: (room.width >= COUNT_FITS || (room.width < WORDS_FIT && room.width > 620)) && <span className="shrink-0 text-sm text-ink-subtle" data-testid="note">{accounts.filter((a) => standsUnder(a) === 'To Review').length} to review</span>,
+    more: room.width >= WORDS_FIT ? <Button variant="secondary" disabled={sync.isPending} className="min-h-8 shrink-0 px-3 !text-sm whitespace-nowrap" onClick={() => sync.mutate()}>Close Their Tickets Now</Button>
+      : <IconButton label="Close Their Tickets Now" onClick={() => { if (!sync.isPending) sync.mutate() }}><CircleCheck size={16} aria-hidden /></IconButton>,
+    under: tabs,
+  })
+  const tabs = (
+    <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 px-3.5 pb-2">
+      <Segmented label="Show" value={showing} onChange={(to) => go(to === 'changes' ? { show: 'changes' } : {})} options={[{ value: 'accounts', label: 'Accounts' }, { value: 'changes', label: changes.length ? `Changes · ${changes.length}` : 'Changes' }]} />
+      <Link to="/featherbase/admin/table/$table" params={{ table: showing === 'changes' ? 'MotherDuck Account Change' : ACCOUNT }} search={{ filters: undefined }} className={buttonClasses({ variant: 'quiet', className: 'min-h-8 px-3 !text-sm' })}>Open The Table</Link>
     </div>
   )
+
+  return (
+    <div data-testid="link-motherduck-accounts" className="flex min-h-0 flex-1 flex-col bg-surface">
+      {list.isError && <div className="p-4"><Notice tone="negative">The accounts could not be read.</Notice></div>}
+      {list.isPending && <p className="m-0 p-5 text-sm text-ink-muted">Loading…</p>}
+      {list.data && (showing === 'changes'
+        ? <MotherDuckChanges changes={[...changes, ...list.data.explained]} drafts={reasons} place={place} onMove={onMove} header={{ under: tabs }} settled={said} onRefused={() => void reread()}
+          onSaid={(done) => { say(done); void reread() }} openLogin={{ href: (account) => `?account=${encodeURIComponent(account)}`, go: (account) => go({ account }) }} />
+        : <RecordList<Account> name="motherduck-accounts" table={ACCOUNT} label="MotherDuck Accounts" rows={accounts} nameOf={(a) => a.username} recordLabel="MotherDuck account"
+          place={place} onMove={onMove} start={{ layout: 'table', group: 'status' }} opensFirst={false} whenGone="close" writing={() => Boolean(open && logins.of(open))} settled={said} header={header}
+          columns={[
+            { name: 'login', label: 'Login', width: '9.5rem', sort: (a) => a.username, cell: (a) => <RowName table={ACCOUNT} row={a.row_id} name={a.username} /> },
+            { name: 'belongs', label: 'Belongs To', sort: (a) => belongsTo(a) ?? '', cell: (a) => <Belongs of={a} /> },
+            { name: 'know', label: 'To Know', width: '12.5rem', shows: (room) => room.width > 620, sort: (a) => toKnow(a)[0]?.words ?? '', cell: (a) => <Know of={a} draft={logins.of(a.row_id)} /> },
+            { name: 'email', label: 'Email', width: '20%', shows: (room) => room.width > 900, sort: (a) => a.email ?? '', cell: (a) => <span className="block truncate text-ink-muted" title={a.email ?? undefined}>{a.email ?? '—'}</span> },
+            { name: 'since', label: 'Since', width: '7.5rem', kind: 'date', shows: (room) => room.width > 760, newestFirst: true, sort: (a) => a.first_listed_on, cell: (a) => <span className="text-ink-muted">{a.first_listed_on ? fmtDate(a.first_listed_on) : '—'}</span> },
+          ]}
+          groupings={[
+            groupedBy({ name: 'status', label: 'Status', by: standsUnder, order: STATUSES }),
+            groupedBy({ name: 'domain', label: 'Email Domain', none: 'No Email', by: (a) => a.domain.name }),
+            groupedBy({ name: 'motherduck', label: 'In MotherDuck', by: (a) => a.account_status, order: ['Active', 'Deprovisioned', 'Removed'] }),
+            noGroups(),
+          ]}
+          search={(a) => [a.username, a.full_name, a.email, belongsTo(a), a.person?.label?.code, ...a.candidates.map((who) => who.name)]} searchLabel="Search login, name or email"
+          card={(a) => <span className="grid min-w-0 flex-1 gap-1"><RowName table={ACCOUNT} row={a.row_id} name={a.username} /><span className="truncate text-xs text-ink-muted">{belongsTo(a) ?? (maybe(a) ? `Maybe ${maybe(a)!.name}` : 'Nobody found')}</span><span className="empty:hidden"><Know of={a} draft={logins.of(a.row_id)} /></span></span>}
+          picked={({ rows }) => <>
+            <Button variant="secondary" className={IN_LINE} disabled={busy || !rows.every(plainMatch)} title="For logins to review whose checks all pass" onClick={() => setAsking(rows)}>Link To Their Match</Button>
+            <Button variant="secondary" className={IN_LINE} disabled={busy} aria-haspopup="menu" onClick={(e) => setMenu({ at: anchorOf(e.currentTarget), rows })}>Don’t Link</Button>
+          </>}
+          record={(a, at) => <MotherDuckLogin account={a} at={at} draft={logins.of(a.row_id)} onDraft={(draft) => logins.keep(a.row_id, draft)} onDecided={(words, answer) => decided(a, words, answer)} onRefused={() => void reread()} />}
+          empty={{ title: 'No MotherDuck accounts', body: 'The sync brings them in once a day.' }}
+          missing={{ title: 'This login is not here', body: 'The link may be wrong. The logins to review are in the list.' }} />)}
+      <ChangeSaid said={said} onUndo={() => void undo()} />
+      {menu && <ChoiceMenu anchor={menu.at} label="Why they will not be linked" options={OUTSIDE_KINDS.map((label) => ({ label }))} onClose={() => setMenu(null)}
+        onPick={(kind) => { dontLink(menu.rows, kind as OutsideKind); setMenu(null) }} />}
+      <ConfirmDialog open={Boolean(asking)} tone="primary" title={`Link ${count(asking ?? [])}?`} cancel="Cancel" confirm="Link" busy={busy} busyWords="Linking…" onCancel={() => setAsking(null)}
+        body={<span className="block max-h-80 overflow-y-auto">{asking?.map((a) => <AskedAbout key={a.row_id} account={a} />)}</span>}
+        onConfirm={async () => {
+          // As of the list that was read out: one that somebody changed since is refused.
+          await decideEach(asking!, (a) => ({ person: plainMatch(a)!.person }), 'linked', 'was not linked')
+          setAsking(null)
+        }} />
+    </div>
+  )
+}
+
+const AskedAbout = ({ account: a }: { account: Account }) => {
+  const who = plainMatch(a)!
+  return <span className="flex items-baseline gap-1.5 py-0.5"><span className="max-w-1/2 shrink-0 wrap-anywhere"><RecordLink table={ACCOUNT} rowId={a.row_id} name={a.username} /></span> to <span className="min-w-0 flex-1"><Person who={{ ...who, id: who.person }} /></span></span>
+}
+
+/** The one thing to know of a login in the list; before all else, that something is picked on it and not saved. */
+const Know = ({ of: a, draft }: { of: Account; draft?: LoginDraft }) => <Pill of={isUnsaved(a, draft) ? { tone: 'opportunity', words: 'Not saved yet' } : toKnow(a)[0]} />
+
+function Belongs({ of: a }: { of: Account }) {
+  const who = a.person ?? (maybe(a) && { ...maybe(a)!, id: maybe(a)!.person })
+  if (!who) return belongsTo(a) ? <span className="block truncate">{belongsTo(a)}</span> : <span className="text-ink-subtle">Nobody found</span>
+  return <span className={cx('flex min-w-0 items-center gap-1.5', a.person && 'block')}>{!a.person && <span className="text-ink-subtle">Maybe</span>}<span className="min-w-0 flex-1 [&_[data-testid=person-label]]:!block [&_[data-testid=person-label]]:truncate [&_[data-testid=person-label]_*:not([data-part])]:!inline"><Person who={who} /></span></span>
 }
