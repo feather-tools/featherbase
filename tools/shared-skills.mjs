@@ -37,6 +37,8 @@ export const SHARED_SKILLS = [
   'guided-ux-devx-build',
   'ux-devx-review',
   'feather-code-review',
+  // Making and changing an app (#1983): the SDK's own guide, which npm also installs with it (packages/sdk/agent).
+  'featherbase-app',
 ]
 
 /** The record of what was inherited, beside the packed packages. */

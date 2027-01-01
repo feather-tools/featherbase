@@ -11,6 +11,11 @@ const controller: TableController = {
         throw new AppError('ValidationError', `${String(row.ref_table)} is a view of ${String(target.view_of)}; grant access on ${String(target.view_of)} instead`)
       if (row.operation === 'read_identifiers' && row.ref_table !== 'Person')
         throw new AppError('ValidationError', 'Identifier-read authority applies only to Person')
+      if (row.operation === 'merge' && row.ref_table !== 'Person')
+        throw new AppError('ValidationError', 'The right to merge applies only to Person')
+      // A merge is never of "their own rows": the right is to merge any two records, or it is not given.
+      if (row.operation === 'merge' && row.scope_mode !== 'all')
+        throw new AppError('ValidationError', 'The right to merge is given for all people, not for some')
       const children = Array.isArray(row.columns) ? row.columns as Record<string, unknown>[] :
         await tx`select target_column from featherbase.permission_column where parent = ${String(row.row_id)} and parentfield = 'columns'`
       const targets = children.map((column) => String(column.target_column ?? ''))
