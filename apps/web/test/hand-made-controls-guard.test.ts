@@ -83,7 +83,7 @@ const ALLOWED: Record<string, Counts> = {
   'apps/web/src/pages/AccessTokens.tsx': { button: 1, window: 1, tabs: 1 },
   'apps/web/src/pages/AdminLayout.tsx': { button: 1 },
   'apps/web/src/pages/AllTables.tsx': { button: 1 },
-  'apps/web/src/pages/Apps.tsx': { button: 1, window: 1 },
+  'apps/web/src/pages/Apps.tsx': { button: 1 },
   'apps/web/src/pages/ConnectSource.tsx': { button: 1 },
   'apps/web/src/pages/ImportBatches.tsx': { button: 3 },
   'apps/web/src/pages/ImportWizard.tsx': { button: 18, input: 4 },
