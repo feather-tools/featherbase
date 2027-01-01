@@ -5,7 +5,7 @@ import type { MergeInto, MergePreview, MergeState, MergeUndone } from 'shared'
 import type { TestClient } from 'feather-testing-postgres'
 import { test } from './pg-test'
 import { createUserWithRole, expectRefused, expectStatus, grantRole, makePerson, makeTable } from './fixtures'
-import { configureDelegated, giveEmployeeCode, linkDelegated } from './identity-fixtures'
+import { configureDelegated, giveEmployeeCode, inviteGoogleRaw, linkDelegated } from './identity-fixtures'
 import { sql } from '../src/db'
 import { saveDoc } from '../src/document'
 import { MERGE_FATE } from '../src/person-merge'
@@ -78,6 +78,7 @@ describe('the comparison before a merge', () => {
       'Ravi Kumar sees only some rows of Delivery. After the merge Ravi Kumar R will be limited to those rows too.',
       'Ravi Kumar has 1 access token. They are not moved and stop working.',
       'Ravi Kumar is already switched off.',
+      "Ravi Kumar's username ravi.k is not carried over, because Ravi Kumar R has one. A password, or a first Google or Microsoft sign-in, under it will not find Ravi Kumar R.",
     ])
     // Nothing has changed.
     expect(await person(closed)).toMatchObject({ replaced_by: null, username: 'ravi.k' })
@@ -221,7 +222,9 @@ describe('who may not merge, whatever their roles', () => {
     // Signed in normally, but limited to some people's records: the others are not there to merge, or to ask about.
     await admin.post('/api/save_row', { table: 'Data Scope', row: { person: merger.user, allow_table: 'Person', for_value: kept } })
     await expectRefused(merge(merger, closed, kept), 404)
-    await expectRefused(merge(merger, kept, closed), 417, 'Pick the person')
+    await expectRefused(merge(merger, kept, closed), 404, 'no such person to keep')
+    // Nor are they shown: the comparison would say what is on a record that is not theirs to open.
+    await expectRefused(preview(merger, kept, closed), 404, 'no such person to keep')
     await expectRefused(merger.get(action(closed, 'merges')), 404)
     expect(await person(closed)).toMatchObject({ enabled: true, replaced_by: null })
   })
@@ -244,5 +247,54 @@ describe('an Undo long after', () => {
     const [{ updated_at }] = await sql`select updated_at from person where row_id = ${kept}`
     await merge(admin, closed, kept)
     await expectRefused(admin.post('/api/save_row', { table: 'Person', row: { row_id: kept, updated_at, roles: [] } }), 409)
+  })
+})
+
+describe('the right to merge, held by someone who is not a System Manager', () => {
+  test('it reaches only records that hold no role they lack, and is given for all people or not at all', async ({ admin, createUser }) => {
+    const merger = await createUserWithRole(admin, createUser, { role: 'People Merger', table: 'Person', can_read: true }, { fullName: 'Meena Das' })
+    const grant = (scope_mode: string) => admin.post('/api/save_row', { table: 'Permission', row: { ref_table: 'Person', role: 'People Merger', operation: 'merge', scope_mode, column_rule: 'basic' } })
+    await expectRefused(grant('creator'), 417, 'given for all people')
+    await grant('all')
+    await grantRole(admin, { role: 'Finance Head', table: [] })
+    const finance = { roles: [{ role: 'Finance Head' }] }
+    // Either way round: into the record with the role would hand her a way in to it; out of it would hand the role on.
+    const { kept, closed } = await pair(finance)
+    await expectRefused(merge(merger, closed, kept), 403, 'holds a role you do not hold')
+    await expectRefused(merge(merger, kept, closed), 403, 'holds a role you do not hold')
+    await expectRefused(preview(merger, closed, kept), 403, 'holds a role you do not hold')
+    // Nor may she undo such a merge a System Manager made.
+    await merge(admin, closed, kept)
+    await expectRefused(undo(merger, closed), 403, 'holds a role you do not hold')
+    expect(await person(closed)).toMatchObject({ enabled: false, replaced_by: kept })
+    // Records that hold only roles she holds too are hers to merge.
+    const peers = await pair({ roles: [{ role: 'People Merger' }] }, {})
+    expect(await merge(merger, peers.closed, peers.kept)).toMatchObject({ kept: peers.kept })
+  })
+})
+
+describe('invitations that are waiting', () => {
+  test('they outlast the address moving to the kept record, and moving back', async ({ admin }) => {
+    // The kept record has no address and takes the closed one's: the database drops a person's invitations when their address changes.
+    const { kept, closed } = await pair({}, { email: 'ravi@lakeside.example' })
+    const own = await inviteGoogleRaw(kept, 'ravi.r@lakeside.example')
+    const theirs = await inviteGoogleRaw(closed, 'ravi@lakeside.example')
+    const invitations = async () => Object.fromEntries((await sql`select id, person_id from sign_in_identity where id in (${own}, ${theirs})`).map((r) => [r.id, r.person_id]))
+    await merge(admin, closed, kept)
+    expect(await person(kept)).toMatchObject({ email: 'ravi@lakeside.example' })
+    expect(await invitations()).toEqual({ [own]: kept, [theirs]: kept })
+    expect(await undo(admin, closed)).toMatchObject({ not_restored: [] })
+    expect(await person(closed)).toMatchObject({ email: 'ravi@lakeside.example', enabled: true })
+    expect(await invitations()).toEqual({ [own]: kept, [theirs]: closed })
+  })
+})
+
+describe('an Undo after the kept person has left', () => {
+  test('is refused while their record is switched off, since it would switch the other one on', async ({ admin }) => {
+    const { kept, closed } = await pair()
+    await merge(admin, closed, kept)
+    await sql`update person set enabled = false where row_id = ${kept}`
+    await expectRefused(undo(admin, closed), 417, 'Ravi Kumar R is switched off. Switch it on first')
+    expect(await person(closed)).toMatchObject({ enabled: false, replaced_by: kept })
   })
 })

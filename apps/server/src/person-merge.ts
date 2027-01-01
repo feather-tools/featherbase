@@ -103,6 +103,16 @@ async function unlessTaken<T>(change: () => Promise<T>): Promise<T | null> {
   }
 }
 
+/** Changes these people's addresses without losing their invitations. The database drops a person's waiting
+ *  invitations when their address changes (an invitation goes to an address); a merge or its Undo moves an address
+ *  between two records of one person, so the invitations stand. */
+async function keepingInvitations(people: string[], change: () => Promise<void>): Promise<void> {
+  const [{ waiting }] = await sql<{ waiting: string }[]>`
+    select coalesce(jsonb_agg(to_jsonb(i)), '[]')::text as waiting from sign_in_identity i where person_id = any(${people}) and subject is null`
+  await change()
+  await sql`insert into sign_in_identity select * from jsonb_populate_recordset(null::${sql(`${PLATFORM_SCHEMA}.sign_in_identity`)}, (${waiting}::text)::jsonb) on conflict do nothing`
+}
+
 /** Every column the merge re-points, from the registry's classification of the database as it is now. */
 export async function mergeTargets(): Promise<{ targets: Target[]; generated: Map<string, string[]> }> {
   const { classified } = await classifyColumns()
@@ -226,17 +236,30 @@ async function refusal(user: string, closed: PersonRow | undefined, kept: Person
   // Only records this person may open: the comparison shows what is on them.
   const readable = await readablePeople([closed?.row_id, kept?.row_id].filter((id): id is string => Boolean(id)), user)
   if (!closed || !readable.has(closed.row_id)) return new AppError('NotFoundError', 'There is no such person to merge.')
-  if (!kept || !readable.has(kept.row_id)) return no('Pick the person whose record is to be kept.')
+  if (!kept) return no('Pick the person whose record is to be kept.')
+  if (!readable.has(kept.row_id)) return new AppError('NotFoundError', 'There is no such person to keep.')
+  const beyond = await beyondThem(user, [closed.row_id, kept.row_id])
+  if (beyond) return beyond
   if (closed.row_id === kept.row_id) return no('A record cannot be merged into itself.')
   if (closed.built_in || kept.built_in) return no(`${nameOf(closed.built_in ? closed : kept)} is a built-in account and cannot be merged.`)
   if (closed.replaced_by) return no(`${nameOf(closed)} has already been merged into another record.`)
   if (kept.replaced_by) return no(`${nameOf(kept)} was itself merged into another record. Merge into that one instead.`)
   if (!kept.enabled) return no(`${nameOf(kept)} is switched off. Switch it on first, or keep the other record.`)
   if (user === closed.row_id || user === kept.row_id) return no('You cannot merge your own record. Ask another manager.')
-  // Else the right would be a way to take over, or to hand out, a System Manager's access.
-  if (!(await isPrivileged(user)) && ((await isPrivileged(closed.row_id)) || (await isPrivileged(kept.row_id))))
-    return new AppError('PermissionError', "Only a System Manager can merge a System Manager's record.")
   return null
+}
+
+/** A merge gives one record the other's roles and ways in, and an Undo gives them back. So someone who is not a System
+ *  Manager merges only records that hold no role they do not hold themselves: the right is then never a way to take
+ *  over, or to hand out, more than they already have. Null when these records are within that. */
+async function beyondThem(user: string, records: string[]): Promise<AppError | null> {
+  if (await isPrivileged(user)) return null
+  for (const id of records)
+    if (await isPrivileged(id)) return new AppError('PermissionError', "Only a System Manager can merge a System Manager's record.")
+  const [more] = await sql`
+    select 1 from has_role theirs where theirs.parenttype = 'Person' and theirs.parent = any(${records})
+      and not exists (select 1 from has_role mine where mine.parenttype = 'Person' and mine.parent = ${user} and mine.role = theirs.role) limit 1`
+  return more ? new AppError('PermissionError', 'One of these records holds a role you do not hold. Ask a System Manager to merge them.') : null
 }
 
 async function sideOf(person: PersonRow, viewer: string): Promise<MergeSide> {
@@ -299,6 +322,9 @@ export async function previewMerge(user: string, closedId: string, keptId: strin
     const [{ tokens }] = await sql<{ tokens: number }[]>`select count(*)::int as tokens from access_token where person = ${closedId} and revoked_at is null`
     if (tokens) notes.push(`${close.name} has ${tokens} access ${tokens === 1 ? 'token' : 'tokens'}. They are not moved and stop working.`)
     if (!closed!.enabled) notes.push(`${close.name} is already switched off.`)
+    const dropped = (['email', 'username'] as const).filter((field) => closed![field] && kept![field] && closed![field]!.toLowerCase() !== kept![field]!.toLowerCase())
+    if (dropped.length)
+      notes.push(`${close.name}'s ${dropped.map((field) => `${field === 'email' ? 'address' : 'username'} ${closed![field]}`).join(' and ')} ${dropped.length === 1 ? 'is' : 'are'} not carried over, because ${keep.name} has ${dropped.length === 1 ? 'one' : 'both'}. A password, or a first Google or Microsoft sign-in, under ${dropped.length === 1 ? 'it' : 'them'} will not find ${keep.name}.`)
   }
   return {
     close, keep, refused: refused?.message ?? null, notes,
@@ -334,10 +360,12 @@ export async function mergePeople(user: string, closedId: string, keptId: string
     if (password === 'moved') await sql`update person_credential set person_id = ${keptId} where person_id = ${closedId}`
     // The closed record gives up its address and username; the kept one takes them only where it has none.
     const after: Fields = { email: kept!.email ?? closed!.email, username: kept!.username ?? closed!.username }
-    await sql`update person set enabled = false, replaced_by = ${keptId}, email = null, username = null, sessions_ended_at = now(),
-      updated_at = clock_timestamp(), updated_by = ${user} where row_id = ${closedId}`
-    // Stamped whatever it took: a form of the kept record left open from before must not save over the roles that came in.
-    await sql`update person set email = ${after.email}, username = ${after.username}, updated_at = clock_timestamp(), updated_by = ${user} where row_id = ${keptId}`
+    await keepingInvitations([closedId, keptId], async () => {
+      await sql`update person set enabled = false, replaced_by = ${keptId}, email = null, username = null, sessions_ended_at = clock_timestamp(),
+        updated_at = clock_timestamp(), updated_by = ${user} where row_id = ${closedId}`
+      // Stamped whatever it took: a form of the kept record left open from before must not save over the roles that came in.
+      await sql`update person set email = ${after.email}, username = ${after.username}, updated_at = clock_timestamp(), updated_by = ${user} where row_id = ${keptId}`
+    })
     const survivorship: Survivorship = {
       closed: fieldsOf(closed!), kept_before: fieldsOf(kept!), kept_after: after, password,
       password_mark: password === 'moved' ? closedPassword!.mark : null,
@@ -377,27 +405,32 @@ export async function undoMerge(user: string, closedId: string): Promise<MergeUn
     const closed = people.get(closedId)!
     const kept = people.get(keptId)!
     if (user === closedId || user === keptId) throw new AppError('ValidationError', 'You cannot undo a merge of your own record. Ask another manager.')
-    if (!(await isPrivileged(user)) && (await isPrivileged(keptId)))
-      throw new AppError('PermissionError', "Only a System Manager can undo a merge of a System Manager's record.")
+    const beyond = await beyondThem(user, [closedId, keptId])
+    if (beyond) throw beyond
     // A later merge builds on this one: that one is undone first.
     if (kept.replaced_by) {
       const later = await standingMerge(keptId)
       throw new AppError('ConflictError', `${nameOf(kept)} has since been merged into another record${later ? ` (merge ${later.id})` : ''}. Undo that merge first.`)
     }
     if (closed.replaced_by !== keptId) throw new AppError('ConflictError', `${nameOf(closed)} no longer leads to ${nameOf(kept)}. This merge can no longer be undone.`)
+    // The kept person has left since: an Undo would switch a record of theirs back on, with its ways in.
+    if (!kept.enabled && (merge.loser_enabled_before ?? true))
+      throw new AppError('ValidationError', `${nameOf(kept)} is switched off. Switch it on first; undoing the merge would switch ${nameOf(closed)} on.`)
     const leftovers: Leftover[] = []
     const notBack = (what: string, rows = 1) => { if (rows > 0) leftovers.push({ what, rows }) }
     // The closed record first: its rows cannot go back to a record that may not be changed.
     await sql`update person set replaced_by = null, enabled = ${merge.loser_enabled_before ?? true}, updated_at = clock_timestamp(), updated_by = ${user} where row_id = ${closedId}`
     const { closed: before, kept_before: keptBefore, kept_after: keptAfter, password, password_mark: mark } = merge.survivorship
-    for (const field of ['email', 'username'] as const) {
-      if (before[field] === null) continue
-      // The kept record gives back what it took, unless someone has changed it since.
-      const took = keptBefore[field] === null && keptAfter[field] === before[field]
-      if (took && kept[field] === before[field]) await sql`update person set ${sql(field)} = null where row_id = ${keptId}`
-      const back = await unlessTaken(() => sql`update person set ${sql(field)} = ${before[field]} where row_id = ${closedId}`)
-      if (!back) notBack(`the ${field === 'email' ? 'email address' : 'username'}, which another record now has`)
-    }
+    await keepingInvitations([closedId, keptId], async () => {
+      for (const field of ['email', 'username'] as const) {
+        if (before[field] === null) continue
+        // The kept record gives back what it took, unless someone has changed it since.
+        const took = keptBefore[field] === null && keptAfter[field] === before[field]
+        if (took && kept[field] === before[field]) await sql`update person set ${sql(field)} = null where row_id = ${keptId}`
+        const back = await unlessTaken(() => sql`update person set ${sql(field)} = ${before[field]} where row_id = ${closedId}`)
+        if (!back) notBack(`the ${field === 'email' ? 'email address' : 'username'}, which another record now has`)
+      }
+    })
     if (password === 'moved') {
       const back = await sql`update person_credential set person_id = ${closedId}
         where person_id = ${keptId} and ${PASSWORD_MARK} = ${mark} and not exists (select 1 from person_credential where person_id = ${closedId}) returning 1`

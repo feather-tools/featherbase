@@ -19,4 +19,4 @@
 ## 4. Check
 
 - [x] 4.1 Both typechecks, the guards, the server and web suites that touch people, the tours and e2e that open the Person page
-- [ ] 4.2 An independent review for security, permissions and data loss
+- [x] 4.2 An independent review for security, permissions and data loss

@@ -20,7 +20,7 @@ Then Ravi Kumar's page says it was merged into Ravi Kumar R, and the name opens 
 
 ### Requirement: Every way of signing in opens the kept record
 
-After a merge, each way the closed record could sign in SHALL open the kept record, and no new person SHALL be made. The kept record's own password, email and username stay as they were; where it had none, it takes the closed record's.
+After a merge, each way the closed record could sign in SHALL open the kept record, and no new person SHALL be made. The kept record's own password, email and username stay as they were; where it had none, it takes the closed record's. Where both have an address or a username of their own and they differ, the closed record's is not carried over, and the comparison SHALL say so. Invitations that are waiting SHALL outlast the merge and its Undo.
 
 #### Scenario: Each way of signing in opens the kept record
 
@@ -88,7 +88,7 @@ And a System Manager cannot merge Ravi Kumar into their own record
 
 ### Requirement: Merging needs a right of its own
 
-Merging people SHALL need a right that is granted to a role, separate from the right to change people. Someone who is not a System Manager SHALL NOT merge a System Manager's record away, nor merge another record into one.
+Merging people SHALL need a right that is granted to a role, separate from the right to change people. Someone who is not a System Manager SHALL NOT merge a System Manager's record away, nor merge another record into one. They SHALL merge, or undo a merge of, only records that hold no role they do not hold themselves. The right SHALL be granted for all people or not at all, and SHALL NOT be used from a test-mode or preview sign-in, nor by a service account.
 
 #### Scenario: Only someone given the right may merge
 
@@ -103,7 +103,7 @@ And Meena Das can merge neither a System Manager's record into another, nor anot
 
 ### Requirement: A merge can be undone
 
-Undoing a merge SHALL switch the closed record back to what it was and give each record back what the merge moved, as far as it has not changed since. What could not be put back SHALL be counted in the answer. Undo SHALL be refused while a later merge builds on this one, naming it.
+Undoing a merge SHALL switch the closed record back to what it was and give each record back what the merge moved, as far as it has not changed since. What could not be put back SHALL be counted in the answer. Undo SHALL be refused while a later merge builds on this one, naming it. Undo SHALL be refused while the kept record is switched off, if it would switch the closed record on.
 
 #### Scenario: A merge undone
 
