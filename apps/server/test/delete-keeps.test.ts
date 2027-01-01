@@ -1,0 +1,119 @@
+import { describe, expect } from 'vitest'
+import { test } from './pg-test'
+import type { TestClient } from 'feather-testing-postgres'
+import { createUserWithRole, expectApiError, expectRefused, makeTable, patchDoc, type TableRef } from './fixtures'
+import { sql } from '../src/db'
+import { AppError } from '../src/errors'
+import { registerController, unregisterController, type TableController } from '../src/controllers'
+
+// #1966: Delete keeps the row. It leaves every list, is never refused for what the row has gathered, and comes back.
+const SHOP = 'Dk Shop'
+const VISIT = 'Dk Visit'
+
+async function shops(admin: TestClient): Promise<{ shop: TableRef; visit: TableRef }> {
+  const shop = await makeTable(admin, { name: SHOP, id_pattern: 'prompt', columns: ['city'] })
+  const visit = await makeTable(admin, { name: VISIT, columns: [{ column_name: 'shop', column_type: 'Reference', reference_table: SHOP }] })
+  for (const row_id of ['Lakeside', 'Riverbend']) await admin.post(shop.url, { row_id, city: 'Kochi' })
+  return { shop, visit }
+}
+const listed = async (admin: TestClient, url: string) => (await admin.get<{ data: { row_id: string }[] }>(url)).data.map((r) => r.row_id)
+const restore = (client: TestClient, shop: TableRef, id: string) => client.post<Record<string, unknown>>(`${shop.rowUrl(id)}:reactivate`, {})
+
+describe('#1966 Delete keeps the row', () => {
+  test('a row with history, comments, a file, a share and a row linking to it is deleted, and nothing of it is lost', async ({ admin }) => {
+    const { shop, visit } = await shops(admin)
+    const read = await admin.get<{ updated_at: string }>(shop.rowUrl('Lakeside'))
+    await patchDoc(admin, shop.rowUrl('Lakeside'), { updated_at: read.updated_at, city: 'Pune' })
+    await sql`insert into comment (row_id, ref_table, ref_name, content) values ('dk-c', ${SHOP}, 'Lakeside', 'called them today')`
+    await sql`insert into file (row_id, ref_table, ref_name, file_name) values ('dk-f', ${SHOP}, 'Lakeside', 'bill.txt')`
+    await sql`insert into share (row_id, share_table, share_name, person, read) values ('dk-s', ${SHOP}, 'Lakeside', 'Administrator', true)`
+    const held = await admin.post<{ row_id: string }>(visit.url, { shop: 'Lakeside' })
+
+    await admin.delete(shop.rowUrl('Lakeside'))
+
+    expect(await listed(admin, shop.url)).toEqual(['Riverbend'])
+    const kept = await admin.get<Record<string, unknown>>(shop.rowUrl('Lakeside'))
+    expect(kept).toMatchObject({ city: 'Pune', retired_by: 'Administrator', retired_reason: null })
+    expect(Number.isFinite(Date.parse(String(kept.retired_at)))).toBe(true)
+    expect(await admin.get(visit.rowUrl(held.row_id))).toMatchObject({ shop: 'Lakeside' })
+    expect(await sql`select (select count(*)::int from comment where ref_name = 'Lakeside' and ref_table = ${SHOP}) as comments,
+      (select count(*)::int from file where ref_name = 'Lakeside' and ref_table = ${SHOP}) as files,
+      (select count(*)::int from share where share_name = 'Lakeside' and share_table = ${SHOP}) as shares`).toEqual([{ comments: 1, files: 1, shares: 1 }])
+  })
+
+  test('it comes back as it was, and its history says who deleted it and who brought it back', async ({ admin }) => {
+    const { shop } = await shops(admin)
+    await admin.delete(shop.rowUrl('Lakeside'))
+    expect(await restore(admin, shop, 'Lakeside')).toMatchObject({ city: 'Kochi', retired_at: null, retired_by: null })
+    expect(await listed(admin, shop.url)).toEqual(['Lakeside', 'Riverbend'])
+    const activity = await admin.get<{ versions: { created_by: string; data: { retirement?: unknown } }[] }>(`/api/activity/${encodeURIComponent(SHOP)}/Lakeside`)
+    expect(activity.versions.flatMap((v) => (v.data.retirement ? [[v.created_by, v.data.retirement]] : []))).toEqual([
+      ['Administrator', { action: 'retired', reason: '' }], ['Administrator', { action: 'reactivated' }],
+    ])
+  })
+
+  test('a deleted row is not deleted again, and one that is not there is not found', async ({ admin }) => {
+    const { shop } = await shops(admin)
+    await admin.delete(shop.rowUrl('Lakeside'))
+    await expectApiError(admin.delete(shop.rowUrl('Lakeside')), { status: 417, message: expect.stringContaining('already deleted') })
+    await expectRefused(admin.delete(shop.rowUrl('Nowhere')), 404)
+  })
+
+  test('deleting needs the right to delete; whoever deleted a row brings it back, whatever they may edit', async ({ admin, createUser }) => {
+    const { shop } = await shops(admin)
+    const editor = await createUserWithRole(admin, createUser, { role: 'Dk Editor', table: SHOP, can_read: true, can_write: true, can_delete: false })
+    await expectRefused(editor.delete(shop.rowUrl('Lakeside')), 403)
+    const deleter = await createUserWithRole(admin, createUser, { role: 'Dk Deleter', table: SHOP, can_read: true, can_write: false, can_delete: true }, { email: 'dk-deleter@example.com' })
+    await deleter.delete(shop.rowUrl('Lakeside'))
+    await admin.delete(shop.rowUrl('Riverbend'))
+    // Their own comes back; one somebody else deleted needs the right to edit.
+    await expectRefused(restore(deleter, shop, 'Riverbend'), 403)
+    expect(await restore(deleter, shop, 'Lakeside')).toMatchObject({ retired_at: null })
+    await restore(editor, shop, 'Riverbend')
+  })
+
+  test('a submitted row is cancelled first', async ({ admin }) => {
+    const bill = await makeTable(admin, { name: 'Dk Bill', is_submittable: true, columns: ['note'] })
+    const made = await admin.post<{ row_id: string }>(bill.url, { note: 'final' })
+    await admin.post(`${bill.rowUrl(made.row_id)}:submit`, {})
+    await expectApiError(admin.delete(bill.rowUrl(made.row_id)), { status: 417, message: expect.stringContaining('cancel it first') })
+    expect(await admin.get(bill.rowUrl(made.row_id))).toMatchObject({ retired_at: null })
+  })
+
+  test('what a Table rules about deleting its rows still holds, and a refusal changes nothing', async ({ admin }) => {
+    const { shop } = await shops(admin)
+    const controller: TableController = { table: SHOP, hooks: { async on_trash({ row }) { if (row.row_id === 'Lakeside') throw new AppError('ValidationError', 'Lakeside is the head office') } } }
+    registerController(controller)
+    try {
+      await expect(admin.delete(shop.rowUrl('Lakeside'))).rejects.toMatchObject({ message: expect.stringContaining('head office') })
+      expect(await admin.get(shop.rowUrl('Lakeside'))).toMatchObject({ retired_at: null })
+      await admin.delete(shop.rowUrl('Riverbend'))
+    } finally {
+      unregisterController(controller)
+    }
+  })
+
+  test('the platform’s own records, and nested rows, end as before', async ({ admin }) => {
+    const { shop } = await shops(admin)
+    const said = await admin.post<{ row_id: string }>('/api/table/Comment', { ref_table: SHOP, ref_name: 'Lakeside', content: 'a note' })
+    await admin.delete(`/api/table/Comment/${said.row_id}`)
+    expect(await sql`select 1 from comment where row_id = ${said.row_id}`).toHaveLength(0)
+    expect(await admin.get(shop.rowUrl('Lakeside'))).toMatchObject({ retired_at: null })
+  })
+})
+
+describe('#1966 a row just added is taken back as if it had never been', () => {
+  test('an Undo of adding it removes it, and its id is free again', async ({ admin }) => {
+    const { shop } = await shops(admin)
+    await admin.post(shop.url, { row_id: 'Hilltop' })
+    await admin.delete(`${shop.rowUrl('Hilltop')}?as_if_never=1`)
+    expect(await sql`select 1 from featherbase.dk_shop where row_id = 'Hilltop'`).toHaveLength(0)
+    await admin.post(shop.url, { row_id: 'Hilltop' })
+  })
+
+  test('one that somebody has worked on since is not removed so', async ({ admin }) => {
+    const { shop, visit } = await shops(admin)
+    await admin.post(visit.url, { shop: 'Lakeside' })
+    await expectApiError(admin.delete(`${shop.rowUrl('Lakeside')}?as_if_never=1`), { status: 417, message: expect.stringContaining('linked from') })
+  })
+})
