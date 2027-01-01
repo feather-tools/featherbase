@@ -5,6 +5,7 @@ import { expect, userEvent, waitFor, within } from 'storybook/test'
 import { Button } from './Button'
 import { Dialog, type DialogProps } from './Dialog'
 import { Field, TextInput } from './Field'
+import { LookOnly, Writes } from './LookOnly'
 
 type Args = Partial<DialogProps>
 
@@ -144,5 +145,32 @@ export const InsideAShadowRoot: Story = {
     await userEvent.click(window.parentElement!)
     await gone(shadow)
     await waitFor(() => expect(root.activeElement).toBe(go))
+  },
+}
+
+/** While a tester views as someone, a button of an open window that would change something opens the "viewing only"
+ *  window over it. That one has the keyboard, and closing it leaves the first open. */
+export const ViewingOnlyOverIt: Story = {
+  render: (args) => (
+    <>
+      <LookOnly viewing={{ lookOnly: true, mayAct: false, person: 'P-ASHA', name: 'Asha Made-Up' }} />
+      <Opens {...args} children={<p className="mb-3 text-sm">Shelf 1 has 12 boxes.</p>} actions={<Writes><Button>Empty it</Button></Writes>} />
+    </>
+  ),
+  play: async ({ canvasElement }) => {
+    await userEvent.click(opener(canvasElement))
+    const under = await opened(canvasElement)
+    await userEvent.click(within(under).getByRole('button', { name: 'Empty it' }))
+    const over = await within(canvasElement).findByRole('dialog', { name: /for viewing only/ })
+    const ok = within(over).getByRole('button', { name: 'OK' })
+    await waitFor(() => expect(ok).toHaveFocus())
+    const keys = await realKeys() ?? userEvent
+    for (const key of ['{Tab}', '{Tab}', '{Shift>}{Tab}{/Shift}']) {
+      await keys.keyboard(key)
+      await expect(over.contains(document.activeElement), `${key} stays in the window on top`).toBe(true)
+    }
+    await keys.keyboard('{Escape}')
+    await waitFor(() => expect(over).not.toBeInTheDocument())
+    await expect(under).toBeVisible()
   },
 }
