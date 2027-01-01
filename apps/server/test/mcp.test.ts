@@ -156,6 +156,26 @@ describe('#1083 /mcp: tools served by the HTTP API (D3, D4, D7)', () => {
     expect(described.columns.find((c) => c.name === 'body')).toMatchObject({ type: 'Text', description: 'The note itself' })
   })
 
+  // #2001
+  test('describe_table shows a Lookup and a Count as read-only, with what each is worked out from; query_rows gives their values', async ({ admin, createUser }) => {
+    await notes(admin)
+    await makeTable(admin, { name: 'Mcp Reply', module: 'Custom', columns: [
+      'text', { column_name: 'note', column_type: 'Reference', reference_table: 'Mcp Note' },
+      { column_name: 'note_title', column_type: 'Lookup', lookup_reference: 'note', lookup_column: 'title' }] })
+    const stored = (await admin.get<{ columns: Row[] }>(NOTE.metaUrl)).columns
+    await admin.put(NOTE.defUrl, { columns: [...stored, { column_name: 'replies', column_type: 'Count', count_table: 'Mcp Reply', count_reference: 'note' }] })
+    await grantRole(admin, { role: ROLE, table: 'Mcp Reply', can_read: true })
+    const [note] = (await admin.get<{ data: Row[] }>(NOTE.listUrl({ filters: [['title', '=', 'note 1']] }))).data
+    await admin.post('/api/table/Mcp%20Reply', { text: 'Agreed', note: note.row_id })
+    const { agent } = await keeper(createUser)
+    const reply = await agent.ok<{ columns: Record<string, unknown>[] }>('describe_table', { table: 'Mcp Reply' })
+    expect(reply.columns.find((c) => c.name === 'note_title')).toMatchObject({ type: 'Data', read_only: true, worked_out: 'Lookup', worked_out_from: 'title of the row note points at' })
+    const described = await agent.ok<{ columns: Record<string, unknown>[] }>('describe_table', { table: 'Mcp Note' })
+    expect(described.columns.find((c) => c.name === 'replies')).toMatchObject({ type: 'Int', read_only: true, worked_out: 'Count', worked_out_from: 'how many Mcp Reply rows point here through note' })
+    expect((await agent.ok<Page>('query_rows', { table: 'Mcp Reply' })).rows[0]).toMatchObject({ text: 'Agreed', note_title: 'note 1' })
+    expect((await agent.ok<Page>('query_rows', { table: 'Mcp Note', filters: [['title', '=', 'note 1']] })).rows[0]).toMatchObject({ replies: 1 })
+  })
+
   test('query_rows defaults to 20 rows of every readable column but nested rows', async ({ admin, createUser }) => {
     await notes(admin, 25)
     const { agent } = await keeper(createUser)

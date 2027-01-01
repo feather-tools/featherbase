@@ -2,7 +2,7 @@ import { afterEach, describe, expect, vi } from 'vitest'
 import { test } from './pg-test'
 import { app } from '../src/index'
 import { sql } from '../src/db'
-import { setUserPassword } from '../src/auth'
+import { findPasswordAccount, setUserPassword } from '../src/auth'
 import { expectStatus } from './fixtures'
 
 afterEach(() => vi.unstubAllEnvs())
@@ -86,6 +86,24 @@ describe('#245 public route admission', () => {
     const otherSource = await request('/api/login', { method: 'POST', body: JSON.stringify({ usr: 'Nobody', pwd: 'wrong' }) }, '192.0.2.11')
     await expectStatus(otherSource, 401)
   })
+
+  // #1992: the account lookup's lower() reads the dotted capital I as a plain i, where JavaScript leaves a
+  // combining dot behind it, so each spelling reached the same person with a count of its own.
+  for (const { asked, path, body, answer } of [
+    { asked: 'a sign-in', path: '/api/login', body: { pwd: 'wrong' }, answer: 401 },
+    { asked: 'a reset email', path: '/api/reset_password_request', body: {}, answer: 200 },
+  ])
+    test(`${asked}: a name spelled with a dotted capital I shares the count of the person it finds`, async ({ admin }) => {
+      vi.stubEnv('PREAUTH_PASSWORD_MAX', '1')
+      const { row_id } = await admin.post<{ row_id: string }>('/api/save_row', { table: 'Person', row: { email: 'irina@example.test', enabled: true } })
+      await setUserPassword(row_id, 'irina-password-1')
+      const send = (usr: string) => request(path, { method: 'POST', body: JSON.stringify({ usr, ...body }) })
+      expect((await findPasswordAccount('\u0130rina@example.test'))?.row_id).toBe(row_id)
+      await expectStatus(await send('irina@example.test'), answer)
+      for (const spelling of ['\u0130rina@example.test', 'ir\u0130na@example.test', 'I\u0307rina@example.test'])
+        await expectStatus(await send(spelling), 429)
+      expect((await sql`select 1 from email_sink where mail_to = 'irina@example.test'`).length).toBe(path === '/api/login' ? 0 : 1)
+    })
 
   test('source budget spans usernames; successful auth forgives only credential attempts', async () => {
     vi.stubEnv('PREAUTH_PASSWORD_MAX', '2')

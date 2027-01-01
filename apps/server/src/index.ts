@@ -11,6 +11,7 @@ import { config } from './config'
 import { sql, withTransaction } from './db'
 import { assertRowsWritable } from './system-written'
 import { assertNotView, storedTable } from './views'
+import { columnsAsDrawn } from './worked-out-columns'
 import { AppError, errorResponse } from './errors'
 import { addressRoutes, servesAppRoot } from './unavailable-address'
 import { conversationRoutes } from './conversation-routes'
@@ -439,10 +440,15 @@ app.post('/api/logout', async (c) => {
 })
 
 // SET-002: password reset (public — the caller is logged out). The request
-// always returns ok so it can't be used to probe which accounts exist.
-app.post('/api/reset_password_request', async (c) => {
-  const { usr } = (await c.req.json().catch(() => ({}))) as { usr?: string }
-  if (!usr) throw new AppError('ValidationError', 'Expected { usr }')
+// answers the same for every name so it can't be used to probe which accounts
+// exist. #1992: each request can send an email, so it takes login's limits, and
+// the one per name is counted before the account is looked up. Nothing forgives
+// it: a confirmed request is what it counts.
+app.post('/api/reset_password_request', access.public('the caller has forgotten their password'), publicLimit('LOGIN'), async (c) => {
+  const { usr } = (await c.req.json().catch(() => ({}))) as { usr?: unknown }
+  if (typeof usr !== 'string' || !usr) throw new AppError('ValidationError', 'Expected { usr }')
+  const attempt = await passwordAttempt(c, usr, 'reset')
+  if (attempt.refusal) return attempt.refusal
   await requestPasswordReset(usr, externalOrigin(c).origin)
   return c.json({ ok: true })
 })
@@ -2247,7 +2253,8 @@ app.get('/api/table/:table', async (c) => {
     const names = (selection: ReadonlySet<string>) => meta.columns
       .filter((column) => includesColumn(selection, column) && !isSensitiveColumn(column.column_name) && !isSensitiveColumn(column.source_column || ''))
       .map((column) => column.column_name)
-    return c.json({ ...meta, readable_columns: names(readable), creatable_columns: names(creatable), storage_identity: await tableStorageIdentity(meta) })
+    // #2001: a Lookup is described as the column it shows, and a Count as a whole number, so every screen draws them.
+    return c.json({ ...meta, columns: await columnsAsDrawn(meta, user.row_id), readable_columns: names(readable), creatable_columns: names(creatable), storage_identity: await tableStorageIdentity(meta) })
   }
   if (suffix === 'count') {
     const filters = c.req.query('filters')

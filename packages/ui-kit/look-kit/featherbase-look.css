@@ -585,6 +585,28 @@ input:is([type='checkbox'], [type='radio']) { accent-color: var(--color-action);
 .fb-card-body { padding: 1rem; }
 .fb-raised { border-radius: var(--radius-card); background: var(--color-raised); box-shadow: var(--shadow-raised); }
 
+/* ---- Question: a window that must be answered before anything else (ConfirmDialog, #1991) ----
+   The cover dims the whole page and centres the window. `--here` keeps the cover inside its own block, to draw
+   one on a page of several pictures. The safe answer comes first; the one that goes ahead is last. */
+.fb-question-cover {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1rem;
+  background: color-mix(in oklab, var(--color-scrim) 40%, transparent);
+  color: var(--color-ink);
+}
+.fb-question-cover--here { position: relative; inset: auto; z-index: auto; min-height: 14rem; border-radius: var(--radius-card); }
+.fb-question { width: 100%; max-width: 32rem; padding: 1rem; border-radius: var(--radius-card); background: var(--color-raised); box-shadow: var(--shadow-raised); }
+.fb-question--narrow { max-width: 28rem; }
+.fb-question-title { margin-bottom: 0.5rem; font-size: 1rem; line-height: 1.5rem; font-weight: 600; color: var(--color-ink); }
+.fb-question-body { margin-bottom: 0.75rem; font-size: 0.875rem; line-height: 1.25rem; color: var(--color-ink-muted); }
+.fb-question-answers { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 0.5rem; }
+.fb-question-answers > .fb-button { white-space: nowrap; }
+
 /* ---- Button ---- */
 .fb-button {
   display: inline-flex;

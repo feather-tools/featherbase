@@ -54,6 +54,7 @@ describe('nothing is pressed', () => {
     ['where two could be meant', `<div><input data-here>${primary('Confirm')}${primary('Import')}</div>`],
     ['by a button above the box, such as New', `<main>${primary('New')}<input data-here></main>`],
     ['past the edge of the window the box is in', `<div><div role="dialog"><input data-here></div>${primary('Save')}</div>`],
+    ['past the edge of the question the box is in', `<div><div role="alertdialog"><input data-here></div>${primary('Save')}</div>`],
     ['by a button nobody can see', `<div><input data-here><div hidden>${primary('Save')}</div></div>`],
     ['by the button of another box further down', `<main><div><input data-here></div><section><textarea></textarea>${primary('Post Comment')}</section></main>`],
     ['from a search box', `<div><input type="search" data-here>${primary('Apply')}</div>`],

@@ -1,6 +1,7 @@
 // Writes that arrive together never wait on each other for ever. A write holds a connection for its transaction, and asks
 // some of its questions on another one (who may do this, is it shared with them). With every connection held that way, none
 // could finish, and the server answered nobody again until it was restarted.
+import './server-pool-size'
 import { expect, vi } from 'vitest'
 import { _getRootSql, sql, whileLocked } from '../src/db'
 import { committedTest } from './pg-test-shared'

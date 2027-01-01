@@ -714,6 +714,17 @@ describe('Running an Instance: the command line lists what it can do', () => {
     expect(output).toMatch(/usage: cli <migrate\|seed\|/)
   }, 60_000)
 
+  test('without a DATABASE_URL, or with a blank one, a command is refused before it reaches any database', async () => {
+    vi.stubEnv('DATABASE_URL', '')
+    try {
+      expect(await failure(['seed'])).toMatchObject({ status: 1, stderr: expect.stringContaining('DATABASE_URL is not set') })
+      // These two read no database of their own.
+      expect((await failure(['settings:compare']))?.stderr).not.toContain('DATABASE_URL')
+      expect((await failure(['migrate:rehearse', '--database-url']))?.stderr).not.toContain('DATABASE_URL is not set')
+      expect(await cli([])).toMatch(/^usage: cli /)
+    } finally { vi.unstubAllEnvs() }
+  })
+
   test('no command lists the commands and succeeds', async () => {
     expect(await cli([])).toMatch(/^usage: cli <migrate\|seed\|/)
   })

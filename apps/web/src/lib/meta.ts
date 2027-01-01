@@ -33,6 +33,14 @@ export interface ColumnDef {
   tier: 'basic' | 'restricted'
   /** One plain line shown under the control (#473). */
   description?: string | null
+  /** #2001: on a Lookup or a Count, which it is. Its `column_type` is then the column it is drawn as, read-only, and
+   *  the rest say what it is worked out from. */
+  worked_out?: 'Lookup' | 'Count'
+  lookup_reference?: string | null
+  lookup_column?: string | null
+  count_table?: string | null
+  count_reference?: string | null
+  count_filters?: [string, string, unknown][] | null
   /** On a source-bound Table: the source table this column's foreign key lands on (#796). */
   source_fk_schema?: string | null
   source_fk_table?: string | null
