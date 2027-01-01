@@ -11,6 +11,7 @@ import { config } from './config'
 import { sql, withTransaction } from './db'
 import { assertRowsWritable } from './system-written'
 import { assertNotView, storedTable } from './views'
+import { columnsAsDrawn } from './worked-out-columns'
 import { AppError, errorResponse } from './errors'
 import { addressRoutes, servesAppRoot } from './unavailable-address'
 import { conversationRoutes } from './conversation-routes'
@@ -126,6 +127,7 @@ import checklists from './sample-apps/checklists'
 import { loadScriptReports, runScriptReport, scriptReportMeta } from './script-report'
 import { readGlossary, takeAppWording } from './glossary'
 import { viewerOf, who, type Env } from './route-context'
+import { access } from './declared-access'
 import { recordPageClicks, requestLog } from './request-log'
 import { recordAppView } from './app-views'
 import { noteCaller, noteTarget } from './request-context'
@@ -1425,8 +1427,7 @@ app.post('/api/set_password', async (c) => {
 // sends its settings file here with a System Manager token, on merge and on
 // demand. `dry_run` previews; `files` carries what the file names with
 // { file }. The export is the same shape and never holds a secret.
-app.post('/api/instance-settings/apply', async (c) => {
-  await assertSystemManager(who(c))
+app.post('/api/instance-settings/apply', access.systemManager, async (c) => {
   // It writes sign-in methods, so it is access work (auth.ts).
   assertCanChangeAccess(c.get('user'))
   const { applyRequestSchema, applyInstanceSettings } = await import('./instance-settings')
@@ -1442,8 +1443,7 @@ app.post('/api/instance-settings/apply', async (c) => {
   }))
 })
 
-app.get('/api/instance-settings/export', async (c) => {
-  await assertSystemManager(who(c))
+app.get('/api/instance-settings/export', access.systemManager, async (c) => {
   const { exportInstanceSettings } = await import('./instance-settings')
   return c.json(await exportInstanceSettings())
 })
@@ -1451,8 +1451,7 @@ app.get('/api/instance-settings/export', async (c) => {
 // D10: the variable report the environment comparison reads. The caller
 // sends a new random key each run; the answer says which declared variables
 // are set and fingerprints only the secrets with a cross-environment rule.
-app.post('/api/instance-settings/variables', async (c) => {
-  await assertSystemManager(who(c))
+app.post('/api/instance-settings/variables', access.systemManager, async (c) => {
   const body = (await c.req.json().catch(() => null)) as { key?: unknown } | null
   const { variableReport } = await import('./environment-comparison')
   const report = await variableReport(body?.key)
@@ -1477,8 +1476,7 @@ app.get('/api/instance-settings/managed/:table/:name', async (c) => {
 // Instance health (#465 D8): every check with its state, why it matters, how
 // to fix it and its history. System Manager only. Reading it also records any
 // check whose state changed, so the history matches what the banner showed.
-app.get('/api/instance-health', async (c) => {
-  await assertSystemManager(who(c))
+app.get('/api/instance-health', access.systemManager, async (c) => {
   const { instanceHealth } = await import('./instance-health')
   return c.json(await instanceHealth())
 })
@@ -1493,8 +1491,7 @@ app.post('/api/setup/system-managers', async (c) => {
 
 // #955: how many access requests are waiting, for the menu badge. System
 // Manager only. The list itself is the standard Access Request list.
-app.get('/api/people/waiting_for_access/count', async (c) => {
-  await assertSystemManager(who(c))
+app.get('/api/people/waiting_for_access/count', access.systemManager, async (c) => {
   return c.json({ count: await countWaitingForAccess() })
 })
 
@@ -1747,8 +1744,7 @@ const MATRIX_OPERATIONS = {
   can_submit: 'submit', can_cancel: 'cancel', can_amend: 'amend',
 } as const
 
-app.get('/api/permissions/:table', async (c) => {
-  await assertSystemManager(who(c))
+app.get('/api/permissions/:table', access.systemManager, async (c) => {
   const table = c.req.param('table')
   const roles = (await sql`select row_id from role order by row_id`).map((r) => r.row_id as string)
   // The basic Rows the matrix edits; a contribution that depends on another
@@ -1760,9 +1756,8 @@ app.get('/api/permissions/:table', async (c) => {
   return c.json({ table, roles, perms })
 })
 
-app.post('/api/permissions/:table', async (c) => {
+app.post('/api/permissions/:table', access.systemManager, async (c) => {
   const user = who(c)
-  await assertSystemManager(user)
   const table = c.req.param('table')
   const body = (await c.req.json().catch(() => ({}))) as { role?: string } & Record<string, unknown>
   if (!body.role) throw new AppError('ValidationError', 'Expected { role }')
@@ -1822,8 +1817,7 @@ app.post('/api/glossary/take_app_wording', async (c) => {
 // EML-007: trigger an Auto Email Report immediately (the "run now" a scheduler
 // would otherwise do on cadence). System Manager only — it emails on behalf of
 // the configured report.
-app.post('/api/run_auto_email_report', async (c) => {
-  await assertSystemManager(who(c))
+app.post('/api/run_auto_email_report', access.systemManager, async (c) => {
   const { row_id: name } = (await c.req.json().catch(() => ({}))) as { row_id?: string }
   if (!name) throw new AppError('ValidationError', 'Expected { row_id }')
   return c.json(await deliverAutoEmailReport(name, who(c)))
@@ -1845,13 +1839,11 @@ app.post('/api/run_script_report', async (c) => {
 
 // CUST-005: export/import a Table's customizations (Custom Fields +
 // Property Setters) as JSON. System-Manager-only.
-app.get('/api/export_customizations/:table', async (c) => {
-  await assertSystemManager(who(c))
+app.get('/api/export_customizations/:table', access.systemManager, async (c) => {
   return c.json(await exportCustomizations(c.req.param('table')))
 })
 
-app.post('/api/import_customizations', async (c) => {
-  await assertSystemManager(who(c))
+app.post('/api/import_customizations', access.systemManager, async (c) => {
   const bundle = (await c.req.json().catch(() => ({}))) as Record<string, unknown>
   return c.json(await importCustomizations(bundle, who(c)))
 })
@@ -2017,16 +2009,14 @@ app.delete('/api/tags/:table/:name/:tag', async (c) => {
 
 // EML-001: send a test email from the configured account (through SMTP when
 // SMTP_HOST is set, otherwise the Email Sink). EML-002: queue an email for background delivery.
-app.post('/api/send_test_email', async (c) => {
-  await assertSystemManager(who(c))
+app.post('/api/send_test_email', access.systemManager, async (c) => {
   const { to } = (await c.req.json()) as { to?: string }
   if (!to) throw new AppError('ValidationError', 'Expected { to }')
   await sendTestEmail(to)
   return c.json({ ok: true })
 })
 
-app.post('/api/queue_email', async (c) => {
-  await assertSystemManager(who(c))
+app.post('/api/queue_email', access.systemManager, async (c) => {
   const body = (await c.req.json()) as {
     to?: string
     subject?: string
@@ -2053,8 +2043,7 @@ app.post('/api/queue_email', async (c) => {
 
 // JOB-001: enqueue a background job. System Manager only (jobs run server
 // code). Returns the job id so callers can poll its Background Job doc.
-app.post('/api/enqueue_job', async (c) => {
-  await assertSystemManager(who(c))
+app.post('/api/enqueue_job', access.systemManager, async (c) => {
   const { method, payload, max_attempts, repeat_every } = (await c.req.json()) as {
     method?: string
     payload?: Record<string, unknown>
@@ -2071,8 +2060,7 @@ app.post('/api/enqueue_job', async (c) => {
 })
 
 // JOB-004: retry a failed job from the Admin.
-app.post('/api/retry_job', async (c) => {
-  await assertSystemManager(who(c))
+app.post('/api/retry_job', access.systemManager, async (c) => {
   const { row_id: name } = (await c.req.json().catch(() => ({}))) as { row_id?: string }
   if (!name) throw new AppError('ValidationError', 'Expected { row_id }')
   const retried = await retryJob(name)
@@ -2081,8 +2069,7 @@ app.post('/api/retry_job', async (c) => {
 })
 
 // CUST-001: re-apply all custom fields (used after a core fixture re-seed).
-app.post('/api/reapply_custom_fields', async (c) => {
-  await assertSystemManager(who(c))
+app.post('/api/reapply_custom_fields', access.systemManager, async (c) => {
   const count = await reapplyCustomFields()
   return c.json({ ok: true, count })
 })
@@ -2258,7 +2245,8 @@ app.get('/api/table/:table', async (c) => {
     const names = (selection: ReadonlySet<string>) => meta.columns
       .filter((column) => includesColumn(selection, column) && !isSensitiveColumn(column.column_name) && !isSensitiveColumn(column.source_column || ''))
       .map((column) => column.column_name)
-    return c.json({ ...meta, readable_columns: names(readable), creatable_columns: names(creatable), storage_identity: await tableStorageIdentity(meta) })
+    // #2001: a Lookup is described as the column it shows, and a Count as a whole number, so every screen draws them.
+    return c.json({ ...meta, columns: await columnsAsDrawn(meta, user.row_id), readable_columns: names(readable), creatable_columns: names(creatable), storage_identity: await tableStorageIdentity(meta) })
   }
   if (suffix === 'count') {
     const filters = c.req.query('filters')

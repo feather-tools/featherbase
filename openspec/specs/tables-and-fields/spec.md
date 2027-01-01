@@ -1049,3 +1049,166 @@ And the task table has no such column
 When the table is saved
 Then it is refused, naming the assignee and "team"
 ```
+
+### Requirement: A column can show a value from the linked row
+
+A builder MAY add a column that shows a value from the row a link column points at, such as the client's city on a project. It SHALL always show the linked row's value as it is now, SHALL be empty while the link is empty, and SHALL NOT be something anyone types into. A list and a form SHALL draw it as they draw the column it shows: a date as a date, a choice as a choice, a link as a link. A column that shows the linked row's name SHALL be a link that opens that row.
+
+#### Scenario: The project shows its client's city
+
+```gherkin
+Given the project "Harbour Bridge" links to the client "Acme", whose city is "Kochi"
+And projects have a column that shows their client's city
+When the user opens the list of projects
+Then "Harbour Bridge" shows the city "Kochi"
+And once Acme's city is changed to "Chennai", "Harbour Bridge" shows "Chennai"
+And a project with no client shows no city
+And a save that sends a city for "Harbour Bridge" leaves it showing "Chennai"
+```
+
+### Requirement: A column can count the rows that link here
+
+A builder MAY add a column that shows how many rows of another table link to the row, such as a project's tasks, and MAY have it count only the rows that match a filter, such as the tasks still open. A row nothing links to SHALL show zero.
+
+#### Scenario: The project shows three tasks, two of them open
+
+```gherkin
+Given the project "Harbour Bridge" has three tasks, two of them open
+And projects have a column that counts their tasks and one that counts their open tasks
+When the user opens the project "Harbour Bridge"
+Then it shows 3 tasks and 2 open tasks
+And a project with no tasks shows 0 of each
+```
+
+### Requirement: A shown value is never more than the viewer may read
+
+A column that shows a linked row's value SHALL be empty for a viewer who could not read that value on the linked row itself. A column that counts rows SHALL count only the rows the viewer may read, and SHALL be empty for a viewer who may read none of that table. A total of such a count SHALL be empty for that viewer too, never zero.
+
+#### Scenario: The city stays empty for someone who may not read clients
+
+```gherkin
+Given the project "Harbour Bridge" links to the client "Acme", whose city is "Kochi"
+And projects have a column that shows their client's city
+And a coordinator who may read projects but not clients
+When the coordinator opens the list of projects
+Then "Harbour Bridge" shows no city
+```
+
+#### Scenario: The coordinator's count holds only their own tasks
+
+```gherkin
+Given the project "Harbour Bridge" has three tasks, one of them the coordinator's
+And projects have a column that counts their tasks
+And a coordinator who may read projects, and only their own tasks
+When the coordinator opens the list of projects
+Then "Harbour Bridge" shows 1 task
+```
+
+### Requirement: A list sorts and filters by a shown value or a count
+
+A list SHALL sort and filter by a column that shows a linked row's value, or that counts rows, as it does by any other column.
+
+#### Scenario: Projects in Kochi, busiest first
+
+```gherkin
+Given the projects "Harbour Bridge" and "Ring Road" link to clients in "Kochi", and "Metro Depot" to a client in "Chennai"
+And "Ring Road" has more tasks than "Harbour Bridge"
+When the user filters the projects to the city "Kochi", most tasks first
+Then the list shows "Ring Road", then "Harbour Bridge"
+```
+
+### Requirement: A shown value or a count must name what exists
+
+A column that shows a linked row's value SHALL name a link column of its own table and a column of the table that link points at. A column that counts rows SHALL name a table and a link column of it that points back, and each value its filter compares with SHALL fit the column it filters by. Saving a table with one that does not SHALL be refused, saying what is wrong, and so SHALL checking an app's files. When a column or table one of them names is renamed, it SHALL keep showing what it showed.
+
+#### Scenario: A city column through a column that is not a link
+
+```gherkin
+Given projects have a text column "title"
+When a builder adds a column that shows the city of the row "title" links to
+Then the table is not saved
+And the builder is told "title" is not a link column of projects
+```
+
+### Requirement: See what uses a column before changing it
+
+Beside a column the user may rename, change or remove, the user SHALL see what uses it, such as a
+saved view that filters by it or a rule that checks it, each one a link that opens it, and how many
+rows hold a value. What can't be known, such as an app's own code that reads the column, SHALL be
+said too.
+
+#### Scenario: A city that a view and a rule depend on
+
+```gherkin
+Given "Customer" has a "city" column, filled in on two of its three rows
+And the shared view "Chennai customers" filters by city
+And an email rule is sent when the city becomes "Chennai"
+When the user opens the city column in the table's settings
+Then the user sees that 2 rows hold a city
+And the view and the email rule are listed, each a link that opens it
+```
+
+#### Scenario: A column nothing uses
+
+```gherkin
+Given "Customer" has a "nickname" column that nothing uses and no row fills in
+When the user opens the nickname column in the table's settings
+Then the user is told nothing was found that uses it
+And the user is told an app's own code may still read it
+```
+
+### Requirement: A column's uses say what a rename leaves behind
+
+Each use of a column SHALL say whether it follows a rename or keeps the old name, so the user knows
+what to change by hand.
+
+#### Scenario: The saved view keeps the old name
+
+```gherkin
+Given "Customer" rows are named by their "city" column
+And the shared view "Chennai customers" filters by city
+When the user asks what uses the city column
+Then the table's own naming is listed as following a rename
+And "Chennai customers" is listed as keeping the old name
+```
+
+### Requirement: A column's uses stay within what the user may see
+
+The list SHALL name only what the user may open. When something else uses the column, the list SHALL
+say that there is more, without saying what.
+
+#### Scenario: A rule the user may not open
+
+```gherkin
+Given a clerk may read "Customer" but not email rules
+And the shared view "Chennai customers" filters by city
+And an email rule is sent when the city becomes "Chennai"
+When the clerk asks what uses the city column
+Then "Chennai customers" is listed
+And the email rule is not named
+And the clerk is told that something they may not see also uses it
+```
+
+### Requirement: Removing a column asks with what uses it
+
+Before a column is removed, the question SHALL show what uses it, and first of all what the removal
+would be refused for. The list itself never stands in the way: the user decides.
+
+#### Scenario: Removing a city a view filters by
+
+```gherkin
+Given the shared view "Chennai customers" filters by city
+When the user starts to remove the city column
+Then the question lists "Chennai customers"
+And the user can still remove the column
+```
+
+#### Scenario: Removing a city another column needs
+
+```gherkin
+Given the "street" column of "Customer" needs the city filled in first
+And the shared view "Chennai customers" filters by city
+When the user starts to remove the city column
+Then the question says first that the street column stops the removal
+And "Chennai customers" is listed after it
+```

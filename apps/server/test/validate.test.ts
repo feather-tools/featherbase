@@ -257,6 +257,40 @@ describe('references between apps', () => {
     expect(report.errors).toEqual([expect.objectContaining({ where: 'apps/shelf', message: expect.stringContaining('stock.nowhere') })])
   })
 
+  // #2001: a Lookup or a Count names a column, which only the Table's own files know.
+  const STOCK = 'apps/stock/featherbase.json'
+  const workedOut = (columns: Json[]) => repo((edit) => edit(STOCK, (m) => {
+    m.tables[0].columns.push({ column_name: 'site', column_type: 'Reference', reference_table: 'Site' }, ...columns)
+  }))
+  test('a Lookup and a Count that name what the apps declare are no error', async () => {
+    const { root } = workedOut([
+      { column_name: 'site_name', column_type: 'Lookup', lookup_reference: 'site', lookup_column: 'site_name' },
+      { column_name: 'items', column_type: 'Count', count_table: 'shelf.item', count_reference: 'bin', count_filters: [['sku', 'is not blank', null]] }])
+    const report = await validate({ paths: [root] })
+    expect(report.errors).toEqual([])
+  })
+
+  test('a Lookup of a column its Table does not have is an error, in its own app or another', async () => {
+    const own = await validate({ paths: [workedOut([{ column_name: 'town', column_type: 'Lookup', lookup_reference: 'site', lookup_column: 'town' }]).root] })
+    expect(own.errors).toEqual([expect.objectContaining({ where: 'apps/stock', message: expect.stringContaining('Site has no column town') })])
+    const { root } = repo((edit) => edit(SHELF, (m) => {
+      m.tables[0].columns.push({ column_name: 'bin_colour', column_type: 'Lookup', lookup_reference: 'bin', lookup_column: 'colour' })
+      m.version = '0.3.0'
+      m.migrations.push({ id: 'add_bin_colour', fromVersion: '0.2.0', toVersion: '0.3.0', operations: [{ kind: 'addColumn', table: 'shelf.item', column: m.tables[0].columns.at(-1) }] })
+    }))
+    const other = await validate({ paths: [root] })
+    expect(other.errors).toEqual([expect.objectContaining({ where: 'apps/shelf', message: expect.stringContaining('stock.bin has no column colour') })])
+  })
+
+  test('a Count through a column that is no Reference to its Table, or of a Table its app does not declare, is an error', async () => {
+    const wrong = await validate({ paths: [workedOut([{ column_name: 'items', column_type: 'Count', count_table: 'shelf.item', count_reference: 'sku' }]).root] })
+    expect(wrong.errors).toEqual([expect.objectContaining({ where: 'apps/stock', message: expect.stringContaining('sku of shelf.item is not a Reference to stock.bin') })])
+    const misfit = await validate({ paths: [workedOut([{ column_name: 'items', column_type: 'Count', count_table: 'shelf.item', count_reference: 'bin', count_filters: [['sku', 'in', 'A-1']] }]).root] })
+    expect(misfit.errors).toEqual([expect.objectContaining({ where: 'apps/stock', message: expect.stringContaining('in takes a list of values') })])
+    const missing = await validate({ paths: [workedOut([{ column_name: 'crates', column_type: 'Count', count_table: 'shelf.crate', count_reference: 'bin' }]).root] })
+    expect(missing.errors).toEqual([expect.objectContaining({ where: 'apps/stock', message: expect.stringContaining('shelf.crate does not exist') })])
+  })
+
   test('a grant and a glossary link on another app\'s missing Table are errors', async () => {
     const { root } = repo((edit) => edit(SHELF, (m) => {
       m.permissions[2].table = 'stock.shed'

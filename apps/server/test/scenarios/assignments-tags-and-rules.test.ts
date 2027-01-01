@@ -1,6 +1,7 @@
 // #1658: who a row is assigned to is read by everyone who can open the row, and by no one else.
-import { describe, expect } from 'vitest'
+import { describe, expect, vi } from 'vitest'
 import { sql } from '../../src/db'
+import { clearControllers, registerController, type HookContext } from '../../src/controllers'
 import { expectApiError, grantRole, makePerson } from '../fixtures'
 import { test } from '../pg-test'
 import { scenarioFor } from '../scenario'
@@ -281,5 +282,89 @@ describe('finding rows by tag (#1867)', () => {
       expect(await list(user, 'Resignation')).toEqual(await list(user, 'Nobody uses this'))
       expect((await list(admin, 'Resignation')).total).toBe(1)
     })
+  })
+})
+
+describe('the person a rule records is written as a save (#1984)', () => {
+  const TICKET = 'Asn Rule Ticket'
+  /** A rule that assigns every new ticket to Priya and records her in the ticket's agent field. */
+  async function ruleForPriya(admin: TestClient): Promise<string> {
+    await admin.post('/api/table_def', { name: TICKET, columns: [{ column_name: 'title', column_type: 'Data' }, { column_name: 'agent', column_type: 'Reference', reference_table: 'Person' }] })
+    const priya = await makePerson({ full_name: 'Priya Asn', email: 'priya-asn@example.com' })
+    await admin.post('/api/save_row', { table: 'Assignment Rule', row: { row_id: 'Asn Rule Priya', ref_table: TICKET, assign_to_field: 'agent', users: [{ user: priya }] } })
+    return priya
+  }
+  const newTicket = (admin: TestClient) => admin.post<{ row_id: string; updated_at: string; agent: string | null }>('/api/save_row', { table: TICKET, row: { title: 'Printer is down' } })
+  const stored = async (row: string) => (await sql`select agent, updated_at, updated_by from featherbase.asn_rule_ticket where row_id = ${row}`)[0]!
+
+  scenario('A script refuses the person the rule picked', async ({ admin }, step) => {
+    let priya = '', ticket = ''
+    await step('a rule that assigns new tickets to Priya and records her in the ticket\'s agent field', async () => { priya = await ruleForPriya(admin) })
+    await step('a script on tickets that refuses a ticket whose agent is Priya', () => admin.post('/api/save_row', {
+      table: 'Server Script',
+      row: { row_id: 'asn-not-priya', script_type: 'Document Event', ref_table: TICKET, event: 'validate', enabled: true, script: `if (doc.agent === ${JSON.stringify(priya)}) featherbase.throw("Priya takes no tickets")` },
+    }))
+    await step('a new ticket is created', async () => { ticket = (await newTicket(admin)).row_id })
+    await step('the ticket\'s agent field is empty', async () => { expect((await stored(ticket)).agent).toBeNull() })
+    await step('the ticket is assigned to Priya', async () => {
+      expect(await admin.get(path(ticket, TICKET))).toMatchObject({ assignees: [{ id: priya }] })
+    })
+  })
+
+  test('an app\'s hooks see the person recorded, and the ticket answered to its maker can still be saved', async ({ admin }) => {
+    const priya = await ruleForPriya(admin)
+    const seen: string[] = []
+    const note = (event: string) => ({ row, old, isNew }: HookContext) => { if (!isNew) seen.push(`${event}: ${String(old?.agent)} -> ${String(row.agent)}`) }
+    registerController({ table: TICKET, hooks: { before_validate: note('before_validate'), validate: note('validate'), before_save: note('before_save'), after_save: note('after_save'), on_update: note('on_update') } })
+    let made!: Awaited<ReturnType<typeof newTicket>>
+    try {
+      made = await newTicket(admin)
+    } finally { clearControllers(TICKET) }
+    expect(seen).toEqual(['before_validate', 'validate', 'before_save', 'after_save', 'on_update'].map((event) => `${event}: null -> ${priya}`))
+    expect(made.agent).toBe(priya)
+    expect((await stored(made.row_id)).agent).toBe(priya)
+    // The stamp is not the maker's change: the row keeps the time it was answered with, so their next save goes through.
+    await admin.post('/api/save_row', { table: TICKET, row: { row_id: made.row_id, updated_at: made.updated_at, title: 'Printer is down again' } })
+  })
+
+  test('the stamp leaves the time and the last editor of the row as they were', async ({ admin, createUser }) => {
+    const priya = await ruleForPriya(admin)
+    await admin.post('/api/save_row', { table: 'Role', row: { row_id: 'Asn Ticket Maker' } })
+    await grantRole(admin, { table: TICKET, role: 'Asn Ticket Maker', can_read: true, can_create: true, can_write: true })
+    const maker = await createUser({ roles: ['Asn Ticket Maker'] })
+    const made = await newTicket(maker)
+    const row = await stored(made.row_id)
+    expect(row.agent).toBe(priya)
+    expect(row.updated_by).toBe(maker.user)
+    expect(new Date(row.updated_at as string).toISOString()).toBe(new Date(made.updated_at).toISOString())
+  })
+
+  test('a hook that breaks on the stamp leaves the field empty, and the new ticket is answered and its webhook sent', async ({ admin }) => {
+    await ruleForPriya(admin)
+    await admin.post('/api/save_row', { table: 'Webhook', row: { webhook_table: TICKET, webhook_event: 'after_insert', request_url: 'http://127.0.0.1:9/hook', webhook_secret: 's', enabled: true } })
+    const queued = async () => (await sql`select 1 from background_job where method = 'deliver_webhook'`).length
+    const before = await queued()
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    registerController({ table: TICKET, hooks: { before_save: ({ isNew }) => { if (!isNew) throw new Error('the hook broke') } } })
+    let made!: Awaited<ReturnType<typeof newTicket>>
+    try {
+      made = await newTicket(admin)
+      expect(warn.mock.calls.flat().join(' ')).toContain('the hook broke')
+    } finally { clearControllers(TICKET); warn.mockRestore() }
+    expect(made.row_id).toBeTruthy()
+    expect((await stored(made.row_id)).agent).toBeNull()
+    expect(await queued()).toBe(before + 1)
+  })
+
+  test('a hook that changes another column on the stamp is told in the log that its change is not stored', async ({ admin }) => {
+    await ruleForPriya(admin)
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    registerController({ table: TICKET, hooks: { before_save: ({ row, isNew }) => { if (!isNew) row.title = 'Rewritten' } } })
+    let made!: Awaited<ReturnType<typeof newTicket>>
+    try {
+      made = await newTicket(admin)
+      expect(warn.mock.calls.flat().join(' ')).toMatch(new RegExp(`${TICKET}.*title.*not stored`))
+    } finally { clearControllers(TICKET); warn.mockRestore() }
+    expect((await sql`select title from featherbase.asn_rule_ticket where row_id = ${made.row_id}`)[0]!.title).toBe('Printer is down')
   })
 })

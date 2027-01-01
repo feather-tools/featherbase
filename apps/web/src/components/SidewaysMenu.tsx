@@ -1,7 +1,7 @@
 import { type ReactNode, useEffect, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { nameColumns, rowDisplayTitle, type ListFilter } from 'shared'
-import { ChevronDown, ChevronLeft, ChevronRight, RecordLink, fmtCount, iconButtonClasses, inputClasses, menuClasses } from '@featherbase/ui-kit'
+import { ChevronDown, ChevronLeft, ChevronRight, OPEN_WINDOW, RecordLink, pressedIn, questionIsOpen, fmtCount, iconButtonClasses, inputClasses, menuClasses } from '@featherbase/ui-kit'
 import { api, listResource } from '../lib/api'
 import { tableLabel, useMeta } from '../lib/meta'
 import { useTableStars } from '../lib/stars'
@@ -170,10 +170,9 @@ export function useWalkKeys(walk: Walk | null, nav: AddressNavigation | null) {
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return
       if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || e.defaultPrevented) return
-      const target = e.target as HTMLElement | null
-      if (target?.closest('input,textarea,select,[contenteditable="true"],[role="listbox"],[role="menu"],[role="dialog"]')) return
+      if (pressedIn(e, `input,textarea,select,[contenteditable="true"],[role="listbox"],[role="menu"],${OPEN_WINDOW}`)) return
       // An open menu or dialog has the arrows, even while focus is still on the button that opened it (verifier).
-      if (document.querySelector('[role="menu"],[role="dialog"],[role="listbox"]')) return
+      if (questionIsOpen() || document.querySelector(`[role="menu"],[role="listbox"],${OPEN_WINDOW}`)) return
       const to = e.key === 'ArrowDown' ? walk.next : walk.previous
       if (!to) return
       e.preventDefault()
