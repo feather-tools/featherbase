@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { expect, userEvent, within } from 'storybook/test'
 import { Card } from './Card'
 import { cx } from './cx'
@@ -13,6 +13,9 @@ import { ChoiceMenu, anchorOf } from './record-list/PickMenu'
 import type { Anchor } from './record-list/types'
 import { X } from './icons'
 import { ToastProvider } from './Toast'
+import { fmtColumn } from './TableLook'
+import { groupedBy, noGroups } from './record-list/groupings'
+import type { RecordColumn } from './record-list/types'
 
 interface Job { row_id: string; title: string; stage: string; yard: string }
 const STAGES = ['Open', 'Doing', 'Done']
@@ -74,6 +77,9 @@ function JobsPage({ acts = false, whenGone }: { /** Whether the page has somethi
  * - `place` and `onMove` are for a page that keeps what is open in its own address.
  * - `record={false}`: rows that open nothing, for a list that is one thing among others on a page. It is as tall as its
  *   rows. Left without `table` too, it asks the server nothing about a Table the person may not read.
+ * - Figures: a column's `total` is shown for each group, and in a last row named by `totalRow`. Columns with the same
+ *   `over` share a heading. `holdsFirst` is the least width of the first column: with it the table scrolls sideways where
+ *   its columns need more room than there is, and that one stays.
  * - `aside`: something is open inside the open record, as in a list within a list; this one steps aside.
  */
 const meta = { title: 'Platform/RecordList', component: RecordList, tags: ['autodocs'], render: () => <JobsPage />, decorators: [(Story) => <ToastProvider><Story /></ToastProvider>] } satisfies Meta<typeof RecordList>
@@ -154,5 +160,72 @@ export const NoRecordBesideIt: Story = {
     // Every row is in view, and the list ends with the last of them.
     const list = canvas.getByTestId('record-list').getBoundingClientRect(), last = rows.at(-1)!.getBoundingClientRect()
     await expect(Math.abs(list.bottom - last.bottom)).toBeLessThan(2)
+  },
+}
+
+interface Figure { row_id: string; title: string; yard: string; hours: [planned: number, worked: number]; cost: [planned: number, spent: number] }
+const WORK = ['Paint the fence', 'Fix the gate', 'Sweep the yard', 'Oil the hinges', 'Mend the roof of the long shed by the road', 'Clear the drain']
+const FIGURES: Figure[] = ['North yard', 'South yard', 'East yard'].flatMap((yard, y) => WORK.map((title, i): Figure => {
+  const planned = 40 + ((y * 7 + i * 13) % 60), worked = Math.round(planned * (0.8 + ((y * 3 + i * 5) % 7) / 20))
+  return { row_id: `WORK-${y * WORK.length + i + 1}`, title, yard, hours: [planned, worked], cost: [planned * 4100, worked * 4350] }
+}))
+/** Target, actual, share and gap of one pair of figures, for a row or for several together. */
+function pair(name: 'hours' | 'cost', over: string, kind: 'count' | 'money'): RecordColumn<Figure>[] {
+  const sum = (rows: Figure[], i: 0 | 1) => rows.reduce((all, row) => all + row[name][i], 0)
+  const share = (rows: Figure[]) => { const met = Math.round((sum(rows, 1) / sum(rows, 0)) * 1000) / 10; return <span className={met >= 100 ? 'text-positive' : met >= 90 ? 'text-caution' : 'text-negative'}>{fmtColumn('percent', met)}</span> }
+  const gap = (rows: Figure[]) => fmtColumn(kind, sum(rows, 1) - sum(rows, 0))
+  const column = (label: string, kind: RecordColumn<Figure>['kind'], says: (rows: Figure[]) => ReactNode, sort: (row: Figure) => number): RecordColumn<Figure> =>
+    ({ name: `${name}-${label}`, label, over, kind, width: '6.5rem', sort, cell: (row) => says([row]), total: says })
+  return [column('Target', kind, (rows) => fmtColumn(kind, sum(rows, 0)), (row) => row[name][0]), column('Actual', kind, (rows) => fmtColumn(kind, sum(rows, 1)), (row) => row[name][1]),
+    column('Ach%', 'percent', share, (row) => row[name][1] / row[name][0]), column('Gap', kind, gap, (row) => row[name][1] - row[name][0])]
+}
+function FiguresPage({ width }: { width?: number }) {
+  return (
+    <div className="flex flex-col" style={{ width, height: 512 }}>
+      <RecordList<Figure> name="figures" table="planner.job" label="Work" icon={<Inbox size={17} aria-hidden />} rows={FIGURES} nameOf={(row) => row.title} search={(row) => [row.title, row.yard]}
+        columns={[{ name: 'title', label: 'Job', sort: (row) => row.title, cell: (row) => <span className="block min-w-0 truncate [&_a]:text-ink"><RecordLink table="planner.job" rowId={row.row_id} name={row.title} onNavigate={() => undefined} /></span> }, ...pair('hours', 'Hours', 'count'), ...pair('cost', 'Cost', 'money')]}
+        groupings={[groupedBy({ name: 'yard', label: 'Yard', by: (row) => row.yard }), noGroups()]} totalRow="Total" holdsFirst="14rem" start={{ beside: false }}
+        picked={({ rows }) => <button type="button" className={smallButtonClasses()}>Accept {rows.length}</button>}
+        card={(row) => row.title} record={(row, at) => <div className="flex items-center justify-between p-5"><h2 className="text-lg font-semibold">{row.title}</h2><IconButton label="Close" onClick={at.close}><X size={16} aria-hidden /></IconButton></div>} empty={{ title: 'No work', body: 'Nothing is planned yet.' }} />
+    </div>
+  )
+}
+/** A table of figures with room for all of it: a heading over each four columns, totals in the bands and at the end. */
+export const Figures: Story = {
+  render: () => <FiguresPage />,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement), table = canvas.getByTestId('table'), scroller = table.parentElement!
+    await expect(scroller.scrollWidth).toBe(scroller.clientWidth)
+    // Each total is under its own column, and the last row is in sight though the list goes on below.
+    const right = (cell: Element) => cell.getBoundingClientRect().right
+    const figures = [canvas.getAllByTestId('row')[0]!, canvas.getAllByTestId('group-totals')[0]!, canvas.getByTestId('total-row')].map((row) => [...row.querySelectorAll('td')].slice(-8).map(right))
+    await expect(figures[1]).toEqual(figures[0])
+    await expect(figures[2]).toEqual(figures[0])
+    await expect(scroller.scrollHeight).toBeGreaterThan(scroller.clientHeight)
+    await expect(Math.abs(canvas.getByTestId('total-row').getBoundingClientRect().bottom - scroller.getBoundingClientRect().bottom)).toBeLessThan(2)
+  },
+}
+/** Less room than the columns need: the rest scrolls sideways, and the box, the star and the name stay. */
+export const FiguresInLittleRoom: Story = {
+  render: () => <FiguresPage width={720} />,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement), user = userEvent.setup(), scroller = canvas.getByTestId('table').parentElement!
+    const row = canvas.getAllByTestId('row')[1]!, stays = [...row.children].slice(0, 3), left = (cell: Element) => cell.getBoundingClientRect().left
+    const before = stays.map(left), first = canvas.getAllByTestId('row')[0]!.getBoundingClientRect().top
+    await expect(scroller.scrollWidth).toBeGreaterThan(scroller.clientWidth)
+    scroller.scrollLeft = 300
+    await new Promise((done) => setTimeout(done, 50))
+    await expect(stays.map(left)).toEqual(before)
+    await expect(left(row.children[3]!)).toBeLessThan(before[2]! + 224)
+    // What is under the name does not show through it.
+    const at = stays[2]!.getBoundingClientRect()
+    await expect(stays[2]!.contains(document.elementFromPoint(at.right - 4, at.top + at.height / 2))).toBe(true)
+    await expect(getComputedStyle(stays[2]!).backgroundColor).toBe(getComputedStyle(canvas.getByTestId('record-list')).backgroundColor)
+    // Picked rows: what can be done to them is in sight, and no row has moved.
+    await user.click(canvas.getAllByRole('checkbox', { name: 'Select Fix the gate' })[0]!)
+    const bar = canvas.getByTestId('selection-bar').getBoundingClientRect(), room = scroller.getBoundingClientRect()
+    await expect(bar.left).toBeGreaterThanOrEqual(room.left)
+    await expect(bar.right).toBeLessThanOrEqual(room.right)
+    await expect(Math.abs(canvas.getAllByTestId('row')[0]!.getBoundingClientRect().top - first)).toBeLessThan(1)
   },
 }

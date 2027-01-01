@@ -10,6 +10,9 @@ export const NO_GROUPS = 'none'
 export const offeredLayouts = (named: readonly RecordLayout[] | undefined, groups: readonly string[]): readonly RecordLayout[] =>
   (named ?? RECORD_LAYOUTS).filter((layout) => layout !== 'board' || groups.some((group) => group !== NO_GROUPS))
 
+/** A column's name where its shared heading is not beside it: "Cost: Planned". */
+export const fullLabel = ({ over, label }: { over?: string; label: string }) => (over ? `${over}: ${label}` : label)
+
 /** A click on a heading: its first way round, then the other, then the list's own order (null). `newestFirst`: dates
  *  start with the newest. */
 export function nextListSort(now: ListSort | null, field: string, newestFirst = false): ListSort | null {

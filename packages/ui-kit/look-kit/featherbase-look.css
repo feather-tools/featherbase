@@ -9,6 +9,7 @@
 /* ==== 1. Tokens: copied from packages/ui-kit/src/styles.css ==== */
 
 :root {
+
   /* #1348: Inter, served from the app (no font request leaves it); the system fonts cover the scripts it lacks. */
   --font-sans: 'Inter Variable', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, 'Noto Sans', 'Noto Sans Malayalam',
     'Noto Sans Tamil', sans-serif;
@@ -168,6 +169,7 @@
 
 @media (pointer: coarse) {
   :root {
+
     --spacing-control: 3rem;
     --spacing-control-x: 1rem;
     --text-control: 1rem;
@@ -176,6 +178,7 @@
 
 @media screen {
   [data-theme='dark'], [data-featherbase-theme='dark'] {
+
     --color-canvas: #0b1220;
     --color-surface: #131c2e;
     --color-subtle: #18233a;
@@ -297,6 +300,7 @@
 }
 
 [data-featherbase-accent='green'] {
+
   --color-action: #1f6b4f;
   --color-action-hover: #17533d;
   --color-action-ink: #ffffff;
@@ -306,6 +310,7 @@
 
 @media screen {
   [data-featherbase-accent='green'][data-theme='dark'], [data-featherbase-accent='green'][data-featherbase-theme='dark'] {
+
     --color-action: #5fcf9c;
     --color-action-hover: #8fe0bb;
     --color-action-ink: #0b1220;
@@ -1072,7 +1077,8 @@ a.fb-record-link:hover { text-decoration: underline; }
    The Forecasting screens need these three. They are drawn from the same tokens so a
    prototype has one way to show them; the look is the kit's proposal until each
    becomes a component. The first to become one is the small share bar and small
-   donut of pattern 3: PartsBar (#1419). */
+   donut of pattern 3: PartsBar (#1419). The second is pattern 1: the shared list's
+   table of figures (RecordList: over, total, totalRow, holdsFirst, #2009). */
 
 /* ---- Pattern 1: a table with grouped column bands ----
    A first header row names each group of columns. Groups are set apart by a gap of
@@ -1094,7 +1100,14 @@ a.fb-record-link:hover { text-decoration: underline; }
 .fb-table--banded thead tr.fb-bands + tr th:is(:has(+ .fb-band-start), :last-child) { border-bottom-right-radius: 0.5rem; }
 .fb-table--banded thead tr.fb-bands + tr th.fb-band-none { border-radius: 0.5rem; }
 .fb-table--banded thead th.fb-band-start { border-left: 0.75rem solid transparent; background-clip: padding-box; }
-.fb-table--banded tbody :is(td, th).fb-band-start { padding-left: 1.5rem; }
+.fb-table--banded :is(tbody, tfoot) :is(td, th).fb-band-start { padding-left: 1.5rem; }
+.fb-table tfoot :is(td, th) { padding-inline: 0.75rem; text-align: left; }
+.fb-table tfoot .fb-num { text-align: right; }
+/* A group's own line with its totals, and the last line with the totals of everything. */
+.fb-table tr.fb-totals > :is(td, th) { height: 2.25rem; background: var(--color-subtle); color: var(--color-ink); font-weight: 600; vertical-align: middle; }
+/* The first column stays while the rest scrolls sideways: give the table a min-width as well. */
+.fb-table--holds-first tr > :first-child { position: sticky; left: 0; z-index: 1; background: var(--color-surface); }
+.fb-table--holds-first tr.fb-totals > :first-child, .fb-table--holds-first thead tr:not(.fb-bands) > :first-child { background: var(--color-subtle); }
 
 /* ---- Pattern 2: a table row that opens in place ----
    The row's first cell holds a button with aria-expanded; the next row is

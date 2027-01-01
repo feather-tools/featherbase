@@ -605,11 +605,11 @@
 
     <!-- ============================================================ -->
     <section class="spec" id="banded-table" data-title="Banded Table" data-pattern>
-      <h2 class="fb-section-title">Pattern: A Table With Grouped Column Bands <span class="fb-tag">not yet a shared component</span></h2>
-      <p class="fb-text fb-muted">A first header row names each group of columns. Groups are set apart by a gap of the page's own colour, never a line: put <code>fb-band-start</code> on the first cell of each group in every row. A column outside every group gets <code>fb-band-none</code> in both header rows; when it comes after the groups, give its cells <code>fb-band-start</code> too, so the gap closes the last group.</p>
+      <h2 class="fb-section-title">Pattern: A Table Of Figures</h2>
+      <p class="fb-text fb-muted">In the app this is the shared list: its columns say <code>over</code> and <code>total</code>, and the list says <code>totalRow</code> and <code>holdsFirst</code>. A group's own line and the last line are <code>&lt;tr class="fb-totals"&gt;</code>; <code>fb-table--holds-first</code> keeps the first column while the rest scrolls sideways. A first header row names each group of columns. Groups are set apart by a gap of the page's own colour, never a line: put <code>fb-band-start</code> on the first cell of each group in every row. A column outside every group gets <code>fb-band-none</code> in both header rows; when it comes after the groups, give its cells <code>fb-band-start</code> too, so the gap closes the last group.</p>
       <div class="spec-demo">
         <div class="fb-table-scroll">
-          <table class="fb-table fb-table--banded">
+          <table class="fb-table fb-table--banded fb-table--holds-first" style="min-width: 48rem">
             <thead>
               <tr class="fb-bands">
                 <th class="fb-band-none"></th>
@@ -628,6 +628,15 @@
               </tr>
             </thead>
             <tbody>
+              <tr class="fb-totals">
+                <th scope="row">Ground Floor</th>
+                <td class="fb-num fb-band-start">₹7.04 L</td>
+                <td class="fb-num">1,005</td>
+                <td class="fb-num fb-band-start">₹6.81 L</td>
+                <td class="fb-num fb-positive">+3.3%</td>
+                <td class="fb-num fb-band-start">₹6.23 L</td>
+                <td class="fb-num fb-positive">+12.9%</td>
+              </tr>
               <tr>
                 <th scope="row"><a class="fb-record-link" href="#" data-table="Section" data-row="S01"><span class="fb-record-name">Sarees</span></a></th>
                 <td class="fb-num fb-band-start fb-strong">₹4.20 L</td>
@@ -656,6 +665,17 @@
                 <td class="fb-num fb-negative">-2.7%</td>
               </tr>
             </tbody>
+            <tfoot>
+              <tr class="fb-totals">
+                <th scope="row">Total</th>
+                <td class="fb-num fb-band-start">₹7.04 L</td>
+                <td class="fb-num">1,005</td>
+                <td class="fb-num fb-band-start">₹6.81 L</td>
+                <td class="fb-num fb-positive">+3.3%</td>
+                <td class="fb-num fb-band-start">₹6.23 L</td>
+                <td class="fb-num fb-positive">+12.9%</td>
+              </tr>
+            </tfoot>
           </table>
         </div>
       </div>
