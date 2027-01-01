@@ -7,6 +7,7 @@
 - [x] 1.5 The Grid layout, and a list that says how many rows it draws one by one, with tests
 - [x] 1.6 The Period choice and the days it has in a month, with tests
 - [x] 1.7 Closer rows, and filters in one line, for lists that ask for them
+- [x] 1.8 Comments on a record the first comment makes, with tests
 
 ## 2. Check
 
