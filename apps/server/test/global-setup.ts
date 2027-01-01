@@ -52,12 +52,7 @@
 //     the backstop for a migration that cannot apply, not the primary path.
 import postgres from 'postgres'
 import { config } from '../src/config'
-
-// instance_settings_apply (#465 D5): the CLI tests apply a settings file for
-// real, and a run killed before their cleanup would leave every field that
-// file named locked for every later run.
-// request_log (#1468): written for every call, so committed tests and e2e runs leave rows nothing reads again.
-const SHARED_TABLES = ['background_job', 'user_event', 'instance_settings_apply', 'request_log']
+import { emptyWhatOutlivesAFile } from './worker-databases'
 
 export async function setup() {
   // Uses the app's own connection, since runMigrations and the environment
@@ -79,16 +74,9 @@ export async function setup() {
     )
   await appSql.end({ timeout: 5 }).catch(() => {})
 
+  await emptyWhatOutlivesAFile(config.databaseUrl)
   const sql = postgres(config.databaseUrl, { onnotice: () => {}, prepare: false })
   try {
-    for (const table of SHARED_TABLES) {
-      // A fresh checkout may not have migrated yet. Emptying a table that does
-      // not exist would fail the whole run with an error that hides the real
-      // cause, so treat an absent table as an already-empty one.
-      const [{ exists }] = await sql<{ exists: boolean }[]>`
-        select to_regclass(${'featherbase.' + table}) is not null as exists`
-      if (exists) await sql`delete from ${sql('featherbase.' + table)}`
-    }
     // Migration 0003 only runs once, so a database first migrated by hand
     // without the opt-in above keeps Google off for good, and the suite's Google
     // tests fail with a null redirect. Match the opt-in on every run.

@@ -30,7 +30,8 @@ describe('the databases', { timeout: 60_000 }, () => {
     .map(r => String(r.datname)).sort()
   const build = (note: string) => async (url: string) => {
     const db = postgres(url, { max: 1 })
-    await db.unsafe(`create table built (note text); insert into built values ('${note}')`)
+    await db.unsafe(`create table built (note text); insert into built values ('${note}'); create schema featherbase;
+      ${['background_job', 'user_event', 'instance_settings_apply', 'request_log'].map(t => `create table featherbase.${t} (left_by text);`).join('')}`)
     await db.end()
   }
   const noteIn = async (url: string) => {
@@ -52,6 +53,16 @@ describe('the databases', { timeout: 60_000 }, () => {
     expect(new Set(urls).size).toBe(2)
     expect(await Promise.all(urls.map(noteIn))).toEqual(['first', 'first'])
     expect(await workerDatabase(run, 2)).toBe(urls[1])
+  })
+
+  it('a file finds no job, log line or settings lock the file before it committed', async () => {
+    await prepareTemplate(run, build('first'), 'a')
+    const db = postgres(await workerDatabase(run, 1), { max: 1 })
+    await db.unsafe("insert into featherbase.background_job values ('the file before'); insert into featherbase.request_log values ('the file before')")
+    await workerDatabase(run, 1)
+    expect(await db`select * from featherbase.background_job union all select * from featherbase.request_log`).toHaveLength(0)
+    expect(await db`select note from built`).toHaveLength(1)
+    await db.end()
   })
 
   it('the template is built again only when the migrations change, or when its last build stopped halfway', async () => {

@@ -219,8 +219,8 @@ it for the server and the web suite:
   to the one named `postgres`.
 - **How many:** half the cores, at most 6 (`tools/test-workers.mjs`); `pnpm --filter server test --maxWorkers=1` runs one
   file at a time. Each worker may hold some 20 connections, and a Postgres allows 100.
-- **A file runs after others on the same database, and which ones changes from run to run.** So a file that commits must
-  clean up, as below. To see what a failing test's database held, run its file with `--maxWorkers=1` and a debugger, and look while it is stopped.
+- **A file runs after others on the same database, and which ones changes from run to run.** Each file finds the job
+  queue, the request log, the visit trail and the settings locks empty; anything else a file commits it must clean up.
 - **The server is still shared.** A role belongs to the whole Postgres, so name one you create at random; a question to
   `pg_locks` or `pg_stat_activity` names `current_database()`. So are the checkout's folders: write to a folder from
   `mkdtemp`, and listen on port 0.

@@ -70,11 +70,25 @@ export async function prepareTemplate(
   })
 }
 
-/** Worker `worker`'s database, copied from the template the first time it is asked for. */
+// What is written outside any sandbox, so that one file's rows would reach the next one on its database:
+//   background_job           jobs a run killed partway left queued; the next drainJobs() counts them
+//   user_event               the app's own trail; eventSummary reads only the newest 800
+//   instance_settings_apply  a settings file the CLI tests apply for real (#465 D5) keeps its fields locked
+//   request_log              written for every call (#1468)
+const OUTLIVE_A_FILE = ['background_job', 'user_event', 'instance_settings_apply', 'request_log']
+
+export async function emptyWhatOutlivesAFile(url: string): Promise<void> {
+  const db = postgres(url, { max: 1, onnotice: () => {}, prepare: false })
+  try {
+    for (const table of OUTLIVE_A_FILE) await db`delete from ${db(`featherbase.${table}`)}`
+  } finally { await db.end({ timeout: 5 }) }
+}
+
+/** Worker `worker`'s database: copied from the template for its first file, and emptied of what the last one left for each after. */
 export async function workerDatabase({ url, template, prefix }: WorkerDatabases, worker: number | string): Promise<string> {
   const name = `${prefix}${worker}`
   await asAdmin(url, async (admin) => {
-    if ((await admin`select 1 from pg_database where datname = ${name}`).length) return
+    if ((await admin`select 1 from pg_database where datname = ${name}`).length) return emptyWhatOutlivesAFile(databaseUrl(url, name))
     await admin`select pg_advisory_lock_shared(hashtext(${template}))`
     await admin.unsafe(`create database ${quote(name)} template ${quote(template)}`)
   })
