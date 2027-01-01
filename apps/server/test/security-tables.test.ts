@@ -419,14 +419,26 @@ describe('#559: a Table marked as deciding scope', () => {
     expect(await lines(sheet.row_id)).toEqual([])
   })
 
-  // #1966: as retiring it always did, a plain Delete removes none of the marked rows, so it is the parent's own delete right that decides.
-  test('a non-manager\'s plain Delete of a parent that holds marked child rows keeps the parent and every marked row', async ({ admin, createUser }) => {
+  // #1966, from review: a row kept after a Delete still counts for who reaches what. So where a row, or a nested row
+  // of it, decides that, a Delete is the old one: it ends the access, and is refused to a non-manager.
+  test('a plain Delete of a parent that holds marked child rows is not one that keeps it: refused to a non-manager, and a manager\'s removes the rows', async ({ admin, createUser }) => {
     const { user, sheet, lines } = await sheetWithMarkedLines(admin, createUser)
-    await user.delete(tableRef('Roster Sheet 559').rowUrl(sheet.row_id))
-    const kept = await admin.get<Record<string, unknown>>(tableRef('Roster Sheet 559').rowUrl(sheet.row_id))
-    expect(kept).toMatchObject({ title: 'shared', retired_by: user.user, lines: [expect.objectContaining({ place: 'South' })] })
-    expect(kept.retired_at).not.toBeNull()
+    await expectRefused(user.delete(tableRef('Roster Sheet 559').rowUrl(sheet.row_id)), 403)
+    expect((await user.get<{ keeps: boolean }>(`${tableRef('Roster Sheet 559').rowUrl(sheet.row_id)}:capabilities`)).keeps).toBe(false)
     expect(await lines(sheet.row_id)).toEqual(['South'])
+    await admin.delete(tableRef('Roster Sheet 559').rowUrl(sheet.row_id))
+    expect(await lines(sheet.row_id)).toEqual([])
+    await expectRefused(admin.get(tableRef('Roster Sheet 559').rowUrl(sheet.row_id)), 404)
+  })
+
+  test('deleting a row of a marked Table removes it, so the access it gave ends', async ({ admin }) => {
+    await makeTable(admin, { name: 'Shift Roster 559', decides_scope: true, columns: ['place', 'person'] })
+    const roster = tableRef('Shift Roster 559')
+    const row = await admin.post<{ row_id: string }>(roster.url, { place: 'North', person: 'P-2' })
+    expect((await admin.get<{ keeps: boolean }>(`${roster.rowUrl(row.row_id)}:capabilities`)).keeps).toBe(false)
+    await admin.delete(roster.rowUrl(row.row_id))
+    // Gone, not kept: a scope provider reads kept rows too, and would go on counting it.
+    expect(await sql`select 1 from ${sql(await tableRelation('Shift Roster 559'))} where row_id = ${row.row_id}`).toHaveLength(0)
   })
 
   test('a non-manager cannot rename a parent that holds marked child rows', async ({ admin, createUser }) => {

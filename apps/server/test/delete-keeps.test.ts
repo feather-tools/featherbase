@@ -1,7 +1,7 @@
 import { describe, expect } from 'vitest'
 import { test } from './pg-test'
 import type { TestClient } from 'feather-testing-postgres'
-import { createUserWithRole, expectApiError, expectRefused, makeTable, patchDoc, type TableRef } from './fixtures'
+import { createUserWithRole, expectApiError, expectRefused, makeTable, patchDoc, searchHits, type TableRef } from './fixtures'
 import { sql } from '../src/db'
 import { AppError } from '../src/errors'
 import { registerController, unregisterController, type TableController } from '../src/controllers'
@@ -115,5 +115,75 @@ describe('#1966 a row just added is taken back as if it had never been', () => {
     const { shop, visit } = await shops(admin)
     await admin.post(visit.url, { shop: 'Lakeside' })
     await expectApiError(admin.delete(`${shop.rowUrl('Lakeside')}?as_if_never=1`), { status: 417, message: expect.stringContaining('linked from') })
+  })
+})
+
+// From the first review round.
+describe('#1966 what the screen is told, and what finds a deleted row', () => {
+  test('whoever deleted a row is offered to bring it back, and a deleted row is not offered to be deleted again', async ({ admin, createUser }) => {
+    const { shop } = await shops(admin)
+    const caps = (who: TestClient, id: string) => who.get<Record<string, boolean>>(`${shop.rowUrl(id)}:capabilities`)
+    const deleter = await createUserWithRole(admin, createUser, { role: 'Dk Cap Deleter', table: SHOP, can_read: true, can_write: false, can_delete: true })
+    expect(await caps(deleter, 'Lakeside')).toMatchObject({ keeps: true, delete: true, retire: true, reactivate: false })
+    await deleter.delete(shop.rowUrl('Lakeside'))
+    await admin.delete(shop.rowUrl('Riverbend'))
+    expect(await caps(deleter, 'Lakeside')).toMatchObject({ reactivate: true, delete: false, retire: false })
+    // One that somebody else deleted is theirs to bring back only with the right to edit.
+    expect(await caps(deleter, 'Riverbend')).toMatchObject({ reactivate: false, delete: false })
+    // Several picked, one of them deleted already: the bar's Delete is not offered for that one, and the server refuses all.
+    await admin.post(shop.url, { row_id: 'Hilltop' })
+    await expectApiError(admin.post(`${shop.url}:bulk-delete`, { rows: ['Hilltop', 'Riverbend'] }), { status: 417, message: expect.stringContaining('already deleted') })
+    expect(await admin.get(shop.rowUrl('Hilltop'))).toMatchObject({ retired_at: null })
+  })
+
+  test('search does not find a deleted row, and finds it again once it is back', async ({ admin }) => {
+    const { shop } = await shops(admin)
+    const found = async () => (await searchHits(admin, 'Lakeside')).filter((hit) => hit.table === SHOP).map((hit) => hit.row_id)
+    expect(await found()).toEqual(['Lakeside'])
+    await admin.delete(shop.rowUrl('Lakeside'))
+    expect(await found()).toEqual([])
+    await restore(admin, shop, 'Lakeside')
+    expect(await found()).toEqual(['Lakeside'])
+  })
+
+  test('a name held by a deleted row says so', async ({ admin }) => {
+    const { shop } = await shops(admin)
+    await admin.delete(shop.rowUrl('Lakeside'))
+    await expectApiError(admin.post(shop.url, { row_id: 'Lakeside' }), { status: 409, message: expect.stringContaining('already exists as a deleted record. Restore it, or use another name') })
+    await expectApiError(admin.post(shop.url, { row_id: 'Riverbend' }), { status: 409, message: expect.stringMatching(/Dk Shop Riverbend already exists$/) })
+  })
+})
+
+describe('#1966 Delete\'s rules hold whichever way the row is taken out of use', () => {
+  test('a Table\'s rule about deleting is not run for someone who may not delete', async ({ admin, createUser }) => {
+    const { shop } = await shops(admin)
+    let ran = 0
+    const controller: TableController = { table: SHOP, hooks: { async on_trash() { ran++ } } }
+    registerController(controller)
+    try {
+      const reader = await createUserWithRole(admin, createUser, { role: 'Dk Reader', table: SHOP, can_read: true, can_delete: false })
+      await expectRefused(reader.delete(shop.rowUrl('Lakeside')), 403)
+      expect(ran).toBe(0)
+      await admin.delete(shop.rowUrl('Lakeside'))
+      expect(ran).toBe(1)
+    } finally {
+      unregisterController(controller)
+    }
+  })
+
+  test('Retire, which does the same here, keeps to them: a submitted row is cancelled first, and the Table\'s rule may refuse', async ({ admin }) => {
+    const bill = await makeTable(admin, { name: 'Dk Bill Two', is_submittable: true, columns: ['note'] })
+    const made = await admin.post<{ row_id: string }>(bill.url, { note: 'final' })
+    await admin.post(`${bill.rowUrl(made.row_id)}:submit`, {})
+    await expectApiError(admin.post(`${bill.rowUrl(made.row_id)}:retire`, {}), { status: 417, message: expect.stringContaining('cancel it first') })
+    const { shop } = await shops(admin)
+    const controller: TableController = { table: SHOP, hooks: { async on_trash() { throw new AppError('ValidationError', 'Not this one') } } }
+    registerController(controller)
+    try {
+      await expectApiError(admin.post(`${shop.rowUrl('Lakeside')}:retire`, { reason: 'Closed' }), { status: 417, message: expect.stringContaining('Not this one') })
+      expect(await admin.get(shop.rowUrl('Lakeside'))).toMatchObject({ retired_at: null })
+    } finally {
+      unregisterController(controller)
+    }
   })
 })

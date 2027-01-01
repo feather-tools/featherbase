@@ -972,7 +972,7 @@ export async function checkRowForInsert(meta: TableMeta, values: RowValues, user
     const [exists] = await sql`
       select 1 from ${sql(await tableRelation(meta.name))}
       where ${sql(meta.row_key)} = ${rowId}`
-    if (exists) throw new AppError('ConflictError', `${meta.name} ${rowId} already exists`)
+    if (exists) throw new AppError('ConflictError', await alreadyThere(meta, rowId))
   }
   return rowId
 }
@@ -1133,7 +1133,7 @@ async function writeDoc(
       if (mode === 'insert') {
         // Someone who may not make a row does not learn that this one is there.
         if (!opts.skipPermissions) await assertPermission(user, table, 'create')
-        throw new AppError('ConflictError', `${table} ${values[ROW_KEY]} already exists`)
+        throw new AppError('ConflictError', await alreadyThere(meta, String(values[ROW_KEY])))
       }
       return updateDoc(meta, String(values[ROW_KEY]), values, user, Boolean(opts.skipPermissions), opts.managedValues)
     }
@@ -1802,9 +1802,22 @@ async function assertChildRowsWritable(tx: typeof sql, meta: TableMeta, name: st
  *  fixtures removed), which only a row nobody has worked on allows. Without it, a Table that keeps what is deleted keeps
  *  this row (#1966). */
 type DeleteOptions = { expectUpdatedAt?: string | null; trusted?: boolean; asIfNever?: boolean }
+/** Whether a Delete of this Table's rows keeps them (#1966). Not where a row, or a nested row of it, decides who reaches
+ *  what: a kept row still counts for access, so there a delete must end it, as it always did, and is refused while the
+ *  row has a history. The screens ask the server (`keeps` among a row's capabilities), never guess. */
+export async function keepsRows(meta: TableMeta): Promise<boolean> {
+  if (!keepsDeleted(meta) || meta.decides_scope) return false
+  for (const f of meta.columns) if (f.column_type === 'Sub-table' && (await getMeta(f.row_table!)).decides_scope) return false
+  return true
+}
+/** Said where a name is taken by a record nobody sees in a list. */
+async function alreadyThere(meta: TableMeta, rowId: string): Promise<string> {
+  const [held] = await keepsRows(meta) ? await sql`select retired_at from ${sql(await tableRelation(meta.name))} where ${sql(meta.row_key)} = ${rowId}` : []
+  return `${meta.name} ${rowId} already exists${held?.retired_at != null ? ' as a deleted record. Restore it, or use another name' : ''}`
+}
 export function deleteDoc(table: string, name: string, user = 'Administrator', opts: DeleteOptions = {}) {
   return appOperation(async () => {
-    if (!opts.asIfNever && !opts.trusted && keepsDeleted(await getMeta(table))) { noteTarget(table, name); await setRetirement(table, name, user, { reason: '', deleting: opts }); return }
+    if (!opts.asIfNever && !opts.trusted && await keepsRows(await getMeta(table))) { noteTarget(table, name); await setRetirement(table, name, user, { reason: '', deleting: opts }); return }
     return deleteDocImpl(table, name, user, opts)
   })
 }
@@ -2048,6 +2061,7 @@ async function setRetirement(
   // PERM-008: reactivating is editing, so a write share grants it as it
   // grants an update; retiring is deleting, which no share grants.
   const sharedWrite = !retire && await isSharedWith(user, table, name, 'write')
+  const kept = await keepsRows(meta)
   const tbl = await tableRelation(table)
   let previous: RowValues = {}
   const [saved] = await afterCommitOf(() => sql.begin(async (tx) => {
@@ -2058,28 +2072,31 @@ async function setRetirement(
     if (!existing) throw new AppError('NotFoundError', `${table} ${name} not found`)
     previous = existing as RowValues
     if (!opts.skipPermissions) await assertMandatoryAccess(user, meta, existing as RowValues)
-    if (retire?.deleting) {
-      if (existing.submission_status === 'submitted')
-        throw new AppError('ValidationError', `${await rowLabel(user, table, name)} is submitted and cannot be deleted (cancel it first)`)
-      // An app's row is deleted as it was read, as before: a newer version is not put away unseen.
-      const read = retire.deleting.expectUpdatedAt
-      if (meta.owner_app && (!read || !Number.isFinite(Date.parse(read)) || new Date(existing.updated_at as string).getTime() !== Date.parse(read)))
-        throw new AppError('ConflictError', `${table} ${name} has been modified after you loaded it; supply its current updated_at`)
-      await runHooks('on_trash', { row: existing as RowValues, meta, user, isNew: false, tx: stx, kept: true })
-    }
     // #1966: whoever deleted it may bring it back, as an Undo does, whatever they may edit.
-    const ownDelete = !retire && existing.retired_at != null && existing.retired_by === user
+    const ownDelete = kept && !retire && existing.retired_at != null && existing.retired_by === user
     if (!sharedWrite && !ownDelete && !opts.skipPermissions) {
       await assertDocPermission(user, table, retire ? 'delete' : 'write', existing)
       await assertUserPermissions(user, meta, existing as RowValues)
     }
     if (ROW_ATTACHED_TABLES.has(meta.name)) await assertAttachedRowReadable(meta.name, existing as RowValues, user)
     await assertRowNotManaged(stx, meta, name, user)
+    // Delete's own rules, once the person is known to be allowed: on a Table that keeps its deleted rows they hold for
+    // Retire too, which does the same thing there.
+    if (retire && (retire.deleting || kept) && !opts.skipPermissions) {
+      if (existing.submission_status === 'submitted')
+        throw new AppError('ValidationError', `${await rowLabel(user, table, name)} is submitted and cannot be deleted (cancel it first)`)
+      // An app's row is deleted as it was read, as before: a newer version is not put away unseen.
+      const read = retire.deleting?.expectUpdatedAt
+      if (retire.deleting && meta.owner_app && (!read || !Number.isFinite(Date.parse(read)) || new Date(existing.updated_at as string).getTime() !== Date.parse(read)))
+        throw new AppError('ConflictError', `${table} ${name} has been modified after you loaded it; supply its current updated_at`)
+      await runHooks('on_trash', { row: existing as RowValues, meta, user, isNew: false, tx: stx, kept: true })
+    }
     return [await writeRetirement(stx, meta, existing as RowValues, user, retire ? reason : null)]
   }))
   const result = await loadChildren(meta, { table: meta.name, ...(saved as RowValues) })
   await afterDocumentCommit(async () => {
-    await evaluateEmailRules('on_save', meta.name, result, previous)
+    // A delete was never a save to an Email Rule, and neither is bringing the row back. A webhook hears the update.
+    if (!kept) await evaluateEmailRules('on_save', meta.name, result, previous)
     await evaluateWebhooks('on_update', meta.name, result)
     await runHooks('after_commit', { row: result, old: previous, meta, user, isNew: false, tx: sql })
   })
@@ -2394,13 +2411,21 @@ function rowCapabilitiesFor(table: string, name: string, user: string): Promise<
     })
     const retirable = canRetire(meta)
     const write = await maySaveRow(meta, name, row, user)
+    // #1966: on a Table that keeps its deleted rows, whoever deleted one brings it back, and one deleted is not deleted again.
+    const keeps = await keepsRows(meta), gone = keeps && row.retired_at != null
+    const ownDelete = gone && row.retired_by === user && await allowed(async () => {
+      assertRowsWritable(meta, 'changed')
+      await assertSecurityWriter(table, user)
+      await assertRowNotManaged(sql, meta, name, user)
+    })
     return {
       write,
+      keeps,
       retire: retirable && row.retired_at == null && await retirement('delete'),
-      reactivate: retirable && row.retired_at != null && await retirement('write'),
+      reactivate: retirable && row.retired_at != null && (ownDelete || await retirement('write')),
       purge: await mayPurge(user, meta),
       rename,
-      delete: meta.kind === 'table' && !ENGINE_MANAGED.has(table) && row.submission_status !== 'submitted' && await rowGrant('delete'),
+      delete: meta.kind === 'table' && !ENGINE_MANAGED.has(table) && row.submission_status !== 'submitted' && !gone && await rowGrant('delete'),
       submit: Boolean(meta.is_submittable) && row.submission_status === 'draft' && await rowGrant('submit'),
       cancel: Boolean(meta.is_submittable) && row.submission_status === 'submitted' && await rowGrant('cancel'),
       amend: Boolean(meta.is_submittable) && row.submission_status === 'cancelled' && await rowGrant('amend'),

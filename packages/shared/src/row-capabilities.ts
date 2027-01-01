@@ -2,6 +2,8 @@
  * Mutation endpoints recheck permissions, current state and validation. */
 export interface RowCapabilities {
   write: boolean
+  /** #1966: a Delete of this row keeps it, so it asks nothing and can be undone. The server says; a screen never guesses. */
+  keeps?: boolean
   rename: boolean
   delete: boolean
   submit: boolean

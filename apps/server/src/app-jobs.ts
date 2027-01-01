@@ -7,7 +7,7 @@
 // each one a narrow platform operation, and an undeclared one is refused and
 // recorded in the Access Log.
 import { z } from 'zod'
-import { APP_JOB_GRANTS, type ActionRow, type AppJobGrant, type AppJobPerson, type NewLoad, type RuntimeJobContext, type RuntimeJobHandler, type PersonScope } from 'shared'
+import { APP_JOB_GRANTS, keepsDeleted, type ActionRow, type AppJobGrant, type AppJobPerson, type NewLoad, type RuntimeJobContext, type RuntimeJobHandler, type PersonScope } from 'shared'
 import { sql, withTransaction } from './db'
 import { AppError } from './errors'
 import { activeApps } from './app-lifecycle'
@@ -354,7 +354,7 @@ const JOB_ROWS_MOST = 50_000
 /** #1428: a job's read of every row of one of its app's own Tables, as the
  *  storage holds it, so no row privacy applies; filters on its own columns. */
 async function everyRow(table: string, args: unknown): Promise<ActionRow[]> {
-  const { filters = [], limit = JOB_ROWS_DEFAULT } = (args ?? {}) as { filters?: unknown; limit?: unknown }
+  const { filters = [], limit = JOB_ROWS_DEFAULT, with_deleted: withDeleted = false } = (args ?? {}) as { filters?: unknown; limit?: unknown; with_deleted?: unknown }
   if (!Array.isArray(filters)) throw new AppError('ValidationError', 'A job list takes filters as [column, operator, value] lists')
   if (!Number.isInteger(limit) || (limit as number) < 1 || (limit as number) > JOB_ROWS_MOST)
     throw new AppError('ValidationError', `A job list reads 1 to ${JOB_ROWS_MOST} rows at a time`)
@@ -367,6 +367,8 @@ async function everyRow(table: string, args: unknown): Promise<ActionRow[]> {
     if (operator === 'in' && Array.isArray(value) && value.length) return sql`${sql(column)} in ${sql(value as string[])}`
     throw new AppError('ValidationError', "A job list's filter is [column, '=', value] or [column, 'in', [values]]")
   })
+  // #1966: a deleted row is out of use for a job too (a reminder stops when its row is deleted), unless the job asks.
+  if (keepsDeleted(meta) && withDeleted !== true) where.push(sql`retired_at is null`)
   const rows = await sql`select * from ${sql(await tableRelation(table))}
     where ${where.reduce((all, one) => sql`${all} and ${one}`, sql`true`)} order by row_id limit ${limit as number}`
   return JSON.parse(JSON.stringify(rows)) as ActionRow[]

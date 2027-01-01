@@ -1,7 +1,8 @@
 import { sql } from './db'
 import { AppError } from './errors'
 import { hasPermission } from './permissions'
-import { scopedWhere } from './query'
+import { keepsDeleted } from 'shared'
+import { hideRetired, scopedWhere } from './query'
 import { tableLabel } from './access-explanation'
 import { getMeta } from './meta'
 import { machineKeys, readableTitles, recordKey, searchedColumns } from './record-titles'
@@ -203,7 +204,9 @@ async function searchOne(t: Record<string, unknown>, user: string, { exact, pref
   // request: switched on, not awaiting activation, and the version the
   // client last loaded. When one refuses, search skips that Table instead
   // of failing for everyone; assertAppAvailable stays the one judge.
-  const scoped = await scopedWhere(t.name as string, user, []).catch((error: unknown) => {
+  // #1966: a deleted row is found by nobody's search, as it is in no list. The platform's own retired records still are.
+  const its = await getMeta(t.name as string)
+  const scoped = await scopedWhere(t.name as string, user, keepsDeleted(its) ? hideRetired(its, []) : []).catch((error: unknown) => {
     if (t.owner_app != null && error instanceof AppError &&
         (error.type === 'PermissionError' || error.type === 'ConflictError')) return null
     throw error

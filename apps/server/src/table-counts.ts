@@ -8,7 +8,8 @@
 import { sql } from './db'
 import { AppError } from './errors'
 import { getRoles } from './permissions'
-import { scopedWhere } from './query'
+import { getMeta } from './meta'
+import { hideRetired, scopedWhere } from './query'
 
 /** The longest one Table's count may take before it is left out. */
 export const COUNT_MS = 2_000
@@ -38,7 +39,8 @@ async function countOne(name: string, user: string, ofApp: boolean): Promise<num
   // A Table this viewer may not read (an access policy they are not admitted
   // to) has no count; an app that is off or awaiting activation answers
   // nothing, as in search (#648). Anything else is a real failure.
-  const scoped = await scopedWhere(name, user, []).catch((error: unknown) => skipRefused(error, ofApp))
+  // The rows its list shows: retired and deleted ones are left out there too.
+  const scoped = await scopedWhere(name, user, hideRetired(await getMeta(name), [])).catch((error: unknown) => skipRefused(error, ofApp))
   if (!scoped) return null
   const { table, where } = scoped
   const counted = await withinTime<{ rows: string }[]>(
