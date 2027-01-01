@@ -52,7 +52,7 @@ export function OneList<R extends RecordRow>({ list: given }: { list: RecordList
   useEffect(() => { if (row) memory.current.seen = row.row_id })
   /** The record the list opened by itself: nobody has asked for it until they click it or give it the page. */
   const [unasked, setUnasked] = useState<string | null>(null)
-  useRecordOpened(row && draw && !list.instead && (place.full || unasked !== row.row_id) ? { table: list.starTable ?? list.table, row: row.row_id, name: list.nameOf(row), here: Boolean(list.onMove) } : null)
+  useRecordOpened(row && draw && !list.instead && (place.full || unasked !== row.row_id) ? { table: list.starTable ?? list.table, row: row.row_id, name: list.nameOf(row), here: list.addressed ?? Boolean(given.place) } : null)
 
   const cards = opening.now.layout === 'cards', something = Boolean(place.open) || Boolean(list.instead)
   /** Whether a list opens with a record is only for where one fits beside it: a phone says nothing about that. */
@@ -231,7 +231,8 @@ function ListPane<R extends RecordRow>({ list, all, opens, opening, place, row, 
     const next = { layout, group: opening.now.chosenGroup, ...to }, { ordinary } = opening
     // Cards are for looking through the records one after the other: the first is there at once.
     const first = to.layout === 'cards' && !open && ids[0] ? { open: ids[0] } : {}
-    move({ layout: next.layout === ordinary.layout ? null : next.layout, group: next.group === ordinary.chosenGroup ? null : next.group, ...first }, true)
+    // Opened by the list, not by the person: it is in nobody's Recently Opened for that.
+    ;(first.open ? byItself : move)({ layout: next.layout === ordinary.layout ? null : next.layout, group: next.group === ordinary.chosenGroup ? null : next.group, ...first }, true)
   }
   const drawn = { list, room, groups, open: instead ? null : open, added: added.id, onOpen: opens ? onOpen : undefined }, inHand = { sort, onSort: opening.setSort, selection }, narrow = cards && beside
   return (

@@ -387,6 +387,12 @@ test('says which record somebody opened, and not the one it opened by itself (#1
   await click(row('Sweep the yard'))
   await soon()
   expect(said).toEqual(['planner.job/J-2 Fix the gate', 'planner.job/J-3 Sweep the yard'])
+  // Cards open the first record by themselves: nobody asked for it.
+  await click(row('Sweep the yard'))
+  await click(screen.getByText('Close it'))
+  await click(screen.getByTestId('layout-cards'))
+  await soon()
+  expect([screen.getByRole('heading', { name: 'Paint the fence' }).textContent, said.length]).toEqual(['Paint the fence', 2])
   cleanup()
   // By its address.
   await draw(<RecordList {...pieces({ place: { open: 'J-1', full: false, layout: null, group: null } })} />)

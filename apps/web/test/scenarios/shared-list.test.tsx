@@ -6,7 +6,7 @@ import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
 import { afterEach, beforeEach, vi } from 'vitest'
 import type { CreateUserFn, TestClient } from 'feather-testing-postgres'
-import { Button, RecordList, ToastProvider, type TablePieces } from '@featherbase/ui-kit'
+import { Button, RecordList, ToastProvider, type ListPlace, type TablePieces } from '@featherbase/ui-kit'
 import { sql } from 'server/src/db'
 import { tableRelation } from 'server/src/table-engine'
 import { grantRole } from 'server/test/fixtures'
@@ -559,4 +559,29 @@ scenario('Act on picked Jobs where there is little room', async ({ admin, create
   await step('the page\'s own list of places opens', () => { expect(screen.getByRole('list', { name: 'Places' })).toBeInTheDocument(); expect(screen.queryByRole('menuitem')).toBeNull() })
   await step('there is room for all three', async () => { room = 400; await click(within(row(GATE)).getByTestId('pick')) })
   await step('the line shows them, without "More"', () => { expect(inLine()).toEqual(['Finish', 'Move To', 'Delete', 'Clear the selection']); wide.mockRestore(); inside.mockRestore() })
+})
+
+// Found by an independent check of #1944 in a browser.
+test('a plain list that keeps the open record itself does not say that the page’s address leads to it', async ({ admin, createUser }) => {
+  await jobs(admin, [FENCE], [GATE])
+  const said: { row: string; here?: boolean }[] = [], hear = (event: Event) => { said.push((event as CustomEvent).detail) }
+  window.addEventListener('featherbase:record-opened', hear)
+  try {
+    // The page names its Table and nothing else: the list keeps what is open, and the address stays the list's.
+    await open(await planner(createUser), { opensFirst: false })
+    await click(row(GATE))
+    await waitFor(() => expect(said.map(({ row, here }) => [row, here])).toEqual([['JOB-2', false]]))
+    cleanup()
+    // A page that keeps the open record in an address of its own says so.
+    function Addressed() {
+      const [place, setPlace] = useState<ListPlace>({ open: null, full: false, layout: null, group: null })
+      return <Jobs opensFirst={false} place={place} onMove={(to) => setPlace((now) => ({ ...now, ...to }))} />
+    }
+    openPage('planner', await planner(createUser, 'ravi'), { page: <Addressed /> })
+    await screen.findByTestId('record-list', {}, LONG)
+    await click(row(FENCE))
+    await waitFor(() => expect(said.map(({ row, here }) => [row, here])).toEqual([['JOB-2', false], ['JOB-1', true]]))
+  } finally {
+    window.removeEventListener('featherbase:record-opened', hear)
+  }
 })

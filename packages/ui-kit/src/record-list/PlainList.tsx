@@ -171,6 +171,8 @@ function Listed({ meta, columnsFrom, table, where, onDrop, adds, ...own }: Table
         name: table, label: tableLabel(table, meta), columns, groupings, card, search: (row) => [row.row_id, ...every.map((c) => values.words(row, c))],
         empty: { title: 'Nothing here yet', body: 'Records appear here as they are added.' }, settled: said, starTable: meta.view_of ?? table, ...own, table, rows, nameOf, header, place, find,
         onMove: (to, replace) => { setKept((now) => ({ ...now, ...to })); own.onMove?.(to, replace) },
+        // Kept here unless the page gives a place of its own: only then does the page's address lead to the record.
+        addressed: own.addressed ?? Boolean(own.place),
         ...(finding && { missing: { title: 'Loading\u2026', body: '' } }),
       }} />
       <ChangeSaid said={said} onUndo={() => void undo()} />
