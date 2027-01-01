@@ -112,10 +112,10 @@ describe('a Lookup and a Count, read by someone who may read everything', () => 
     const tasks = (await admin.get<{ data: Row[] }>(TASK.listUrl({ fields: ['row_id', 'parent_title', 'sub_tasks'], order_by: 'row_id asc' }))).data
     expect(tasks).toEqual([
       { row_id: 'T-1', parent_title: null, sub_tasks: 2 },
-      { row_id: 'T-2', parent_title: 'Survey', sub_tasks: 0 },
-      { row_id: 'T-3', parent_title: 'Survey', sub_tasks: 0 },
+      { row_id: 'T-2', parent_title: 'T-1', sub_tasks: 0 },
+      { row_id: 'T-3', parent_title: 'T-1', sub_tasks: 0 },
     ])
-    expect(await admin.get<Row>(TASK.rowUrl('T-2'))).toMatchObject({ parent_title: 'Survey', sub_tasks: 0 })
+    expect(await admin.get<Row>(TASK.rowUrl('T-2'))).toMatchObject({ parent_title: 'T-1', sub_tasks: 0 })
   })
 
   test('a list sorts and filters by either, and counts its rows by a filter on one', async ({ admin }) => {
@@ -152,7 +152,25 @@ describe('how a Table describes a Lookup and a Count to whoever draws it', () =>
     expect(columns.tasks).toMatchObject({ column_type: 'Int', read_only: true, worked_out: 'Count', count_table: TASK.name })
     expect(columns.client).not.toHaveProperty('worked_out')
     const task = await described(admin, TASK)
-    expect(task.parent_title).toMatchObject({ column_type: 'Data', worked_out: 'Lookup' })
+    expect(task.hours).not.toHaveProperty('worked_out')
+  })
+
+  // Every record shown is a link that opens it. A linked row's title is that row, shown by name: so a Lookup of the
+  // title column is the row itself, which every screen draws as a link, as it draws the Reference.
+  test('a Lookup of the linked Table\'s title column is the linked row: its id, described as a Reference to that Table', async ({ admin, createUser }) => {
+    await office(admin)
+    const stored = Object.values(await described(admin))
+    await admin.put(PROJECT.defUrl, { columns: [...stored, { column_name: 'client_name', column_type: 'Lookup', lookup_reference: 'client', lookup_column: 'name' }] })
+    expect((await described(admin)).client_name).toMatchObject({ column_type: 'Reference', reference_table: CLIENT.name, worked_out: 'Lookup', read_only: true })
+    expect(await project(admin)).toMatchObject({ client_name: 'Acme' })
+    expect(await project(admin, 'P-3')).toMatchObject({ client_name: null })
+    expect((await described(admin, TASK)).parent_title).toMatchObject({ column_type: 'Reference', reference_table: TASK.name, worked_out: 'Lookup' })
+    // Someone who may not read clients is told nothing and shown nothing; one who reads only their own sees only those.
+    const coordinator = await reader(admin, createUser, { [PROJECT.name]: {} })
+    expect((await described(coordinator)).client_name).toMatchObject({ column_type: 'Data', reference_table: null })
+    expect(await project(coordinator)).toMatchObject({ client_name: null })
+    const own = await reader(admin, createUser, { [PROJECT.name]: {}, [CLIENT.name]: { own_rows_only: true } })
+    expect(await project(own)).toMatchObject({ client_name: null })
   })
 
   test('a Lookup of a Reference is described as a Reference to the same Table', async ({ admin }) => {
