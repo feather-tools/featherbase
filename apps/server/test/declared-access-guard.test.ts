@@ -217,6 +217,63 @@ const SIGNED_IN_NOT_DECLARED = [
   'DELETE /api/table/:table/:name',
 ]
 
+/** Only a System Manager may call these (`access.systemManager`). A route joins when it moves to the declared form.
+ *  One leaves only on purpose: opening a route to more people is a decision, made here in the same commit. */
+const FOR_SYSTEM_MANAGERS = [
+  'DELETE /api/identities/:identityId',
+  'DELETE /api/table_def/:name',
+  'GET /api/app_catalog/closed',
+  'GET /api/apps',
+  'GET /api/export_customizations/:table',
+  'GET /api/identifier_systems/:key/defaults',
+  'GET /api/instance-health',
+  'GET /api/instance-settings/export',
+  'GET /api/leaver_sign_in/status',
+  'GET /api/motherduck_accounts/:id/check',
+  'GET /api/motherduck_accounts/linking',
+  'GET /api/people/:id/identities',
+  'GET /api/people/:id/scope',
+  'GET /api/people/waiting_for_access/count',
+  'GET /api/permissions/:table',
+  'GET /api/service_accounts',
+  'PATCH /api/identities/:identityId',
+  'PATCH /api/service_accounts/:id',
+  'POST /api/activate_app_upgrade',
+  'POST /api/apps/prepare-install',
+  'POST /api/enqueue_job',
+  'POST /api/identities/:id/resend_invitation',
+  'POST /api/import_customizations',
+  'POST /api/install_app',
+  'POST /api/instance-settings/apply',
+  'POST /api/instance-settings/variables',
+  'POST /api/leaver_sign_in/refresh',
+  'POST /api/motherduck_accounts/:id/decide',
+  'POST /api/motherduck_accounts/sync',
+  'POST /api/people/:id/identities',
+  'POST /api/people/:id/password_invite',
+  'POST /api/permissions/:table',
+  'POST /api/preview_app_removal',
+  'POST /api/preview_app_upgrade',
+  'POST /api/queue_email',
+  'POST /api/reapply_custom_fields',
+  'POST /api/remove_app',
+  'POST /api/retry_job',
+  'POST /api/run_auto_email_report',
+  'POST /api/send_test_email',
+  'POST /api/service_accounts',
+  'POST /api/service_accounts/:id/roles',
+  'POST /api/set_app_enabled',
+  'POST /api/table_def',
+  'POST /api/table_def/:name/archive',
+  'POST /api/table_def/:name/rename',
+  'POST /api/table_def/:name/rename_column',
+  'POST /api/table_def/:name/unarchive',
+  'POST /api/uninstall_app',
+  'POST /api/upgrade_app',
+  'PUT /api/table_def/:name',
+  'PUT /api/table_def/:name/id_pattern',
+]
+
 /** `assertSystemManager(` placed by hand, per file under src/, on 1-Jan-2027. The declared form's own call
  *  (declared-access.ts) is the one that stays. */
 const HAND_PLACED: Record<string, number> = {
@@ -263,7 +320,7 @@ describe('every way in says who may call it', () => {
 
   test('a route for System Managers refuses everyone else before its handler runs', async ({ createUser }) => {
     const forManagers = routes.filter((entry) => entry.access?.who === 'system-manager')
-    expect(named(forManagers)).toContain('POST /api/enqueue_job')
+    expect(named(forManagers), 'a route that stops being for System Managers only is taken off the list on purpose').toEqual([...FOR_SYSTEM_MANAGERS].sort())
     const person = await createUser()
     // No body is sent: a handler that ran would answer for the missing body, not with this refusal.
     for (const entry of forManagers)
