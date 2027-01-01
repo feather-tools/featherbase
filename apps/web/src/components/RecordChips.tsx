@@ -11,7 +11,8 @@ import { isSourceColumn } from '../lib/column-kinds'
 export function RecordChips({ meta, values, className = 'mt-3' }: { meta: TableMeta | undefined; values: Record<string, unknown>; className?: string }) {
   const { t } = useI18n()
   const chips = (meta?.columns ?? [])
-    .filter((c) => c.column_type === 'Choice' && !c.hidden && !isSourceColumn(c.column_name))
+    // #2001: a Lookup of a choice is the linked row's, not this one's: it stays a field, not a chip.
+    .filter((c) => c.column_type === 'Choice' && !c.worked_out && !c.hidden && !isSourceColumn(c.column_name))
     .filter((c) => values[c.column_name] != null && String(values[c.column_name]).trim() !== '')
     .sort((a, b) => Number(b.column_name === 'status') - Number(a.column_name === 'status'))
   if (!chips.length) return null

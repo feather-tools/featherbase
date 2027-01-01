@@ -3,6 +3,7 @@
 // place that turns a view's name into "base Table plus filter"; every read,
 // permission check and link check asks it first, so a view can never reach
 // more than its base allows.
+import { NO_STORED_VALUE_TYPES } from 'shared'
 import { sql } from './db'
 import { readOnce } from './permission-reads'
 import { AppError } from './errors'
@@ -120,7 +121,7 @@ export function normaliseViewFilters(base: TableMeta, raw: unknown): ViewFilter[
     const [column, op, value] = f as [string, string, unknown]
     // A row's own id is a plain text column a view can name too.
     const col = column === ROW_KEY ? { column_type: 'Data' } : base.columns.find((c) => c.column_name === column)
-    if (!col || ['Sub-table', 'Section Break', 'Column Break', 'JSON'].includes(col.column_type))
+    if (!col || NO_STORED_VALUE_TYPES.has(col.column_type) || col.column_type === 'JSON')
       throw new AppError('ValidationError', `${column} is not a column of ${base.name} a view can filter on`, { [`view_filters.${i}`]: `Unknown column ${column}` })
     if (!(VIEW_OPERATORS as readonly string[]).includes(op))
       throw new AppError('ValidationError', `A view filter cannot use ${op}`, { [`view_filters.${i}`]: `Unknown operator ${op}` })

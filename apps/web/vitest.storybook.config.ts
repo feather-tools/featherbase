@@ -42,6 +42,7 @@ export const storyTests = ({ touch }: { touch: boolean }) => defineConfig({
     include: [
       'msw-storybook-addon/csf3', 'msw', 'msw/browser', 'storybook/test',
       '@tanstack/react-query', '@tanstack/react-router', 'lucide-react', 'xlsx', 'shared > zod',
+      '@featherbase/ui-kit > @base-ui/react/alert-dialog', '@featherbase/ui-kit > cn/config',
     ],
   },
   test: {

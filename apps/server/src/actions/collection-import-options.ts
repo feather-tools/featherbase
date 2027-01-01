@@ -1,5 +1,6 @@
 // #1667: what this person may import into this Table, for a page to offer: the import refuses the rest anyway. One
 // answer instead of each page working it out from the Table's description, which says nothing of adding or changing.
+import { NO_STORED_VALUE_TYPES } from 'shared'
 import { registerCollectionAction } from '../actions'
 import { sql } from '../db'
 import { AppError } from '../errors'
@@ -7,7 +8,7 @@ import { ROW_KEY, getMeta, type TableMeta } from '../meta'
 import { hasPermission, includesColumn, permittedColumns } from '../permissions'
 import { NOT_WHILE_ACTING, actingAs } from '../view-as-context'
 
-const NEVER_IMPORTED = new Set(['Section Break', 'Column Break', 'Sub-table'])
+const NEVER_IMPORTED = NO_STORED_VALUE_TYPES
 
 /** Why nobody can import into this Table, whoever asks. */
 function closedToImports(meta: TableMeta): string | null {

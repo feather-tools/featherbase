@@ -8,7 +8,7 @@ import { rowHref, tableHref } from 'shared'
 import type { ColumnUses } from '../src/column-uses'
 import { sql } from '../src/db'
 import { discoverPackages } from '../src/runtime-packages'
-import { grantRole, makeTable } from './fixtures'
+import { grantRole, makeTable, tableRef } from './fixtures'
 import { removeRulePackages, rulePackage } from './package-rules-world'
 import { test } from './pg-test'
 
@@ -120,5 +120,56 @@ describe('#2010: what a narrow reader is told', () => {
     await pageDefault(admin)
     await onlyMore(admin, reader, 'The list "mine" in curapp', { words: ['mine', 'curapp'] })
     expect((await usesOf(admin)).uses.find((use) => use.kind === 'Default view')).toMatchObject({ href: null })
+  })
+})
+
+// #2001: a Lookup or a Count is a column of the Table that holds it: told to who may read that column there.
+describe('#2001: a Lookup or a Count the reader may not read', () => {
+  const VISIT = 'Cur Visit'
+  const REGION = 'Cur Region'
+  /** Adds columns to a Table as it stands. */
+  async function addColumns(admin: TestClient, table: string, ...columns: Record<string, unknown>[]) {
+    const stored = (await admin.get<{ columns: Record<string, unknown>[] }>(`${tableRef(table).url}:meta`)).columns
+    await admin.put(tableRef(table).defUrl, { columns: [...stored, ...columns] })
+  }
+  const visits = (admin: TestClient, lookup: Record<string, unknown> = {}) => makeTable(admin, { name: VISIT, module: 'Custom', columns: [
+    { column_name: 'customer', column_type: 'Reference', reference_table: DT },
+    { column_name: 'visit_city', label: 'Visit City', column_type: 'Lookup', lookup_reference: 'customer', lookup_column: 'city', ...lookup }] })
+  /** A region Table, which each customer points at. */
+  async function regions(admin: TestClient) {
+    await makeTable(admin, { name: REGION, module: 'Custom', columns: ['region_name'] })
+    await addColumns(admin, DT, { column_name: 'region', column_type: 'Reference', reference_table: REGION })
+  }
+
+  test('a Lookup on a Table they cannot read is only "more"; who reads that Table is told of it', async ({ admin, createUser }) => {
+    const reader = await world(admin, createUser)
+    await visits(admin)
+    await onlyMore(admin, reader, VISIT, { words: [VISIT, 'Visit City'] })
+    await grantRole(admin, { role: 'Cur Visitor', table: VISIT, can_read: true })
+    expect(names(await usesOf(await createUser({ roles: ['Cur Reader', 'Cur Visitor'] })))).toContain(VISIT)
+  })
+
+  test('a Lookup they may not read, on a Table they can', async ({ admin, createUser }) => {
+    await world(admin, createUser)
+    await visits(admin, { tier: 'restricted' })
+    await grantRole(admin, { role: 'Cur Visitor', table: VISIT, can_read: true })
+    await onlyMore(admin, await createUser({ roles: ['Cur Reader', 'Cur Visitor'] }), VISIT, { words: ['Visit City'] })
+  })
+
+  test('a Count on a Table they cannot read, by the column it filters by and the one it counts through', async ({ admin, createUser }) => {
+    const reader = await world(admin, createUser)
+    await regions(admin)
+    await addColumns(admin, REGION, { column_name: 'chennai_customers', label: 'Chennai Customers', column_type: 'Count', count_table: DT, count_reference: 'region', count_filters: [['city', '=', 'Chennai']] })
+    await onlyMore(admin, reader, REGION, { words: [REGION, 'Chennai Customers'] })
+    await onlyMore(admin, reader, REGION, { column: 'region', words: ['Chennai Customers'] })
+    await grantRole(admin, { role: 'Cur Regional', table: REGION, can_read: true })
+    expect(names(await usesOf(await createUser({ roles: ['Cur Reader', 'Cur Regional'] })))).toContain(REGION)
+  })
+
+  test('a Lookup they may not read, on the same Table, that goes through the column', async ({ admin, createUser }) => {
+    const reader = await world(admin, createUser)
+    await regions(admin)
+    await addColumns(admin, DT, { column_name: 'region_label', label: 'Region Label', column_type: 'Lookup', lookup_reference: 'region', lookup_column: 'region_name', tier: 'restricted' })
+    await onlyMore(admin, reader, 'Region Label', { column: 'region' })
   })
 })

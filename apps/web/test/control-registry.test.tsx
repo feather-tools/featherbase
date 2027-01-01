@@ -6,6 +6,7 @@ import { join } from 'node:path'
 import { cleanup, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, test } from 'vitest'
 import { COLUMN_TYPE_VALUES } from 'server/src/meta'
+import { isWorkedOutColumn } from 'shared'
 import { ColumnControl, columnControls, type EditControlProps } from '@featherbase/ui-kit'
 import { formControls } from '../src/components/form-controls'
 
@@ -13,7 +14,8 @@ afterEach(cleanup)
 
 /** They arrange a form and hold no value, so nothing is drawn for them. */
 const LAYOUT = ['Section Break', 'Column Break']
-const KINDS = COLUMN_TYPE_VALUES.filter((type) => !LAYOUT.includes(type))
+// #2001: a Lookup or a Count has no control of its own: it is described, and drawn, as the column it shows.
+const KINDS = COLUMN_TYPE_VALUES.filter((type) => !LAYOUT.includes(type) && !isWorkedOutColumn({ column_type: type }))
 
 describe('every kind of column the server knows', () => {
   test.each(KINDS)('%s has its control in the Admin, in every place', (type) => {
