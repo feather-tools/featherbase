@@ -1,6 +1,6 @@
 // The Admin form's own controls, over the kit's (#1988): its link picker, which also opens, filters and creates the
 // linked row, and the grid of a sub-table's rows. An app's page keeps the kit's.
-import { columnControls, type EditControlProps } from '@featherbase/ui-kit'
+import { TextInput, columnControls, type EditControlProps } from '@featherbase/ui-kit'
 import type { ColumnDef } from '../lib/meta'
 import { ChildGrid } from './ChildGrid'
 import type { Row } from './form-row'
@@ -28,7 +28,7 @@ function LinkedRow({ column, value, onChange, className, inputProps, form }: Edi
   if (field.table_column) {
     const chosen = values[field.table_column]
     if (chosen == null || chosen === '')
-      return <input type="text" className={className} {...inputProps} disabled value="" placeholder="Choose its Table first" />
+      return <TextInput {...inputProps} disabled value="" placeholder="Choose its Table first" />
     return (
       <LinkControl
         key={String(chosen)}
