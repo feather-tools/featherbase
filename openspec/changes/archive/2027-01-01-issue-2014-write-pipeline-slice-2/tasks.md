@@ -15,4 +15,4 @@
 
 ## 4. Checked
 
-- [ ] 4.1 Both typechecks, the touched test files, `pnpm check:scenarios`, `pnpm check:specs`, the full server suite on a fresh database
+- [x] 4.1 Both typechecks, the touched test files, `pnpm check:scenarios`, `pnpm check:specs`, the full server suite on a fresh database
