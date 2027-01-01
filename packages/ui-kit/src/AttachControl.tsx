@@ -57,7 +57,7 @@ export function AttachControl({ table, row, column, value, onChange, inputProps 
               {url.split('/').pop()?.replace(/^[0-9a-f]{16}_/, '')}
             </a>
             {!column.read_only && (
-              <button type="button" aria-label={`Clear ${fieldLabel}`} onClick={() => onChange(null)} data-testid={`attach-clear-${column.column_name}`}
+              <button type="button" data-choice="" aria-label={`Clear ${fieldLabel}`} onClick={() => onChange(null)} data-testid={`attach-clear-${column.column_name}`}
                 className={touchLinkClasses('shrink-0 text-xs text-ink-subtle hover:text-negative')}>
                 Clear
               </button>

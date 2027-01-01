@@ -121,7 +121,7 @@ export class PlatformRefusal extends Error {
 }
 
 /** The page loads afresh: a person's view must never hold two people's answers. */
-const reloadPage = () => { if (typeof location !== 'undefined') location.reload() }
+export const reloadPage = () => { if (typeof location !== 'undefined') location.reload() }
 
 /** The kit's client on an app's page, with nothing for the app to declare.
  *  - It names every installed app at the version the instance ran when the page first called, the rule the Admin

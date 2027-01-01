@@ -17,7 +17,9 @@ import { useCapabilities } from './session'
 type Ref = { table: string; row_id: string }
 const keyOf = (r: Ref) => `${r.table}\u0000${r.row_id}`
 
-let queued: Map<string, { ref: Ref; resolvers: ((title: string | null) => void)[] }> | null = null
+let queued: Map<string, { ref: Ref; resolvers: ((title: string | null) => void)[]; refuse: (error: unknown) => void }> | null = null
+/** #1960: the row's app was or is being updated under this page, so whether its person may see the row isn't known. */
+const NOT_KNOWN_YET = 'The name could not be read because of an update'
 
 // The server takes at most this many rows per request; a full Explore pane
 // asks for more than that in one tick.
@@ -29,26 +31,29 @@ function flush() {
   for (let i = 0; i < entries.length; i += MAX_PER_REQUEST) {
     const batch = entries.slice(i, i + MAX_PER_REQUEST)
     api
-      .post<{ titles: Array<Ref & { title: string }> }>('/api/row_titles', { rows: batch.map(([, b]) => b.ref) })
-      .then(({ titles }) => {
+      .post<{ titles: Array<Ref & { title: string }>; late?: string[] }>('/api/row_titles', { rows: batch.map(([, b]) => b.ref) })
+      .then(({ titles, late }) => {
         const found = new Map(titles.map((t) => [keyOf(t), t.title]))
-        for (const [k, b] of batch) for (const r of b.resolvers) r(found.get(k) ?? null)
+        for (const [k, b] of batch) {
+          if (late?.includes(b.ref.table)) b.refuse(new Error(NOT_KNOWN_YET))
+          else for (const r of b.resolvers) r(found.get(k) ?? null)
+        }
       })
-      .catch(() => {
-        for (const [, b] of batch) for (const r of b.resolvers) r(null)
-      })
+      .catch((error: unknown) => { for (const [, b] of batch) b.refuse(error) })
   }
 }
 
 function loadTitle(ref: Ref): Promise<string | null> {
-  return new Promise((resolve) => {
+  return new Promise((resolve, reject) => {
     if (!queued) {
       queued = new Map()
       setTimeout(flush, 0)
     }
     const k = keyOf(ref)
-    const entry = queued.get(k) ?? { ref, resolvers: [] }
+    const entry = queued.get(k) ?? { ref, resolvers: [], refuse: () => {} }
     entry.resolvers.push(resolve)
+    const others = entry.refuse
+    entry.refuse = (error) => { others(error); reject(error) }
     queued.set(k, entry)
   })
 }
@@ -110,7 +115,8 @@ export function useLiveDestinations(entries: Destination[]): Set<string> | null 
     return !app || apps.has(app)
   }
   const open = entries.filter((e) => mayOpen(e.path)).map((e) => e.key)
-  if (titles.some((q) => q.data === undefined)) {
+  // One that could not be asked (its app is being updated, #1960) keeps its place: nothing says it is gone.
+  if (titles.some((q) => q.data === undefined && !q.isError)) {
     const before = offered.current
     return before && new Set(open.filter((key) => before.has(key)))
   }

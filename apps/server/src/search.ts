@@ -1,5 +1,5 @@
 import { sql } from './db'
-import { AppError } from './errors'
+import { AppError, becauseOfAnUpdate } from './errors'
 import { hasPermission } from './permissions'
 import { scopedWhere } from './query'
 import { tableLabel } from './access-explanation'
@@ -205,7 +205,7 @@ async function searchOne(t: Record<string, unknown>, user: string, { exact, pref
   // of failing for everyone; assertAppAvailable stays the one judge.
   const scoped = await scopedWhere(t.name as string, user, []).catch((error: unknown) => {
     if (t.owner_app != null && error instanceof AppError &&
-        (error.type === 'PermissionError' || error.type === 'ConflictError')) return null
+        (error.type === 'PermissionError' || becauseOfAnUpdate(error))) return null
     throw error
   })
   if (!scoped) return []

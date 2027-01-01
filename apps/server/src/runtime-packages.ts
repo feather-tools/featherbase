@@ -11,7 +11,7 @@ import { PLATFORM_ROLES, getRoles, hasPermission } from './permissions'
 import { tableAccessPolicy } from './mandatory-access'
 import { AppError, errorMessage } from './errors'
 import { NOT_WHILE_ACTING, actingAs } from './view-as-context'
-import { appOperation, provisionApp, withAppIdentity } from './app-lifecycle'
+import { activeApps, appOperation, provisionApp, withAppIdentity } from './app-lifecycle'
 import { WHY_DEFAULT_LABEL, WHY_LABEL, APP_ACCENTS, APP_TAB_ICONS, SIDEBAR_ICONS, SIDEBAR_LABEL_MAX, isSidebarAddress, namesDefaultPiece, sidebarSectionsUnder, APP_TAB_LABEL_MAX, APP_TAB_PATH, RESERVED_APP_ROOTS, appHref, appTabLinks, type SidebarSection, type AppScopeProvider, type AppScopeResolver, type AppProductAuthorizer, type AppOperationDeclaration, type RuntimeActionHandler, type RuntimeReadHandler, type RuntimeJobHandler } from 'shared'
 import { callerDocuments, callerRoles, executeRuntimeAction, executeRuntimeRead, type DeclaredOperations, linkedTables } from './runtime-actions'
 import { approvalTypesDeclaration, baseTablesDeclaration, baseTablesReader } from './change-proposals'
@@ -444,6 +444,19 @@ async function assertOnlyScopeProvider(pkg: RuntimePackage) {
   const others = await sql`select name from installed_app where name <> ${pkg.name} and enabled and manifest ? 'scopeProvider' order by name`
   if (others.length) throw new AppError('ConflictError',
     `Only one enabled app may provide people's scope; ${others.map(r => String(r.name)).join(', ')} already does`)
+}
+
+/** #1960: this server still runs a version of `app` from before the installed one: a release put the new version in
+ *  place, and the server that runs it has not started yet. */
+export function runsBefore(app: string, installedVersion: string): boolean {
+  const running = packages.get(app)?.version
+  return running !== undefined && compareVersions(running, installedVersion) < 0
+}
+
+/** #1960: the apps whose new version is in place and not running here yet, an upgrade under way included. */
+export async function appsUpdating(): Promise<string[]> {
+  const rows = await sql`select name, package_version, activation_pending from installed_app where runtime_package and enabled and package_version is not null`
+  return rows.filter((r) => r.activation_pending || (activeApps.has(r.name) && runsBefore(r.name, r.package_version))).map((r) => String(r.name))
 }
 
 /** #1454: whether an app's files are loaded and serving now (its Tables' place scope can be read). */
