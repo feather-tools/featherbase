@@ -17,12 +17,12 @@ async function seed() {
   await sql`delete from scheduled_job`
   const row = (method: string, extra: Record<string, unknown>) => ({
     row_id: method, created_by: 'Administrator', updated_by: 'Administrator', method,
-    cadence: 'daily', enabled: true, description: null, last_run_at: null, last_outcome: null, last_result: null,
+    cadence: 'daily', enabled: true, description: null, last_run_at: null, last_outcome: null, last_result: null, runs_at: null, quiet_runs: 0,
     ...extra,
   })
   await sql`insert into scheduled_job ${sql([
     row('jp_ok', { cadence: 'every 4 hours', description: 'Rebuild the report snapshots.', last_run_at: LAST_RUN, last_outcome: 'success', last_result: '3 snapshots rebuilt' }),
-    row('jp_failed', { last_run_at: LAST_RUN, last_outcome: 'error', last_result: 'the warehouse did not answer' }),
+    row('jp_failed', { runs_at: '21:30', quiet_runs: 1234, last_run_at: LAST_RUN, last_outcome: 'error', last_result: 'the warehouse did not answer' }),
     row('jp_refused', { enabled: false, last_run_at: LAST_RUN, last_outcome: 'refused', last_result: 'disabled nobody: the feed is stale' }),
     row('jp_never', { cadence: 'hourly' }),
   ])}`
@@ -54,6 +54,10 @@ test('every scheduled job is listed with its name, switch, schedule and last run
   const failed = await entry('jp_failed')
   expect(within(failed).getByTestId('last-run-state')).toHaveTextContent('Failed')
   expect(failed).toHaveTextContent('the warehouse did not answer')
+  // #1978: a daily job shows its time of day (06:00 when none is set) and its count of runs with nothing to do.
+  expect(failed).toHaveTextContent('Daily at 21:30')
+  expect(failed).toHaveTextContent('1,234 runs with nothing to do since the last recorded run')
+  expect(ok).not.toHaveTextContent('nothing to do')
 
   const refused = await entry('jp_refused')
   expect(within(refused).getByTestId('last-run-state')).toHaveTextContent('Refused')

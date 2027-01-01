@@ -29,8 +29,8 @@ where not exists (select 1 from featherbase.column_def d where d.parent = c.pare
 -- Looking for a due job, and for a job's live entry, reads the few rows that
 -- wait or run, never the whole table.
 create index if not exists background_job_live on featherbase.background_job (run_at, created_at) where job_status in ('queued', 'running');
--- The Jobs page's latest hundred, and the clean-up's oldest.
-create index if not exists background_job_created on featherbase.background_job (created_at);
+-- The Jobs page's queue list: the hundred jobs something last happened to.
+create index if not exists background_job_updated on featherbase.background_job (updated_at);
 -- Instance Health's last error per job, and a job's runs around a time.
 create index if not exists job_execution_method_started on featherbase.job_execution (method, started_at);
 -- The runs of one queue entry (the clean-up asks).

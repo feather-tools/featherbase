@@ -502,3 +502,25 @@ describe('a run is neither lost nor doubled', () => {
     ])
   })
 })
+
+describe('from the Fable review', () => {
+  test('a time zone the database does not know is read as UTC, and the daily job still runs', async () => {
+    const { nextDailyRun } = await import('../../src/jobs')
+    await sql`delete from single_value where table_name = 'System Settings' and field = 'time_zone'`
+    await sql`insert into single_value (table_name, field, value) values ('System Settings', 'time_zone', 'Made/Up')`
+    const next = await nextDailyRun('07:15')
+    expect([next.getUTCHours(), next.getUTCMinutes()]).toEqual([7, 15])
+  })
+
+  test('a failed scheduled job retried by hand runs once more and does not start a second schedule', async () => {
+    let fail = true
+    await stockCheck(async () => { if (fail) throw new FinalJobFailure('the shop is shut') })
+    await runScheduled()
+    const failed = (await queue()).find((q) => q.job_status === 'failed')!
+    fail = false
+    expect(await retryJob(String(failed.row_id))).toBe(true)
+    await makeJobDue(String(failed.row_id))
+    expect(await runOneJob()).toBe(true)
+    expect((await queue()).map((q) => [q.trigger, q.job_status]).sort()).toEqual([['retry', 'done'], ['schedule', 'queued']])
+  })
+})

@@ -20,6 +20,8 @@ interface ScheduledJobRow {
   cadence: string
   /** #1978: a daily job's time of day by the site's clock; empty is 06:00. */
   runs_at?: string | null
+  /** #1978: scheduled runs with nothing to do since the last recorded run. */
+  quiet_runs?: number | string | null
   enabled: boolean | number
   description: string | null
   last_run_at: string | null
@@ -54,7 +56,7 @@ const capitalised = (s: string) => (s ? s[0].toUpperCase() + s.slice(1) : s)
 async function loadJobs(): Promise<JobView[]> {
   const rows = (
     await listResource<ScheduledJobRow>('Scheduled Job', {
-      fields: ['row_id', 'method', 'title', 'cadence', 'runs_at', 'enabled', 'description', 'last_run_at', 'last_outcome', 'last_result', 'updated_at'],
+      fields: ['row_id', 'method', 'title', 'cadence', 'runs_at', 'quiet_runs', 'enabled', 'description', 'last_run_at', 'last_outcome', 'last_result', 'updated_at'],
       order_by: 'method asc',
       limit_page_length: 500,
     })
@@ -133,6 +135,10 @@ function LastRun({ job }: { job: JobView }) {
         <span className="text-ink-muted">{fmtInstantIST(job.last_run_at)}</span>
       </div>
       {job.last_result && <p className="text-ink wrap-anywhere">{job.last_result}</p>}
+      {/* #1978: a scheduled run with nothing to do leaves no record of its own; the job counts them. */}
+      {Number(job.quiet_runs) > 0 && (
+        <p className="text-ink-muted">{Number(job.quiet_runs).toLocaleString('en-IN')} {Number(job.quiet_runs) === 1 ? 'run' : 'runs'} with nothing to do since the last recorded run</p>
+      )}
     </div>
   )
 }

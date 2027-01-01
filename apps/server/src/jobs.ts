@@ -405,7 +405,6 @@ async function runClaimed(claimed: postgres.Row): Promise<boolean> {
   try {
     if (!handler) throw new Error(`No job handler registered for "${method}"`)
     await handler(payload, ctx)
-    stopBeat()
     // Bookkeeping takes the lifecycle lock before any row, like every save.
     return await appOperation(async () => {
       // JOB-003: a recurring job moves to its next interval. A Scheduled Job
@@ -447,8 +446,7 @@ async function runClaimed(claimed: postgres.Row): Promise<boolean> {
       return true
     })
   } catch (err) {
-    stopBeat()
-    return appOperation(async () => {
+    return await appOperation(async () => {
       const message = errorMessage(err)
       // JOB-002: retry until max_attempts, then land in failed. A final
       // failure lands there now. #1978: a retry waits, and the time this
@@ -469,6 +467,9 @@ async function runClaimed(claimed: postgres.Row): Promise<boolean> {
       await afterFinalFailure(claimed, final, trigger, { job: claimed.row_id as string, method, outcome: 'failed', message, attempts: attempt, at: startedAt })
       return true
     })
+  } finally {
+    // Through the bookkeeping too: a job that waits for the lifecycle lock to record its ending is still alive.
+    stopBeat()
   }
 }
 
