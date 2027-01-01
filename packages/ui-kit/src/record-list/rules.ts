@@ -6,9 +6,24 @@ import type { ListSort } from '../list-columns'
 /** The grouping that is no groups. */
 export const NO_GROUPS = 'none'
 
-/** The layouts a list offers: those its page names, else all; a board only where there is something to have columns by. */
-export const offeredLayouts = (named: readonly RecordLayout[] | undefined, groups: readonly string[]): readonly RecordLayout[] =>
-  (named ?? RECORD_LAYOUTS).filter((layout) => layout !== 'board' || groups.some((group) => group !== NO_GROUPS))
+/** The layouts a list offers: those its page names, else all; a board only where there is something to have columns by,
+ *  a grid only where the page says what is in one. */
+export const offeredLayouts = (named: readonly RecordLayout[] | undefined, groups: readonly string[], grid = false): readonly RecordLayout[] =>
+  (named ?? RECORD_LAYOUTS).filter((layout) => (layout !== 'board' || groups.some((group) => group !== NO_GROUPS)) && (layout !== 'grid' || grid))
+
+interface Side<R> { by: (row: R) => string; order?: readonly string[] }
+/** A grid's two sides and the rows in each box. What a side's own order leaves out comes after it, by name. */
+export function boxesOf<R>(rows: R[], down: Side<R>, across: Side<R>) {
+  const at = new Map<string, R[]>(), downs = new Map<string, R[]>(), acrosses = new Map<string, R[]>()
+  const put = (into: Map<string, R[]>, key: string, row: R) => { const held = into.get(key); if (held) held.push(row); else into.set(key, [row]) }
+  const both = (d: string, a: string) => JSON.stringify([d, a])
+  for (const row of rows) { const d = down.by(row), a = across.by(row); put(at, both(d, a), row); put(downs, d, row); put(acrosses, a, row) }
+  const inOrder = (names: Iterable<string>, order: readonly string[] = []) => {
+    const place = (name: string) => { const i = order.indexOf(name); return i < 0 ? order.length : i }
+    return [...names].sort((a, b) => place(a) - place(b) || a.localeCompare(b, 'en', { numeric: true, sensitivity: 'base' }))
+  }
+  return { down: inOrder(downs.keys(), down.order), across: inOrder(acrosses.keys(), across.order), at: (d: string, a: string) => at.get(both(d, a)) ?? [], ofDown: (d: string) => downs.get(d) ?? [], ofAcross: (a: string) => acrosses.get(a) ?? [] }
+}
 
 /** A column's name where its shared heading is not beside it: "Cost: Planned". */
 export const fullLabel = ({ over, label }: { over?: string; label: string }) => (over ? `${over}: ${label}` : label)

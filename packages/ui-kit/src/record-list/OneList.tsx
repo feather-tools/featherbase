@@ -17,6 +17,7 @@ import { noGroups } from './groupings'
 import { NO_GROUPS, TWO_CLICKS, nextToOpen, offeredLayouts, saysAll, sortRows, stepFrom } from './rules'
 import { sortables } from './SortMenu'
 import { useAdded } from './added'
+import { GridBoxes } from './GridBoxes'
 import { useListStars } from './stars'
 import type { ListAt, ListPlace, ListRoom, RecordAt, RecordGrouping, RecordListPieces, RecordRow } from './types'
 
@@ -30,7 +31,7 @@ export function OneList<R extends RecordRow>({ list: given }: { list: RecordList
   const groupings = (given.groupings?.length ? given.groupings : [PLAIN]) as RecordGrouping<R>[]
   // What draws the open record. None: nothing here opens, and Cards, which are for the record beside them, are not offered.
   const draw = given.record ?? (given.table ? (row: R, at: RecordAt) => <RecordPanel table={given.table!} row={row.row_id} at={at} /> : false)
-  const layouts = offeredLayouts(given.layouts, groupings.map((g) => g.name)).filter((layout) => draw || layout !== 'cards'), box = useRef<HTMLDivElement>(null)
+  const layouts = offeredLayouts(given.layouts, groupings.map((g) => g.name), Boolean(given.grid)).filter((layout) => draw || layout !== 'cards'), box = useRef<HTMLDivElement>(null)
   // The platform's own right side knows by itself whether a comment is half-written.
   const writing = given.writing ?? (given.record ? undefined : () => [...box.current?.querySelectorAll<HTMLTextAreaElement>('[data-testid=record-panel] textarea') ?? []].some((field) => field.value.trim()))
   const columns = given.fixedOrder ? given.columns.map((column) => ({ ...column, sort: undefined })) : given.columns
@@ -141,7 +142,7 @@ function ListPane<R extends RecordRow>({ list, all, opens, opening, place, row, 
   const added = useAdded(all.map((r) => r.row_id), open)
   const seeking = (words ?? '').trim()
 
-  const board = layout === 'board' && !phone, cards = layout === 'cards', beside = !phone && Boolean(open || instead)
+  const board = layout === 'board' && !phone, cards = layout === 'cards', grid = layout === 'grid' && !phone ? list.grid : undefined, beside = !phone && Boolean(open || instead)
   const grouping = groupings.find((g) => g.name === group) ?? groupings[0]!
   const by = sortables(list.columns, all), sorts = by.find((each) => each.name === sort?.field)?.sort
   const stars = useListStars<R>(list, opening), settled = opening.settled && stars.settled
@@ -157,7 +158,7 @@ function ListPane<R extends RecordRow>({ list, all, opens, opening, place, row, 
   useEffect(() => { memory.current.picked = { scope, settled: list.settled, ids: selection.selected } })
 
   // A list opens with its first record beside it, until somebody closes that. A board keeps its room for the columns.
-  useEffect(() => { if (opens && settled && !phone && opening.now.beside && !board && list.opensFirst !== false && !open && !instead && ids[0]) move({ open: ids[0] }, true) }, [settled])
+  useEffect(() => { if (opens && settled && !phone && opening.now.beside && !board && !grid && list.opensFirst !== false && !open && !instead && ids[0]) move({ open: ids[0] }, true) }, [settled])
   // Once the open record has left the list (archived, moved, given away) the one after it opens, or none, where the page
   // says so. Neither is a step for Back, which would bring up a record that is gone.
   const key = whole.join(), closes = list.whenGone === 'close', gone = useRef<string | null>(null)
@@ -225,15 +226,16 @@ function ListPane<R extends RecordRow>({ list, all, opens, opening, place, row, 
     const first = to.layout === 'cards' && !open && ids[0] ? { open: ids[0] } : {}
     move({ layout: next.layout === ordinary.layout ? null : next.layout, group: next.group === ordinary.chosenGroup ? null : next.group, ...first }, true)
   }
-  const drawn = { list, room, groups, open: instead ? null : open, added: added.id, onOpen: opens ? onOpen : undefined }, inHand = { sort, onSort: opening.setSort, selection }, narrow = cards && beside
+  const much = !grid && list.most && ids.length > list.most.rows ? list.most.instead : undefined
+  const drawn = { list: much ? { ...list, empty: much } : list, room, groups: much ? [] : groups, open: instead ? null : open, added: added.id, onOpen: opens ? onOpen : undefined }, inHand = { sort, onSort: opening.setSort, selection }, narrow = cards && beside
   return (
     <section ref={area} tabIndex={closes ? -1 : undefined} aria-label={list.label} data-testid={list.testid ?? 'record-list'} style={style}
       className={cx('flex min-h-0 flex-col bg-surface', closes && 'outline-none', narrow ? cx('shrink-0 border-r border-border', !style && 'w-80') : 'min-w-0 flex-1')}>
       <AddingToList value={{ added: addedNow, ...(list.search && { search: (typed) => setWords(typed) }) }}><Header list={list} at={at} groupings={groupings.filter((g) => !board || g.name !== NO_GROUPS)} group={group} words={words} onWords={setWords} sorting={{ by, rows: all, sort, onSort: opening.setSort, starred: stars.choice }} onEntered={added.expect}
         onLayout={(to) => reshape({ layout: to })} onGroup={(to) => reshape({ group: to })} /></AddingToList>
-      {board && !(seeking && !ids.length) ? <Lanes {...drawn} grouping={grouping} />
-        : phone || narrow ? <CardRows {...drawn} {...inHand} searching={Boolean(seeking)} />
-          : <TableRows {...drawn} {...inHand} searching={Boolean(seeking)} />}
+      {grid ? <GridBoxes list={list} grid={grid} rows={shown} searching={Boolean(seeking)} /> : board && !(seeking && !ids.length) ? <Lanes {...drawn} grouping={grouping} />
+        : phone || narrow ? <CardRows {...drawn} {...inHand} searching={Boolean(seeking) && !much} />
+          : <TableRows {...drawn} {...inHand} searching={Boolean(seeking) && !much} />}
     </section>
   )
 }

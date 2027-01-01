@@ -42,6 +42,7 @@ export {
   Info,
   Key,
   LayoutDashboard,
+  LayoutGrid,
   Link2,
   List,
   ListChecks,

@@ -44,6 +44,22 @@ export interface RecordColumn<R> {
   cell: (row: R, room: ListRoom) => ReactNode
 }
 
+/** One side of a grid: what it is, and where a row belongs on it. */
+export interface GridSide<R> { label: string; by: (row: R) => string; /** Unsaid, by name. */ order?: readonly string[] }
+/** The list as a grid. Keep it the same object between renders. */
+export interface RecordGrid<R> {
+  down: GridSide<R>
+  across: GridSide<R>
+  /** What a box says for its rows. Work a rate out from the rows, never from their rates. */
+  says: (rows: R[]) => ReactNode
+  /** The box's colour. What it says has to say the same without it. */
+  tone?: (rows: R[]) => 'positive' | 'caution' | 'negative' | undefined
+  /** The name of the last row and column, for everything together. Without it there is none. */
+  total?: string
+  /** What pressing a box, or a name on either side, does: the page shows those rows, say. */
+  onPick?: (at: { down?: string; across?: string }) => void
+}
+
 /** One group: a band in the table, a column on the board. */
 export interface RecordGroup<R> {
   key: string
@@ -164,6 +180,13 @@ export interface RecordListPieces<R extends RecordRow> {
   /** The first is what the list starts with, unless `start` says. */
   groupings?: RecordGrouping<R>[]
   layouts?: readonly RecordLayout[]
+  /** Its rows two ways at once, such as stores by category. With it the grid is one of the layouts. */
+  grid?: RecordGrid<R>
+  /** More rows than this are not drawn one by one, and `instead` is said: a browser slows down with thousands. A grid, and
+   *  a search or filter that leaves fewer, still show. */
+  most?: { rows: number; instead: EmptyDescriptor }
+  /** Rows closer together, for a long table of figures. */
+  closeRows?: boolean
   /** What the table's last row is called, such as "Total": the totals of every row shown. Without it there is none. */
   totalRow?: string
   /** The least width of the first column, as CSS says it. With it the table scrolls sideways where its columns need more

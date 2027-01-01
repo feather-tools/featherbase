@@ -31,8 +31,9 @@ export const tableViewSettingsSchema = z.object({
   links: z.object({ as: z.enum(['sections', 'tree']).optional(), fields: z.boolean().optional() }).strict().optional(),
 }).strict()
 export type TableViewSettings = z.infer<typeof tableViewSettingsSchema>
-/** #1819: the shared list's layouts. In `cards`, the rows are a narrow column of cards beside the open record. */
-export const RECORD_LAYOUTS = ['table', 'board', 'cards'] as const
+/** #1819: the shared list's layouts. In `cards`, the rows are a narrow column of cards beside the open record. In `grid`
+ *  (#2009), only where a page describes one, each box says what its rows come to together. */
+export const RECORD_LAYOUTS = ['table', 'board', 'cards', 'grid'] as const
 export type RecordLayout = (typeof RECORD_LAYOUTS)[number]
 
 /** #1819: how one page's list opens, as a person's choices, the site's default for the page and the app each say it,

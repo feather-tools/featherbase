@@ -42,3 +42,40 @@ When the user sorts by "Planned" under "Cost"
 Then the Jobs are in the order of their planned cost
 And the list says that it is sorted by "Cost: Planned"
 ```
+
+### Requirement: A list can be a grid
+
+Where a list says so, the user SHALL be able to see it as a grid: one side down, such as stores, the other across, such
+as categories, and in each box what its rows come to together. A rate in a box SHALL be worked out from its rows, never
+from their rates, and the box's colour SHALL never be the only thing that says it.
+
+#### Scenario: Each box says what its rows come to
+
+```gherkin
+Given a list of Jobs by yard and trade, with the hours planned and worked
+  | Job             | Yard  | Trade  | Planned | Worked |
+  | Paint the fence | North | Paint  | 10      | 5      |
+  | Paint the door  | North | Paint  | 30      | 30     |
+  | Fix the gate    | North | Repair | 20      | 20     |
+  | Paint the shed  | South | Paint  | 40      | 38     |
+When the user chooses the grid
+Then "North" has 100% of "Repair" done, 88% of "Paint" and 92% of both
+And "South" has nothing of "Repair", and 95% of "Paint" done
+And all yards together have 100% of "Repair" done, 91% of "Paint" and 93% of both
+```
+
+### Requirement: A list too long to draw asks for fewer rows
+
+A list MAY say how many rows it draws one by one at the most. With more than that it SHALL ask the user to narrow it down,
+and SHALL still show them all as a grid.
+
+#### Scenario: A list too long to draw asks for fewer
+
+```gherkin
+Given a list with more Jobs than it draws one by one
+When the user opens the list
+Then it asks the user to narrow it down
+When the user searches for "gate"
+Then "Fix the gate" is listed
+And the grid shows every Job once the search is over
+```

@@ -4,6 +4,9 @@
 - [x] 1.2 A heading over several columns, with tests
 - [x] 1.3 The first column stays while the table scrolls sideways, with a story in a real browser
 - [x] 1.4 The look kit's gallery has the same table
+- [x] 1.5 The Grid layout, and a list that says how many rows it draws one by one, with tests
+- [x] 1.6 The Period choice and the days it has in a month, with tests
+- [x] 1.7 Closer rows, and filters in one line, for lists that ask for them
 
 ## 2. Check
 

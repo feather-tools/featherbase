@@ -205,6 +205,21 @@ export const Figures: Story = {
     await expect(Math.abs(canvas.getByTestId('total-row').getBoundingClientRect().bottom - scroller.getBoundingClientRect().bottom)).toBeLessThan(2)
   },
 }
+/** The same work as a grid: yards down, and in each box the share of its hours that is done. */
+export const AsAGrid: Story = {
+  render: () => {
+    const share = (rows: Figure[]) => Math.round((rows.reduce((all, row) => all + row.hours[1], 0) / rows.reduce((all, row) => all + row.hours[0], 0)) * 100)
+    return <div className="flex flex-col" style={{ height: 420 }}>
+      <RecordList<Figure> name="figures-grid" label="Work" rows={FIGURES} nameOf={(row) => row.title} columns={[{ name: 'title', label: 'Job', cell: (row) => row.title }]} record={false} start={{ layout: 'grid' }} closeRows
+        grid={{ down: { label: 'Yard', by: (row) => row.yard }, across: { label: 'Job', by: (row) => row.title }, total: 'All', says: (rows) => `${share(rows)}%`, tone: (rows) => (share(rows) >= 100 ? 'positive' : share(rows) >= 90 ? 'caution' : 'negative') }}
+        card={(row) => row.title} empty={{ title: 'No work', body: 'Nothing is planned yet.' }} />
+    </div>
+  },
+  play: async ({ canvasElement }) => {
+    const grid = within(within(canvasElement).getByTestId('grid')), box = grid.getAllByTestId('box').find((each) => each.dataset.tone)!
+    await expect(getComputedStyle(box.firstElementChild!).backgroundColor).not.toBe('rgba(0, 0, 0, 0)')
+  },
+}
 /** Less room than the columns need: the rest scrolls sideways, and the box, the star and the name stay. */
 export const FiguresInLittleRoom: Story = {
   render: () => <FiguresPage width={720} />,

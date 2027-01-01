@@ -60,16 +60,16 @@ export function heldColumn<R extends RecordRow>(list: RecordListPieces<R>, { col
   }
 }
 
-interface Figures<R> { columns: RecordColumn<R>[]; room: ListRoom; held: Held<R>; /** The cells before the first column: the box and the star. */ before: number }
+interface Figures<R> { columns: RecordColumn<R>[]; room: ListRoom; held: Held<R>; /** The cells before the first column: the box and the star. */ before: number; close?: boolean }
 
 /** A line of totals: what it is for, in the room before the first of them, and each under its own column. */
-function Totals<R>({ rows, columns, room, held, before, testid, children }: Figures<R> & { rows: R[]; testid: string; children: ReactNode }) {
+function Totals<R>({ rows, columns, room, held, before, close, testid, children }: Figures<R> & { rows: R[]; testid: string; children: ReactNode }) {
   // A column that stays cannot lie over the next ones, so there the name has only the first.
   const names = held.on ? 1 : firstTotal(columns) || columns.length
   return (
     <tr data-testid={testid}>
-      <th scope="row" colSpan={before + names} className={cx('h-9 max-w-0 bg-subtle px-3.5 text-left align-middle', held.on && cx('sticky left-0 z-[1]', OVER_THE_REST))}>{children}</th>
-      {columns.slice(names).map((column) => <td key={column.name} className={cell('!h-9 max-w-0 truncate !bg-subtle font-semibold text-ink', column.kind)}>{column.total?.(rows, room)}</td>)}
+      <th scope="row" colSpan={before + names} className={cx(close ? 'h-[1.875rem]' : 'h-9', 'max-w-0 bg-subtle px-3.5 text-left align-middle', held.on && cx('sticky left-0 z-[1]', OVER_THE_REST))}>{children}</th>
+      {columns.slice(names).map((column) => <td key={column.name} className={cell(cx(!close && '!h-9', 'max-w-0 truncate !bg-subtle font-semibold text-ink'), column.kind, close)}>{column.total?.(rows, room)}</td>)}
     </tr>
   )
 }

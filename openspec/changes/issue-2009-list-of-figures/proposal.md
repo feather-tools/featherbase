@@ -7,6 +7,9 @@ An app that shows figures, such as targets and actuals for each subcategory, can
 - A column can have a total. Each group then shows it beside its name, and a list can end in a row with the totals of everything shown.
 - Columns next to each other can share a heading, such as Quantity over Target and Actual.
 - Where the columns need more room than there is, the table scrolls sideways and the first column stays. This is layout, so it is a point of the issue's checklist and a check of the story in a real browser, not a requirement here.
+- A list can be seen as a grid, such as stores by category, with one figure in each box. It says it is too long where it has more rows than it draws one by one.
+- A Period choice offers the days a month has: yesterday, the month to date, the whole month, or day by day.
+- A list can draw its rows closer together, and a filter bar can take one low line.
 - A list that asks for none of these looks and works as before.
 
 ## Capabilities
@@ -20,4 +23,4 @@ An app that shows figures, such as targets and actuals for each subcategory, can
 ## Impact
 
 - The UI kit's shared list (`record-list/`), its story, and the look kit's gallery. No server change, and nothing new is saved.
-- Not in this change: the Grid layout and the Period choice, which are parts 2 and 3 of the issue.
+- `grid` is one more layout a person's choice can hold. A site on an older platform does not know it.
