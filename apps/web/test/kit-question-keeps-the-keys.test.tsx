@@ -45,3 +45,57 @@ test('↓ does not walk to the next row behind an open question, from the page o
   fireEvent.keyDown(document.body, { key: 'ArrowDown' })
   expect(replace).toHaveBeenCalledTimes(1)
 })
+
+// The platform's record pane is a shadow root (featherbase-record). A selector on the document does not see a question
+// drawn in one, and a key pressed in one reaches the page with the host as its target (re-check of PR 1993).
+function shadowRoom() {
+  const host = document.createElement('featherbase-record')
+  document.body.append(host)
+  const room = document.createElement('div')
+  host.attachShadow({ mode: 'open' }).append(room)
+  return { host, room }
+}
+
+test('a question inside a shadow root keeps the keys from a list on the page outside it', () => {
+  const keys = vi.fn(() => true), replace = vi.fn()
+  const walk = { position: 1, total: 2, next: { kind: 'row' } } as unknown as Walk
+  function Page() {
+    useListKeys(keys)
+    useWalkKeys(walk, { replace } as unknown as AddressNavigation)
+    return null
+  }
+  render(<Page />)
+  const { host, room } = shadowRoom()
+  const pane = render(<Question />, { container: room })
+  const stay = room.querySelector('button')!
+  for (const from of [document.body, stay]) {
+    fireEvent.keyDown(from, { key: 'ArrowDown' })
+    fireEvent.keyDown(from, { key: 'Escape' })
+  }
+  expect(keys).not.toHaveBeenCalled()
+  expect(replace).not.toHaveBeenCalled()
+
+  pane.unmount()
+  fireEvent.keyDown(document.body, { key: 'ArrowDown' })
+  expect(keys).toHaveBeenCalledWith('ArrowDown')
+  expect(replace).toHaveBeenCalledTimes(1)
+  host.remove()
+})
+
+test('↓ while typing in a field inside a shadow root does not move the list outside it', () => {
+  const keys = vi.fn(() => true), replace = vi.fn()
+  const walk = { position: 1, total: 2, next: { kind: 'row' } } as unknown as Walk
+  function Page() {
+    useListKeys(keys)
+    useWalkKeys(walk, { replace } as unknown as AddressNavigation)
+    return null
+  }
+  render(<Page />)
+  const { host, room } = shadowRoom()
+  const field = document.createElement('input')
+  room.append(field)
+  fireEvent.keyDown(field, { key: 'ArrowDown' })
+  expect(keys).not.toHaveBeenCalled()
+  expect(replace).not.toHaveBeenCalled()
+  host.remove()
+})
