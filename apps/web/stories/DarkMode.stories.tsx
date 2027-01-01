@@ -1,4 +1,4 @@
-// UI-024: choosing dark in the top bar actually repaints the canvas. The
+// UI-024: choosing dark at the sidebar's foot actually repaints the canvas. The
 // theme choice's DOM effect and its per-person storage are component tests
 // (apps/web/test/theme.test.tsx); what only a real browser can say is that
 // the stylesheet's cascade paints a different background. Replaces
@@ -26,12 +26,12 @@ export const DarkRepaintsTheCanvas: Story = {
   name: 'Choosing dark repaints the canvas',
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement)
-    const dark = await canvas.findByTestId('theme-dark', {}, { timeout: 15_000 })
+    await userEvent.click(await canvas.findByTestId('theme-button', {}, { timeout: 10_000 }))
     // Start from light, whatever an earlier story left behind.
     await userEvent.click(canvas.getByTestId('theme-light'))
     await waitFor(() => expect(document.documentElement).not.toHaveAttribute('data-theme', 'dark'))
     const light = canvasColour()
-    await userEvent.click(dark)
+    await userEvent.click(canvas.getByTestId('theme-dark'))
     await waitFor(() => expect(document.documentElement).toHaveAttribute('data-theme', 'dark'))
     await waitFor(() => expect(canvasColour()).not.toBe(light))
     // Leave the next story in light.
