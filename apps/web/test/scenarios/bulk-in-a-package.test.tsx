@@ -98,7 +98,7 @@ scenario("Several rows deleted on an app's page", async ({ admin, createUser }, 
     await userEvent.click(await within(list).findByRole('button', { name: 'Delete rows' }, LONG))
     // Changing the rows is not theirs, so it is not offered.
     expect(within(list).queryByRole('combobox', { name: 'Field to edit' })).not.toBeInTheDocument()
-    await userEvent.click(within(within(list).getByRole('dialog', { name: 'Delete 2 rows?' })).getByRole('button', { name: 'Delete' }))
+    await userEvent.click(within(within(list).getByRole('alertdialog', { name: 'Delete 2 rows?' })).getByRole('button', { name: 'Delete' }))
   })
   await step('the app\'s page lists only "Cumin", with a total of 1', async () => {
     await waitFor(() => expect(names(list)).toEqual(['Cumin']), LONG)

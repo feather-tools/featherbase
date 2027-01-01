@@ -12,9 +12,11 @@
 // nothing. With no button to press, a long text is left, as by clicking elsewhere, which saves one that saves when left.
 // A box that has a use of its own for the key says so as always, with preventDefault.
 
+import { OPEN_WINDOW } from './open-window'
+
 export const TEXT_BOX = 'textarea, select, [contenteditable]:not([contenteditable="false"]), input:not([type=button], [type=checkbox], [type=color], [type=file], [type=image], [type=radio], [type=range], [type=reset], [type=submit])'
 /** Past one of these, a button belongs to something else on the page. */
-const EDGE = 'dialog, [role=dialog], main, nav, aside, body'
+const EDGE = `dialog, ${OPEN_WINDOW}, main, nav, aside, body`
 /** The kit's buttons carry these words (buttonClasses); an app that draws its own uses the plain ones. */
 const LOOKS = ['button.is-primary, button.primary', 'button.is-danger, button.danger']
 

@@ -1,6 +1,4 @@
-import { useId } from 'react'
-import { buttonClasses } from './Button'
-import { raisedClasses } from './Card'
+import { ConfirmDialog } from './ConfirmDialog'
 
 type Words = (text: string) => string
 const asWritten: Words = (text) => text
@@ -16,23 +14,7 @@ export function UnsavedDialog({ open, title, body, stay, go, onStay, onGo, testI
   onGo: () => void
   testId: string
 }) {
-  const titleId = useId()
-  if (!open) return null
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-scrim/40"
-      onClick={() => onStay()}
-      onKeyDown={(e) => e.key === 'Escape' && onStay()}>
-      <div role="dialog" aria-modal="true" aria-labelledby={titleId} data-testid={testId}
-        className={raisedClasses('w-full max-w-lg p-4')} onClick={(e) => e.stopPropagation()}>
-        <h2 id={titleId} className="mb-2 text-base font-semibold text-ink">{title}</h2>
-        <p className="mb-3 text-sm text-ink-muted">{body}</p>
-        <div className="flex flex-wrap justify-end gap-2 [&>button]:whitespace-nowrap">
-          <button autoFocus onClick={() => onStay()} className={buttonClasses()}>{stay}</button>
-          <button onClick={() => onGo()} className={buttonClasses({ variant: 'danger' })}>{go}</button>
-        </div>
-      </div>
-    </div>
-  )
+  return <ConfirmDialog open={open} testId={testId} title={title} body={body} cancel={stay} confirm={go} onCancel={onStay} onConfirm={onGo} />
 }
 
 /** #1009, #1671: "Leave without saving?", while a form with unsaved edits is being left for another page. The page's
