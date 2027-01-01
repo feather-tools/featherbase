@@ -5,7 +5,8 @@ import type { TableMeta } from './meta'
 // #1042: a pass over many rows (an import) asks the same questions once per
 // row: the person's roles and grants, the Table's access policy and data
 // scopes, and (#1074) its active workflow, row scripts, email rules, webhooks
-// and the definitions its links point at. Inside `withStablePermissionReads`
+// and the definitions its links point at, and (#1970) whose view a Table is.
+// Inside `withStablePermissionReads`
 // each such query runs once and its rows are reused. Only work whose own
 // writes cannot change those answers may use it: work that writes nothing,
 // or rows saved into a Table that `writesNoRememberedFacts` accepts.
