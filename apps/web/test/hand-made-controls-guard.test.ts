@@ -17,7 +17,7 @@ type Counts = Partial<Record<ControlKind, number>>
 const ALLOWED: Record<string, Counts> = {
   'apps/web/src/components/AccountChooser.tsx': { button: 5 },
   'apps/web/src/components/AccountSwitcherSection.tsx': { button: 3 },
-  'apps/web/src/components/ActAs.tsx': { button: 5, window: 1 },
+  'apps/web/src/components/ActAs.tsx': { button: 2 },
   'apps/web/src/components/ActivityFeed.tsx': { button: 3 },
   'apps/web/src/components/AppLinkGroup.tsx': { button: 1 },
   'apps/web/src/components/AppRecordActions.tsx': { button: 1 },
