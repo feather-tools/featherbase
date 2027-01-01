@@ -222,6 +222,7 @@ export function LoginPage() {
   // and no inputs, until the person picks one.
   const [refusalAnswered, setRefusalAnswered] = useState(false)
   const [resetSent, setResetSent] = useState(false)
+  const [resetError, setResetError] = useState<string | null>(null)
   // #1255: the accounts signed in on this browser. "Add another account"
   // (?add=1) and "Use another account" go straight to the form.
   const [accountList, setAccountList] = useBrowserAccounts()
@@ -230,9 +231,15 @@ export function LoginPage() {
 
   async function onForgot(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault()
-    const form = new FormData(e.currentTarget)
-    await api.post('/api/reset_password_request', { usr: String(form.get('usr')) })
-    setResetSent(true)
+    const usr = String(new FormData(e.currentTarget).get('usr')).trim()
+    setResetError(usr ? null : 'Enter your email or username.')
+    if (!usr) return
+    try {
+      await api.post('/api/reset_password_request', { usr })
+      setResetSent(true)
+    } catch (err) {
+      setResetError(err instanceof ApiError && err.type === 'RateLimitError' ? err.message : 'The reset link could not be requested. Please try again.')
+    }
   }
 
   // Both sign-in forms end here: back to a safe deep link, else the landing.
@@ -621,6 +628,7 @@ export function LoginPage() {
               </p>
             ) : (
               <form className="space-y-3" data-testid="forgot-form" onSubmit={onForgot}>
+                {resetError && <div data-testid="reset-error"><Notice tone="negative">{resetError}</Notice></div>}
                 {delegatedMethods.length > 0 && (
                   <p className="text-sm text-ink-muted" data-testid="forgot-delegated-hint">
                     {delegatedMethods.map((m) => `${m.label} users reset their password in ${m.label}.`).join(' ')}
