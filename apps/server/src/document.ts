@@ -24,9 +24,8 @@ import { saveRow } from './row-write'
 import { gridRows } from './grid-rows'
 import { holdBeforeRowLock } from './row-lock-order'
 import { evaluateEmailRules, type LifecycleEvent } from './email-rules'
-import { evaluateAssignmentRules } from './assignment-rules'
 import { applySla } from './sla'
-import { getActiveWorkflow, stateField, rethrowWorkflowConflict, notifyApproversOfNewRow } from './workflow'
+import { getActiveWorkflow, stateField, rethrowWorkflowConflict } from './workflow'
 import { evaluateWebhooks } from './webhooks'
 import { SENSITIVE_COLUMNS } from './sensitive-columns'
 import { NOBODYS_ROW, type StoredRow } from './own-rows'
@@ -1178,6 +1177,9 @@ async function writeDoc(
   const childInputs = pickChildInputs(meta, values)
   const tbl = await tableRelation(table)
   let attemptedRow: RowValues = {}
+  // The new row with its lines: read once, for what follows the commit and for the answer.
+  let result: Promise<RowValues> | undefined
+  const whole = (stored: RowValues) => (result ??= loadChildren(meta, { table, ...stored }))
   const [saved] = await afterCommitOf(() => sql
     .begin(async (tx) => {
       const stx = tx as unknown as typeof sql
@@ -1245,22 +1247,13 @@ async function writeDoc(
           await tieChosenFiles(stx, meta, inserted, user)
           await rememberFileColumns(stx, meta, String(rowId), { created_by: user }, user)
         },
+        committed: whole,
       })
       return [inserted]
     })
     .catch((err) => mapDbError(meta, err, attemptedRow.ref_table)))
-  const insertResult = await loadChildren(meta, { table, ...(saved as RowValues) })
-  // EML-004: fire matching email rules post-commit. A save covers inserts too,
-  // so both on_create and on_save rules are evaluated here.
-  await afterDocumentCommit(async () => {
-    await evaluateEmailRules('on_create', meta.name, insertResult)
-    await evaluateEmailRules('on_save', meta.name, insertResult)
-    await notifyApproversOfNewRow(meta.name, insertResult, user)
-    await evaluateAssignmentRules(meta.name, insertResult)
-    await evaluateWebhooks('after_insert', meta.name, insertResult)
-    await runHooks('after_commit', { row: insertResult, meta, user, isNew: true, tx: sql })
-  })
-  return insertResult
+  // What follows the commit (EML-004: the Email Rules, and the rest) is the pipeline's (row-write.ts, zone 3).
+  return whole(saved as RowValues)
 }
 
 // EDS-6: the write path for source-bound Tables. Hooks run control-side
@@ -1303,7 +1296,9 @@ async function saveBoundDoc(
   )
   const row: RowValues = { [ROW_KEY]: providedName, submission_status: 'draft', ...fieldValues }
   const hctx: HookContext = { row, meta, user, isNew: true, tx: sql }
-  const doc = await saveRow(hctx, {
+  let result: RowValues | undefined
+  const answer = (doc: RowValues) => (result ??= { table: meta.name, ...doc })
+  const doc = await afterCommitOf(() => saveRow(hctx, {
     scripts: false,
     // needs-column: a value its needed column no longer allows is refused or emptied, before the checks see the row.
     settle: () => { applyNeededColumns(meta.columns, hctx.row, hctx.old ?? null) },
@@ -1318,12 +1313,9 @@ async function saveBoundDoc(
           .catch((err) => explainRefusal(meta, ctx.bind, err))),
       }
     },
-  })
-  const result: RowValues = { table: meta.name, ...doc }
-  await evaluateEmailRules('on_create', meta.name, result)
-  await evaluateEmailRules('on_save', meta.name, result)
-  await evaluateWebhooks('after_insert', meta.name, result)
-  return result
+    committed: async (stored) => answer(stored),
+  }))
+  return answer(doc)
 }
 
 // A server-side caller usually echoes back the `updated_at` it loaded, which
@@ -1364,7 +1356,9 @@ async function updateBoundDoc(
   const row: RowValues = { ...current, ...fieldValues }
   const hctx: HookContext = { row, old: current, meta, user, isNew: false, tx: sql }
   let emptied: ReadonlySet<string> = new Set()
-  const doc = await saveRow(hctx, {
+  let result: RowValues | undefined
+  const answer = (doc: RowValues) => (result ??= { table: meta.name, ...doc })
+  const doc = await afterCommitOf(() => saveRow(hctx, {
     scripts: false,
     // needs-column: a value its needed column no longer allows is refused or emptied, before the checks see the row.
     settle: () => { emptied = applyNeededColumns(meta.columns, hctx.row, hctx.old ?? null) },
@@ -1403,11 +1397,9 @@ async function updateBoundDoc(
         },
       }
     },
-  })
-  const result: RowValues = { table: meta.name, ...doc }
-  await evaluateEmailRules('on_save', meta.name, result, current)
-  await evaluateWebhooks('on_update', meta.name, result)
-  return result
+    committed: async (stored) => answer(stored),
+  }))
+  return answer(doc)
 }
 
 // DOC-002: optimistic concurrency — the client must echo back the
@@ -1428,9 +1420,10 @@ async function updateDoc(
   let writeTiers = sharedWrite
     ? new Set(ALL_COLUMNS)
     : await permittedColumns(user, meta.name, 'write')
-  // Snapshot of the row before this save, for post-commit transition checks.
-  let previous: RowValues | undefined
   let attemptedRow: RowValues = {}
+  // The row with its lines: read once, for what follows the commit and for the answer.
+  let result: Promise<RowValues> | undefined
+  const whole = (stored: RowValues) => (result ??= loadChildren(meta, { table: meta.name, ...stored }))
   const saved = await afterCommitOf(() => sql
     .begin(async (tx) => {
       const stx = tx as unknown as typeof sql
@@ -1438,7 +1431,6 @@ async function updateDoc(
       const [existing] = await tx`
         select * from ${tx(table)} where ${tx(meta.row_key)} = ${name} for update`
       if (!existing) return refuseMissingRow(meta, name, user, 'write', trusted)
-      previous = { ...(existing as RowValues) }
       // PERM-008: a share with write grants update even without role write.
       if (!trusted) await assertMandatoryAccess(user, meta, existing as RowValues)
       if (!sharedWrite) {
@@ -1544,20 +1536,13 @@ async function updateDoc(
           await tieChosenFiles(stx, meta, updated, user)
           ctx.movedFiles = await rememberFileColumns(stx, meta, name, existing, user, filesBefore)
         },
+        committed: whole,
       })
     })
     .catch((err) => mapDbError(meta, err, attemptedRow.ref_table)))
-  const updateResult = await loadChildren(meta, { table: meta.name, ...(saved as RowValues) })
-  // EML-004: on_save rules fire post-commit; the pre-save snapshot lets a
-  // conditional rule fire only when the value transitions into the match.
-  await afterDocumentCommit(async () => {
-    await evaluateEmailRules('on_save', meta.name, updateResult, previous)
-    await evaluateWebhooks('on_update', meta.name, updateResult)
-    await runHooks('after_commit', {
-      row: updateResult, old: previous, meta, user, isNew: false, tx: sql,
-    })
-  })
-  return updateResult
+  // What follows the commit is the pipeline's (row-write.ts, zone 3). EML-004: it hands the Email Rules the row as it
+  // was before this save, so a conditional rule fires only when the value moves into the match.
+  return whole(saved as RowValues)
 }
 
 // DOC-009: record a field-level diff in the Version Table on every
@@ -2040,14 +2025,12 @@ async function setRetirement(
   // grants an update; retiring is deleting, which no share grants.
   const sharedWrite = !retire && await isSharedWith(user, table, name, 'write')
   const tbl = await tableRelation(table)
-  let previous: RowValues = {}
   const [saved] = await afterCommitOf(() => sql.begin(async (tx) => {
     const stx = tx as unknown as typeof sql
     await holdBeforeRowLock(stx, meta, user, { [meta.row_key]: name })
     const [existing] = await tx`
       select * from ${tx(tbl)} where ${tx(meta.row_key)} = ${name} for update`
     if (!existing) throw new AppError('NotFoundError', `${table} ${name} not found`)
-    previous = existing as RowValues
     if (!opts.skipPermissions) await assertMandatoryAccess(user, meta, existing as RowValues)
     if (!sharedWrite && !opts.skipPermissions) {
       await assertDocPermission(user, table, retire ? 'delete' : 'write', existing)
@@ -2057,13 +2040,8 @@ async function setRetirement(
     await assertRowNotManaged(stx, meta, name, user)
     return [await writeRetirement(stx, meta, existing as RowValues, user, retire ? reason : null)]
   }))
-  const result = await loadChildren(meta, { table: meta.name, ...(saved as RowValues) })
-  await afterDocumentCommit(async () => {
-    await evaluateEmailRules('on_save', meta.name, result, previous)
-    await evaluateWebhooks('on_update', meta.name, result)
-    await runHooks('after_commit', { row: result, old: previous, meta, user, isNew: false, tx: sql })
-  })
-  return opts.skipPermissions ? result : getDoc(table, name, user)
+  // What follows the commit is the pipeline's (row-write.ts, zone 3).
+  return opts.skipPermissions ? loadChildren(meta, { table: meta.name, ...(saved as RowValues) }) : getDoc(table, name, user)
 }
 
 
@@ -2097,6 +2075,8 @@ export async function writeRetirement(tx: typeof sql, meta: TableMeta, existing:
   }
   return saveRow(ctx, {
     scripts: true,
+    // Act as Undo answers for the rows it puts back itself (#1498); nothing followed its commit before #2014 either.
+    ...(undo ? { quiet: 'Act as Undo reports the rows it touched itself' } : {}),
     store: async () => ({
       update: { retired_at: retire ? at : null, retired_by: retire ? user : null, retired_reason: reason, updated_at: at, updated_by: user },
       in: tbl, key: meta.row_key, id: name,

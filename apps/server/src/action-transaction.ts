@@ -9,6 +9,9 @@ export async function afterDocumentCommit(effect: () => Promise<void>): Promise<
   else await effect()
 }
 
+/** Whether an effect registered now waits for a commit (afterCommitOf, actionTransaction), or would run at once. */
+export const awaitsCommit = (): boolean => effects.getStore() !== undefined
+
 /** #1505: run `fn` inside a transaction that is always rolled back (a preview,
  *  a rehearsal), dropping every effect its saves register: they describe
  *  writes that never happen, so no email, webhook or after-commit hook fires. */

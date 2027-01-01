@@ -1,7 +1,14 @@
+import { afterDocumentCommit, awaitsCommit } from './action-transaction'
+import { evaluateAssignmentRules } from './assignment-rules'
 import { runHooks, type HookContext } from './controllers'
+import { sql } from './db'
+import { evaluateEmailRules } from './email-rules'
 import type { TableMeta } from './meta'
 import { runDocEventScripts } from './server-scripts'
+import { isBound } from './sources/dispatch'
 import { tableRelation } from './table-engine'
+import { evaluateWebhooks } from './webhooks'
+import { notifyApproversOfNewRow } from './workflow'
 
 // The row write pipeline (#1984; CLAUDE.md § Architecture invariants, 2): the one place that says in what order a
 // save's steps run, and the one place that stores the row. A path that changes a Table's row calls saveRow inside its
@@ -16,8 +23,14 @@ import { tableRelation } from './table-engine'
 //   2. After the save, in the same transaction. The row is stored; a hook may write other rows, or refuse and undo it all.
 //        a new row:  after_insert -> after_save -> on_update
 //        a change:                   after_save -> on_update
-//   3. After the commit. Email Rules, webhooks and the after_commit hooks, which can no longer undo the save. Each
-//      caller still runs this zone itself (afterDocumentCommit); it is not in saveRow yet.
+//   3. After the commit, which can no longer be undone (#2014). saveRow registers this zone itself, so no caller can
+//      forget it, and it waits for the commit that counts: a save made inside another action's transaction is followed
+//      only when the outer one commits, and by nothing when it does not.
+//        a new row:  Email Rules (on_create, on_save) -> approvers told -> assignment rules -> webhooks (after_insert) -> after_commit
+//        a change:   Email Rules (on_save) -> webhooks (on_update) -> after_commit
+//      A connected Table's save is followed by the Email Rules and the webhooks only, as before this zone moved here.
+//      A failure here is logged, not raised: the save has happened. There is no outbox yet, so what a crash
+//      interrupts is not sent later.
 //
 // A Table's Server Scripts run after the hooks of validate, before_save and after_save. A thrown error in zones 1 and 2
 // ends the caller's transaction, so nothing of the save is kept.
@@ -41,6 +54,11 @@ export interface SaveSteps {
   /** After the row is stored and before the after hooks: what is saved with it (lines, history, files). It may answer
    *  the row the after hooks see; otherwise they see the row as stored. */
   stored?: (row: Row) => Promise<Row | void>
+  /** After the commit: the row as what follows it sees it, and as the caller answers it (with its lines). Without it,
+   *  they see the row the after hooks saw. */
+  committed?: (row: Row) => Promise<Row>
+  /** Why nothing follows this save's commit. Only for a step whose caller reports the row another way. */
+  quiet?: string
 }
 
 /** Save a row through the whole trigger chain, in the transaction `ctx.tx` holds. Answers the row as stored. */
@@ -59,7 +77,29 @@ export async function saveRow(ctx: HookContext, steps: SaveSteps): Promise<Row> 
   await runHooks('after_save', ctx)
   await runHooks('on_update', ctx)
   if (steps.scripts) await runDocEventScripts('after_save', table, ctx.row, ctx.tx)
+  if (!steps.quiet) await followCommit(ctx, steps, row)
   return row
+}
+
+/** Zone 3: register what follows the commit of the transaction this save is in. */
+async function followCommit(ctx: HookContext, steps: SaveSteps, stored: Row): Promise<void> {
+  // Outside afterCommitOf the zone would run at once, inside a transaction that may still be undone.
+  if (!awaitsCommit()) throw new Error(`saveRow(${ctx.meta.name}) runs inside afterCommitOf or an action transaction, so what follows its commit can wait for it`)
+  const { meta, user, isNew, old } = ctx
+  const table = meta.name
+  const seen = ctx.row
+  const connected = isBound(meta)
+  await afterDocumentCommit(async () => {
+    const row = steps.committed ? await steps.committed(stored) : { table, ...seen }
+    if (isNew) await evaluateEmailRules('on_create', table, row)
+    await evaluateEmailRules('on_save', table, row, old)
+    if (isNew && !connected) {
+      await notifyApproversOfNewRow(table, row, user)
+      await evaluateAssignmentRules(table, row)
+    }
+    await evaluateWebhooks(isNew ? 'after_insert' : 'on_update', table, row)
+    if (!connected) await runHooks('after_commit', { ...ctx, row, old, tx: sql })
+  })
 }
 
 async function storeRow(tx: HookContext['tx'], store: RowStore): Promise<Row> {
@@ -78,13 +118,15 @@ async function storeRow(tx: HookContext['tx'], store: RowStore): Promise<Row> {
  * `tx`, through the whole trigger chain. The hooks and scripts see `whole`, the row with its lines, as it will be, and
  * may refuse it. Only the columns in `set` and `stamp` are stored, whatever a hook changes: the step is not a person's
  * edit, so it opens no other column; a change a hook makes to another column is named in a warning. `stamp` is who and when (updated_by, updated_at), for a step that says so.
+ * `quiet` is why nothing follows the step's commit (SaveSteps.quiet).
  */
-export async function changeStoredRow(tx: HookContext['tx'], meta: TableMeta, whole: Row, user: string, set: Row, stamp: Row = {}): Promise<Row> {
+export async function changeStoredRow(tx: HookContext['tx'], meta: TableMeta, whole: Row, user: string, set: Row, stamp: Row = {}, quiet?: string): Promise<Row> {
   const asked: Row = { ...whole, ...set, ...stamp }
   const ctx: HookContext = { row: { ...asked }, old: whole, meta, user, isNew: false, tx }
   const relation = await tableRelation(meta.name)
   return saveRow(ctx, {
     scripts: true,
+    ...(quiet ? { quiet } : {}),
     store: async () => {
       // So an app's author can find out: a hook's change to the row is not stored by this step.
       const dropped = meta.columns.map((c) => c.column_name).filter((name) => !sameValue(ctx.row[name], asked[name]))

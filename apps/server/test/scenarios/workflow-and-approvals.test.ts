@@ -94,27 +94,56 @@ describe('a workflow action runs the Table\'s checks (#1984)', () => {
     await approve(admin, claim)
     expect(await queued()).toBe(before + 1)
   })
+})
 
-  // #2014: the pipeline owns what follows a commit, so it waits for the commit that counts.
-  test('what follows an action taken inside another action waits for the outer commit, and is dropped with it', async ({ admin }) => {
-    const claim = await pendingClaim(admin, 200)
-    await admin.post('/api/save_row', { table: 'Webhook', row: { webhook_table: CLAIM, webhook_event: 'on_update', request_url: 'http://127.0.0.1:9/hook', webhook_secret: 's', enabled: true } })
-    const queued = async () => (await sql`select 1 from background_job where method = 'deliver_webhook'`).length
-    const before = await queued()
+// #2014: the pipeline owns what follows a commit, so it waits for the commit that counts.
+describe('what follows a change waits for the whole action (#2014)', () => {
+  const sent = scenarioFor(test, 'notifications-email-and-webhooks')
+  const calls = async () => (await sql`select 1 from background_job where method = 'deliver_webhook'`).length
+  const calledOnChange = (admin: TestClient) =>
+    admin.post('/api/save_row', { table: 'Webhook', row: { webhook_table: CLAIM, webhook_event: 'on_update', request_url: 'http://127.0.0.1:9/hook', webhook_secret: 's', enabled: true } })
+
+  sent('An approval inside a larger action that fails', async ({ admin }, step) => {
+    let claim = '', before = 0
     const committed: string[] = []
+    await step('an expense claim waiting for approval', async () => { claim = await pendingClaim(admin, 200) })
+    await step('another system is called whenever an expense claim changes', async () => { await calledOnChange(admin); before = await calls() })
     registerController({ table: CLAIM, hooks: { after_commit: ({ row }) => { committed.push(String(row.workflow_state)) } } })
     try {
-      await expect(actionTransaction(async () => {
-        await applyWorkflowAction(CLAIM, claim, 'Approve', admin.user)
-        expect(committed).toEqual([])
-        throw new Error('a later step of the outer action fails')
-      })).rejects.toThrow('a later step of the outer action fails')
-      expect(committed).toEqual([])
-      expect(await queued()).toBe(before)
-      expect(await stateOf(claim)).toBe('Pending')
-      await actionTransaction(() => applyWorkflowAction(CLAIM, claim, 'Approve', admin.user))
-      expect(committed).toEqual(['Approved'])
-      expect(await queued()).toBe(before + 1)
+      await step('the claim is approved as one step of a larger action whose next step fails', async () => {
+        await expect(actionTransaction(async () => {
+          await applyWorkflowAction(CLAIM, claim, 'Approve', admin.user!)
+          // Nothing has followed the approval while the larger action is still open.
+          expect(committed).toEqual([])
+          throw new Error('the next step fails')
+        })).rejects.toThrow('the next step fails')
+      })
     } finally { clearControllers(CLAIM) }
+    await step('the claim is still waiting for approval', async () => { expect(await stateOf(claim)).toBe('Pending') })
+    await step('the other system is not called', async () => {
+      expect(await calls()).toBe(before)
+      expect(committed).toEqual([])
+    })
+  })
+
+  sent('An approval inside a larger action that is saved', async ({ admin }, step) => {
+    let claim = '', before = 0
+    const committed: string[] = []
+    await step('an expense claim waiting for approval', async () => { claim = await pendingClaim(admin, 200) })
+    await step('another system is called whenever an expense claim changes', async () => { await calledOnChange(admin); before = await calls() })
+    registerController({ table: CLAIM, hooks: { after_commit: ({ row }) => { committed.push(String(row.workflow_state)) } } })
+    try {
+      await step('the claim is approved as one step of a larger action that is saved', async () => {
+        await actionTransaction(async () => {
+          await applyWorkflowAction(CLAIM, claim, 'Approve', admin.user!)
+          expect(committed).toEqual([])
+        })
+      })
+    } finally { clearControllers(CLAIM) }
+    await step('the claim is approved', async () => { expect(await stateOf(claim)).toBe('Approved') })
+    await step('the other system is called once', async () => {
+      expect(await calls()).toBe(before + 1)
+      expect(committed).toEqual(['Approved'])
+    })
   })
 })
