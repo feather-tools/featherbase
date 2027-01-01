@@ -11,8 +11,7 @@ export const KIT_PARTS = {
   input: { drawn: '<input>', parts: ['TextInput', 'SearchInput', 'PasswordInput', 'ColumnField'] },
   select: { drawn: '<select>', parts: ['Select', 'Dropdown'] },
   textarea: { drawn: '<textarea>', parts: ['TextArea'] },
-  // The kit has no general window yet; these are the ones it has.
-  window: { drawn: 'window', parts: ['DrillPane', 'PeekCard', 'RetireDialog', 'LeaveWarning'] },
+  window: { drawn: 'window', parts: ['ConfirmDialog', 'Dialog', 'DrillPane', 'PeekCard'] },
   menu: { drawn: 'menu or pick list', parts: ['Dropdown', 'RecordPicker', 'PersonPicker', 'ActionDisclosure'] },
   tabs: { drawn: 'row of tabs', parts: ['ContentTabs', 'TabBar'] },
 } as const satisfies Record<string, { drawn: string; parts: readonly string[] }>

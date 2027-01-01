@@ -2,10 +2,11 @@
 // inside the visible area — the window, narrowed by every ancestor that clips
 // its overflow. jsdom has no layout, so the boxes are stubbed here; the e2e
 // spec action-menu-placement.spec.ts checks the same thing with real layout.
-import { render, screen } from '@testing-library/react'
+import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, expect, test, vi } from 'vitest'
-import { ActionDisclosure } from '@featherbase/ui-kit'
+import { useState } from 'react'
+import { ActionDisclosure, Dialog } from '@featherbase/ui-kit'
 
 type Box = { left: number; width: number }
 
@@ -67,4 +68,37 @@ test.each([
 ])('a wide menu is whole in the window: %s', async (_, trigger, menuWidth, style, column = { left: 0, width: 1024 }) => {
   layout({ column, trigger, menuWidth })
   expect((await openMenu()).style).toMatchObject(style)
+})
+
+// #2017: a window opened from a menu gives the focus back to the menu's button, since the item that opened it is gone.
+function OpensAWindow() {
+  const [open, setOpen] = useState(false)
+  const [asking, setAsking] = useState(false)
+  return (
+    <>
+      <ActionDisclosure label="Record actions" open={open} onOpenChange={setOpen}>
+        <button type="button" onClick={() => { setOpen(false); setAsking(true) }}>Retire</button>
+      </ActionDisclosure>
+      <p>Words on the page</p>
+      <Dialog open={asking} title="Retire it?" onClose={() => setAsking(false)} actions={<button type="button" onClick={() => setAsking(false)}>Cancel</button>} />
+    </>
+  )
+}
+
+test('an item that closes the menu leaves the focus on its button, so the window it opened gives it back there', async () => {
+  render(<OpensAWindow />)
+  const button = screen.getByRole('button', { name: 'Record actions' })
+  await userEvent.click(button)
+  await userEvent.click(screen.getByRole('button', { name: 'Retire' }))
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Cancel' })).toHaveFocus())
+  await userEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+  await waitFor(() => expect(button).toHaveFocus())
+})
+
+test('a press elsewhere closes the menu and does not take the focus back to its button', async () => {
+  render(<OpensAWindow />)
+  await userEvent.click(screen.getByRole('button', { name: 'Record actions' }))
+  await userEvent.click(screen.getByText('Words on the page'))
+  expect(screen.queryByRole('button', { name: 'Retire' })).toBeNull()
+  expect(screen.getByRole('button', { name: 'Record actions' })).not.toHaveFocus()
 })

@@ -1,4 +1,4 @@
-import type { ReactNode, RefObject } from 'react'
+import { useRef, type ReactNode, type RefObject } from 'react'
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogTitle,
 } from './ui/alert-dialog'
@@ -12,14 +12,23 @@ export interface ConfirmDialogProps {
   body?: ReactNode
   /** The safe answer's words ("Stay", "Cancel"). The focus starts on it. */
   cancel: string
-  /** The words of the answer that goes ahead ("Delete"). */
-  confirm: string
+  /** The words of the answer that goes ahead ("Delete"). Left out, there is none: asked again it would only be refused
+   *  again, so what is left is the safe answer and the other ways out. */
+  confirm?: string
+  /** The answer that goes ahead waits for something: a count still being read. */
+  confirmDisabled?: boolean
   /** How the answer that goes ahead looks: `danger` (the default) where something is lost, `primary` where not. */
   tone?: 'danger' | 'primary'
   /** The answer is being carried out: both answers wait, and Escape and a click outside do nothing. */
   busy?: boolean
   /** The going-ahead answer's words while it is carried out ("Deleting…"). */
   busyWords?: string
+  /** Why the answer was refused. The window stays open, and a screen reader is told. */
+  problem?: ReactNode
+  /** `plain` where the refusal is advice that names a way out, rather than something gone wrong. */
+  problemTone?: 'negative' | 'plain'
+  /** Other ways out of the question, before the safe answer: "Retire Instead". */
+  others?: { words: string; onChoose: () => void; tone?: 'danger' | 'primary' | 'secondary'; testId?: string }[]
   /** The safe answer: its button, Escape from anywhere, or a click outside the window. */
   onCancel: () => void
   onConfirm: () => void
@@ -31,6 +40,7 @@ export interface ConfirmDialogProps {
   testId?: string
   cancelTestId?: string
   confirmTestId?: string
+  problemTestId?: string
 }
 
 /**
@@ -41,19 +51,25 @@ export interface ConfirmDialogProps {
  * and over an app's frames. Built on shadcn/ui's Alert Dialog (./ui/alert-dialog).
  */
 export function ConfirmDialog({
-  open, title, body, cancel, confirm, tone = 'danger', busy = false, busyWords, onCancel, onConfirm, returnFocusTo, className, testId, cancelTestId, confirmTestId,
+  open, title, body, cancel, confirm, confirmDisabled = false, tone = 'danger', busy = false, busyWords, problem, problemTone = 'negative', others = [], onCancel, onConfirm,
+  returnFocusTo, className, testId, cancelTestId, confirmTestId, problemTestId,
 }: ConfirmDialogProps) {
   const safe = () => { if (!busy) onCancel() }
+  const safeButton = useRef<HTMLButtonElement>(null)
   return (
     <AlertDialog open={open} onOpenChange={(next) => { if (!next) safe() }}>
-      <AlertDialogContent className={className} data-testid={testId} onOutsidePress={safe} finalFocus={returnFocusTo}>
+      <AlertDialogContent busy={busy} className={className} data-testid={testId} onOutsidePress={safe} initialFocus={safeButton} finalFocus={returnFocusTo}>
         <AlertDialogTitle>{title}</AlertDialogTitle>
-        {body != null && <AlertDialogDescription>{body}</AlertDialogDescription>}
+        {body && <AlertDialogDescription>{body}</AlertDialogDescription>}
+        {problem && <p role="alert" className={`mb-3 text-sm ${problemTone === 'plain' ? 'text-ink' : 'text-negative'}`} data-testid={problemTestId}>{problem}</p>}
         <AlertDialogFooter>
-          <AlertDialogCancel disabled={busy} data-testid={cancelTestId}>{cancel}</AlertDialogCancel>
-          <AlertDialogAction variant={tone} disabled={busy} className="disabled:opacity-40" onClick={() => onConfirm()} data-testid={confirmTestId}>
+          {others.map((other) => (
+            <AlertDialogAction key={other.words} variant={other.tone ?? 'secondary'} disabled={busy} onClick={other.onChoose} data-testid={other.testId}>{other.words}</AlertDialogAction>
+          ))}
+          <AlertDialogCancel ref={safeButton} disabled={busy} data-testid={cancelTestId}>{cancel}</AlertDialogCancel>
+          {confirm && <AlertDialogAction variant={tone} disabled={busy || confirmDisabled} className="disabled:opacity-40" onClick={() => onConfirm()} data-testid={confirmTestId}>
             {busy && busyWords ? busyWords : confirm}
-          </AlertDialogAction>
+          </AlertDialogAction>}
         </AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>
