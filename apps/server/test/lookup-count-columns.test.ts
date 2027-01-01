@@ -175,6 +175,16 @@ describe('how a Table describes a Lookup and a Count to whoever draws it', () =>
     expect(await project(own)).toMatchObject({ client_name: null })
   })
 
+  test('and it is empty for who may not read that title column, though they read the Table', async ({ admin, createUser }) => {
+    await office(admin, { client: [{ column_name: 'name', tier: 'restricted' }] })
+    const stored = Object.values(await described(admin))
+    await admin.put(PROJECT.defUrl, { columns: [...stored, { column_name: 'client_name', column_type: 'Lookup', lookup_reference: 'client', lookup_column: 'name' }] })
+    const coordinator = await reader(admin, createUser, { [PROJECT.name]: {}, [CLIENT.name]: {} })
+    expect(await project(admin)).toMatchObject({ client_name: 'Acme' })
+    expect(await project(coordinator)).toMatchObject({ client_name: null, client_city: 'Kochi' })
+    expect((await described(coordinator)).client_name).toMatchObject({ column_type: 'Data', reference_table: null })
+  })
+
   test('a Lookup of a Reference is described as a Reference to the same Table', async ({ admin }) => {
     await office(admin)
     const stored = Object.values(await described(admin, TASK))
