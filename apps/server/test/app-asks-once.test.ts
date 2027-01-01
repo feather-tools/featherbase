@@ -110,9 +110,20 @@ describe("what an app's read asks the database", () => {
     expect([(three.result as unknown[]).length, (twelve.result as unknown[]).length]).toEqual([3, 12])
     for (const what of [INSTALLED, EVERY_APP, VIEW_OF]) expect([what, asking(twelve.statements, what)]).toEqual([what, asking(three.statements, what)])
     expect(asking(twelve.statements, COUNTED)).toBe(0)
-    // What is left for each person is theirs alone: whether they are enabled, their name and roles, and the gate's own list.
-    expect((whole(twelve.statements).length - whole(three.statements).length) / 9).toBe(PER_PERSON)
+    // What is left for each person is theirs alone: whether they are enabled, their name, their data scopes, and the
+    // gate's own list as them. It was 22.
+    expect((whole(twelve.statements).length - whole(three.statements).length) / 9).toBe(6)
+  })
+
+  test("people waiting who hold none of the app's roles add nothing: their roles come in one statement", async ({ admin }) => {
+    await installed(admin)
+    const waits = async (n: number) => expect(await requestAccess(await makePerson({ full_name: `No Role ${n}`, email: `no-role-${n}@example.test` }), 'barproof')).toMatchObject({ state: 'waiting' })
+    for (let n = 0; n < 3; n++) await waits(n)
+    const three = await statementsOf(admin, 'waiting_list')
+    for (let n = 3; n < 12; n++) await waits(n)
+    const twelve = await statementsOf(admin, 'waiting_list')
+    expect([(three.result as unknown[]).length, (twelve.result as unknown[]).length]).toEqual([3, 12])
+    // It was two for each: their roles, and every installed app's whole record.
+    expect(whole(twelve.statements).length).toBe(whole(three.statements).length)
   })
 })
-/** The statements one more waiting person costs. It was 22. */
-const PER_PERSON = 7
