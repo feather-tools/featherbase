@@ -1,0 +1,46 @@
+/* shadcn/ui's colour names, as pointers to the kit's own (#1991). shadcn's files (./ui) are written in shadcn's
+   words: background, popover, primary. Each is the kit's colour under another name, by its variable, so there is
+   still one palette (theme.css), and dark and an app's accent re-value a shadcn file as they do everything else.
+   `inline` writes the kit's variable into the utility itself, so nothing is added to a page until a class is used.
+
+   For the kit's private shadcn files only. The kit's own parts, the apps and the look kit keep the kit's names.
+
+   Two words that mean something else here:
+   - shadcn's `accent` is the fill under the pointer (our `hover`). Ours, an app's accent, is `action`.
+   - shadcn's `border` needs no pointer: it is already the kit's hairline. */
+@theme inline {
+  --color-background: var(--color-surface);
+  --color-foreground: var(--color-ink);
+  --color-card: var(--color-surface);
+  --color-card-foreground: var(--color-ink);
+  --color-popover: var(--color-raised);
+  --color-popover-foreground: var(--color-ink);
+  --color-primary: var(--color-action);
+  --color-primary-foreground: var(--color-action-ink);
+  --color-secondary: var(--color-fill);
+  --color-secondary-foreground: var(--color-ink);
+  --color-muted: var(--color-subtle);
+  --color-muted-foreground: var(--color-ink-muted);
+  --color-accent: var(--color-hover);
+  --color-accent-foreground: var(--color-ink);
+  --color-destructive: var(--color-negative);
+  --color-input: var(--color-border-control);
+  --color-ring: var(--color-focus);
+  --color-chart-1: var(--color-series-1);
+  --color-chart-2: var(--color-series-2);
+  --color-chart-3: var(--color-series-3);
+  --color-chart-4: var(--color-series-4);
+  --color-chart-5: var(--color-series-5);
+  --color-sidebar: var(--color-canvas);
+  --color-sidebar-foreground: var(--color-ink);
+  --color-sidebar-primary: var(--color-action);
+  --color-sidebar-primary-foreground: var(--color-action-ink);
+  --color-sidebar-accent: var(--color-hover);
+  --color-sidebar-accent-foreground: var(--color-ink);
+  --color-sidebar-border: var(--color-border);
+  --color-sidebar-ring: var(--color-focus);
+}
+
+/* shadcn's files say `dark:` for the dark theme. Here dark is painted by data-theme (theme.ts), never read from the
+   device, so `dark:` follows the painted theme too. */
+@custom-variant dark (&:where([data-theme='dark'], [data-theme='dark'] *));

@@ -2,6 +2,7 @@ import { useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { buttonClasses } from './Button'
 import { ChevronDown } from './icons'
 import { menuClasses } from './Menu'
+import { OPEN_WINDOW } from './open-window'
 import { menuAlign, menuEdge, visibleSpan, type MenuAlign } from './menu-placement'
 
 /** Ordinary links/buttons keep their native keyboard behavior inside the disclosure. */
@@ -53,7 +54,7 @@ export function ActionDisclosure({ label, ariaLabel, compact = false, children, 
       onBlur={(e) => {
         // A dialog opened from this menu renders inside it: closing the menu
         // would take the dialog and anything it has to say with it.
-        if (e.currentTarget.querySelector('[role="dialog"]')) return
+        if (e.currentTarget.querySelector(OPEN_WINDOW)) return
         if (!e.currentTarget.contains(e.relatedTarget)) setOpen(false)
       }}
       onKeyDown={(e) => {
