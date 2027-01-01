@@ -82,6 +82,8 @@ export const VARIABLES = [
     default: 'local `featherbase` (`featherbase_test` under test)',
     purpose: 'Postgres connection string. `db.ts` sets `prepare: false`, which transaction-mode poolers (such as Supabase on port 6543) require',
     fix: 'Point it at this environment\'s own Postgres.' },
+  { name: 'DATABASE_POOL_SIZE', secret: false, required: 'optional', default: '`20`',
+    purpose: 'the most Postgres connections this process keeps for its work, 8 or more; it may open as many again that only hold locks. Tests set 8, so that several test processes fit on one Postgres' },
   { name: 'PORT', secret: false, required: 'optional', default: '`8000`', purpose: 'HTTP and WebSocket port' },
   { name: 'WEB_ORIGINS', secret: false, required: 'optional', default: '`http://localhost:5173,http://127.0.0.1:5173`',
     purpose: 'comma-separated CORS allowlist; needed only when the SPA is served from another origin' },
