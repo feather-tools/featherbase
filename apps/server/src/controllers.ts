@@ -32,6 +32,13 @@ export interface HookContext {
 
 export type Hook = (ctx: HookContext) => void | Promise<void>
 
+/**
+ * The id a row is stored under while the hooks before the save run (#2014). During a rename `row.row_id` is already
+ * the new id and the stored row still has the old one, so a check of "the other rows" excludes this id, never
+ * `row.row_id`: otherwise the row finds itself and takes itself for another.
+ */
+export const storedRowId = (ctx: Pick<HookContext, 'row' | 'old'>): string => String(ctx.old?.row_id ?? ctx.row.row_id ?? '')
+
 export const HOOK_EVENTS = [
   // Inside the write's transaction, BEFORE the row is locked or read: the
   // place to take a lock that other paths take before touching this Table's
@@ -112,6 +119,14 @@ const RULE_EVENTS = new Set<HookEvent>(['before_validate', 'on_trash', 'before_r
 let ruleGate: ((table: string) => Promise<Set<string>> | undefined) | undefined
 export function setRuleGate(gate: (table: string) => Promise<Set<string>> | undefined) {
   ruleGate = gate
+}
+
+/** Whether any hook would run for this event on this Table: its own controllers' or every Table's. A rule whose app
+ *  is resting counts too; the caller only saves work when nothing listens (#2014). */
+export async function hasHooks(event: HookEvent, table: string): Promise<boolean> {
+  // As runHooks does: an app switched on elsewhere is wired by the gate.
+  if (RULE_EVENTS.has(event)) await ruleGate?.(table)
+  return [...(registry.get(table) ?? []), ...(registry.get(WILDCARD_TABLE) ?? [])].some((controller) => controller.hooks[event])
 }
 
 export async function runHooks(event: HookEvent, ctx: HookContext) {

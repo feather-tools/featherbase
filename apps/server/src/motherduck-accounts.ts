@@ -193,26 +193,37 @@ async function tellReviewer(actor: string, changes: string[]): Promise<void> {
   publishUserEvent(reviewer, 'notification', { subject })
 }
 
-/** A change nobody has explained yet, as the Link screen lists it. */
-export interface UnexplainedChange { row_id: string; account: string; username: string; email: string | null; change_kind: ChangeKind; found_on: string | null; updated_at: string }
+/** A change to an account, as the Link screen lists it: with what has been said of it so far. */
+export interface AccountChange {
+  row_id: string; account: string; username: string; email: string | null; change_kind: ChangeKind; found_on: string | null; updated_at: string
+  reason: string | null; details: string | null; asked_by: { id: string; name: string } | null; our_team: boolean; ticket: string | null
+}
 
-export async function unexplainedChanges(): Promise<UnexplainedChange[]> {
-  const rows = await sql`select c.row_id, c.account, a.username, a.email, c.change_kind, c.found_on::text as found_on, c.updated_at
-    from motherduck_account_change c join motherduck_account a on a.row_id = c.account
-    where c.reason is null and c.retired_at is null order by c.found_on desc nulls last, lower(a.username), c.created_at`
-  return rows.map((r) => ({ ...r, updated_at: iso(r.updated_at) }) as unknown as UnexplainedChange)
+/** Every change to an account: those nobody has explained yet, and the others. */
+export async function accountChanges(): Promise<{ changes: AccountChange[]; explained: AccountChange[] }> {
+  const rows = await sql`select c.row_id, c.account, a.username, a.email, c.change_kind, c.found_on::text as found_on, c.updated_at,
+      c.reason, c.details, c.asked_by, c.our_team, c.ticket, p.full_name, p.display_name
+    from motherduck_account_change c join motherduck_account a on a.row_id = c.account left join person p on p.row_id = c.asked_by
+    where c.retired_at is null order by c.found_on desc nulls last, lower(a.username), c.created_at`
+  const all = rows.map(({ full_name, display_name, ...r }) => ({ ...r, updated_at: iso(r.updated_at), our_team: Boolean(r.our_team),
+    asked_by: r.asked_by ? { id: String(r.asked_by), name: nameIn({ full_name, display_name }) || String(r.asked_by) } : null }) as unknown as AccountChange)
+  return { changes: all.filter((each) => !each.reason), explained: all.filter((each) => each.reason) }
 }
 
 /** #1945: somebody resigned, which is why their account was switched off or removed: says so on every such change since it
- *  last came that nobody has explained. What somebody entered stays. */
-export async function answerLeft(user: string, account: string, said: { asked_by?: string | null; ticket?: string } = {}): Promise<void> {
+ *  last came that nobody has explained. What somebody entered stays. Answers with the changes it explained. */
+export async function answerLeft(user: string, account: string, said: { asked_by?: string | null; ticket?: string } = {}): Promise<{ row_id: string; updated_at: string }[]> {
   const open = await sql`select c.row_id, c.updated_at, c.asked_by, c.ticket from motherduck_account_change c
     where c.account = ${account} and c.change_kind in ('Switched Off', 'Removed') and c.reason is null and c.retired_at is null
       and not exists (select 1 from motherduck_account_change later where later.account = c.account and later.change_kind in ('Added', 'Back') and later.created_at > c.created_at)
     order by c.created_at, c.row_id`
-  for (const change of open)
-    await saveDoc(MOTHERDUCK_CHANGE_TABLE, { row_id: change.row_id, updated_at: change.updated_at, reason: 'Left',
+  const answered = []
+  for (const change of open) {
+    const saved = await saveDoc(MOTHERDUCK_CHANGE_TABLE, { row_id: change.row_id, updated_at: change.updated_at, reason: 'Left',
       ...(said.asked_by && !change.asked_by ? { asked_by: said.asked_by } : {}), ...(said.ticket && !change.ticket ? { ticket: said.ticket } : {}) }, user)
+    answered.push({ row_id: String(change.row_id), updated_at: iso(saved.updated_at) })
+  }
+  return answered
 }
 
 /** Exactly one person with the account's email (a leaver too; never one merged into

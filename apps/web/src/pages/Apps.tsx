@@ -3,7 +3,7 @@ import { Link } from '@tanstack/react-router'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { tableHref } from 'shared'
 import { api } from '../lib/api'
-import { Button, Card, EmptyState, Notice, Skeleton, StatusPill, buttonClasses, cx, fmtInstant, raisedClasses } from '@featherbase/ui-kit'
+import { Button, Card, ConfirmDialog, EmptyState, Notice, Skeleton, StatusPill, buttonClasses, cx, fmtInstant } from '@featherbase/ui-kit'
 
 /** "Opens for: Tasker Member", "Opens for everyone", "No role opens it yet", with
  *  the app's own further check when it has one. */
@@ -128,7 +128,6 @@ function EnableApp({ app, enabled }: { app: CatalogApp; enabled: boolean }) {
       ])
     },
   })
-  const close = () => { if (!setEnabled.isPending) { setConfirming(false); setEnabled.reset() } }
   return (
     <>
       <Button
@@ -139,19 +138,21 @@ function EnableApp({ app, enabled }: { app: CatalogApp; enabled: boolean }) {
         {enabled ? 'Disable app' : 'Enable app'}
       </Button>
       {setEnabled.isError && !confirming && <Notice tone="negative">{setEnabled.error.message}</Notice>}
-      {confirming && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-scrim/40 p-4" onClick={close} onKeyDown={e => e.key === 'Escape' && close()}>
-          <div role="dialog" aria-modal="true" aria-labelledby="disable-app-title" className={raisedClasses('w-full max-w-md space-y-3 p-4')} onClick={e => e.stopPropagation()}>
-            <h2 id="disable-app-title" className="text-base font-semibold text-ink">Disable {app.title}?</h2>
-            <p className="text-sm text-ink-muted">Disabling {app.title} stops its pages, actions and jobs for everyone. Its data stays, and you can enable it again.</p>
-            {setEnabled.isError && <Notice tone="negative">{setEnabled.error.message}</Notice>}
-            <div className="flex justify-end gap-2">
-              <Button disabled={setEnabled.isPending} onClick={close}>Cancel</Button>
-              <Button variant="danger" autoFocus loading={setEnabled.isPending} onClick={() => setEnabled.mutate(false)}>Disable</Button>
-            </div>
-          </div>
-        </div>
-      )}
+      <ConfirmDialog
+        open={confirming}
+        className="max-w-md"
+        testId="disable-app-dialog"
+        confirmTestId="disable-app-confirm"
+        title={`Disable ${app.title}?`}
+        body={`Disabling ${app.title} stops its pages, actions and jobs for everyone. Its data stays, and you can enable it again.`}
+        problem={setEnabled.isError && setEnabled.error.message}
+        cancel="Cancel"
+        confirm="Disable"
+        busy={setEnabled.isPending}
+        busyWords="Disabling…"
+        onCancel={() => { setConfirming(false); setEnabled.reset() }}
+        onConfirm={() => setEnabled.mutate(false)}
+      />
     </>
   )
 }

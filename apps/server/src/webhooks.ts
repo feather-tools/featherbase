@@ -22,13 +22,15 @@ function sign(secret: string, body: string): string {
 export async function evaluateWebhooks(
   event: WebhookEvent,
   table: string,
-  row: Record<string, unknown>,
+  // The row, or how to get it: asked for only when a webhook is there to be sent it (#2014).
+  given: Record<string, unknown> | (() => Promise<Record<string, unknown>>),
 ): Promise<void> {
   if (!(await platformTableExists('webhook'))) return
   const hooks = await readOnce(JSON.stringify(['webhooks', table, event]), () => sql`
     select row_id from webhook
     where webhook_table = ${table} and webhook_event = ${event} and enabled = true`)
   if (!hooks.length) return
+  const row = typeof given === 'function' ? await given() : given
   // #340: the receiving system reads the row as nobody in particular, so a
   // restricted column never leaves, on the row or its sub-table rows.
   const body = await restrictRow(await getMeta(table), row, OUTSIDE_READER)

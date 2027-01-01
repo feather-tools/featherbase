@@ -119,9 +119,9 @@ describe('the guard on a page', () => {
     fireEvent.keyDown(document, { key: 'Escape' })
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
     fireEvent.click(screen.getByText('Save'))
-    fireEvent.mouseDown(screen.getByRole('dialog')) // a press inside the window keeps it
+    fireEvent.click(screen.getByRole('dialog')) // a press inside the window keeps it
     expect(screen.getByRole('dialog')).toBeInTheDocument()
-    fireEvent.mouseDown(screen.getByTestId('look-only-window'))
+    fireEvent.click(screen.getByTestId('look-only-window').parentElement!)
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   })
 

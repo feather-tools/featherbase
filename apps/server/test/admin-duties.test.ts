@@ -150,6 +150,23 @@ describe('someone who holds only Link MotherDuck Accounts', () => {
     expect(await sql`select reason from motherduck_account_change where row_id = 'change-2'`).toEqual([{ reason: 'Left' }])
   })
 
+  test('undoes a decision just made, with what it said of the changes (#2021)', async ({ admin, createUser }) => {
+    const asha = await createUser({ email: 'asha@example.test', roles: [] })
+    const back = await account('came_back', { came_back_on: '2026-12-30', account_status: 'Deprovisioned' })
+    await sql`insert into motherduck_account_change ${sql({ row_id: 'change-2', summary: 'came_back · Switched Off', account: back, change_kind: 'Switched Off' })}`
+    await allow(admin, { person: asha.user }, LINK)
+    const path = `/api/motherduck_accounts/${back}/decide`
+    const now = async () => ({ ...(await sql`select outside_kind, came_back_on::text from motherduck_account where row_id = ${back}`)[0],
+      ...(await sql`select reason from motherduck_account_change where row_id = 'change-2'`)[0] })
+    const [{ updated_at }] = await sql`select updated_at from motherduck_account where row_id = ${back}`
+    const saved = await asha.post<{ updated_at: string; answered: unknown[] }>(path, { outside_kind: 'Resigned', updated_at: (updated_at as Date).toISOString() })
+    expect(await now()).toEqual({ outside_kind: 'Resigned', came_back_on: null, reason: 'Left' })
+    const undo = { undo: { answered: saved.answered }, updated_at: saved.updated_at }
+    expect((await send(await createUser({ email: 'bram@example.test', roles: [] }), 'POST', path, undo)).status).toBe(403)
+    expect((await send(asha, 'POST', path, undo)).status).toBe(200)
+    expect(await now()).toEqual({ outside_kind: null, came_back_on: '2026-12-30', reason: null })
+  })
+
   test('reads nothing of people beyond the names and lines the page gives', async ({ admin, createUser }) => {
     const asha = await createUser({ email: 'asha@example.test', roles: [] })
     const priya = await makePerson({ full_name: 'Priya Raman', email: 'priya.raman@example.test' })

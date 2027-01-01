@@ -19,7 +19,7 @@ import { requestHost } from './instance-addresses'
 import { getIdentity, inviteGoogle, linkIdentity, listIdentities, listSignInMethods, methodOfKind, removeOwnPassword, unlinkIdentity, updateIdentity } from './identities'
 import { standingFor } from './person-standing'
 import { LEAVER_SIGN_IN_JOB, leaverSignInStatus } from './leaver-sign-in'
-import { MOTHERDUCK_ACCOUNT_JOB, unexplainedChanges } from './motherduck-accounts'
+import { MOTHERDUCK_ACCOUNT_JOB, accountChanges } from './motherduck-accounts'
 import { checkedPick, decideAccount, reviewedAccounts, type Decision } from './motherduck-review'
 import { enqueue } from './jobs'
 import { assertSystemManager, getRoles } from './permissions'
@@ -77,14 +77,15 @@ peopleRoutes.post('/api/leaver_sign_in/refresh', access.systemManager, async (c)
 // tickets now, which queues the sync that closes a linked account's ticket.
 // #1772: for a System Manager, or whoever holds the Admin's job Link MotherDuck Accounts.
 peopleRoutes.get('/api/motherduck_accounts/linking', access.adminDuty, async (c) => {
-  return c.json({ accounts: await reviewedAccounts(who(c)), changes: await unexplainedChanges() })
+  return c.json({ accounts: await reviewedAccounts(who(c)), ...(await accountChanges()) })
 })
 // #1922: one person against one login, and what was decided about it.
 peopleRoutes.get('/api/motherduck_accounts/:id/check', access.adminDuty, async (c) => {
   return c.json(await checkedPick(who(c), c.req.param('id'), c.req.query('person') ?? ''))
 })
 peopleRoutes.post('/api/motherduck_accounts/:id/decide', access.adminDuty, async (c) => {
-  const said = z.object({ person: z.string().nullish(), outside_kind: z.enum(OUTSIDE_KINDS).nullish(), put_back: z.boolean().optional(), why: z.string().max(2000).optional(),
+  const said = z.object({ person: z.string().nullish(), outside_kind: z.enum(OUTSIDE_KINDS).nullish(), put_back: z.boolean().optional(),
+    undo: z.object({ answered: z.array(z.object({ row_id: z.string(), updated_at: z.string() })).max(500) }).optional(), why: z.string().max(2000).optional(),
     asked_by: z.string().nullish(), ticket: z.string().max(2000, 'Keep it under 2,000 characters').optional(), updated_at: z.string() }).safeParse(await c.req.json().catch(() => null))
   const long = said.error?.issues.find((issue) => issue.path[0] === 'ticket' && issue.code === 'too_big')
   if (long) throw new AppError('ValidationError', 'The ticket is too long', { ticket: long.message })
