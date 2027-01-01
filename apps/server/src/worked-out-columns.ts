@@ -212,6 +212,9 @@ const LK: Fragment = sql`"Lk"`
 const NO_VALUE: Fragment = sql`(select null::text)`
 const NO_COUNT: Fragment = sql`(select null::int)`
 
+/** Whether `column` is what names each row of `table`. */
+const isTitleOf = (table: { title_column?: string | null }, column: { column_name: string }) => table.title_column === column.column_name
+
 /** The other Table as the viewer reads it, or null where they may not (or it cannot be read here at all). Its own
  *  worked-out columns are left out: one hop only, and so two Tables that look each other up never loop. */
 async function readAs(user: string, table: string, filters: Filter[]) {
@@ -232,7 +235,9 @@ export async function workedOutExpression(meta: TableMeta, column: ColumnDef, us
     const target = await readAs(user, linkBase(reference)!, [])
     const shown = target?.meta.columns.find((c) => c.column_name === column.lookup_column)
     if (!target || !shown || !target.cols.has(shown.column_name)) return { frag: NO_VALUE }
-    return { frag: sql`(select ${LK}.${V} from (select ${sql(target.meta.row_key)} as ${K}, ${target.readExpression(shown.column_name)} as ${V}
+    // The linked row's title is that row, shown by name: the Lookup holds its id, and is drawn as a link to it.
+    const value = isTitleOf(target.meta, shown) ? sql`${sql(target.meta.row_key)}` : target.readExpression(shown.column_name)
+    return { frag: sql`(select ${LK}.${V} from (select ${sql(target.meta.row_key)} as ${K}, ${value} as ${V}
       from ${sql(target.table)} where ${target.where}) ${LK} where ${LK}.${K} = ${pointed})` }
   }
   if (!column.count_table || !column.count_reference) return { frag: NO_COUNT }
@@ -299,6 +304,9 @@ async function shownColumn(meta: TableMeta, column: ColumnDef, user: string): Pr
   const shown = target?.columns.find((c) => c.column_name === column.lookup_column)
   if (!target || !shown || isWorkedOutColumn(shown) || NOTHING_TO_SHOW.has(shown.column_type) || isSensitiveColumn(shown.column_name)) return plain
   if (!(await hasPermission(user, target.name, 'read')) || !includesColumn(await permittedColumns(user, target.name, 'read'), shown)) return plain
+  // Every record shown is a link: a Lookup of the title column is the linked row, drawn as the Reference is.
+  if (isTitleOf(target, shown))
+    return { column_type: 'Reference', reference_table: reference.reference_table, ...(reference.reference_base ? { reference_base: reference.reference_base } : {}) }
   // A Reference whose Table is chosen per row shows its row's id, as text.
   if (shown.column_type === 'Reference' && (shown.table_column || !shown.reference_table)) return plain
   return {
