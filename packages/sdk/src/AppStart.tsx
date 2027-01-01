@@ -8,7 +8,7 @@ import { useEffect, useState, type ComponentType, type ReactNode } from 'react'
 import { Button, EmptyState, ProblemPage } from '@featherbase/ui-kit'
 
 interface Words { title: ReactNode; body: ReactNode }
-type Stage = { at: 'opening' | 'no-data' | 'no-access' | 'failed' } | { at: 'open'; App: ComponentType }
+type Stage = { at: 'opening' | 'no-data' | 'no-access' } | { at: 'failed'; why?: string } | { at: 'open'; App: ComponentType }
 
 /** Where a person signs in, coming back to the address they were at. */
 const signInAgain = () => { location.href = `/featherbase/login?next=${encodeURIComponent(`${location.pathname}${location.search}${location.hash}`)}` }
@@ -38,9 +38,11 @@ export function AppStart({ ready, app, opening = 'Opening…', noAccess, noData 
         const App = await app()
         show({ at: 'open', App })
       } catch (error) {
-        const status = (error as { status?: number } | null)?.status
+        const { status, type, message } = (error ?? {}) as { status?: number; type?: string; message?: string }
         if (status === 401) return signInAgain()
-        show({ at: status === 403 ? 'no-access' : 'failed' })
+        if (status === 403) return show({ at: 'no-access' })
+        // #1960: the site was or is being updated, which the platform says in its own words.
+        show({ at: 'failed', why: type === 'SiteUpdatedError' || type === 'SiteUpdatingError' ? message : undefined })
       }
     })()
     return () => { live = false }
@@ -50,5 +52,5 @@ export function AppStart({ ready, app, opening = 'Opening…', noAccess, noData 
   if (stage.at === 'no-data') return <div data-testid="app-no-data"><EmptyState title={noData?.title ?? 'Nothing here yet'} body={noData?.body ?? 'There is nothing to show yet.'} /></div>
   if (stage.at === 'no-access')
     return <ProblemPage kind="no-access" title={noAccess.title} body={noAccess.body} action={<a className="text-sm font-medium text-action hover:underline" href="/featherbase/">Back to Featherbase</a>} />
-  return <ProblemPage kind="failed" title="This page couldn't load" body="Check your connection and try again." action={<Button onClick={() => location.reload()}>Try again</Button>} />
+  return <ProblemPage kind="failed" title="This page couldn't load" body={(stage.at === 'failed' && stage.why) || 'Check your connection and try again.'} action={<Button onClick={() => location.reload()}>Try again</Button>} />
 }

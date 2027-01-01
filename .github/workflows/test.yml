@@ -272,8 +272,7 @@ jobs:
         run: pnpm --filter web typecheck
 
   # The server suite, split by file across three runners. Each shard has its
-  # own Postgres, so the reasons the suite runs files one at a time
-  # (one shared database, one `background_job` queue) do not cross shards.
+  # own Postgres, and runs its files one at a time.
   #
   # Coverage thresholds are zeroed HERE because a shard only sees its share
   # of the files and would fail the floor on partial coverage. Each shard
@@ -343,15 +342,12 @@ jobs:
         run: |
           pnpm --filter server migrate
 
-      # The suite's config pins fileParallelism: false and a shared
-      # globalSetup that empties tab_background_job — do not parallelize
-      # around them within a shard.
       - name: Run server suite shard ${{ matrix.shard }}/3 with coverage
         run: >-
           pnpm --filter server exec vitest run --coverage
           --coverage.thresholds.lines=0 --coverage.thresholds.statements=0
           --coverage.thresholds.functions=0 --coverage.thresholds.branches=0
-          --shard=${{ matrix.shard }}/3
+          --shard=${{ matrix.shard }}/3 --maxWorkers=1
           --reporter=default --reporter=blob
           --outputFile.blob=.vitest-reports/blob-${{ matrix.shard }}.json
 

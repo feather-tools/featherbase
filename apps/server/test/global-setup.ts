@@ -28,8 +28,11 @@
 // This runs in the main Vitest process, OUTSIDE any sandbox transaction, so
 // the deletes really commit and every run starts from known-empty state. It is
 // deliberately global rather than per-file: both tables are shared across
-// files, which is also why both suites set `fileParallelism: false`. This
-// closes the same hole at run scope.
+// files, which is also why these runs take one file at a time.
+//
+// Only for a run on the one database DATABASE_URL names: an opt-in
+// committed-write proof, or an app's own platform tests. The server and web
+// suites give each worker a database of its own (worker-databases-setup.ts).
 
 // Before any of that, two questions the run should answer in one sentence
 // rather than in a hundred confusing assertion failures:
@@ -49,13 +52,7 @@
 //     the backstop for a migration that cannot apply, not the primary path.
 import postgres from 'postgres'
 import { config } from '../src/config'
-import { ensureExternalDatabase } from './external-database'
-
-// instance_settings_apply (#465 D5): the CLI tests apply a settings file for
-// real, and a run killed before their cleanup would leave every field that
-// file named locked for every later run.
-// request_log (#1468): written for every call, so committed tests and e2e runs leave rows nothing reads again.
-const SHARED_TABLES = ['background_job', 'user_event', 'instance_settings_apply', 'request_log']
+import { emptyWhatOutlivesAFile } from './worker-databases'
 
 export async function setup() {
   // Uses the app's own connection, since runMigrations and the environment
@@ -76,18 +73,10 @@ export async function setup() {
       `Refusing to run: ${pending.length} migration(s) did not apply:\n  ${pending.join('\n  ')}`,
     )
   await appSql.end({ timeout: 5 }).catch(() => {})
-  await ensureExternalDatabase()
 
+  await emptyWhatOutlivesAFile(config.databaseUrl)
   const sql = postgres(config.databaseUrl, { onnotice: () => {}, prepare: false })
   try {
-    for (const table of SHARED_TABLES) {
-      // A fresh checkout may not have migrated yet. Emptying a table that does
-      // not exist would fail the whole run with an error that hides the real
-      // cause, so treat an absent table as an already-empty one.
-      const [{ exists }] = await sql<{ exists: boolean }[]>`
-        select to_regclass(${'featherbase.' + table}) is not null as exists`
-      if (exists) await sql`delete from ${sql('featherbase.' + table)}`
-    }
     // Migration 0003 only runs once, so a database first migrated by hand
     // without the opt-in above keeps Google off for good, and the suite's Google
     // tests fail with a null redirect. Match the opt-in on every run.

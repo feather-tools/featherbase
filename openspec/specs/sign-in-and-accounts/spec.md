@@ -148,7 +148,7 @@ Once signed in by any supported method, a user SHALL stay signed in across visit
 
 ### Requirement: Reset a forgotten password
 
-Requesting a password reset SHALL always give the same confirmation, whether
+Requesting a password reset SHALL give the same answer, whether
 or not the account exists, and SHALL email a reset link only to an account
 that has both an email address and a password. The link works once and stops
 working after an hour or after it's used, whichever comes first.
@@ -1606,4 +1606,28 @@ Given one person is waiting for access, and working out who is waiting takes a l
 When a System Manager adds the person "Asha Rao"
 Then Asha Rao's page opens while that is still going on
 And how many are waiting is brought up to date once it is worked out
+```
+
+### Requirement: Repeated reset requests are slowed
+
+Featherbase SHALL refuse further requests for a reset email for a while, and send nothing, once too many have come for the same name from the same place, or too many from one place in all. The refusal SHALL tell the person to try again later, and SHALL read the same whether or not the account exists.
+
+#### Scenario: Flooding someone with reset emails
+
+```gherkin
+Given Asha has an account with a password and the email "asha@example.com", and nobody has "nobody@example.com"
+When someone asks five times within a quarter of an hour for a reset email to each address
+Then every request is confirmed, and Asha has five emails
+When they ask once more for each address
+Then both are refused in the same words, and told to try again later
+And Asha still has five emails
+```
+
+#### Scenario: Asking for many names from one place
+
+```gherkin
+Given someone has asked for reset emails for as many different names as one place may
+When they ask for one more name, Asha's
+Then the request is refused, and Asha gets no email
+And a request for Asha from another place is confirmed, and she gets one email
 ```

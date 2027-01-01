@@ -25,6 +25,9 @@ const PUBLIC_API_PATHS = new Set([
   '/api/accounts', '/api/accounts/switch', '/api/accounts/remove', '/api/accounts/sign_out', '/api/accounts/sign_out_all',
 ])
 
+/** The apps' versions this page's calls name, once it has read them (#1960). */
+export const pinnedAppVersions = async (): Promise<string[]> => await runtimeSnapshot?.versions.catch(() => []) ?? []
+
 export interface SessionUser {
   row_id: string
   /** Optional contact data (person-identities): null when the person has none. */

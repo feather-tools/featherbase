@@ -68,7 +68,8 @@ test('generic client pins v1 across real upgrade and re-resolves only on a new s
   await loadInstalledApps()
   const { planId } = await admin.post<{ planId: string }>('/api/preview_app_upgrade', { name: 'notebook', version: '2.0.0' })
   await admin.post('/api/upgrade_app', { name: 'notebook', version: '2.0.0', planId })
-  await expect(api.get(`/api/table/notebook.page/${row.row_id}`)).rejects.toMatchObject({ status: 403 })
+  // Between the upgrade and its activation the app is being updated (#1960): back in a moment, not a refusal.
+  await expect(api.get(`/api/table/notebook.page/${row.row_id}`)).rejects.toMatchObject({ status: 503 })
   await admin.post('/api/activate_app_upgrade', { name: 'notebook', version: '2.0.0' })
   await expect(api.get(`/api/table/notebook.page/${row.row_id}`)).rejects.toMatchObject({ status: 409 })
   await expect(api.post('/api/save_row', { table: 'notebook.page', row: { ...row, page_name: 'Must not save' } })).rejects.toMatchObject({ status: 409 })

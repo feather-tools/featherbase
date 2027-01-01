@@ -348,7 +348,7 @@ describe('the owning app changes during the read', () => {
       await read.reached
       await sql`update installed_app set package_version = '9.9.9' where name = 'copyowner'`
       read.release()
-      await expectRefused(copy, 409, 'was upgraded while this read ran')
+      await expectRefused(copy, 409, 'The site was just updated')
     } finally { gates.read = undefined; read.release() }
     expect(await sql`select 1 from copyowner.store`).toHaveLength(0)
     expect(await sql`select 1 from import_log where ref_table = ${NAME}`).toHaveLength(0)

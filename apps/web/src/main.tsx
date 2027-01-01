@@ -15,13 +15,16 @@ import './index.css'
 // the device. No module paints as it loads (lib/theme.ts says why).
 import { paintSavedTheme } from './lib/theme'
 import { installDeployWait } from './lib/deploy-wait'
+import { checkPageAge, watchPageAge } from './lib/page-age'
+import { AdminPageStopped } from './components/LoadAgain'
 import { installRequestTrail } from './lib/request-trail'
 import { startFinishKey } from './lib/finish-key'
 import { thisPageIsTheAdmin } from '@featherbase/ui-kit'
 
 // #1260: a deploy's few seconds without a server are waited out, with a
 // notice, instead of failing whatever the page was asking for.
-installDeployWait(window, document)
+installDeployWait(window, document, checkPageAge)
+watchPageAge()
 // #1468: every call says which click it started from, for the Request Log.
 installRequestTrail(window, document)
 // #1894: Cmd+Enter saves or sends from every text box.
@@ -52,6 +55,8 @@ paintSavedTheme()
 
 const router = createRouter({
   routeTree,
+  // #1960: a page that can't draw itself says so inside the Admin's frame.
+  defaultErrorComponent: AdminPageStopped,
   stringifySearch: (search) => defaultStringifySearch(search).replace(/\+/g, '%20'),
 })
 
