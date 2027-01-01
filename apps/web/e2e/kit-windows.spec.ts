@@ -55,7 +55,7 @@ const openDisable = async (page: Page) => {
 }
 
 /** The bar while a tester acts as Devi Kumar with two changes made, as the server would say it. */
-const openExit = async (page: Page, session: Parameters<Page['route']>[1] = (route) => route.fulfill({ json: SESSION })) => {
+const openExit = async (page: Page, session: Parameters<Page['route']>[1] = (route) => route.request().method() === 'GET' ? route.fulfill({ json: SESSION }) : route.fallback()) => {
   if (!await page.getByTestId('view-as-exit').isVisible()) {
     await page.route('**/api/view_as', (route) => route.fulfill({ json: { may: true, mode: 'act', people: 'platform', recent: [], frequent: [], minutes: 60,
       viewing: { person: 'devi', name: 'Devi Kumar', expires_at: new Date(Date.now() + 3e6).toISOString(), acting: true, tester_name: 'Administrator', session: 'act_1', changes: 2 } } }))
@@ -239,31 +239,31 @@ test('a record open beside its list: Escape in its window closes the window, not
     })
 })
 
-test('Exit Act as: Enter pressed twice on Undo all or Show them does not exit before the result is shown', async ({ session }) => {
-  for (const answer of ['exit-undo', 'exit-show']) {
+for (const [answer, words] of [['exit-undo', 'Undo all'], ['exit-show', 'Show them']] as const) {
+  test(`Exit Act as: Enter pressed twice on ${words} does not exit before the result is shown`, async ({ session }) => {
     let show = () => {}
     const waiting = new Promise<void>((done) => { show = done })
     const exits: string[] = []
     await session
       .visit('/featherbase/admin/all-tables')
-      .step(`${answer}, Enter twice`, async ({ page }) => {
-        page.on('request', (ask) => { if (/view_as\/exit/.test(ask.url())) exits.push(ask.url()) })
-        await page.unrouteAll()
+      .step('Enter, twice', async ({ page }) => {
+        page.on('request', (ask) => { if (ask.url().includes('/api/view_as/exit')) exits.push(ask.url()) })
         await openExit(page, async (route) => {
           await waiting
           await route.fulfill({ json: route.request().method() === 'POST' ? { retired: 0, restored: 1, skipped: [], already_undone: false } : SESSION })
         })
-        await page.getByTestId(answer).press('Enter')
+        await page.getByTestId(answer).focus()
+        await page.keyboard.press('Enter')
         await page.keyboard.press('Enter')
         await expect(page.getByTestId('exit-keep')).toBeDisabled()
         await expect(page.getByTestId('exit-act-as')).toBeFocused()
       })
-      .step('the result is shown, and only then can it be left', async ({ page }) => {
+      .step('the result is shown, and another Enter still does not exit', async ({ page }) => {
         show()
         await expect(page.getByTestId('act-change')).toBeVisible()
         await expect(page.getByTestId('exit-keep')).toBeEnabled()
         await page.keyboard.press('Enter')
         expect(exits).toEqual([])
       })
-  }
-})
+  })
+}
