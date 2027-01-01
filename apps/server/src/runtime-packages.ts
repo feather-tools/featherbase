@@ -33,6 +33,7 @@ import { getMeta, invalidateMeta } from './meta'
 import { migrationSchema, migrationLedger, recordWritten, recordsStep, packageVersion, validateMigrations, canonical, checksum, compareVersions, applyMigrations, countLosses, describeLoss, refuse, replayForward, sameDeclaration, declaredTableSchema, type DeclaredTable, type Loss, type Operation } from './runtime-migrations'
 import { syncDeclaredRows } from './app-reference-rows'
 import { neededColumnProblems } from './needs-column'
+import { workedOutProblems } from './worked-out-columns'
 import { afterCommitOf, discardingEffects } from './action-transaction'
 
 // Public v1 hook contract is structural: apps never import core classes.
@@ -553,6 +554,13 @@ export function checkDeclaration(manifest: z.infer<typeof manifestSchema>) {
   for (const table of manifest.tables) {
     const [problem] = Object.values(neededColumnProblems(table.columns))
     if (problem) throw new Error(`${table.name}: ${problem}`)
+  }
+  // #2001: a Lookup or a Count names columns that are there, in the app's own Tables. Another app's Tables are
+  // known only to `featherbase validate`, which reads every app, and to the install, which reads the database.
+  for (const table of manifest.tables) {
+    const [problem] = Object.entries(workedOutProblems(table, (name) =>
+      manifest.tables.find((t) => t.name === name) ?? (name.startsWith(`${manifest.name}.`) ? 'missing' : 'unknown')))
+    if (problem) throw new Error(`${table.name}.${problem[0]}: ${problem[1]}`)
   }
   // #1453: the app that says who has a place cannot also take a role from having one (it would keep itself in)
   if (manifest.orgChartRoles?.length && provider) throw new Error("The app that provides people's scope cannot declare orgChartRoles")
