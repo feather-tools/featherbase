@@ -2,21 +2,15 @@
 // the kit's tokens on the way in (#1991). Private to the kit: apps and screens use ConfirmDialog (../ConfirmDialog).
 //
 // What differs from the file as shadcn ships it, and why:
-// - Where it is drawn. shadcn moves the window to the end of <body>. Here it stays where React drew it and is lifted
-//   into the browser's top layer (../TopLayer). So inside a shadow root (the bar, the sidebar, an open record) it
-//   keeps the platform's styles; it is over pinned headers and an app's frames whatever their z-index; and it sits
-//   inside the View as write part that opened it (../LookOnly finds write controls by where they sit).
-// - The cover is one element (Base UI's Viewport): it dims the page and centres the window. shadcn's separate
-//   Backdrop is gone, and so are its animations: the kit's windows open at once.
+// - Where it is drawn and what covers the page: ./window, the same for every window.
 // - The buttons are the kit's own look (buttonClasses); shadcn's Button comes with the plain controls, later.
 // - No Media part: no window here shows one.
 import * as React from 'react'
 import { AlertDialog as AlertDialogPrimitive } from '@base-ui/react/alert-dialog'
 import { buttonClasses } from '../Button'
 import { raisedClasses } from '../Card'
-import { useOpenQuestion } from '../open-window'
-import { TOP_LAYER_COVER, useTopLayerCover } from '../TopLayer'
 import { cn } from '../lib/utils'
+import { WindowCover, WindowPortal } from './window'
 
 function AlertDialog({ ...props }: AlertDialogPrimitive.Root.Props) {
   return <AlertDialogPrimitive.Root data-slot="alert-dialog" {...props} />
@@ -24,35 +18,6 @@ function AlertDialog({ ...props }: AlertDialogPrimitive.Root.Props) {
 
 function AlertDialogTrigger({ ...props }: AlertDialogPrimitive.Trigger.Props) {
   return <AlertDialogPrimitive.Trigger data-slot="alert-dialog-trigger" {...props} />
-}
-
-/** Draws the window where this stands, not at the end of <body>: the one place that says where windows go. */
-function AlertDialogPortal({ children, ...props }: Omit<AlertDialogPrimitive.Portal.Props, 'container'>) {
-  const [room, setRoom] = React.useState<HTMLElement | null>(null)
-  return (
-    <>
-      <span ref={setRoom} data-slot="alert-dialog-room" className="contents" />
-      {/* `contents`: neither the room nor the portal's own element is a box, so a flex or grid parent gains no item. */}
-      <AlertDialogPrimitive.Portal data-slot="alert-dialog-portal" className="contents" container={room} {...props}>
-        {children}
-      </AlertDialogPrimitive.Portal>
-    </>
-  )
-}
-
-/** The cover: dims the page, centres the window, and is lifted over everything on the page. */
-function AlertDialogOverlay({ className, ...props }: AlertDialogPrimitive.Viewport.Props) {
-  const cover = React.useRef<HTMLDivElement>(null)
-  useTopLayerCover(cover)
-  useOpenQuestion()
-  return (
-    <AlertDialogPrimitive.Viewport
-      ref={cover}
-      data-slot="alert-dialog-overlay"
-      className={cn(TOP_LAYER_COVER, 'z-50 flex items-center justify-center bg-scrim/40 p-4 text-ink', className)}
-      {...props}
-    />
-  )
 }
 
 function AlertDialogContent({
@@ -65,15 +30,15 @@ function AlertDialogContent({
   onOutsidePress?: () => void
 }) {
   return (
-    <AlertDialogPortal>
-      <AlertDialogOverlay onClick={(e) => { if (e.target === e.currentTarget) onOutsidePress?.() }}>
+    <WindowPortal>
+      <WindowCover onClick={(e) => { if (e.target === e.currentTarget) onOutsidePress?.() }}>
         <AlertDialogPrimitive.Popup
           data-slot="alert-dialog-content"
           className={cn(raisedClasses('w-full max-w-lg p-4 outline-none'), className)}
           {...props}
         />
-      </AlertDialogOverlay>
-    </AlertDialogPortal>
+      </WindowCover>
+    </WindowPortal>
   )
 }
 
@@ -137,8 +102,6 @@ export {
   AlertDialogDescription,
   AlertDialogFooter,
   AlertDialogHeader,
-  AlertDialogOverlay,
-  AlertDialogPortal,
   AlertDialogTitle,
   AlertDialogTrigger,
 }
