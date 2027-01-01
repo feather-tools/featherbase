@@ -9,6 +9,8 @@ import { resolve } from 'node:path'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { QueryClient } from '@tanstack/react-query'
 import userEvent from '@testing-library/user-event'
+import { useState } from 'react'
+import { COLUMN_TYPE_VALUES } from 'server/src/meta'
 import { afterEach, beforeEach, describe, expect, onTestFinished, vi } from 'vitest'
 import { SIDEBAR_ROWS_GLOBAL, SITE_VERSION_PATH, withOpenRecord } from 'shared'
 import type { TestClient } from 'feather-testing-postgres'
@@ -18,7 +20,7 @@ import { discoverPackages } from 'server/src/runtime-packages'
 import { PAGE_WORDS } from 'server/src/site-version'
 import { registerScriptReport } from 'server/src/script-report'
 import { scenarioFor } from 'server/test/scenario'
-import { AddBox, pageCalls, signPageCallsAs } from '@featherbase/ui-kit'
+import { AddBox, ColumnControl, columnControls, pageCalls, signPageCallsAs } from '@featherbase/ui-kit'
 import { setSidebarRows } from '@featherbase/ui-kit/sidebar'
 import { readRowTitles } from '../../../../packages/ui-kit/src/platform-reads'
 import { commentBox } from '../comment-box'
@@ -28,7 +30,7 @@ import { renderApp, test } from '../pg-test'
 import { clearSession, setSession } from '../../src/lib/api'
 import { rowTitleQuery } from '../../src/lib/row-titles'
 import { installDeployWait } from '../../src/lib/deploy-wait'
-import { checkPageAge, watchPageAge } from '../../src/lib/page-age'
+import { checkPageAge, mayLoseSomething, watchPageAge } from '../../src/lib/page-age'
 import { pageLoad } from '../../src/lib/page-load'
 import { reportCrash } from '../../src/lib/page-crash'
 
@@ -110,13 +112,19 @@ describe('an open page says that the site was updated', () => {
     await step('the site is updated', async () => { await updateIt(admin); await backAfter(1) })
     await step('they choose to load the page again', async () => userEvent.click(await bar.findByRole('button', { name: 'Load Again' })))
     await step(/asked before anything is lost/, () => {
-      expect(bar.getByRole('dialog', { name: 'Load the page again?' })).toBeInTheDocument()
+      expect(bar.getByRole('alertdialog', { name: 'Load the page again?' })).toBeInTheDocument()
       expect(reload).not.toHaveBeenCalled()
     })
+    // Like every question of the platform's (#1991): the focus is on the safe answer, and Escape is that answer.
+    await waitFor(() => expect(box.ownerDocument.activeElement!.shadowRoot!.activeElement).toBe(bar.getByRole('button', { name: 'Stay' })))
+    await userEvent.keyboard('{Escape}')
+    await waitFor(() => expect(bar.queryByRole('alertdialog')).toBeNull())
+    expect(reload).not.toHaveBeenCalled()
+    await userEvent.click(bar.getByRole('button', { name: 'Load Again' }))
     await step('they choose to stay', () => userEvent.click(bar.getByRole('button', { name: 'Stay' })))
     await step(/still there/, () => {
       expect(box).toHaveValue('Call the depot')
-      expect([bar.queryByRole('dialog'), reload.mock.calls.length]).toEqual([null, 0])
+      expect([bar.queryByRole('alertdialog'), reload.mock.calls.length]).toEqual([null, 0])
     })
   }, LONG)
 
@@ -347,9 +355,9 @@ describe('nothing written or chosen on an older page is lost unasked', () => {
       await goOn()
       expect([left, window.location.search, reload.mock.calls.length]).toEqual([[], '?page=tomorrow', 0])
       await userEvent.click(button)
-      expect(bar.getByRole('dialog', { name: 'Load the page again?' })).toBeInTheDocument()
+      expect(bar.getByRole('alertdialog', { name: 'Load the page again?' })).toBeInTheDocument()
       expect(reload).not.toHaveBeenCalled()
-      await userEvent.click(within(bar.getByRole('dialog')).getByRole('button', { name: 'Load Again' }))
+      await userEvent.click(within(bar.getByRole('alertdialog')).getByRole('button', { name: 'Load Again' }))
       expect(reload).toHaveBeenCalledTimes(1)
     }, LONG)
 
@@ -360,6 +368,56 @@ describe('nothing written or chosen on an older page is lost unasked', () => {
     await goOn()
     expect([left.map((href) => new URL(href, window.location.href).search), window.location.search]).toEqual([['?page=tomorrow'], '?page=today'])
   }, LONG)
+
+  // #1988: one registry decides the control for a column, so what it offers an app's page is tried here, kind by kind.
+  function ThisColumn({ type, to }: { type: string; to?: string }) {
+    const [value, setValue] = useState<unknown>(type === 'Attach' ? '/files/plan.txt' : null)
+    return <ColumnControl table="notebook.page" column={{ column_name: 'it', label: 'It', column_type: type, choices: 'North\nSouth', reference_table: to }}
+      value={value} onChange={setValue} inputProps={{ 'aria-label': 'It' }} />
+  }
+  const box = () => screen.getByLabelText<HTMLInputElement>('It')
+  /** A person is looked for by name; any other row is offered at once. The list is drawn again as its answers arrive,
+   *  so the first line is taken afresh until it has been. */
+  async function pickFirst(words: string, press: (line: HTMLElement) => void) {
+    await userEvent.click(box())
+    if (words) await userEvent.type(box(), words)
+    await screen.findAllByTestId('link-option', {}, SOON)
+    await waitFor(() => {
+      const [line] = screen.queryAllByTestId('link-option')
+      if (line) press(line)
+      expect(screen.queryByTestId('link-option')).toBeNull()
+      expect(box().value).toMatch(words ? /^Nila Rao/ : /./)
+    }, SOON)
+  }
+  const byMouse = (line: HTMLElement) => { fireEvent.pointerDown(line); fireEvent.mouseDown(line) }
+  const byKey = (key: string) => (line: HTMLElement) => { line.focus(); fireEvent.keyDown(line, { key }) }
+  const TYPED: Record<string, string> = { Int: '3', Float: '3', Currency: '3', Percent: '3', Date: '2027-01-04', Datetime: '2027-01-04T10:00' }
+  const WAYS: Record<string, { to?: string; give: () => unknown }[]> = {
+    Check: [{ give: () => userEvent.click(box()) }],
+    Choice: [
+      { give: async () => { await userEvent.click(box()); /* the list, after the field's own options */ await userEvent.click(screen.getAllByRole('option', { name: 'South' }).at(-1)!) } },
+      { give: async () => { await userEvent.click(box()); await userEvent.keyboard('{ArrowDown}{ArrowDown}{Enter}') } },
+    ],
+    Reference: [['Person', 'Nila'], ['Role', '']].flatMap(([to, words]) => [byMouse, byKey('Enter'), byKey(' ')].map((press) => ({ to, give: () => pickFirst(words!, press) }))),
+    Attach: [{ give: () => userEvent.click(screen.getByRole('button', { name: 'Clear It' })) }],
+    'Attach Image': [{ give: () => userEvent.upload(document.querySelector<HTMLInputElement>('[type=file]')!, new File(['x'], 'plan.png', { type: 'image/png' })) }],
+  }
+  for (const type of COLUMN_TYPE_VALUES.filter((one) => columnControls.has(one)))
+    test(`a value given to a column of type ${type} counts, however it is given`, async ({ admin }) => {
+      await admin.post('/api/save_row', { table: 'Person', row: { full_name: 'Nila Rao', email: 'nila@people.example.test' } })
+      signPageCallsAs({ storedSignIn: true })
+      onTestFinished(() => signPageCallsAs({}))
+      setSession(admin.token!, { row_id: 'Administrator', email: '', full_name: null })
+      for (const { to, give } of WAYS[type] ?? [{ give: () => fireEvent.change(box(), { target: { value: TYPED[type] ?? 'Call the depot' } }) }]) {
+        const { unmount } = render(<ThisColumn type={type} to={to} />)
+        expect(mayLoseSomething()).toBe(false)
+        await give()
+        const counted = mayLoseSomething()
+        unmount()
+        expect(counted).toBe(true)
+        stop(); stop = watchPageAge()
+      }
+    }, LONG)
 
   for (const [how, add] of Object.entries({
     Enter: () => userEvent.keyboard('{Enter}'),
@@ -375,7 +433,7 @@ describe('nothing written or chosen on an older page is lost unasked', () => {
       await waitFor(() => expect(box).toHaveValue(''))
       await updateIt(admin); await backAfter(1)
       await userEvent.click(await bar.findByRole('button', { name: 'Load Again' }))
-      expect([bar.queryByRole('dialog'), reload.mock.calls.length]).toEqual([null, 1])
+      expect([bar.queryByRole('alertdialog'), reload.mock.calls.length]).toEqual([null, 1])
       await goOn()
       expect(left).toHaveLength(1)
     }, LONG)
@@ -435,7 +493,7 @@ describe('nothing written or chosen on an older page is lost unasked', () => {
       await act(() => router.navigate({ to: '/featherbase/admin/table/Person' }))
       await checkPageAge(); await updateIt(admin); await backAfter(1)
       await userEvent.click(within(await screen.findByTestId('site-updated', {}, SOON)).getByRole('button', { name: 'Load Again' }))
-      expect([screen.queryByRole('dialog'), reload.mock.calls.length]).toEqual([null, 1])
+      expect([screen.queryByRole('alertdialog'), reload.mock.calls.length]).toEqual([null, 1])
       await act(async () => { void router.navigate({ to: '/featherbase/admin/table/Role' }) })
       await waitFor(() => expect(reload).toHaveBeenCalledTimes(2))
     }, LONG)
@@ -451,7 +509,7 @@ describe('nothing written or chosen on an older page is lost unasked', () => {
     await userEvent.type(screen.getByTestId('comment-input'), 'Call the depot')
     await updateIt(admin); await backAfter(1)
     await userEvent.click(within(await screen.findByTestId('site-updated')).getByRole('button', { name: 'Load Again' }))
-    expect([screen.queryByRole('dialog'), reload.mock.calls.length]).toEqual([null, 1])
+    expect([screen.queryByRole('alertdialog'), reload.mock.calls.length]).toEqual([null, 1])
   }, LONG)
 
   scenario('A page with a frame', async ({ admin }, step) => {
@@ -471,7 +529,7 @@ describe('nothing written or chosen on an older page is lost unasked', () => {
     })
     await step('they choose to load it again', () => userEvent.click(bar.getByRole('button', { name: 'Load Again' })))
     await step('they are asked first', () => {
-      expect(bar.getByRole('dialog', { name: 'Load the page again?' })).toBeInTheDocument()
+      expect(bar.getByRole('alertdialog', { name: 'Load the page again?' })).toBeInTheDocument()
       expect(reload).not.toHaveBeenCalled()
     })
   }, LONG)
@@ -491,7 +549,7 @@ describe('nothing written or chosen on an older page is lost unasked', () => {
     expect(reload).not.toHaveBeenCalled()
     // The browser asks by itself, so the page doesn't ask as well.
     await userEvent.click(notice().getByRole('button', { name: 'Load Again' }))
-    expect([screen.queryByRole('dialog'), reload.mock.calls.length]).toEqual([null, 1])
+    expect([screen.queryByRole('alertdialog'), reload.mock.calls.length]).toEqual([null, 1])
   }, LONG)
 
   test('a form of the Admin saved since, or a search, is nothing to lose', async ({ admin }) => {
@@ -506,7 +564,7 @@ describe('nothing written or chosen on an older page is lost unasked', () => {
     await screen.findByText('Saved', undefined, SOON)
     await updateIt(admin); await backAfter(1)
     await userEvent.click(within(await screen.findByTestId('site-updated')).getByRole('button', { name: 'Load Again' }))
-    expect([screen.queryByRole('dialog'), reload.mock.calls.length]).toEqual([null, 1])
+    expect([screen.queryByRole('alertdialog'), reload.mock.calls.length]).toEqual([null, 1])
   }, LONG)
 })
 

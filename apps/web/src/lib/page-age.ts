@@ -73,6 +73,8 @@ const SAFE = '[data-nothing-lost], [type=search], featherbase-bar, featherbase-s
 const TEXT = 'textarea, [contenteditable]:not([contenteditable=false]), input:not([type=checkbox], [type=radio], [type=range], [type=file], [type=color], [type=password])'
 /** A choice made with the platform's or an app's own controls, which no field tells of. */
 const CHOICE = '[role=option], [role=menuitemradio], [role=menuitemcheckbox], [role=checkbox], [role=radio], [role=switch]'
+/** The kit's plain buttons that make one. They act as they are pressed, and are often gone before the click. */
+const PRESSED = '[data-choice]'
 /** The comment boxes' drafts are there again after the load (#1777): the words, not a person, a day or a file beside them. */
 const KEPT = '[data-words-kept] textarea'
 
@@ -88,8 +90,12 @@ function noteTouch(event: Event) {
   if (event.type === 'input' || event.type === 'change') {
     if (box?.matches(TEXT)) written.add(box)
     else chosen = true
-  } else if (event.type === 'click') chosen ||= path.some((el) => el.matches(CHOICE))
-  else if (event.type === 'keydown') chosen ||= (event as KeyboardEvent).key === 'Enter' && Boolean(box?.matches('[role=combobox], [role=listbox], [role=option]'))
+  } else if (event.type === 'pointerdown') chosen ||= path.some((el) => el.matches(PRESSED))
+  else if (event.type === 'click') chosen ||= path.some((el) => el.matches(CHOICE))
+  else if (event.type === 'keydown') {
+    const { key } = event as KeyboardEvent
+    chosen ||= Boolean(key === 'Enter' && box?.matches('[role=combobox], [role=listbox], [role=option]') || [' ', 'Enter'].includes(key) && box?.matches(PRESSED))
+  }
   else if (event.type === 'drop' || event.type === 'paste')
     chosen ||= Boolean(((event as DragEvent).dataTransfer ?? (event as ClipboardEvent).clipboardData)?.files.length)
 }
