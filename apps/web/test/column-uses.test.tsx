@@ -24,13 +24,22 @@ test('what a rename leaves behind comes before what follows it, and what stops i
   show({ uses: [use('Follows', 'follows'), use('Stays', 'keeps', { off: true }), use('Stops', 'refused')] })
   const groups = await screen.findAllByTestId('column-uses-group')
   expect(groups.map((group) => group.getAttribute('aria-label'))).toEqual(['Stops a Rename', 'Keeps the Old Name', 'Follows a Rename'])
+  expect(groups.map((group) => group.textContent!.includes('Change these by hand.'))).toEqual([false, true, false])
   expect(within(groups[1]!).getByRole('link', { name: 'Stays' })).toHaveAttribute('href', '/rule/Stays')
   expect(groups[1]).toHaveTextContent('Email rule: sends by its value')
   expect(groups[1]).toHaveTextContent('Off')
   expect(groups[0]).not.toHaveTextContent('Off')
 })
 
-test('asking about a removal, they are one list', async () => {
+test('asking about a removal, what the server would refuse it for comes first, whatever a rename would do', async () => {
+  show({ uses: [use('Follows', 'follows'), use('Outside', 'refused'), use('Needs it', 'follows', { stops_removal: true })] }, { asking: 'removal' })
+  const groups = await screen.findAllByTestId('column-uses-group')
+  expect(groups.map((group) => group.getAttribute('aria-label'))).toEqual(['Stops the Removal', 'Also Used By'])
+  expect(within(groups[0]!).getAllByRole('link').map((link) => link.textContent)).toEqual(['Needs it'])
+  expect(groups[1]).not.toHaveTextContent('Change these by hand.')
+})
+
+test('asking about a removal nothing stops, they are one list', async () => {
   show({ uses: [use('Follows', 'follows'), use('Stays', 'keeps')] }, { asking: 'removal' })
   expect((await screen.findAllByTestId('column-uses-group')).map((group) => group.getAttribute('aria-label'))).toEqual(['Used By'])
 })

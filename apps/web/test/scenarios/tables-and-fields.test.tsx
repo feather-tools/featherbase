@@ -687,4 +687,22 @@ describe('tables-and-fields', () => {
       await waitFor(() => expect(screen.queryByTestId('column-open-city')).toBeNull(), WAIT)
     })
   })
+
+  scenario('Removing a city another column needs', async ({ admin }, step) => {
+    const groups = () => within(screen.getByTestId('remove-column-dialog')).findAllByTestId('column-uses-group', {}, WAIT)
+    await step('the "street" column of "Customer" needs the city filled in first', () =>
+      admin.post('/api/table_def', { name: 'Customer', module: 'Custom', columns: [{ column_name: 'city', column_type: 'Data' }, { column_name: 'street', label: 'Street', column_type: 'Data', needs_column: 'city' }] }))
+    await step('the shared view "Chennai customers" filters by city', () => chennaiView(admin))
+    await step('the user starts to remove the city column', async () => {
+      await openColumn(admin, 'city')
+      await userEvent.click(await screen.findByTestId('remove-column', {}, WAIT))
+    })
+    await step('the question says first that the street column stops the removal', async () => {
+      const [first] = await groups()
+      expect(first).toHaveAccessibleName('Stops the Removal')
+      expect(within(first!).getByRole('link', { name: 'Street' })).toBeVisible()
+    })
+    await step('"Chennai customers" is listed after it', async () =>
+      expect(within((await groups())[1]!).getByRole('link', { name: 'Chennai customers' })).toBeVisible())
+  })
 })

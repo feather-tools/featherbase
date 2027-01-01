@@ -63,8 +63,8 @@ And the clerk is told that something they may not see also uses it
 
 ### Requirement: Removing a column asks with what uses it
 
-Before a column is removed, the question SHALL show what uses it. It never stands in the way: the
-user decides.
+Before a column is removed, the question SHALL show what uses it, and first of all what the removal
+would be refused for. The list itself never stands in the way: the user decides.
 
 #### Scenario: Removing a city a view filters by
 
@@ -73,4 +73,14 @@ Given the shared view "Chennai customers" filters by city
 When the user starts to remove the city column
 Then the question lists "Chennai customers"
 And the user can still remove the column
+```
+
+#### Scenario: Removing a city another column needs
+
+```gherkin
+Given the "street" column of "Customer" needs the city filled in first
+And the shared view "Chennai customers" filters by city
+When the user starts to remove the city column
+Then the question says first that the street column stops the removal
+And "Chennai customers" is listed after it
 ```

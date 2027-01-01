@@ -6,6 +6,7 @@ import type { TestClient } from 'feather-testing-postgres'
 import { rowHref, tableHref } from 'shared'
 import { NOT_KNOWN, type ColumnUses } from '../src/column-uses'
 import { sql } from '../src/db'
+import { invalidateMeta } from '../src/meta'
 import { discoverPackages } from '../src/runtime-packages'
 import { expectRefused, grantRole, makeTable, tableRef } from './fixtures'
 import { removeRulePackages, rulePackage } from './package-rules-world'
@@ -305,4 +306,59 @@ test('#2010: after a rename, what was said to follow names the new column, and t
   const said = lines(before)
   expect(said.filter((line) => line.endsWith('keeps')).length).toBeGreaterThan(3)
   expect(lines(await usesOf(admin, 'town')).sort()).toEqual(said.filter((line) => line.endsWith('follows')).sort())
+})
+
+// What the list says stops a removal, held against the removal itself, sent as the Admin and an agent send it.
+describe('#2010: what stops a removal', () => {
+  const about = { column_name: 'city', column_type: 'Reference', reference_table: 'Table' }
+  const WORLDS: [string, Record<string, unknown>][] = [
+    ['a title', { title_column: 'city' }],
+    ['an id pattern', { id_pattern: 'field:city' }],
+    ['search', { search_columns: ['city'] }],
+    ['the sort', { sort_column: 'city' }],
+    ['the correction address', { correction_path: '/fix?city={city}' }],
+    ['the reading layout', { reading_presentation: { title: 'city', headers: [], body: 'nickname' } }],
+    ['the person column', { columns: [{ column_name: 'city', column_type: 'Reference', reference_table: 'Person' }, 'nickname'], person_column: 'city' }],
+    ['a data scope', { columns: [{ column_name: 'city', column_type: 'Reference', reference_table: 'Person' }, 'nickname'], scope_on: ['city'] }],
+    ['a tier', { columns: [{ column_name: 'city', column_type: 'Data', tier: 'restricted' }, 'nickname'] }],
+    ['a column that needs it', { columns: ['city', { column_name: 'nickname', column_type: 'Data', needs_column: 'city' }] }],
+    ['a column that takes its Table from it', { columns: [about, { column_name: 'about_row', column_type: 'Reference', table_column: 'city' }] }],
+  ]
+  const holds = async (admin: TestClient) => {
+    const { uses } = await usesOf(admin)
+    expect(uses.length).toBeGreaterThan(0)
+    const def = await admin.get<{ columns: { column_name: string }[] }>(tableRef(DT).metaUrl)
+    const removal = await admin.fetch(tableRef(DT).defUrl, { method: 'PUT', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ ...def, columns: def.columns.filter((c) => c.column_name !== 'city'), remove_columns: ['city'] }) })
+    expect({ stops: uses.some((use) => use.stops_removal), removal: removal.status === 200 ? 'done' : await removal.text() })
+      .toEqual(removal.status === 200 ? { stops: false, removal: 'done' } : { stops: true, removal: expect.any(String) })
+    return removal.status
+  }
+  for (const [what, extra] of WORLDS)
+    test(`${what}: said to stop it exactly when it does`, async ({ admin }) => {
+      await customers(admin, extra)
+      await holds(admin)
+    })
+
+  for (const property of ['title_column', 'search_columns', 'sort_column', 'person_column'])
+    test(`a setting changed here, ${property}: said to stop it exactly when it does`, async ({ admin }) => {
+      await customers(admin, { columns: [{ column_name: 'city', column_type: 'Reference', reference_table: 'Person' }, 'nickname'] })
+      await save(admin, 'Metadata Override', { table_name: DT, property, value: 'city' })
+      await holds(admin)
+    })
+
+  test('a view that filters on it stops it; a saved view does not', async ({ admin }) => {
+    await customers(admin)
+    await admin.post('/api/saved_views', { table: DT, label: 'Chennai', filters: [['city', '=', 'Chennai']] })
+    await admin.post('/api/table_def', { name: 'Cu Chennai', kind: 'view', view_of: DT, view_filters: [['city', '=', 'Chennai']] })
+    expect(await holds(admin)).toBe(417)
+    expect((await usesOf(admin)).uses.map((use) => [use.kind, use.stops_removal])).toEqual([['View', true], ['Saved view', undefined]])
+  })
+
+  test('mandatory access stops it', async ({ admin }) => {
+    await customers(admin, { columns: [{ column_name: 'city', column_type: 'Check' }, 'nickname'] })
+    await sql`update table_def set access_policy = ${sql.json({ version: 1, roles: ['System Manager'], shared_column: 'city' })} where name = ${DT}`
+    invalidateMeta(DT)
+    expect(await holds(admin)).toBe(403)
+  })
 })
