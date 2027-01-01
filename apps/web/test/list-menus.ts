@@ -61,7 +61,7 @@ export async function chooseTreeOfAll(scope: Scope = screen, wait?: Wait) {
 }
 
 /** #1623: picks Active, Retired or All under Status, once the person's list settings are here. */
-export async function chooseStatus(status: 'Active' | 'Retired' | 'All', scope: Scope = screen, wait?: Wait) {
+export async function chooseStatus(status: 'Active' | 'Deleted' | 'All', scope: Scope = screen, wait?: Wait) {
   const group = within(await scope.findByRole('group', { name: 'Status' }, wait))
   await userEvent.click(group.getByRole('button', { name: status }))
 }
