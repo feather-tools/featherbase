@@ -61,6 +61,9 @@ scenario('Flooding someone with reset emails', async ({}, step) => {
   await step('Asha still has five emails', async () => {
     expect(await emails()).toBe(5)
     expect(await links()).toBe(5)
+    // Asking for a reset used up none of her sign-in attempts.
+    const signIn = await app.request('/api/login', { method: 'POST', body: JSON.stringify({ usr: ASHA, pwd: 'asha-password-1' }) }, { incoming: { socket: { remoteAddress: '192.0.2.10' } } })
+    await expectStatus(signIn, 200)
   })
 })
 
