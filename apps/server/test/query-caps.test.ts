@@ -42,6 +42,25 @@ describe('a Table whose rows name a person and a store, as someone who may read 
   }, LONG)
 })
 
+// #2014: what follows a save's commit is given the row's Lookup and Count columns, which cost queries to work out. They
+// are worked out only when something will read them (an Email Rule, a webhook, an after_commit hook), and once.
+test('a save of a Table with a Lookup: nothing more while nothing listens, and the Lookup worked out once when a webhook does', async ({ admin, createUser }) => {
+  const depot = await makeTable(admin, { name: 'Qc Depot', title_column: 'title', columns: ['title'] })
+  const round = await makeTable(admin, { name: 'Qc Round', title_column: 'title', columns: ['title', 'minutes:Int',
+    { column_name: 'depot', column_type: 'Reference', reference_table: depot.name },
+    { column_name: 'depot_title', column_type: 'Lookup', lookup_reference: 'depot', lookup_column: 'title' }] })
+  const clerk = await createUserWithRole(admin, createUser, { role: 'Qc Rounds Clerk', table: [depot.name, round.name], can_read: true, can_write: true, can_create: true })
+  const add = async (table: string, row: Record<string, unknown>) => (await admin.post<{ row_id: string }>('/api/save_row', { table, row })).row_id
+  const row = `${round.url}/${await add(round.name, { title: 'Morning', minutes: 1, depot: await add(depot.name, { title: 'North' }) })}`
+  const save = async (minutes: number) => {
+    const { updated_at } = await clerk.get<{ updated_at: string }>(row)
+    return () => patchDoc<{ minutes: number }>(clerk, row, { minutes, updated_at })
+  }
+  await (await save(100))()
+  // What the same save asks on main, where nothing after the commit is given a Lookup.
+  expect((await atMostQueries(54, await save(101))).minutes).toBe(101)
+}, LONG)
+
 // The list that took 14 to 17 seconds (#1298) asked once per person.
 test('the people list of a Table', async ({ admin, createUser }) => {
   const table = await makeTable(admin, { name: 'Qc Notes', access_policy: { version: 1, roles: ['Qc Member'] }, columns: ['title'] })
