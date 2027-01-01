@@ -24,7 +24,7 @@ describe('tickets-access-fulfillment', () => {
     await step('the ticket records the verified email, active employment and region', () => t.includes('anjali@example.com', 'Kerala', 'true'))
     await step('the verification identifies the user, time and evidence reference', async () => {
       await t.includes(t.ids.Verifier, 'HR confirmation 2026-11-03')
-      expect(await t.text()).toMatch(/2026-\d\d-\d\dT/)
+      expect(await t.text()).toMatch(/\b20\d\d-\d\d-\d\dT/)
     })
   })
 
@@ -70,7 +70,7 @@ describe('tickets-access-fulfillment', () => {
       t.action('fulfill', { reference: 'Admin confirmation 2026-11-03' }))
     await step('the ticket records who fulfilled that approved scope and when', async () => {
       await t.includes(t.ids.Fulfiller, 'Gold sales, read only', 'Admin confirmation 2026-11-03')
-      expect(await t.text()).toMatch(/2026-\d\d-\d\dT/)
+      expect(await t.text()).toMatch(/\b20\d\d-\d\d-\d\dT/)
     })
     await step('the ticket is resolved without claiming an automated access grant', async () => {
       expect(t.ticket.ticket_state).toBe('Resolved')
