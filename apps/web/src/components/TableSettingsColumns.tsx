@@ -7,6 +7,7 @@ import { COLUMN_TYPES, NO_COLUMN_TYPES, isSystemWritten, isView, type ColumnDef,
 import { TARGET_REQUIRED_TYPES, slugify } from '../lib/column-rules'
 import { ANY_TABLE_LINK, LinkRow, RenameRow, TITLE_CHOICE_TYPES, blank, columnsToAdd, newColumnProblem, type NewColumn } from './ColumnParts'
 import { typeWords } from './ColumnCards'
+import { ColumnUses } from './ColumnUses'
 import { SettingsList } from './SettingsList'
 
 // #1623: Table Settings' Columns list, and the pane a column opens in beside it. On a Table of the instance's own the
@@ -212,6 +213,10 @@ export function ColumnPane({ def, mode, column, onClose }: { def: TableMeta; mod
         </PaneSection>
       )}
 
+      <PaneSection title="Used By">
+        <ColumnUses table={def.name} column={column.column_name} />
+      </PaneSection>
+
       <PaneSection title="Column Name">
         <p className="flex flex-wrap items-center gap-3 text-sm">
           <code className="font-mono text-ink-muted" data-testid="column-pane-name">{column.column_name}</code>
@@ -250,6 +255,7 @@ function RemoveColumn({ def, column, onCancel, onRemoved }: { def: TableMeta; co
         <p className="mb-3 text-sm text-ink-muted">
           It leaves every form and list of {def.name}. Its values are kept: adding a column named <code>{column.column_name}</code> back brings them back.
         </p>
+        <div className="mb-3 max-h-[min(50vh,22rem)] overflow-y-auto rounded-lg border border-border p-2"><ColumnUses table={def.name} column={column.column_name} asking="removal" /></div>
         {save.isError && <p className="mb-3 text-sm text-negative" data-testid="remove-column-error">{errorOf(save.error, 'Could not remove the column')}</p>}
         <div className="flex justify-end gap-2">
           <button type="button" autoFocus className={buttonClasses()} onClick={cancel} disabled={save.isPending}>Cancel</button>
