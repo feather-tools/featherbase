@@ -76,9 +76,10 @@ function JobsPage({ acts = false, whenGone }: { /** Whether the page has somethi
  *   rows. Left without `table` too, it asks the server nothing about a Table the person may not read.
  * - `aside`: something is open inside the open record, as in a list within a list; this one steps aside.
  */
-const meta = { title: 'Platform/RecordList', component: JobsPage, tags: ['autodocs'], decorators: [(Story) => <ToastProvider><Story /></ToastProvider>] } satisfies Meta<typeof JobsPage>
+const meta = { title: 'Platform/RecordList', component: RecordList, tags: ['autodocs'], render: () => <JobsPage />, decorators: [(Story) => <ToastProvider><Story /></ToastProvider>] } satisfies Meta<typeof RecordList>
 export default meta
-type Story = StoryObj<typeof meta>
+// Most stories draw a made-up page of jobs around the list.
+type Story = StoryObj
 
 export const Table: Story = {
   play: async ({ canvasElement }) => {
@@ -94,7 +95,7 @@ export const Board: Story = { play: async ({ canvasElement }) => { await userEve
 export const Cards: Story = { play: async ({ canvasElement }) => { await userEvent.click(within(canvasElement).getByTestId('layout-cards')); await expect(within(canvasElement).getByTestId('beside-cards')).toHaveTextContent('Paint the fence') } }
 /** Cards on a page that acts on picked rows: a box on each, Shift for a range, and the sort the headings have. */
 export const PickAndSortCards: Story = {
-  args: { acts: true },
+  render: () => <JobsPage acts />,
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement), user = userEvent.setup()
     await user.click(canvas.getByTestId('layout-cards'))
@@ -119,7 +120,7 @@ export const NextOpensWhenGone: Story = {
 }
 /** The same with `whenGone="close"`: the panel closes, and the keyboard goes on from the list. */
 export const ClosesWhenGone: Story = {
-  args: { whenGone: 'close' },
+  render: () => <JobsPage whenGone="close" />,
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement), user = userEvent.setup()
     await user.click(canvas.getByTestId('layout-table'))

@@ -23,13 +23,14 @@ function OnAPage({ word }: { word: string }) {
 /** GlossaryHelp: a "?" beside a word that opens its meaning from the glossary, on any app's page. */
 const meta = {
   title: 'Shop floor/GlossaryHelp',
-  component: OnAPage,
+  component: GlossaryHelp,
   tags: ['autodocs'],
   parameters: { layout: 'padded' },
-  args: { word: 'Coverage' },
-} satisfies Meta<typeof OnAPage>
+  render: () => <OnAPage word="Coverage" />,
+} satisfies Meta<typeof GlossaryHelp>
 export default meta
-type Story = StoryObj<typeof meta>
+// Each story draws it on a page with a made-up platform.
+type Story = StoryObj
 
 export const Closed: Story = {}
 
@@ -42,4 +43,4 @@ export const Open: Story = {
 }
 
 /** A word the glossary doesn't have: no "?". */
-export const NoTerm: Story = { args: { word: 'Rota' } }
+export const NoTerm: Story = { render: () => <OnAPage word="Rota" /> }

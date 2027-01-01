@@ -37,7 +37,13 @@ export default defineConfig({
     storybookTest({ configDir: fileURLToPath(new URL('./.storybook', import.meta.url)) }),
   ],
   // Found late, these would make Vite reload a test mid-run.
-  optimizeDeps: { include: ['msw-storybook-addon/csf3', 'msw', 'msw/browser', 'storybook/test', '@featherbase/ui-kit > @base-ui/react/alert-dialog', '@featherbase/ui-kit > cn/config'] },
+  optimizeDeps: {
+    include: [
+      'msw-storybook-addon/csf3', 'msw', 'msw/browser', 'storybook/test',
+      '@tanstack/react-query', '@tanstack/react-router', 'lucide-react', 'xlsx', 'shared > zod',
+      '@featherbase/ui-kit > @base-ui/react/alert-dialog', '@featherbase/ui-kit > cn/config',
+    ],
+  },
   test: {
     name: 'storybook',
     browser: {
