@@ -50,6 +50,7 @@ export const HoldsTheKeyboard: Story = {
     for (const leave of [() => keys.keyboard('{Escape}'), () => userEvent.click(page.getByRole('dialog').parentElement!)]) {
       await userEvent.click(go)
       const window = await page.findByRole('dialog')
+      await expect(getComputedStyle(window).backgroundColor, 'white, as every window is').toBe('rgb(255, 255, 255)')
       await waitFor(() => expect(within(window).getByRole('button', { name: 'Act as Asha Made-Up' })).toHaveFocus())
       for (const key of ['{Tab}', '{Tab}', '{Tab}', '{Shift>}{Tab}{/Shift}']) {
         await keys.keyboard(key)

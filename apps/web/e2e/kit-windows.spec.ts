@@ -127,6 +127,10 @@ for (const each of WINDOWS) {
           expect(await focusIn(page, each.window), key).toBe(true)
         }
       })
+      .step('it is white and raised, as every window is', async ({ page }) => {
+        await expect(page.getByTestId(each.window)).toHaveCSS('background-color', 'rgb(255, 255, 255)')
+        await expect(page.getByTestId(each.window)).toHaveCSS('box-shadow', /rgba?\(\d+, \d+, \d+, 0\.[0-9]*[1-9]/)
+      })
       .step('it is over the whole page, the top bar too', async ({ page }) => {
         expect(await page.evaluate((id) => {
           const cover = document.querySelector(`[data-testid="${id}"]`)!.parentElement!
