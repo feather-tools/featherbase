@@ -2,7 +2,7 @@ import { useState, type ReactNode } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { tableHref } from 'shared'
-import { Notice, PageHeader, RecordLink, SplitWithPane, buttonClasses, fmtCount, raisedClasses } from '@featherbase/ui-kit'
+import { ConfirmDialog, Notice, PageHeader, RecordLink, SplitWithPane, buttonClasses, fmtCount } from '@featherbase/ui-kit'
 import { ApiError, api } from '../lib/api'
 import { isArchived, isSystemWritten, isView, tableLabel, useMeta, type TableMeta } from '../lib/meta'
 import { useCapabilities, useIsSystemManager, usePickableTables } from '../lib/session'
@@ -166,54 +166,31 @@ function DeleteTable({ table, meta }: { table: string; meta: TableMeta }) {
       <button type="button" onClick={() => setConfirming(true)} className={buttonClasses({ variant: 'danger' })} data-testid="delete-table">
         {isView(meta) ? 'Delete View…' : 'Delete Table…'}
       </button>
-      {/* DEL-J1.2: a real dialog — labelled, Escape-dismissable — that names
-          the Table and its live row count before anything irreversible. */}
-      {confirming && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-scrim/40"
-          onClick={() => !busy && setConfirming(false)}
-          onKeyDown={(e) => e.key === 'Escape' && !busy && setConfirming(false)}
-        >
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="delete-table-title"
-            className={raisedClasses('w-full max-w-md p-4')}
-            data-testid="delete-table-dialog"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <h2 id="delete-table-title" className="mb-2 text-base font-semibold text-ink">
-              Delete {table}?
-            </h2>
-            <p className="mb-3 text-sm text-ink-muted" data-testid="delete-table-count">
-              {isView(meta)
-                ? `The view goes; the rows of ${meta.view_of} stay as they are.`
-                : count.data
-                ? `${fmtCount(count.data.count)} row${count.data.count === 1 ? '' : 's'} will be permanently deleted.`
-                : 'Counting rows…'}{' '}
-              This cannot be undone.
-            </p>
-            {error && (
-              <p className="mb-3 text-sm text-negative" data-testid="delete-table-error">
-                {error}
-              </p>
-            )}
-            <div className="flex justify-end gap-2">
-              <button autoFocus onClick={() => setConfirming(false)} disabled={busy} className={buttonClasses()} data-testid="delete-table-cancel">
-                Cancel
-              </button>
-              <button
-                onClick={deleteTable}
-                disabled={busy || !count.data}
-                className={buttonClasses({ variant: 'danger', className: 'disabled:opacity-40' })}
-                data-testid="delete-table-confirm"
-              >
-                {busy ? 'Deleting…' : isView(meta) ? 'Delete view' : 'Delete'}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      {/* DEL-J1.2: the question names the Table and its live row count before anything irreversible. */}
+      <ConfirmDialog
+        open={confirming}
+        testId="delete-table-dialog"
+        title={`Delete ${table}?`}
+        body={<span data-testid="delete-table-count">
+          {isView(meta)
+            ? `The view goes; the rows of ${meta.view_of} stay as they are.`
+            : count.data
+            ? `${fmtCount(count.data.count)} row${count.data.count === 1 ? '' : 's'} will be permanently deleted.`
+            : 'Counting rows…'}{' '}
+          This cannot be undone.
+        </span>}
+        problem={error}
+        problemTestId="delete-table-error"
+        cancel="Cancel"
+        cancelTestId="delete-table-cancel"
+        confirm={isView(meta) ? 'Delete view' : 'Delete'}
+        confirmDisabled={!count.data}
+        confirmTestId="delete-table-confirm"
+        busy={busy}
+        busyWords="Deleting…"
+        onCancel={() => setConfirming(false)}
+        onConfirm={() => void deleteTable()}
+      />
     </>
   )
 }

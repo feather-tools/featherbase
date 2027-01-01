@@ -69,7 +69,7 @@ const ALLOWED: Record<string, Counts> = {
   'apps/web/src/components/SignInPanel.tsx': { button: 2 },
   'apps/web/src/components/TableDefaultDialog.tsx': { button: 3, window: 1 },
   'apps/web/src/components/TableNaming.tsx': { button: 1 },
-  'apps/web/src/components/TableSettings.tsx': { button: 3, window: 1 },
+  'apps/web/src/components/TableSettings.tsx': { button: 1 },
   'apps/web/src/components/TableSettingsAccess.tsx': { button: 3 },
   'apps/web/src/components/TableSettingsColumns.tsx': { button: 7, input: 4, window: 1 },
   'apps/web/src/components/TableViews.tsx': { button: 3, input: 1, window: 1 },
