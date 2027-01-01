@@ -94,6 +94,54 @@ describe('#2010: the Table itself, and other Tables', () => {
   })
 })
 
+// #2001: a Lookup or a Count names columns of its own Table and of another. Removing one from under it is not refused
+// across Tables: the Lookup or the Count then shows nothing, to everyone. So the list says it.
+describe('#2001: the Lookups and Counts that name it', () => {
+  async function world(admin: TestClient) {
+    await customers(admin, { title_column: 'customer_name' })
+    await makeTable(admin, { name: ORDER, module: 'Custom', columns: [
+      'note', 'stage',
+      { column_name: 'customer', label: 'Customer', column_type: 'Reference', reference_table: DT },
+      { column_name: 'customer_city', label: 'Customer City', column_type: 'Lookup', lookup_reference: 'customer', lookup_column: 'city' },
+    ] })
+    const described = (await admin.get<{ columns: Record<string, unknown>[] }>(`${tableRef(DT).url}:meta`)).columns
+    await admin.put(tableRef(DT).defUrl, { columns: [...described,
+      { column_name: 'orders', label: 'Orders', column_type: 'Count', count_table: ORDER, count_reference: 'customer' },
+      { column_name: 'open_orders', label: 'Open Orders', column_type: 'Count', count_table: ORDER, count_reference: 'customer', count_filters: [['stage', '=', 'Open']] }] })
+  }
+
+  test('a Lookup on the same Table goes through it, and stops its removal', async ({ admin }) => {
+    await world(admin)
+    const answer = await usesOf(admin, 'customer', ORDER)
+    expect(lines(answer)).toContain('Column · Customer City · shows a value of the row it points at · follows')
+    expect(answer.uses.find((use) => use.name === 'Customer City')).toMatchObject({ stops_removal: true, href: `${tableHref(ORDER)}/settings` })
+    const columns = (await admin.get<{ columns: { column_name: string }[] }>(`${tableRef(ORDER).url}:meta`)).columns
+    await expectRefused(admin.fetch(tableRef(ORDER).defUrl, { method: 'PUT', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ columns: columns.filter((column) => column.column_name !== 'customer'), remove_columns: ['customer'] }) }), 417)
+  })
+
+  test('a Lookup on another Table shows it: it follows a rename, and a removal empties it', async ({ admin }) => {
+    await world(admin)
+    const answer = await usesOf(admin)
+    expect(lines(answer)).toEqual([`Lookup · ${ORDER} · its Customer City shows it; removing the column leaves that empty for everyone · follows`])
+    expect(answer.uses[0]).toMatchObject({ record: { table: 'Table', row_id: ORDER }, href: `${tableHref(ORDER)}/settings` })
+    expect(answer.uses[0]).not.toHaveProperty('stops_removal')
+    expect(lines(await usesOf(admin, 'nickname'))).toEqual([])
+  })
+
+  test('a Count counts through it, and another filters by it: both follow a rename, and a removal empties them', async ({ admin }) => {
+    await world(admin)
+    expect(lines(await usesOf(admin, 'customer', ORDER)).filter((line) => line.startsWith('Count'))).toEqual([
+      `Count · ${DT} · its Orders counts the rows that point there through it; removing the column leaves that empty for everyone · follows`,
+      `Count · ${DT} · its Open Orders counts the rows that point there through it; removing the column leaves that empty for everyone · follows`,
+    ])
+    expect(lines(await usesOf(admin, 'stage', ORDER))).toEqual([
+      `Count · ${DT} · its Open Orders counts only the rows it chooses; removing the column leaves that empty for everyone · follows`,
+    ])
+    expect(lines(await usesOf(admin, 'note', ORDER))).toEqual([])
+  })
+})
+
 describe('#2010: lists, reports and dashboards', () => {
   test('a saved view of the Table, of a view of it, and of another Table that filters through a link', async ({ admin }) => {
     await customers(admin)
