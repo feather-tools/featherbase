@@ -159,7 +159,7 @@ test('Refresh with unsaved edits asks first, and keeping them keeps what was typ
   await user.type(title, 'mine')
   await admin.post('/api/save_row', { table: DT, row: { ...row, title: 'theirs' } })
   await user.click(await screen.findByTestId('stale-refresh', {}, { timeout: 8000 }))
-  expect(screen.getByRole('dialog')).toHaveTextContent('Refresh and lose your changes?')
+  expect(screen.getByRole('alertdialog')).toHaveTextContent('Refresh and lose your changes?')
   await user.click(screen.getByRole('button', { name: 'Keep editing' }))
   expect(title).toHaveValue('mine')
   await user.click(screen.getByTestId('stale-refresh'))
@@ -272,7 +272,7 @@ test("a save refused over someone else's change keeps what was typed, though the
   await new Promise((done) => setTimeout(done, 1000))
   expect(document.querySelector('[data-field=title]')).toHaveValue('mine')
   await user.click(await screen.findByTestId('stale-refresh'))
-  expect(screen.getByRole('dialog')).toHaveTextContent('Refresh and lose your changes?')
+  expect(screen.getByRole('alertdialog')).toHaveTextContent('Refresh and lose your changes?')
   expect(await admin.get(`/api/table/${enc(DT)}/rt-refused`)).toMatchObject({ title: 'theirs' })
 })
 
