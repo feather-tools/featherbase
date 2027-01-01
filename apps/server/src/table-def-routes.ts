@@ -64,7 +64,7 @@ tableDefRoutes.get('/api/table_def/:name/rules', async (c) => {
 
 // #2010: what uses a column, before it is renamed, changed or removed. Anyone who reads the Table and the column may
 // ask; what they may not open is not named.
-tableDefRoutes.get('/api/table_def/:name/columns/:column/uses', async (c) =>
+tableDefRoutes.get('/api/table_def/:name/columns/:column/uses', access.signedIn, async (c) =>
   c.json(await whatUsesColumn(c.req.param('name'), c.req.param('column'), who(c))))
 
 // #206 (issue #197): the file-imports that have run, each rolled up from its
