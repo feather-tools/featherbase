@@ -69,13 +69,14 @@ test('"Leave without saving?" holds the keyboard, answers Escape from anywhere a
     .step('the page behind does not scroll while it is open', async ({ page }) => {
       expect(await page.evaluate(() => [getComputedStyle(document.documentElement).overflowY, getComputedStyle(document.body).overflowY].includes('hidden'))).toBe(true)
     })
-    .step('Escape answers Stay even when the focus is not in the question, and the edit is kept', async ({ page }) => {
+    .step('Escape answers Stay even when the focus is not in the question: the edit is kept and the focus is back on the link', async ({ page }) => {
       await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur())
       await page.keyboard.press('Escape')
       await expect(page.getByTestId('unsaved-leave-dialog')).toHaveCount(0)
       await expect(page.getByTestId('save-state')).toContainText('Not saved')
+      await expect(listLink(page)).toBeFocused()
     })
-    .step('a click outside the question answers Stay, and the focus goes back to the link that was clicked', async ({ page }) => {
+    .step('a click outside the question answers Stay too', async ({ page }) => {
       const link = listLink(page)
       await link.click()
       await expect(page.getByTestId('unsaved-leave-dialog')).toBeVisible()

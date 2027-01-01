@@ -6,7 +6,7 @@
 
 A question that must be answered first, such as whether to leave unsaved changes, SHALL keep the keyboard until it is answered, and SHALL take Escape or a click outside it as the safe answer. A screen reader SHALL be read the question and what the answer does.
 
-These scenarios need a real keyboard; a browser test proves them (`apps/web/e2e/leave-question.spec.ts`).
+These scenarios need a real keyboard and a real page; a browser test (`apps/web/e2e/leave-question.spec.ts`) and the stories of the part that draws the question, run in a browser, prove them.
 
 #### Scenario: The keyboard stays in the question
 
