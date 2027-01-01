@@ -136,5 +136,6 @@ test('make and doctor work from any folder, with no database', () => {
   const all = command('make', '--help').stdout
   for (const what of ['app', 'table', 'column', 'page', 'action', 'read', 'step']) assert.match(all, new RegExp(`featherbase make:${what} `))
   assert.match(command('doctor', '--help').stdout, /--quick/)
+  assert.match(command('make:step', '--help').stdout, /featherbase doctor says[^]*which operations/)
   assert.equal(command('make:nothing').status, 1)
 })

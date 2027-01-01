@@ -43,6 +43,9 @@ describe('a request that cannot be met changes nothing and says why', () => {
     [['make:table', 'part', 'made:Nothing'], 'Nothing is not a column type'],
     [['make:table', 'part', 'kind:Choice'], 'a Choice says its choices'],
     [['make:table', 'part', 'site:Reference'], 'a Reference says its Table'],
+    [['make:column', 'repair', 'site:Reference:no_such_table'], 'The app has workshop.repair'],
+    [['make:column', 'repair', 'site:Reference:../../etc/passwd'], 'cannot be a Table\'s name'],
+    [['make:column', 'repair', 'lines:Sub-table:a.b.c'], 'cannot be a Table\'s name'],
     [['make:table', 'part', 'size:Int:3'], 'takes nothing after its type'],
     [['make:table', 'part', 'owner_row:Reference:workshop.nowhere'], 'workshop.nowhere'],
     [['make:table', 'part', 'title', 'title'], 'named twice'],
@@ -129,6 +132,19 @@ describe('a repository that is there already is kept', () => {
   })
 })
 
+test("a link to a Table the app does not hold is made, and said, so that a typo is seen", async () => {
+  const { run, json } = await workshop()
+  const said = (table: string) => `workshop has no Table ${table}: the link works where the platform or another app on the site has it. Check the name.`
+  const outside = await run('make:column', 'repair', 'taken_by:Reference:Person', 'site:Reference:visits.site')
+  expect(outside).toMatchObject({ code: 0 })
+  for (const table of ['Person', 'visits.site']) expect(outside.stdout).toContain(said(table))
+  expect(json('workshop/featherbase.json').tables[0].columns.slice(-2).map((c: any) => c.reference_table)).toEqual(['Person', 'visits.site'])
+  const typo = await run('make:table', 'part', 'repair:Reference:repiar', 'inside:Reference:part')
+  expect(typo.stdout).toContain(said('repiar'))
+  expect(typo.stdout).not.toContain('no Table workshop.part')
+  expect((await run('make:app', 'bench', '--table', 'seat', 'of:Reference:Person')).stdout).toContain('bench has no Table Person')
+})
+
 describe('adding to an app that was written by hand', () => {
   test('a page leaves its own build script alone and says what to add', async () => {
     const { run, edit, json } = await workshop()
@@ -192,6 +208,21 @@ describe('the version and its step', () => {
     release()
     expect(await run('make:column', 'repair', 'due:Date:required')).toMatchObject({ code: 1, stderr: expect.stringContaining('due') })
     expect(json('workshop/featherbase.json').version).toBe('0.1.0')
+  })
+
+  test('a Table changed by hand and given an empty step: doctor says which operations a step can declare', async () => {
+    const { run, edit, release } = await workshop()
+    release()
+    edit('workshop/featherbase.json', (app) => { app.tables[0].columns[1].column_name = 'state' })
+    await run('make:step', 'state')
+    const versions = JSON.parse((await run('doctor', '--quick', '--json')).stdout).checks.find((check: any) => check.check === 'versions')
+    expect(versions).toMatchObject({ status: 'failed', findings: [{ message: expect.stringContaining('undeclared schema change') }] })
+    for (const kind of ['addColumn', 'renameColumn', 'alterColumn', 'dropTable']) expect(versions.findings[0].next).toContain(kind)
+    // With only its kind written, the check says which fields it takes.
+    edit('workshop/featherbase.json', (app) => { app.migrations[0].operations = [{ kind: 'renameColumn' }] })
+    expect((await run('doctor', '--quick')).stdout).toMatch(/"?table"?[^]*"?from"?[^]*"?to"?/)
+    edit('workshop/featherbase.json', (app) => { app.migrations[0].operations = [{ kind: 'renameColumn', table: 'workshop.repair', from: 'stage', to: 'state' }] })
+    expect((await run('doctor', '--quick')).stdout).toContain('✓ versions  workshop  0.1.0 → 0.1.1')
   })
 
   test('doctor refuses a step the main branch has and this one changed, and compares with the commit it is given', async () => {
