@@ -484,3 +484,29 @@ describe('what is never a job', () => {
       expect(await post(admin, '/api/app_rights/allow', { person: asha.user, app: 'admin', duty: name }), name).toBe(417)
   })
 })
+
+describe('a job, and a column worked out from another Table (#2001)', () => {
+  test('a Lookup or a Count shows what the jobs held on the other Table show, and nothing without one', async ({ admin, createUser }) => {
+    const { makeTable } = await import('./fixtures')
+    await makeTable(admin, { name: 'Made Up Client', id_pattern: 'prompt', columns: ['city'] })
+    const columns = [{ column_name: 'client', column_type: 'Reference', reference_table: 'Made Up Client' }, { column_name: 'client_city', column_type: 'Lookup', lookup_reference: 'client', lookup_column: 'city' }]
+    await makeTable(admin, { name: 'Made Up Project', id_pattern: 'prompt', columns })
+    await makeTable(admin, { name: 'Made Up Task', columns: [{ column_name: 'project', column_type: 'Reference', reference_table: 'Made Up Project' }] })
+    await admin.put('/api/table_def/Made%20Up%20Project', { columns: [...columns, { column_name: 'tasks', column_type: 'Count', count_table: 'Made Up Task', count_reference: 'project' }] })
+    await admin.post('/api/table/Made%20Up%20Client', { row_id: 'Acme', city: 'Kochi' })
+    await admin.post('/api/table/Made%20Up%20Project', { row_id: 'P-1', client: 'Acme' })
+    await admin.post('/api/table/Made%20Up%20Task', { project: 'P-1' })
+
+    const asha = await createUser({ roles: [] })
+    const opened = async () => {
+      const row = await asha.get<Record<string, unknown>>('/api/table/Made%20Up%20Project/P-1')
+      return [row.client_city, row.tasks]
+    }
+    await allow(admin, { person: asha.user }, 'change:Made Up Project')
+    expect(await opened()).toEqual([null, null])
+    await allow(admin, { person: asha.user }, 'view:Made Up Client')
+    expect(await opened()).toEqual(['Kochi', null])
+    await allow(admin, { person: asha.user }, 'view:Made Up Task')
+    expect(await opened()).toEqual(['Kochi', 1])
+  })
+})

@@ -28,6 +28,9 @@ export const COLUMN_TYPE_VALUES = [
   'JSON',
   'Section Break',
   'Column Break',
+  // #2001: worked out from another Table when a row is read; nothing stored (worked-out-columns.ts).
+  'Lookup',
+  'Count',
 ] as const
 type ColumnType = (typeof COLUMN_TYPE_VALUES)[number]
 
@@ -54,6 +57,14 @@ export interface ColumnDef {
   default_value: string | null
   // needs-column: the column of this Table that must be filled first.
   needs_column?: string | null
+  // #2001: a Lookup shows `lookup_column` of the row this Table's Reference column `lookup_reference` points at.
+  lookup_reference?: string | null
+  lookup_column?: string | null
+  // #2001: a Count is how many rows of `count_table` point here through its Reference column `count_reference`,
+  // those matching `count_filters` when it has any.
+  count_table?: string | null
+  count_reference?: string | null
+  count_filters?: [string, string, unknown][] | null
   read_only: boolean
   hidden: boolean
   in_list_view: boolean

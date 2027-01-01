@@ -137,7 +137,10 @@ async function inDefinitions({ user, manages, meta, column, col }: Asked): Promi
     const beside = (how: string): Found => ({ ...own(how, 'follows'), kind: 'Column', name: other.label || other.column_name, seen: includesColumn(readable, other) })
     if (other.needs_column === col) found.push(beside('needs it filled first'))
     if (other.table_column === col) found.push(beside('links to a row of the Table it names'))
+    // #2001: a Lookup goes through it; the Table is not saved without it.
+    if (other.lookup_reference === col) found.push(beside('shows a value of the row it points at'))
   }
+  found.push(...await inWorkedOutColumns({ user, manages, meta, col }))
   for (const view of await viewsOf(meta.name))
     if (filterColumns(view.filters).includes(col))
       found.push({ kind: 'View', name: view.name, how: 'chooses its rows by it', after_rename: 'refused', stops_removal: true, seen: true,
@@ -152,6 +155,38 @@ async function inDefinitions({ user, manages, meta, column, col }: Asked): Promi
       found.push({ kind: 'Link', name: link.table, seen, after_rename: 'follows', record: { table: 'Table', row_id: link.table }, href: tableHref(link.table),
         how: `its ${linked?.label || link.column} ${inId ? "holds it, as the row's id" : "shows it, as the row's name"}` })
     }
+  return found
+}
+
+/**
+ * #2001: the Lookups and Counts, on this Table or another, that name the column: a Lookup that shows it, a Count that
+ * counts through it, a Count that filters by it. Each follows a rename (table-rename.ts). One on another Table does not
+ * stop a removal, which leaves it empty for everyone: so it says that. One on this Table stops it. One is a column of its own Table: told to who
+ * may read that column there.
+ */
+async function inWorkedOutColumns({ user, manages, meta, col }: Pick<Asked, 'user' | 'manages' | 'meta' | 'col'>): Promise<Found[]> {
+  const holders = await sql<{ parent: string; column_name: string; kind: 'shows' | 'counts' | 'filters' }[]>`
+    select shows.parent, shows.column_name, 'shows' as kind from column_def shows join column_def through
+      on through.parent = shows.parent and through.column_name = shows.lookup_reference
+    where shows.column_type = 'Lookup' and shows.lookup_column = ${col} and ${meta.name} in (through.reference_table, (select to_jsonb(v)->>'view_of' from table_def v where v.name = through.reference_table))
+    union all
+    select c.parent, c.column_name, case when c.count_reference = ${col} then 'counts' else 'filters' end from column_def c
+    where c.column_type = 'Count' and ${meta.name} in (c.count_table, (select to_jsonb(v)->>'view_of' from table_def v where v.name = c.count_table))
+      and (c.count_reference = ${col} or exists (select 1 from jsonb_array_elements(coalesce(c.count_filters, '[]'::jsonb)) f where f->>0 = ${col}))
+    order by 1, 2`
+  const how = { shows: 'shows it', counts: 'counts the rows that point there through it', filters: 'counts only the rows it chooses' }
+  const found: Found[] = []
+  for (const { parent, column_name, kind } of holders) {
+    const holder = await getMeta(parent)
+    const held = holder.columns.find((c) => c.column_name === column_name)
+    if (!held) continue
+    // On this Table itself the Table is not saved without the column, so the removal is refused.
+    const own = parent === meta.name
+    found.push({ kind: kind === 'shows' ? 'Lookup' : 'Count', name: parent, after_rename: 'follows', ...(own ? { stops_removal: true as const } : {}),
+      how: `its ${held.label || column_name} ${how[kind]}${own ? '' : '; removing the column leaves that empty for everyone'}`,
+      seen: manages || (await hasPermission(user, parent, 'read') && includesColumn(await permittedColumns(user, parent, 'read'), held)),
+      record: { table: 'Table', row_id: parent }, href: settingsOf(parent) })
+  }
   return found
 }
 

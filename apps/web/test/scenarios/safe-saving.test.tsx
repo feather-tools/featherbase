@@ -109,7 +109,7 @@ scenario("A Task edited on an app's page while someone else changes it", async (
   })
   await step('the form is refreshed and the person agrees to lose their changes', async () => {
     fireEvent.click(screen.getByRole('button', { name: 'Refresh' }))
-    expect(screen.getByRole('dialog')).toHaveTextContent('Refresh and lose your changes?')
+    expect(screen.getByRole('alertdialog')).toHaveTextContent('Refresh and lose your changes?')
     fireEvent.click(screen.getByRole('button', { name: 'Refresh and lose changes' }))
   })
   await step('it shows their quantity, with nothing unsaved', async () => {

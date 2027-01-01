@@ -11,6 +11,7 @@ import { config } from './config'
 import { sql, withTransaction } from './db'
 import { assertRowsWritable } from './system-written'
 import { assertNotView, storedTable } from './views'
+import { columnsAsDrawn } from './worked-out-columns'
 import { AppError, errorResponse } from './errors'
 import { addressRoutes, servesAppRoot } from './unavailable-address'
 import { conversationRoutes } from './conversation-routes'
@@ -2259,7 +2260,8 @@ app.get('/api/table/:table', async (c) => {
     const names = (selection: ReadonlySet<string>) => meta.columns
       .filter((column) => includesColumn(selection, column) && !isSensitiveColumn(column.column_name) && !isSensitiveColumn(column.source_column || ''))
       .map((column) => column.column_name)
-    return c.json({ ...meta, readable_columns: names(readable), creatable_columns: names(creatable), storage_identity: await tableStorageIdentity(meta) })
+    // #2001: a Lookup is described as the column it shows, and a Count as a whole number, so every screen draws them.
+    return c.json({ ...meta, columns: await columnsAsDrawn(meta, user.row_id), readable_columns: names(readable), creatable_columns: names(creatable), storage_identity: await tableStorageIdentity(meta) })
   }
   if (suffix === 'count') {
     const filters = c.req.query('filters')
