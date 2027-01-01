@@ -39,6 +39,7 @@ describe('a request that cannot be met changes nothing and says why', () => {
   test.for([
     [['make:table', 'Repair Parts'], 'cannot be a Table\'s name'],
     [['make:table'], 'Say the Table\'s name'],
+    [['make:table', 'part', 'Due Date:Date'], 'a column starts with its name'],
     [['make:table', 'part', 'made:Nothing'], 'Nothing is not a column type'],
     [['make:table', 'part', 'kind:Choice'], 'a Choice says its choices'],
     [['make:table', 'part', 'site:Reference'], 'a Reference says its Table'],
@@ -94,6 +95,20 @@ describe('a request that cannot be met changes nothing and says why', () => {
     expect(read('workshop/featherbase.json')).toBe(before)
     expect(existsSync(at('workshop/src/actions/finish.ts'))).toBe(false)
   })
+})
+
+test('a file or a declaration the author wrote is not taken over', async () => {
+  const { run, write, read, edit, at } = await workshop()
+  write('workshop/src/actions/finish.ts', '// mine\n')
+  expect((await run('make:action', 'finish')).stderr).toContain('workshop/src/actions/finish.ts is already there')
+  expect(read('workshop/src/actions/finish.ts')).toBe('// mine\n')
+  edit('workshop/featherbase.json', (app) => { app.actions = { version: 1 } })
+  expect((await run('make:action', 'reopen')).stderr).toContain('move them to version 2 first')
+  write('workshop/featherbase.json', '{ half')
+  expect((await run('make:table', 'part')).stderr).toContain('workshop/featherbase.json could not be read')
+  // An app that could not be made leaves no folder behind.
+  expect((await run('make:app', 'featherbase')).code).toBe(1)
+  expect(existsSync(at('featherbase'))).toBe(false)
 })
 
 describe('a repository that is there already is kept', () => {
@@ -160,6 +175,18 @@ describe('the version and its step', () => {
       .toEqual([['new_title', '0.1.0', '0.1.1'], ['repair_due', '0.1.1', '0.1.2'], ['repair_paid', '0.1.2', '0.1.3']])
   })
 
+  test('a branch of an app with earlier steps takes one more, and a step name used before is numbered', async () => {
+    const { run, json, release, at } = await workshop()
+    release()
+    await run('make:step', 'words')
+    release()
+    // In the app's own folder, as well as above it.
+    expect(await run(`--cwd=${at('workshop')}`, 'make:step', 'words')).toMatchObject({ code: 0 })
+    await run('make:column', 'repair', 'due:Date')
+    expect(json('workshop/featherbase.json').migrations.map((step: any) => [step.id, step.toVersion, step.operations.length]))
+      .toEqual([['words', '0.1.1', 0], ['words_2', '0.1.2', 1]])
+  })
+
   test('a required column on a Table in use is refused: rows that are there have no value for it', async () => {
     const { run, release, json } = await workshop()
     release()
@@ -182,6 +209,29 @@ describe('the version and its step', () => {
 })
 
 describe('doctor', () => {
+  test('a new app, what an owner agrees to, and what validate finds', async () => {
+    const { run, write, edit, release } = folder()
+    write('README.md', 'ours')
+    release()
+    await run(...APP)
+    expect((await run('doctor', '--quick')).stdout).toContain('✓ versions  workshop  0.1.0, new since main')
+    release()
+    await run('make:table', 'part')
+    expect((await run('doctor', '--quick')).stdout).toMatch(/Needs an owner[^]*Workshop User on workshop\.part/)
+    edit('workshop/featherbase.json', (app) => { app.entryTable = 'workshop.nowhere' })
+    expect((await run('doctor', '--quick')).stdout).toMatch(/✗ validate[^]*unknown entryTable[^]*Next: Fix it, then run featherbase validate/)
+  })
+
+  test('a main branch this platform cannot read is not compared', async () => {
+    const { run, edit, release } = await workshop()
+    edit('workshop/featherbase.json', (app) => { app.fromBefore = true })
+    release()
+    edit('workshop/featherbase.json', (app) => { delete app.fromBefore })
+    expect((await run('doctor', '--quick')).stdout).toContain('✗ versions')
+    edit('workshop/featherbase.json', (app) => { app.version = '0.2.0'; app.migrations = [{ id: 'up', fromVersion: '0.1.0', toVersion: '0.2.0', operations: [] }] })
+    expect((await run('doctor', '--quick')).stdout).toContain('- versions  workshop  main holds a declaration this platform does not read')
+  })
+
   test('no history, nothing installed, and no app at all', async () => {
     const { run } = await workshop()
     const report = await run('doctor')
