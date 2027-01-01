@@ -160,10 +160,12 @@ describe('permissions-and-roles', () => {
       expect((await manager.get<Row>(memos.rowUrl('M-1'))).title).toBe('edited')
     })
     await step('the user can delete a row', async () => {
-      // The edited row now has history, which blocks deleting it (#321); the
-      // untouched second row shows the manager may delete.
+      // #1966: the row is kept as deleted by the manager, and leaves the list.
       await expectStatus(await manager.fetch(memos.rowUrl('M-2'), { method: 'DELETE' }), 200)
-      await expectRefused(admin.get(memos.rowUrl('M-2')), 404)
+      const kept = await admin.get<Row & { retired_at: string | null; retired_by: string | null }>(memos.rowUrl('M-2'))
+      expect(kept.retired_by).toBe(manager.user)
+      expect(kept.retired_at).not.toBeNull()
+      expect((await manager.get<{ data: { row_id: string }[] }>(memos.url)).data.map((r) => r.row_id)).toEqual(['M-1'])
     })
   })
 

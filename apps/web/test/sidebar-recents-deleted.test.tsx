@@ -2,7 +2,7 @@
 // empty-state Recent and Frequent groups, offer only rows that still exist.
 // History outlives rows; a deleted row's link led to an error page. The
 // Table's own Recent chips have skipped deleted rows since #741.
-import { fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { fireEvent, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { tableSlug } from 'shared'
 import { recordAction } from '../src/lib/recents'
@@ -61,8 +61,8 @@ test('#898 a row deleted from its form leaves the sidebar at once', async ({ adm
   await renderApp(`${path}/row/${gone.row_id}`, admin)
   await waitFor(() => expect(labels('sidebar-recent').join('|')).toContain('Deleted bin'), WAIT)
   await user.click(await screen.findByRole('button', { name: 'Record actions' }))
+  // #1966: Delete asks nothing.
   await user.click(await screen.findByTestId('form-delete', {}, WAIT))
-  await user.click(within(screen.getByTestId('delete-row-dialog')).getByTestId('delete-row-confirm'))
 
   await screen.findByTestId('list-view', {}, WAIT)
   await waitFor(() => expect(labels('sidebar-recent').join('|')).not.toContain('Deleted bin'), WAIT)

@@ -145,7 +145,8 @@ describe('#1806 running an app\'s action', () => {
     const remove = (agent: Agent, key: string) => agent.call('run_app_action', { app: 'reception', action: 'remove', payload: { request: result.request.row_id, updated_at: result.request.updated_at }, idempotency_key: key })
     expect(words(await remove(raiser, 'x'))).toBe('ValidationError: Only a Reception Handler removes a request')
     expect((await remove(await agentOf(await createUser({ roles: ['Reception Handler'] })), 'y')).isError).toBeFalsy()
-    expect(await sql`select row_id from reception.request`).toEqual([])
+    // #1966: what the app deletes is kept, as deleted.
+    expect(await sql`select row_id, retired_at is not null as deleted from reception.request`).toEqual([{ row_id: result.request.row_id, deleted: true }])
   })
 })
 
@@ -164,12 +165,13 @@ describe('#1806 a Table\'s actions', () => {
     expect(await agent.ok('run_table_action', { table: 'Parity Task', action: 'aggregate', args: { filters: [['points', '>', 3]] } })).toMatchObject({ count: 1 })
   })
 
-  test('retiring needs its reason, and an action that is not there is refused, each in the API\'s words', async ({ admin, createUser }) => {
+  // #1966: retiring no longer needs a reason; the refusal the action still makes is for one too long.
+  test('retiring with a reason too long, and an action that is not there, are refused, each in the API\'s words', async ({ admin, createUser }) => {
     const [one] = await tasks(admin, { can_delete: true })
     const agent = await agentOf(await createUser({ roles: [KEEPER] }))
-    const noReason = await agent.call('run_table_action', { table: 'Parity Task', id: one, action: 'retire' })
-    expect(noReason.isError).toBe(true)
-    expect(words(noReason)).toMatch(/^ValidationError: /)
+    const tooLong = await agent.call('run_table_action', { table: 'Parity Task', id: one, action: 'retire', args: { reason: 'x'.repeat(1001) } })
+    expect(tooLong.isError).toBe(true)
+    expect(words(tooLong)).toBe('ValidationError: A reason is at most 1000 characters\nretired_reason: Too long')
     expect(words(await agent.call('run_table_action', { table: 'Parity Task', id: one, action: 'vanish' }))).toMatch(/^NotFoundError: /)
     expect((await agent.ok<{ total: number }>('query_rows', { table: 'Parity Task' })).total).toBe(2)
   })
@@ -308,7 +310,7 @@ describe('#1806 a tool reaches only its own routes', () => {
     expect(listed.table_actions.map((a) => a.action)).toEqual(expect.arrayContaining(['purge_preview']))
     expect(listed.table_actions.map((a) => a.action)).not.toEqual(expect.arrayContaining(['purge']))
     expect(words(await agent.call('run_table_action', { table: 'Parity Task', action: 'purge', args: { ids: [one], links: 'clear', reason: 'tidy', confirm: true } })))
-      .toBe('ValidationError: Deleting rows for good with their history is for your person to do on the screen. Retire the row, or use delete_row')
+      .toBe('ValidationError: Deleting rows for good with their history is for your person to do on the screen. Use delete_row, which keeps the row so that it can come back')
     expect((await agent.ok<{ total: number }>('query_rows', { table: 'Parity Task' })).total).toBe(2)
   })
 

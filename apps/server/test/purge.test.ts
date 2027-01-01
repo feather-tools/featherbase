@@ -76,8 +76,8 @@ describe('#859 delete permanently', () => {
     expect(await exists('pg_business_unit', 'BU-T')).toBe(true)
     expect((await deleter.get<{ purge: boolean }>(`${bu.rowUrl('BU-T')}:capabilities`)).purge).toBe(false)
     expect((await admin.get<{ purge: boolean }>(`${bu.rowUrl('BU-T')}:capabilities`)).purge).toBe(true)
-    // And the ordinary delete still refuses, offering Retire.
-    await expectApiError(deleter.delete(bu.rowUrl('BU-T')), { status: 417, fields: { retire: 'available' } })
+    // And taking the row back as if it had never been still refuses, offering Retire (#1966: a plain Delete keeps it).
+    await expectApiError(deleter.delete(`${bu.rowUrl('BU-T')}?as_if_never=1`), { status: 417, fields: { retire: 'available' } })
   })
 
   test('a reason and a confirmation are required', async ({ admin }) => {
@@ -417,7 +417,8 @@ describe('#859 delete permanently, Codex review round 11', () => {
 })
 
 describe('#859 Codex review round 13', () => {
-  test('an ordinary delete refused by a link to any Table offers Retire too', async ({ admin }) => {
+  // #1966: a plain Delete keeps the row; the refusal is of a row taken back as if it had never been.
+  test('a delete as if never, refused by a link to any Table, offers Retire too', async ({ admin }) => {
     const { bu } = await setup(admin)
     await admin.post(bu.url, { row_id: 'BU-L', bu_name: 'Linked' })
     const decision = await makeTable(admin, { name: 'Pg Mention', columns: [
@@ -425,7 +426,7 @@ describe('#859 Codex review round 13', () => {
       { column_name: 'about_row', column_type: 'Reference', table_column: 'about_table' },
     ] })
     await admin.post(decision.url, { about_table: BU, about_row: 'BU-L' })
-    await expectApiError(admin.delete(bu.rowUrl('BU-L')), { status: 417, fields: { retire: 'available' } })
+    await expectApiError(admin.delete(`${bu.rowUrl('BU-L')}?as_if_never=1`), { status: 417, fields: { retire: 'available' } })
   })
 
   test('a Settings link to any Table holds only the Table it names', async ({ admin }) => {

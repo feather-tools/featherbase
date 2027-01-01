@@ -93,7 +93,9 @@ async function seedNotes(admin: Parameters<typeof renderApp>[1]) {
   await admin.post('/api/save_row', { table: REF, row: { row_id: 'ref-1', note: 'note-1' } })
 }
 
-test('TLC-J2 / TLC-R4: a row is deleted from its own form, behind a confirmation that names it', async ({ admin }) => {
+// #1966: the Table keeps what is deleted from it, so Delete asks nothing: what is said afterwards names the row and
+// offers Undo.
+test('TLC-J2 / TLC-R4: a row is deleted from its own form without a question; what is said names it, and Undo brings it back', async ({ admin }) => {
   await seedNotes(admin)
   const user = userEvent.setup()
   const app = await renderApp(`${LIST}/row/note-2`, admin)
@@ -103,33 +105,52 @@ test('TLC-J2 / TLC-R4: a row is deleted from its own form, behind a confirmation
   expect(await screen.findByTestId('form-rename')).toBeInTheDocument()
   expect(screen.getByTestId('form-delete')).toBeInTheDocument()
 
-  // J2.2 — the confirmation names the row; Cancel leaves it where it was.
+  // J2.2 — Delete asks nothing: on the list, the row gone, the total moved, and the row named in what is said.
   await user.click(screen.getByTestId('form-delete'))
-  const dialog = await screen.findByTestId('delete-row-dialog')
-  expect(dialog).toHaveTextContent(`Delete ${NOTE}: a mistake?`)
-  expect(dialog).toHaveTextContent('This cannot be undone')
-  await user.click(within(dialog).getByTestId('delete-row-cancel'))
   expect(screen.queryByTestId('delete-row-dialog')).not.toBeInTheDocument()
-  expect(here(app)).toBe(`${LIST}/row/note-2`)
-  expect(screen.getByTestId('form-view')).toBeInTheDocument()
-
-  // J2.3 — confirm: on the list, the row gone, the total moved.
-  await user.click(screen.getByRole('button', { name: 'Record actions' }))
-  await user.click(await screen.findByTestId('form-delete'))
-  await user.click(within(await screen.findByTestId('delete-row-dialog')).getByTestId('delete-row-confirm'))
   await waitFor(() => expect(here(app)).toBe(LIST), { timeout: 8000 })
   await waitFor(() => expect(screen.getByTestId('list-total')).toHaveTextContent('1 total'))
   expect(screen.getByTestId('list-rows')).not.toHaveTextContent('a mistake')
+  expect(await screen.findByTestId('deleted-notice')).toHaveTextContent(/^“a mistake” deleted$/)
+
+  // J2.3 — Undo: the row is back in the list.
+  await user.click(screen.getByTestId('toast-action'))
+  await waitFor(() => expect(screen.getByTestId('list-total')).toHaveTextContent('2 total'), { timeout: 8000 })
+  expect(screen.getByTestId('list-rows')).toHaveTextContent('a mistake')
+  expect(await admin.get(`/api/table/${encodeURIComponent(NOTE)}/note-2`)).toMatchObject({ body: 'a mistake', retired_at: null })
 })
 
-test('TLC-R3.referenced: deleting a referenced row is refused in the dialog, naming what holds it', async ({ admin }) => {
+// #1966: a row another row links to was refused; it is kept now, so nothing is broken by deleting it.
+test('TLC-R3.referenced: deleting a referenced row is not refused: it is kept, and the row linking to it still does', async ({ admin }) => {
   await seedNotes(admin)
   const user = userEvent.setup()
   const app = await renderApp(`${LIST}/row/note-1`, admin)
   await user.click(await screen.findByRole('button', { name: 'Record actions' }, { timeout: 8000 }))
   await user.click(await screen.findByTestId('form-delete'))
-  await user.click(within(await screen.findByTestId('delete-row-dialog')).getByTestId('delete-row-confirm'))
+  await waitFor(() => expect(here(app)).toBe(LIST), { timeout: 8000 })
+  expect(screen.queryByTestId('delete-row-error')).not.toBeInTheDocument()
+  expect(await screen.findByTestId('deleted-notice')).toHaveTextContent(/^“spoken for” deleted$/)
+  const kept = await admin.get<{ body: string; retired_at: string | null }>(`/api/table/${encodeURIComponent(NOTE)}/note-1`)
+  expect(kept.body).toBe('spoken for')
+  expect(kept.retired_at).not.toBeNull()
+  expect(await admin.get(`/api/table/${encodeURIComponent(REF)}/ref-1`)).toMatchObject({ note: 'note-1' })
+})
+
+// One of the platform's own records is not kept when deleted, so a row linking to it still holds it.
+test("TLC-R3.referenced: deleting one of the platform's own records that a row links to is refused in the dialog, naming what holds it", async ({ admin }) => {
+  await admin.post('/api/save_row', { table: 'Letter Head', row: { row_id: 'Journey Head', header_html: 'Journey letterhead' } })
+  await admin.post('/api/table_def', { name: REF, id_pattern: 'prompt', columns: [{ column_name: 'head', column_type: 'Reference', reference_table: 'Letter Head' }] })
+  await admin.post('/api/save_row', { table: REF, row: { row_id: 'ref-1', head: 'Journey Head' } })
+  const user = userEvent.setup()
+  const address = `/featherbase/admin/table/${tableSlug('Letter Head')}/row/${encodeURIComponent('Journey Head')}`
+  const app = await renderApp(address, admin)
+  await user.click(await screen.findByRole('button', { name: 'Record actions' }, { timeout: 8000 }))
+  await user.click(await screen.findByTestId('form-delete'))
+  const dialog = await screen.findByTestId('delete-row-dialog')
+  expect(dialog).toHaveTextContent('Delete Letter Head: Journey letterhead?')
+  expect(dialog).toHaveTextContent('This cannot be undone')
+  await user.click(within(dialog).getByTestId('delete-row-confirm'))
   expect(await screen.findByTestId('delete-row-error', {}, { timeout: 8000 })).toHaveTextContent('ref-1')
-  expect(here(app)).toBe(`${LIST}/row/note-1`)
-  expect(await admin.get(`/api/table/${encodeURIComponent(NOTE)}/note-1`)).toMatchObject({ body: 'spoken for' })
+  expect(decodeURIComponent(here(app))).toBe(decodeURIComponent(address))
+  expect(await admin.get(`/api/table/${encodeURIComponent('Letter Head')}/${encodeURIComponent('Journey Head')}`)).toMatchObject({ row_id: 'Journey Head', retired_at: null })
 })

@@ -45,6 +45,10 @@ A Table with exactly one instance and no generated database table — think
 System Settings.
 _Avoid_: Single, Single DocType
 
+**Deleted**:
+Out of use and kept. A deleted record leaves every list and picker, keeps its history and whatever links to it, and is brought back with Restore. It is what Delete does on a person's own Tables and an app's Tables.
+_Avoid_: retired, archived, soft-deleted (on screens and in documents for people; "retire" stays in code names, and for the platform's own records such as a person)
+
 ## Identity
 
 **Name**:

@@ -4,7 +4,7 @@ import { ModuleCrumb } from './ModuleCrumb'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link as RouterLink, useBlocker, useNavigate } from '@tanstack/react-router'
 import { CannotShow } from './CannotShow'
-import { idFromColumn, namingColumn, INSTANCE_SETTINGS_TABLES, tableSchemaToZod, zodFieldErrors } from 'shared'
+import { idFromColumn, keepsDeleted, namingColumn, rowDisplayTitle, INSTANCE_SETTINGS_TABLES, tableSchemaToZod, zodFieldErrors } from 'shared'
 import { ApiError, api } from '../lib/api'
 import { changeOverride, overrideControl } from '../lib/metadata-override-editor'
 import { isOpaqueId, invalidatePrincipalName } from '../lib/people'
@@ -34,7 +34,7 @@ import { PersonIdentifiers } from './PersonIdentifiers'
 import { IdentifierSystemDefaults } from './IdentifierSystemDefaults'
 import { ActivityTimeline } from './ActivityTimeline'
 import { ActionDisclosure } from '@featherbase/ui-kit'
-import { RetireDialog, RetiredBadge, RetiredNotice, useReactivateRow } from './RowRetirement'
+import { RetiredBadge, RetiredNotice, useReactivateRow, useSayDeleted } from './RowRetirement'
 import { PurgeDialog } from './PurgeDialog'
 import { WorkflowActions } from './WorkflowActions'
 import { LinkedRecordsPanel, RowConnections, scrollToWhenShown } from './RowPane'
@@ -184,8 +184,8 @@ export function FormView({
   const [deleteError, setDeleteError] = useState<string | null>(null)
   // #859: the server said Retire is the way out of a refused delete.
   const [deleteOffersRetire, setDeleteOffersRetire] = useState(false)
-  const [retiring, setRetiring] = useState(false)
   const reactivateRow = useReactivateRow(table, name)
+  const sayDeleted = useSayDeleted(table)
   const [purging, setPurging] = useState(false)
   // #1671: a save refused over someone else's change; and one of this page's own changes (retire, reactivate) out.
   const [refusedStale, setRefusedStale] = useState(false)
@@ -335,6 +335,8 @@ export function FormView({
   }
 
   const m = meta.data!
+  // #1966: this Table keeps what is deleted from it, so Delete asks nothing and Undo brings the row back.
+  const keeps = keepsDeleted(m)
   // #1267: a saved Person's page is laid out in two columns of its own.
   const personPage = !isNew && table === 'Person'
 
@@ -464,11 +466,30 @@ export function FormView({
       // #898: its title goes too, so recents stop offering the row.
       queryClient.setQueryData(['row-title', table, name], null)
       refreshWaitingAfterSave(queryClient, table)
+      // #1966: a kept row says so where the person lands, with a way back.
+      if (keeps) sayDeleted([{ id: name, name: rowDisplayTitle(m, baseline, name) }])
       navigate({ to: '/featherbase/admin/table/$table', params: { table }, search: { filters: undefined } })
     } catch (err) {
+      // Nothing was asked first, so there is no question open to say it in.
+      if (keeps) setBanner(err instanceof ApiError ? err.message : 'Delete failed')
       setDeleteError(err instanceof ApiError ? err.message : 'Delete failed')
       setDeleteOffersRetire(err instanceof ApiError && err.fields?.retire === 'available')
       setDeleteBusy(false)
+    }
+  }
+
+  /** One of the platform's own records (a person, say) is taken out of use and kept. */
+  async function retireRow() {
+    setBanner(null)
+    setOwnChange(true)
+    try {
+      await api.post(`/api/table/${encodeURIComponent(table)}/${encodeURIComponent(name)}:retire`, {})
+      await Promise.all([queryClient.invalidateQueries({ queryKey: ['doc', table] }), queryClient.invalidateQueries({ queryKey: ['list', table] }), queryClient.invalidateQueries({ queryKey: ['row-capabilities'] })])
+      takeNewest()
+    } catch (err) {
+      setBanner(err instanceof ApiError ? err.message : 'Retire failed')
+    } finally {
+      setOwnChange(false)
     }
   }
 
@@ -798,12 +819,9 @@ export function FormView({
           )}
           {/* #859: take the row out of use, keeping it and its history
               (the delete right), or put it back (the write right). */}
-          {!isNew && access.data?.retire && !rowManaged && (
+          {!isNew && access.data?.retire && !rowManaged && !keeps && (
             <button
-              onClick={() => {
-                setRecordActionsOpen(false)
-                setRetiring(true)
-              }}
+              onClick={() => { setRecordActionsOpen(false); void retireRow() }}
               data-testid="form-retire"
               className={menuItemClasses()}
             >
@@ -821,7 +839,7 @@ export function FormView({
                   takeNewest()
                   setBanner('Done')
                 } catch (err) {
-                  setBanner(err instanceof ApiError ? err.message : 'Reactivate failed')
+                  setBanner(err instanceof ApiError ? err.message : keeps ? 'Restore failed' : 'Reactivate failed')
                 } finally {
                   setOwnChange(false)
                 }
@@ -829,7 +847,7 @@ export function FormView({
               data-testid="form-reactivate"
               className={menuItemClasses()}
             >
-              {t('Reactivate')}
+              {t(keeps ? 'Restore' : 'Reactivate')}
             </button>
           )}
           </div>
@@ -857,12 +875,16 @@ export function FormView({
             access.data?.delete &&
             !rowManaged &&
             m.kind !== 'settings' &&
-            m.kind !== 'sub_table' && (
+            m.kind !== 'sub_table' &&
+            !(keeps && baseline.retired_at != null) && (
               <button
                 onClick={() => {
                   setDeleteError(null)
                   setDeleteOffersRetire(false)
-                  setConfirmingDelete(true)
+                  setRecordActionsOpen(false)
+                  // #1966: a row that is kept and comes back is deleted without a question.
+                  if (keeps) void deleteRow()
+                  else setConfirmingDelete(true)
                 }}
                 data-testid="form-delete"
                 className={menuItemClasses({ tone: 'negative' })}
@@ -1000,10 +1022,7 @@ export function FormView({
               )}
               {deleteOffersRetire && access.data?.retire && (
                 <button
-                  onClick={() => {
-                    setConfirmingDelete(false)
-                    setRetiring(true)
-                  }}
+                  onClick={() => { setConfirmingDelete(false); void retireRow() }}
                   disabled={deleteBusy}
                   className={buttonClasses({ variant: 'primary' })}
                   data-testid="delete-row-retire-instead"
@@ -1044,16 +1063,6 @@ export function FormView({
             queryClient.setQueryData(['row-title', table, name], null)
             navigate({ to: '/featherbase/admin/table/$table', params: { table }, search: { filters: undefined } })
           }}
-        />
-      )}
-      {retiring && (
-        <RetireDialog
-          table={table}
-          name={name}
-          // The person's own retire is not someone else's change (RT-002).
-          onSubmit={() => setOwnChange(true)}
-          onRetired={takeNewest}
-          onClose={() => { setRetiring(false); setOwnChange(false) }}
         />
       )}
       {!isNew && <RetiredNotice row={baseline} table={table} />}

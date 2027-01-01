@@ -471,7 +471,8 @@ export const authorizers = {
     const payload = { id: 'draft', updatedAt: draft.updated_at, storeCodes: ['B', 'A'] }
     const result = await user.post(action + 'discard', { idempotencyKey: 'receipt', payload })
     expect(result).toEqual({ result: { stores: ['A', 'B'], marker: 37 } })
-    expect(await sql`select * from scopeproof.object where row_id = 'draft'`).toEqual([])
+    // #1966: what the app deletes is kept, as deleted by the person.
+    expect(await sql`select retired_by, retired_at is not null as deleted from scopeproof.object where row_id = 'draft'`).toEqual([{ retired_by: user.user, deleted: true }])
     const before = { ...module.calls }
     expect(await user.post(action + 'discard', { idempotencyKey: 'receipt', payload: { ...payload, storeCodes: ['A', 'B'] } })).toEqual(result)
     await sql`delete from data_scope where person = ${user.user} and for_value = 'B'`

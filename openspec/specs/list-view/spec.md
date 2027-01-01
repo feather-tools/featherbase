@@ -164,7 +164,7 @@ And both items stay on the shelf "Top"
 
 ```gherkin
 Given the items "Apricots", "Beans" and "Cumin", which the user may delete
-When the user picks "Apricots" and "Beans" on the app's page, chooses Delete rows and confirms
+When the user picks "Apricots" and "Beans" on the app's page and chooses Delete rows
 Then the app's page lists only "Cumin", with a total of 1
 ```
 
@@ -1020,7 +1020,7 @@ Then no rules from other apps are listed
 
 ### Requirement: An app's list shows its filters and Status as the Admin's does
 
-An app's list SHALL show every filter on it: in its box where a box shows it, otherwise as a chip the person can take off, with Clear All Filters and Add filter as in the Admin's list. A link column's box and Add filter's value SHALL pick a row the person may read. Where the Table's rows can be retired, it SHALL offer Status (Active, Retired, All), remembered for the person as in the Admin, and mark a retired row.
+An app's list SHALL show every filter on it: in its box where a box shows it, otherwise as a chip the person can take off, with Clear All Filters and Add filter as in the Admin's list. A link column's box and Add filter's value SHALL pick a row the person may read. Where the Table keeps its deleted rows, it SHALL offer Status (Active, Deleted, All), remembered for the person as in the Admin, and mark a deleted row.
 
 #### Scenario: An app's list shows a filter it has no box for as a chip
 
@@ -1035,10 +1035,10 @@ And its ✕ takes it off, and the app's page lists all three items again
 #### Scenario: An app's list shows its retired items under Status Retired
 
 ```gherkin
-Given the items "Apricots", "Beans" and "Cumin", of which "Cumin" is retired
+Given the items "Apricots", "Beans" and "Cumin", of which "Cumin" is deleted
 When the user opens the app's page
 Then the app's page lists "Apricots" and "Beans"
-And under the Status "Retired" it lists only "Cumin", marked Retired
+And under the Status "Deleted" it lists only "Cumin", marked Deleted
 ```
 
 ### Requirement: An app's list is explored as the Admin's is

@@ -1,6 +1,7 @@
-// #859: retire a row without deleting it, with a reason. The form offers
-// Retire and Reactivate, a refused delete offers Retire instead, and the list
-// leaves retired rows out until asked.
+// #859, #1966: a row put away without losing it. On a person's own Table the form's Delete keeps the row, asks
+// nothing and offers Undo, and a deleted row offers Restore. One of the platform's own records (a letterhead here) is
+// not kept when deleted, so its form still has Retire and Reactivate, and its refused delete offers Retire instead.
+// The list leaves such rows out until asked.
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { tableSlug } from 'shared'
@@ -11,8 +12,10 @@ const TABLE = 'Retire Bin'
 const path = `/featherbase/admin/table/${encodeURIComponent(tableSlug(TABLE))}`
 const api = `/api/table/${encodeURIComponent(TABLE)}`
 const WAIT = { timeout: 15_000 }
+const SAMPLE = `${api}/${encodeURIComponent('Sample plant')}`
 
 type Admin = Parameters<typeof renderApp>[1]
+const pathOf = (router: unknown) => (router as { state: { location: { pathname: string } } }).state.location.pathname
 
 async function seed(admin: Admin) {
   await admin.post('/api/table_def', { name: TABLE, id_pattern: 'prompt', columns: [
@@ -22,35 +25,97 @@ async function seed(admin: Admin) {
   await admin.post(api, { row_id: 'Sample plant', city: 'Nowhere' })
 }
 
-test('#859 retire from the form with a reason, then reactivate', async ({ admin }) => {
+/** One of the platform's own records, which its Table does not keep once deleted. */
+const HEAD = 'Letter Head'
+const headApi = `/api/table/${encodeURIComponent(HEAD)}/${encodeURIComponent('Retire Head')}`
+const headPath = `/featherbase/admin/table/${encodeURIComponent(tableSlug(HEAD))}/row/${encodeURIComponent('Retire Head')}`
+const seedHead = (admin: Admin) => admin.post('/api/save_row', { table: HEAD, row: { row_id: 'Retire Head', header_html: '<p>Head</p>' } })
+
+test('#1966 Delete from the form asks nothing, says so on the list with Undo, and Undo brings the row back', async ({ admin }) => {
   const user = userEvent.setup()
   await seed(admin)
-  await renderApp(`${path}/row/${encodeURIComponent('Sample plant')}`, admin)
+  const { router } = await renderApp(`${path}/row/${encodeURIComponent('Sample plant')}`, admin)
   await user.click(await screen.findByRole('button', { name: 'Record actions' }))
-  await user.click(await screen.findByTestId('form-retire', {}, WAIT))
-  const dialog = screen.getByTestId('retire-row-dialog')
-  const confirm = within(dialog).getByTestId('retire-row-confirm')
-  expect(confirm).toBeDisabled()
-  await user.type(within(dialog).getByTestId('retire-reason'), 'Not a real location')
-  expect(confirm).toBeEnabled()
-  await user.click(confirm)
+  const del = await screen.findByTestId('form-delete', {}, WAIT)
+  // Delete is the one way to put the row away: no Retire beside it.
+  expect(screen.queryByTestId('form-retire')).not.toBeInTheDocument()
+  await user.click(del)
+  expect(screen.queryByTestId('delete-row-dialog')).not.toBeInTheDocument()
 
+  await waitFor(() => expect(pathOf(router)).toBe(path), WAIT)
+  // The row's title as the platform names it (here its city), not its ID.
+  expect(await screen.findByTestId('deleted-notice', {}, WAIT)).toHaveTextContent(/^“Nowhere” deleted$/)
+  await waitFor(() => expect(screen.getByTestId('list-rows').textContent).toContain('Riverside'), WAIT)
+  expect(screen.getByTestId('list-rows').textContent).not.toContain('Sample plant')
+  // Kept: out of the list, still there by its ID.
+  const kept = await admin.get<{ retired_at: unknown; retired_reason: unknown }>(SAMPLE)
+  expect(kept.retired_at).not.toBeNull()
+  expect(kept.retired_reason).toBeNull()
+
+  const undo = screen.getByTestId('toast-action')
+  expect(undo).toHaveTextContent(/^Undo$/)
+  await user.click(undo)
+  await waitFor(() => expect(screen.getByTestId('list-rows').textContent).toContain('Sample plant'), WAIT)
+  expect((await admin.get<{ retired_at: unknown }>(SAMPLE)).retired_at).toBeNull()
+}, 40_000)
+
+test("#1966 a deleted row's form says Deleted, by whom and when, offers no Delete, and Restore puts it back", async ({ admin }) => {
+  const user = userEvent.setup()
+  await seed(admin)
+  await admin.delete(SAMPLE)
+  await renderApp(`${path}/row/${encodeURIComponent('Sample plant')}`, admin)
+  expect(await screen.findByTestId('retired-badge', {}, WAIT)).toHaveTextContent(/^Deleted$/)
+  await waitFor(() => expect(screen.getByTestId('retired-notice')).toHaveTextContent(/^Deleted .+ by \S.*$/), WAIT)
+  expect(screen.queryByTestId('retired-reason')).not.toBeInTheDocument()
+
+  await user.click(screen.getByRole('button', { name: 'Record actions' }))
+  const restore = await screen.findByTestId('form-reactivate', {}, WAIT)
+  expect(restore).toHaveTextContent(/^Restore$/)
+  expect(screen.queryByTestId('form-delete')).not.toBeInTheDocument()
+  expect(screen.queryByTestId('form-retire')).not.toBeInTheDocument()
+  await user.click(restore)
+  await waitFor(() => expect(screen.queryByTestId('retired-notice')).toBeNull(), WAIT)
+  expect(screen.queryByTestId('retired-badge')).not.toBeInTheDocument()
+  expect((await admin.get<{ retired_at: unknown }>(SAMPLE)).retired_at).toBeNull()
+}, 40_000)
+
+// The form no longer asks for a reason; one given another way (the API's retire) is still said.
+test('#859 a reason given when the row was put away is said on its form and in its history', async ({ admin }) => {
+  await seed(admin)
+  await admin.post(`${SAMPLE}:retire`, { reason: 'Not a real location' })
+  await renderApp(`${path}/row/${encodeURIComponent('Sample plant')}`, admin)
   expect((await screen.findByTestId('retired-reason', {}, WAIT)).textContent).toBe('Not a real location')
   expect(screen.getByTestId('retired-badge')).toBeInTheDocument()
   await waitFor(() => expect(screen.getAllByTestId('activity-retired-reason')[0].textContent).toBe('Reason: Not a real location'), WAIT)
-
-  await user.click(screen.getByRole('button', { name: 'Record actions' }))
-  await user.click(await screen.findByTestId('form-reactivate', {}, WAIT))
-  await waitFor(() => expect(screen.queryByTestId('retired-notice')).toBeNull(), WAIT)
-  const row = await admin.get<{ retired_at: unknown }>(`${api}/${encodeURIComponent('Sample plant')}`)
-  expect(row.retired_at).toBeNull()
 }, 40_000)
 
-test('#859 a delete refused by history offers Retire instead', async ({ admin }) => {
+test("#859 Retire on one of the platform's own records asks nothing, then Reactivate puts it back", async ({ admin }) => {
   const user = userEvent.setup()
-  await seed(admin)
-  await admin.post('/api/table/Comment', { ref_table: TABLE, ref_name: 'Sample plant', content: 'keep this' })
-  await renderApp(`${path}/row/${encodeURIComponent('Sample plant')}`, admin)
+  await seedHead(admin)
+  await renderApp(headPath, admin)
+  await user.click(await screen.findByRole('button', { name: 'Record actions' }))
+  const retire = await screen.findByTestId('form-retire', {}, WAIT)
+  expect(retire).toHaveTextContent(/^Retire$/)
+  await user.click(retire)
+  expect(screen.queryByTestId('retire-row-dialog')).not.toBeInTheDocument()
+  expect(await screen.findByTestId('retired-notice', {}, WAIT)).toBeInTheDocument()
+  expect(screen.getByTestId('retired-badge')).toBeInTheDocument()
+  expect(screen.queryByTestId('retired-reason')).not.toBeInTheDocument()
+  expect((await admin.get<{ retired_at: unknown }>(headApi)).retired_at).not.toBeNull()
+
+  await user.click(screen.getByRole('button', { name: 'Record actions' }))
+  const reactivate = await screen.findByTestId('form-reactivate', {}, WAIT)
+  expect(reactivate).toHaveTextContent(/^Reactivate$/)
+  await user.click(reactivate)
+  await waitFor(() => expect(screen.queryByTestId('retired-notice')).toBeNull(), WAIT)
+  expect((await admin.get<{ retired_at: unknown }>(headApi)).retired_at).toBeNull()
+}, 40_000)
+
+test("#859 a delete of one of the platform's own records refused by its history offers Retire instead, which retires it", async ({ admin }) => {
+  const user = userEvent.setup()
+  await seedHead(admin)
+  await admin.post('/api/table/Comment', { ref_table: HEAD, ref_name: 'Retire Head', content: 'keep this' })
+  await renderApp(headPath, admin)
   await user.click(await screen.findByRole('button', { name: 'Record actions' }))
   await user.click(await screen.findByTestId('form-delete', {}, WAIT))
   await user.click(within(screen.getByTestId('delete-row-dialog')).getByTestId('delete-row-confirm'))
@@ -59,11 +124,16 @@ test('#859 a delete refused by history offers Retire instead', async ({ admin })
   // a delete cannot be undone goes, since nothing was deleted.
   expect(refusal.className.split(' ')).toEqual(expect.arrayContaining(['text-sm', 'text-ink']))
   expect(refusal.className).not.toContain('text-negative')
+  expect(refusal).toHaveTextContent(/Retire it instead to take it out of use and keep its history\.$/)
   expect(screen.getByTestId('delete-row-dialog')).not.toHaveTextContent('This cannot be undone.')
   const retire = await screen.findByTestId('delete-row-retire-instead')
   expect(retire).toHaveAccessibleName('Retire Instead')
   await user.click(retire)
-  expect(screen.getByTestId('retire-row-dialog')).toBeInTheDocument()
+  // #1966: no reason is asked: it is retired at once.
+  expect(screen.queryByTestId('delete-row-dialog')).not.toBeInTheDocument()
+  expect(screen.queryByTestId('retire-row-dialog')).not.toBeInTheDocument()
+  expect(await screen.findByTestId('retired-notice', {}, WAIT)).toBeInTheDocument()
+  expect((await admin.get<{ retired_at: unknown }>(headApi)).retired_at).not.toBeNull()
 }, 40_000)
 
 test('#859 the list leaves retired rows out until asked, and marks them', async ({ admin }) => {
@@ -125,8 +195,6 @@ test('#859 Escape closes the Delete With History dialog wherever it was opened, 
   expect((await admin.fetch(`${api}/${encodeURIComponent('Sample plant')}`)).status).toBe(200)
 }, 40_000)
 
-const SAMPLE = `${api}/${encodeURIComponent('Sample plant')}`
-
 /** Opens Sample plant's form and one of its record actions. */
 async function recordAction(admin: Admin, action: string) {
   const user = userEvent.setup()
@@ -136,24 +204,21 @@ async function recordAction(admin: Admin, action: string) {
   return user
 }
 
-test('#859 a delete refused by history also offers Delete With History instead', async ({ admin }) => {
+// A delete was refused for a row's history, and offered Delete With History instead. Nothing holds a delete now.
+test('#1966 a row with history is deleted all the same, and its history is kept with it', async ({ admin }) => {
   await seed(admin)
   await admin.post('/api/table/Comment', { ref_table: TABLE, ref_name: 'Sample plant', content: 'keep this' })
-  const user = await recordAction(admin, 'form-delete')
-  await user.click(within(screen.getByTestId('delete-row-dialog')).getByTestId('delete-row-confirm'))
-  // #1348 (UI owner): the line that offers Retire names the System Manager's other way out, by its name.
-  const refusal = await screen.findByTestId('delete-row-error', {}, WAIT)
-  expect(refusal).toHaveTextContent(/Retire it instead.*Or Delete With History \(System Managers\)\.$/)
-  const instead = await screen.findByTestId('delete-row-purge-instead', {}, WAIT)
-  expect(instead).toHaveAccessibleName('Delete With History…')
-  await user.click(instead)
+  await recordAction(admin, 'form-delete')
   expect(screen.queryByTestId('delete-row-dialog')).not.toBeInTheDocument()
-  const dialog = await screen.findByTestId('purge-dialog')
-  expect(within(dialog).getByRole('heading', { level: 2 })).toHaveTextContent('Delete With History')
-  expect(within(dialog).getByTestId('purge-confirm')).toHaveAccessibleName('Delete With History')
+  expect(await screen.findByTestId('deleted-notice', {}, WAIT)).toHaveTextContent(/^“Nowhere” deleted$/)
+  expect(screen.queryByTestId('delete-row-error')).not.toBeInTheDocument()
+  expect((await admin.get<{ retired_at: unknown }>(SAMPLE)).retired_at).not.toBeNull()
+  const comments = await admin.get<{ data: { content: string }[] }>(
+    `/api/table/Comment?fields=${encodeURIComponent('["content"]')}&filters=${encodeURIComponent(JSON.stringify([['ref_table', '=', TABLE], ['ref_name', '=', 'Sample plant']]))}`)
+  expect(comments.data.map((c) => c.content.replace(/<[^>]+>/g, ''))).toEqual(['keep this'])
 }, 40_000)
 
-test('#859 Reactivate on a row deleted meanwhile says why it failed', async ({ admin }) => {
+test('#859 Restore on a row removed for good meanwhile says why it failed', async ({ admin }) => {
   await seed(admin)
   await admin.post(`${SAMPLE}:retire`, { reason: 'Not a real location' })
   const user = userEvent.setup()
@@ -166,23 +231,29 @@ test('#859 Reactivate on a row deleted meanwhile says why it failed', async ({ a
   expect(await screen.findByText(/not found/i, {}, WAIT)).toBeInTheDocument()
 }, 40_000)
 
-test('#859 Retire on a row deleted meanwhile says why, keeping the dialog open', async ({ admin }) => {
+test('#1966 Delete on a row removed meanwhile says why, and stays on its form', async ({ admin }) => {
   await seed(admin)
-  const user = await recordAction(admin, 'form-retire')
-  const dialog = screen.getByTestId('retire-row-dialog')
-  await user.type(within(dialog).getByTestId('retire-reason'), 'Not a real location')
-  await admin.delete(SAMPLE)
-  await user.click(within(dialog).getByTestId('retire-row-confirm'))
-  expect(await within(dialog).findByText(/not found/i, {}, WAIT)).toBeInTheDocument()
-  expect(within(dialog).getByTestId('retire-row-confirm')).toBeEnabled()
+  const user = userEvent.setup()
+  const { router } = await renderApp(`${path}/row/${encodeURIComponent('Sample plant')}`, admin)
+  await user.click(await screen.findByRole('button', { name: 'Record actions' }))
+  const del = await screen.findByTestId('form-delete', {}, WAIT)
+  await admin.delete(`${SAMPLE}?as_if_never=1`)
+  await user.click(del)
+  expect(await screen.findByTestId('form-banner', {}, WAIT)).toHaveTextContent(/not found/i)
+  expect(screen.queryByTestId('deleted-notice')).not.toBeInTheDocument()
+  expect(decodeURIComponent(pathOf(router))).toBe(`${path}/row/Sample plant`)
 }, 40_000)
 
-test('#859 a click outside the Retire dialog closes it, retiring nothing', async ({ admin }) => {
-  await seed(admin)
-  const user = await recordAction(admin, 'form-retire')
-  await user.click(screen.getByTestId('retire-row-dialog').parentElement!)
-  expect(screen.queryByTestId('retire-row-dialog')).not.toBeInTheDocument()
-  expect((await admin.get<{ retired_at: unknown }>(SAMPLE)).retired_at).toBeNull()
+test("#859 Retire on one of the platform's own records deleted meanwhile says why", async ({ admin }) => {
+  await seedHead(admin)
+  const user = userEvent.setup()
+  await renderApp(headPath, admin)
+  await user.click(await screen.findByRole('button', { name: 'Record actions' }))
+  const retire = await screen.findByTestId('form-retire', {}, WAIT)
+  await admin.delete(headApi)
+  await user.click(retire)
+  expect(await screen.findByTestId('form-banner', {}, WAIT)).toHaveTextContent(/not found/i)
+  expect(screen.queryByTestId('retired-badge')).not.toBeInTheDocument()
 }, 40_000)
 
 test('#859 Delete With History of a row deleted meanwhile says why, keeping the dialog open', async ({ admin }) => {
@@ -192,7 +263,7 @@ test('#859 Delete With History of a row deleted meanwhile says why, keeping the 
   await within(dialog).findByTestId('purge-summary', {}, WAIT)
   await user.type(within(dialog).getByTestId('purge-reason'), 'Created by mistake')
   await user.type(within(dialog).getByTestId('purge-confirm-word'), 'DELETE')
-  await admin.delete(SAMPLE)
+  await admin.delete(`${SAMPLE}?as_if_never=1`)
   await user.click(within(dialog).getByTestId('purge-confirm'))
   expect(await within(dialog).findByText(/not found/i, {}, WAIT)).toBeInTheDocument()
   expect(screen.getByTestId('purge-dialog')).toBeInTheDocument()
@@ -230,29 +301,31 @@ function dropNetwork(suffix: string) {
       : bridge(input, init))
 }
 
-test('#859 a retire the network drops says it failed and leaves the row active', async ({ admin }) => {
+test("#859 a retire of one of the platform's own records that the network drops says it failed and leaves it active", async ({ admin }) => {
   const user = userEvent.setup()
-  await seed(admin)
-  await renderApp(`${path}/row/${encodeURIComponent('Sample plant')}`, admin)
+  await seedHead(admin)
+  await renderApp(headPath, admin)
   await user.click(await screen.findByRole('button', { name: 'Record actions' }))
-  await user.click(await screen.findByTestId('form-retire', {}, WAIT))
-  const dialog = screen.getByTestId('retire-row-dialog')
-  await user.type(within(dialog).getByTestId('retire-reason'), 'Not a real location')
+  const retire = await screen.findByTestId('form-retire', {}, WAIT)
   dropNetwork(':retire')
-  await user.click(within(dialog).getByTestId('retire-row-confirm'))
-  expect(await within(dialog).findByTestId('retire-row-error')).toHaveTextContent('Retire failed')
+  await user.click(retire)
+  expect(await screen.findByTestId('form-banner')).toHaveTextContent('Retire failed')
   expect(screen.queryByTestId('retired-badge')).not.toBeInTheDocument()
+  vi.restoreAllMocks()
+  expect((await admin.get<{ retired_at: unknown }>(headApi)).retired_at).toBeNull()
 })
 
-test('#859 a reactivation the network drops says it failed and leaves the row retired', async ({ admin }) => {
+test('#1966 a restore the network drops says it failed and leaves the row deleted', async ({ admin }) => {
   const user = userEvent.setup()
   await seed(admin)
-  await admin.post(`${api}/${encodeURIComponent('Sample plant')}:retire`, { reason: 'closed' })
+  await admin.delete(SAMPLE)
   await renderApp(`${path}/row/${encodeURIComponent('Sample plant')}`, admin)
   await screen.findByTestId('retired-badge', {}, WAIT)
   await user.click(await screen.findByRole('button', { name: 'Record actions' }))
   dropNetwork(':reactivate')
   await user.click(await screen.findByTestId('form-reactivate', {}, WAIT))
-  expect(await screen.findByTestId('form-banner')).toHaveTextContent('Reactivate failed')
+  expect(await screen.findByTestId('form-banner')).toHaveTextContent('Restore failed')
   expect(screen.getByTestId('retired-badge')).toBeInTheDocument()
+  vi.restoreAllMocks()
+  expect((await admin.get<{ retired_at: unknown }>(SAMPLE)).retired_at).not.toBeNull()
 })

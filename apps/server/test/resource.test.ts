@@ -69,18 +69,24 @@ describe('API-001/API-002: generic REST resource', () => {
     expect(list.total).toBe(3)
     expect(list.data.map((r) => r.title)).toEqual(['x3', 'x2'])
 
-    // DELETE: a row with history can't be deleted (#321, owner decision
+    // DELETE as if never: a row with history can't be removed (#321, owner decision
     // 27-Oct-2026), so the edited row stays and an unedited one goes.
     const doomed = await admin.post<{ row_id: string }>(`/api/table/${encodeURIComponent(DT)}`, { title: 'proj-c' })
-    const refused = await admin.fetch(`/api/table/${encodeURIComponent(DT)}/${created.row_id}`, { method: 'DELETE' })
+    const refused = await admin.fetch(`/api/table/${encodeURIComponent(DT)}/${created.row_id}?as_if_never=1`, { method: 'DELETE' })
     await expectStatus(refused, 417)
-    const del = await admin.fetch(`/api/table/${encodeURIComponent(DT)}/${doomed.row_id}`, {
+    const del = await admin.fetch(`/api/table/${encodeURIComponent(DT)}/${doomed.row_id}?as_if_never=1`, {
       method: 'DELETE',
     })
     await expectStatus(del, 200)
     expect(
       (await admin.fetch(`/api/table/${encodeURIComponent(DT)}/${doomed.row_id}`)).status,
     ).toBe(404)
+    // DELETE (#1966): the edited row is kept as deleted, and leaves the list.
+    await expectStatus(await admin.fetch(`/api/table/${encodeURIComponent(DT)}/${created.row_id}`, { method: 'DELETE' }), 200)
+    const kept = await admin.get<Record<string, unknown>>(`/api/table/${encodeURIComponent(DT)}/${created.row_id}`)
+    expect(kept).toMatchObject({ title: 'proj-b', retired_by: 'Administrator' })
+    expect(kept.retired_at).not.toBeNull()
+    expect((await admin.get<{ data: { row_id: string }[] }>(`/api/table/${encodeURIComponent(DT)}`)).data.map((r) => r.row_id)).not.toContain(created.row_id)
   })
 
   test('404s on unknown table for every verb', async ({ admin }) => {

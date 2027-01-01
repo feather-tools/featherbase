@@ -23,15 +23,20 @@ let queued: Map<string, { ref: Ref; resolvers: ((title: string | null) => void)[
 // asks for more than that in one tick.
 const MAX_PER_REQUEST = 100
 
+/** #1966: the rows the server last said are deleted (retired). They keep their titles, for whatever still names them,
+ *  and are not among the places a person is offered to go back to. */
+const OUT_OF_USE = new Set<string>()
+
 function flush() {
   const entries = [...queued!.entries()]
   queued = null
   for (let i = 0; i < entries.length; i += MAX_PER_REQUEST) {
     const batch = entries.slice(i, i + MAX_PER_REQUEST)
     api
-      .post<{ titles: Array<Ref & { title: string }> }>('/api/row_titles', { rows: batch.map(([, b]) => b.ref) })
+      .post<{ titles: Array<Ref & { title: string; retired?: true }> }>('/api/row_titles', { rows: batch.map(([, b]) => b.ref) })
       .then(({ titles }) => {
         const found = new Map(titles.map((t) => [keyOf(t), t.title]))
+        for (const t of titles) if (t.retired) OUT_OF_USE.add(keyOf(t)); else OUT_OF_USE.delete(keyOf(t))
         for (const [k, b] of batch) for (const r of b.resolvers) r(found.get(k) ?? null)
       })
       .catch(() => {
@@ -116,7 +121,7 @@ export function useLiveDestinations(entries: Destination[]): Set<string> | null 
   }
   // A record opened inside an app may be one the app shows and the server titles for no one (an app's own
   // reads): it stays under the name its link showed, for as long as the person can open the app.
-  const gone = new Set(rows.filter((r, i) => titles[i].data === null && !r.name).map((r) => r.key))
+  const gone = new Set(rows.filter((r, i) => (titles[i].data === null && !r.name) || OUT_OF_USE.has(keyOf({ table: r.table, row_id: r.rowId }))).map((r) => r.key))
   offered.current = new Set(open.filter((key) => !gone.has(key)))
   return offered.current
 }

@@ -92,13 +92,14 @@ scenario("Several rows deleted on an app's page", async ({ admin, createUser }, 
     user = await pantry(admin, createUser, THREE)
     await grantRole(admin, { role: 'Pantry Reader', table: TABLE, can_delete: true })
   })
-  await step('the user picks "Apricots" and "Beans" on the app\'s page, chooses Delete rows and confirms', async () => {
+  await step('the user picks "Apricots" and "Beans" on the app\'s page and chooses Delete rows', async () => {
     list = await openPage(user)
     await pick(list, 'Apricots', 'Beans')
     await userEvent.click(await within(list).findByRole('button', { name: 'Delete rows' }, LONG))
     // Changing the rows is not theirs, so it is not offered.
     expect(within(list).queryByRole('combobox', { name: 'Field to edit' })).not.toBeInTheDocument()
-    await userEvent.click(within(within(list).getByRole('dialog', { name: 'Delete 2 rows?' })).getByRole('button', { name: 'Delete' }))
+    // #1966: nothing is asked before the rows go (the spec's step still says "and confirms"): they are kept and can come back.
+    expect(within(list).queryByRole('dialog')).not.toBeInTheDocument()
   })
   await step('the app\'s page lists only "Cumin", with a total of 1', async () => {
     await waitFor(() => expect(names(list)).toEqual(['Cumin']), LONG)

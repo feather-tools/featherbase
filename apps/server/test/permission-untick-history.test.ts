@@ -188,7 +188,8 @@ describe('#1034: the exemption is the matrix alone', () => {
     expect(await sql`select 1 from permission where row_id = ${read.row_id}`).toHaveLength(1)
   })
 
-  test('a normal row with history is still refused a delete, for anyone but a permanent one by a System Manager', async ({ admin, createUser }) => {
+  // #1966: a plain Delete keeps the row. The rule held here is for a row taken back as if it had never been.
+  test('a normal row with history is still refused a delete as if it had never been, for anyone but a permanent one by a System Manager', async ({ admin, createUser }) => {
     const row = await setup(admin)
     const current = await admin.get<Record<string, unknown>>(`${list}/${row.row_id}`)
     await admin.post('/api/save_row', { table: DT, row: { ...current, title: 'Edited' } })
@@ -197,7 +198,7 @@ describe('#1034: the exemption is the matrix alone', () => {
     const editor = await createUser({ roles: [ROLE] })
 
     for (const client of [admin, editor]) {
-      const refused = await client.fetch(`${list}/${row.row_id}`, { method: 'DELETE' })
+      const refused = await client.fetch(`${list}/${row.row_id}?as_if_never=1`, { method: 'DELETE' })
       await expectStatus(refused, 417)
       expect(await refused.text()).toContain('it has 1 history entry')
     }

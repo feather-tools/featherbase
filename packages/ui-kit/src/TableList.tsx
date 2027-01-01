@@ -407,7 +407,7 @@ function OneTableList({ table, name, fresh, shape }: { table: string; name: stri
             <div className="flex flex-col gap-0.5">
               <span className="text-xs text-ink-subtle" aria-hidden>Status</span>
               <Segmented label="Status" value={status}
-                options={[{ value: 'active', label: 'Active' }, { value: 'retired', label: 'Retired' }, { value: 'all', label: 'All' }]}
+                options={[{ value: 'active', label: 'Active' }, { value: 'retired', label: 'Deleted' }, { value: 'all', label: 'All' }]}
                 onChange={showStatus} />
             </div>
           )}

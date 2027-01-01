@@ -20,7 +20,8 @@ export interface RecordVersion {
     created?: boolean
     import_run?: string
     resolution?: { field: string; decision: 'keep' | 'source'; incoming: unknown }
-    retirement?: { action: 'retired' | 'reactivated'; reason?: string }
+    /** `as`: what people call it on a Table that keeps its deleted rows (#1966). */
+    retirement?: { action: 'retired' | 'reactivated'; reason?: string; as?: 'deleted' | 'restored' }
     sharing?: SharingEntry & { person_name: string }
     tag?: TagEntry
     reason?: ReasonEntry & { ticket_opens?: boolean }
@@ -136,7 +137,7 @@ function changeWords(version: RecordVersion, format: ChangeFormat, people: Conve
   const { changed = [], created, import_run, resolution, retirement, undo, agent } = version.data ?? {}
   const beside = besideWords(version.data, people)
   const did = undo ? 'undid what was changed while acting'
-    : retirement ? `${retirement.action} this`
+    : retirement ? `${retirement.as ?? retirement.action} this`
     : beside ? beside
     : resolution ? (resolution.decision === 'keep' ? 'kept their correction' : 'adopted the import value')
     : import_run ? 'imported this' : created ? 'created this'

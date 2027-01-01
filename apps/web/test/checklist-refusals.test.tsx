@@ -121,7 +121,7 @@ test('the camera button opens the picker; a photo the server refuses offers a re
   expect(opened).toBe(1)
 
   // The run is deleted meanwhile, so the item the photo hangs on is gone.
-  await admin.delete(`/api/table/Checklist%20Run/${encodeURIComponent(run)}`)
+  await admin.delete(`/api/table/Checklist%20Run/${encodeURIComponent(run)}?as_if_never=1`)
   await useNodeMultipart()
   fireEvent.change(input, { target: { files: [pickedFile('shelf.jpg', 'jpeg bytes', 'image/jpeg')] } })
   await waitFor(() => expect(screen.getAllByTestId('checklist-photo-add')[0]).toHaveTextContent('📷 Retry'))

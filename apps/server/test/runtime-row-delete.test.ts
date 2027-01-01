@@ -14,13 +14,16 @@ const test = base.extend<{ admin: TestClient }>({
   }) }, admin.token, admin.user)),
 })
 
-test('generic runtime deletion cannot bypass source revision or retained discussion', async ({ admin }) => {
+// #1966: a plain delete keeps the row, and still needs the row as it was read. The retained discussion refuses a row
+// taken back as if it had never been.
+test('generic runtime deletion cannot bypass source revision, nor, as if never, retained discussion', async ({ admin }) => {
   await discoverPackages([resolve('../..', 'test-apps/other')])
   await admin.post('/api/install_app', { name: 'other' })
   const source = await admin.post<any>('/api/save_row', { table: 'other.task', row: { row_id: 'discard', quantity: 37 } })
   await admin.post('/api/save_row', { table: 'Comment', row: { ref_table: 'other.task', ref_name: 'discard', content: 'Keep 17 comments separate from 37 units' } })
   await expect(deleteDoc('other.task', 'discard', 'Administrator', { expectUpdatedAt: '2000-01-01' })).rejects.toMatchObject({ type: 'ConflictError' })
-  await expect(deleteDoc('other.task', 'discard', 'Administrator', { expectUpdatedAt: source.updated_at })).rejects.toMatchObject({ type: 'ValidationError', fields: { comments: '1', versions: '0', references: '0' } })
+  await expect(deleteDoc('other.task', 'discard', 'Administrator', { expectUpdatedAt: '2000-01-01', asIfNever: true })).rejects.toMatchObject({ type: 'ConflictError' })
+  await expect(deleteDoc('other.task', 'discard', 'Administrator', { expectUpdatedAt: source.updated_at, asIfNever: true })).rejects.toMatchObject({ type: 'ValidationError', fields: { comments: '1', versions: '0', references: '0' } })
   expect(await sql`select row_id from other.task where row_id = 'discard'`).toHaveLength(1)
   expect(await sql`select content from comment where ref_table = 'other.task' and ref_name = 'discard'`).toEqual([{ content: 'Keep 17 comments separate from 37 units' }])
 })
@@ -45,27 +48,25 @@ test('Admin attachments and shares retain exact targets through raw/action delet
   const path = '/api/app_actions/actionproof/discard'
   const result = await admin.post(path, request)
   expect(result).toEqual({ result: { deleted: false, counts: { comments: 0, versions: 0, references: 0, files: 2, shares: 1 } } })
-  const raw = await admin.fetch(`/api/table/actionproof.work/linked?updated_at=${encodeURIComponent(source.updated_at)}`, { method: 'DELETE' })
+  // #1966: the files and shares refuse a row taken back as if it had never been. A plain delete keeps the row and them.
+  const raw = await admin.fetch(`/api/table/actionproof.work/linked?as_if_never=1&updated_at=${encodeURIComponent(source.updated_at)}`, { method: 'DELETE' })
   await expectStatus(raw, 417)
   expect(await raw.json()).toMatchObject({ error: { fields: { files: '2', shares: '1' } } })
-  const refusedRequest = JSON.stringify({ idempotencyKey: 'delete-links', payload: { ...request.payload, explain: false } })
-  const refused = await admin.fetch(path, { method: 'POST', body: refusedRequest })
-  await expectStatus(refused, 417)
-  const refusal = await refused.json()
-  expect(refusal).toMatchObject({ error: { fields: { files: '2', shares: '1' } } })
-  expect(await sql`select * from runtime_action_result where idempotency_key = 'delete-links'`).toHaveLength(0)
+  // The app's own delete keeps the row, so it goes through, and the files and the share stay with the row.
+  const deleteRequest = { idempotencyKey: 'delete-links', payload: { ...request.payload, explain: false } }
+  const done = await admin.post(path, deleteRequest)
+  expect(done).toEqual({ result: { deleted: true, source: 'linked' } })
+  expect(await sql`select * from runtime_action_result where idempotency_key = 'delete-links'`).toHaveLength(1)
   await discoverPackages([directory])
   await loadInstalledApps()
   expect(await admin.post(path, request)).toEqual(result)
-  // The refused delete itself, submitted again after the restart, gives the same reason and deletes nothing.
-  const replayed = await admin.fetch(path, { method: 'POST', body: refusedRequest })
-  await expectStatus(replayed, 417)
-  expect(await replayed.json()).toEqual(refusal)
-  expect(await sql`select row_id from actionproof.work where row_id = 'linked'`).toHaveLength(1)
+  // The delete itself, submitted again after the restart, gives the same answer and changes nothing.
+  expect(await admin.post(path, deleteRequest)).toEqual(done)
+  expect(await sql`select retired_by, retired_at is not null as deleted from actionproof.work where row_id = 'linked'`).toEqual([{ retired_by: 'Administrator', deleted: true }])
   expect(await sql`select row_id from file where ref_table = 'actionproof.work' and ref_name = 'linked'`).toHaveLength(2)
   expect(await sql`select row_id from share where row_id = ${share.row_id}`).toHaveLength(1)
   // Exact (table,row) matching, not just ref_name, and no table-wide retention.
-  await admin.delete(`/api/table/actionproof.work/bare?updated_at=${encodeURIComponent(bare.updated_at)}`)
+  await admin.delete(`/api/table/actionproof.work/bare?as_if_never=1&updated_at=${encodeURIComponent(bare.updated_at)}`)
   for (const [table, row, field] of [['File', files[0], 'ref_name'], ['Share', share, 'share_name']] as const) {
     await expectRefused(save(table, { ...row, [field]: 'bare' }), 404)
   }
@@ -76,17 +77,18 @@ test('Admin attachments and shares retain exact targets through raw/action delet
   await expectRefused(save('Share', { share_table: 'actionproof.work', share_name: 'linked', person: 'Administrator' }), 403)
 })
 
-test('a row another Table refers to is retained, and a reference from a Settings Table refuses the delete it cannot prove', async ({ admin }) => {
+// #1966: these hold a row back from being taken back as if it had never been. A plain delete keeps the row.
+test('a row another Table refers to is retained, and a reference from a Settings Table refuses the delete as if never it cannot prove', async ({ admin }) => {
   await discoverPackages([resolve('../..', 'test-apps/other')])
   await admin.post('/api/install_app', { name: 'other' })
   const source = await admin.post<any>('/api/save_row', { table: 'other.task', row: { row_id: 'kept', quantity: 23 } })
   await admin.post('/api/table_def', { name: 'Rrd Pointer', columns: [{ column_name: 'task', column_type: 'Reference', reference_table: 'other.task' }] })
   await admin.post('/api/save_row', { table: 'Rrd Pointer', row: { task: 'kept' } })
-  await expect(deleteDoc('other.task', 'kept', 'Administrator', { expectUpdatedAt: source.updated_at }))
+  await expect(deleteDoc('other.task', 'kept', 'Administrator', { expectUpdatedAt: source.updated_at, asIfNever: true }))
     .rejects.toMatchObject({ type: 'ValidationError', fields: { references: '1' } })
 
   await admin.post('/api/table_def', { name: 'Rrd Settings', kind: 'settings', columns: [{ column_name: 'default_task', column_type: 'Reference', reference_table: 'other.task' }] })
-  await expect(deleteDoc('other.task', 'kept', 'Administrator', { expectUpdatedAt: source.updated_at }))
+  await expect(deleteDoc('other.task', 'kept', 'Administrator', { expectUpdatedAt: source.updated_at, asIfNever: true }))
     .rejects.toMatchObject({ type: 'ValidationError', message: 'Deletion cannot prove references from nonlocal Tables' })
   expect(await sql`select row_id from other.task where row_id = 'kept'`).toHaveLength(1)
 })

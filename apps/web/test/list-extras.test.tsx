@@ -93,7 +93,7 @@ test('expanding a row deleted after the list loaded reports the missing row', as
   await waitFor(() => expect(listedIds()).toBe(3))
   const row = screen.getByRole('checkbox', { name: 'Select Ashok' }).closest('tr')!
   const name = 'o-3'
-  await admin.delete(`/api/table/${ENC}/${encodeURIComponent(name)}`)
+  await admin.delete(`/api/table/${ENC}/${encodeURIComponent(name)}?as_if_never=1`)
   await userEvent.click(within(row).getByTestId('row-expand'))
   expect(await screen.findByText(`Cannot load ${name}`)).toBeInTheDocument()
   expect(screen.queryByTestId('inline-children-lines')).not.toBeInTheDocument()

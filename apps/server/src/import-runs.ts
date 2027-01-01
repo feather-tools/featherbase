@@ -3,6 +3,7 @@
 // rows they can read, and of rows of their own run that are gone since (they brought them).
 import { AppError } from './errors'
 import { rowsSeenBy, type TouchedRow } from './actions/collection-import'
+import { keepsDeleted } from 'shared'
 import { sql } from './db'
 import { ROW_KEY, type TableMeta } from './meta'
 import { ownerColumns } from './own-rows'
@@ -89,7 +90,7 @@ export async function writtenRows(person: string, meta: TableMeta, parts: RunPar
   const stored = new Map<string, StoredRow>()
   const ids = [...new Set(touchedBy(parts).map((t) => t.row_id))]
   if (ids.length)
-    for (const row of await sql<StoredRow[]>`select ${whole ? sql`*` : sql([...new Set([meta.row_key, ...ownerColumns(meta), 'created_at', 'updated_at'])])} from ${sql(await tableRelation(meta.name))} where ${sql(meta.row_key)} = any(${ids})`)
+    for (const row of await sql<StoredRow[]>`select ${whole ? sql`*` : sql([...new Set([meta.row_key, ...ownerColumns(meta), 'created_at', 'updated_at', ...(keepsDeleted(meta) ? ['retired_at'] : [])])])} from ${sql(await tableRelation(meta.name))} where ${sql(meta.row_key)} = any(${ids})`)
       stored.set(String(row[meta.row_key]), row)
   const told = await rowsSeenBy(person, meta, ROW_KEY, [...stored].map(([row_id, row]) => ({ row_id, created_by: String(row.created_by) })))
   // A System Manager reads every row there was, but for private work (an access policy), which is nobody's by default.
@@ -114,7 +115,8 @@ export async function putBack(table: string, runId: string, ids: string[]): Prom
 }
 
 function rowNow(t: WrittenRow, row: StoredRow | undefined, tracked: boolean, back: Set<string>): RunRow {
-  const gone = t.action === 'inserted' ? !isTheAddedRow(t, row) : !row
+  // #1966: a row somebody has deleted is gone to the import, as it is to its undo. It is kept where deleted rows are.
+  const gone = (t.action === 'inserted' ? !isTheAddedRow(t, row) : !row) || row?.retired_at != null
   return {
     row_id: t.row_id,
     // A Table that keeps no change history can't say that a matched row stayed as it was.

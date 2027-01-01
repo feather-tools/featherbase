@@ -223,10 +223,16 @@ describe('#1083 /mcp: tools served by the HTTP API (D3, D4, D7)', () => {
 
   test('delete_row deletes the row read at its updated_at and says which', async ({ admin, createUser }) => {
     const [id] = await notes(admin)
-    const { agent } = await keeper(createUser)
+    const { user, agent } = await keeper(createUser)
     const { updated_at } = await agent.ok<Row>('get_row', { table: 'Mcp Note', id })
+    const before = (await agent.ok<Page>('query_rows', { table: 'Mcp Note' })).rows.map((r) => r.row_id)
+    expect(before).toContain(id)
     expect(await agent.ok('delete_row', { table: 'Mcp Note', id, updated_at })).toEqual({ deleted: id })
-    await expectStatus(await admin.fetch(NOTE.rowUrl(id!)), 404)
+    // #1966: the row is kept, as deleted by the token's owner, and has left the list.
+    const kept = await admin.get<Row>(NOTE.rowUrl(id!))
+    expect(kept).toMatchObject({ row_id: id, retired_by: user.user, retired_reason: null })
+    expect(Number.isFinite(Date.parse(String(kept.retired_at)))).toBe(true)
+    expect((await agent.ok<Page>('query_rows', { table: 'Mcp Note' })).rows.map((r) => r.row_id)).toEqual(before.filter((r) => r !== id))
   })
 
   test('delete_row without updated_at is refused and deletes nothing', async ({ admin, createUser }) => {
@@ -235,7 +241,7 @@ describe('#1083 /mcp: tools served by the HTTP API (D3, D4, D7)', () => {
     const result = await agent.call('delete_row', { table: 'Mcp Note', id })
     expect(result.isError).toBe(true)
     expect(text(result)).toMatch(/Read the row first \(get_row or query_rows\)/)
-    await expectStatus(await admin.fetch(NOTE.rowUrl(id!)), 200)
+    expect(await admin.get<Row>(NOTE.rowUrl(id!))).toMatchObject({ row_id: id, retired_at: null })
   })
 
   test('each call spends the owner\'s request budget, and running out is a refusal', async ({ admin, createUser }) => {

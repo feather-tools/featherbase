@@ -24,6 +24,9 @@ export interface HookContext {
   tx: typeof sql
   /** #1498: set when Act as Undo retires a row a tester made while acting: the platform taking back a tester's change. */
   undo?: { session: string }
+  /** #1966: on_trash for a row that is kept: it leaves every list and can come back. A rule that refuses a delete still
+   *  refuses; what a hook would clear away for a row that is gone for good stays. */
+  kept?: boolean
   /** #1498: while acting, a row's grids as they were before this save replaced them (Act as's record of the change). */
   oldGrids?: Record<string, Record<string, unknown>[]> | null
   /** #1855: the files this save moved to another file column, each with the one it remembered before, for Undo. */
@@ -132,7 +135,8 @@ export async function runHooks(event: HookEvent, ctx: HookContext) {
   // Not a wildcard controller: that would count as a controller on every Table (hasControllers).
   // Loaded when needed: act-as.ts reaches back to the save path.
   const kind = CHANGE_KINDS[event]
-  if (kind && actingAs() && !(event === 'on_update' && ctx.isNew)) await (await import('./act-as')).recordActingChange(ctx, kind)
+  // #1966: a delete that keeps the row is its retirement, which is recorded as the change it is.
+  if (kind && actingAs() && !(event === 'on_update' && ctx.isNew) && !(event === 'on_trash' && ctx.kept)) await (await import('./act-as')).recordActingChange(ctx, kind)
 }
 
 /** The triggers that mean a row was made, changed or removed. A new row fires on_update too; it is recorded once, as created. */

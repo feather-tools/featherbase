@@ -284,11 +284,12 @@ describe('#1021: a link can name a view', () => {
     expect(await admin.post('/api/row_titles', { rows: [{ table: STORE, row_id: 'S-1' }] })).toEqual({ titles: [{ table: STORE, row_id: 'S-1', title: 'Anna Nagar' }] })
   })
 
+  // #1966: the delete a link blocks is the one as if never; a plain Delete keeps the row.
   test('delete blocks, row renames, backlinks, purges and related filters treat it as a link to the base', async ({ admin }) => {
     await sites(admin)
     await sales(admin)
     const saved = await admin.post<Row>(sale.url, { amount: 10, store: 'S-1' })
-    await expectApiError(admin.delete(site.rowUrl('S-1')), { status: 417, message: expect.stringContaining(`linked from ${SALE}`) })
+    await expectApiError(admin.delete(`${site.rowUrl('S-1')}?as_if_never=1`), { status: 417, message: expect.stringContaining(`linked from ${SALE}`) })
     expect(await getBacklinks(SITE)).toContainEqual({ table: SALE, column: 'store', via: null })
     const connections = await admin.get<{ connections: { table: string; count: number }[] }>(`${site.rowUrl('S-1')}:connections`)
     expect(connections.connections).toContainEqual(expect.objectContaining({ table: SALE, count: 1 }))
@@ -348,7 +349,7 @@ describe('#1021: a link can name a view', () => {
     const [after] = await sql`select updated_at, store from ${sql(await storedRelation(SALE))} where row_id = ${kept.row_id}`
     expect(after).toEqual({ ...before, store: 'S-1' })
     // The view still protects its base rows from delete.
-    await expectApiError(admin.delete(site.rowUrl('S-1')), { status: 417, message: expect.stringContaining(`linked from ${SALE}`) })
+    await expectApiError(admin.delete(`${site.rowUrl('S-1')}?as_if_never=1`), { status: 417, message: expect.stringContaining(`linked from ${SALE}`) })
     await admin.put(sale.defUrl, { columns: columns(SITE) })
     expect((await admin.get<{ columns: { column_name: string; reference_table: string }[] }>(sale.metaUrl)).columns.find((c) => c.column_name === 'store'))
       .toMatchObject({ reference_table: SITE })

@@ -105,7 +105,7 @@ describe('Act as: Undo', () => {
     expect(versions.at(-1)).toMatchObject({ author_name: 'Priya Tester', data: { undo: { session } } })
     // The row the session made is retired, and keeps its history: made while acting, then retired by the tester as herself.
     const made = await sql`select data from version where ref_table = ${WORK} and ref_name = 'made' order by created_at`
-    expect(made.map((v) => [Boolean(v.data.acting), v.data.retirement ?? null])).toEqual([[true, null], [false, { action: 'retired', reason: `Undone: Act as session ${session}` }]])
+    expect(made.map((v) => [Boolean(v.data.acting), v.data.retirement ?? null])).toEqual([[true, null], [false, { action: 'retired', reason: `Undone: Act as session ${session}`, as: 'deleted' }]])
     const listed = await priya.get<Session>(`/api/view_as/sessions/${session}`)
     expect(listed).toMatchObject({ undone_by_name: 'Priya Tester' })
     expect(listed.undone_at).not.toBeNull()
@@ -180,8 +180,9 @@ describe('Act as: Undo', () => {
     const session = await sessionOf(priya)
     await save(priya, WORK, { row_id: 'commented', title: 'Someone comments on this' })
     await save(priya, 'Shelf Sheet', { note: 'a sheet', lines: [{ item: 'one' }] })
-    await send(priya, 'DELETE', `/api/table/Shelf Count/${coded.row_id}`)
-    await send(priya, 'DELETE', `/api/table/Shelf Count/${again.row_id}`)
+    // #1966: removed outright, as an Undo of adding a row does; a plain Delete keeps the row, its code and its id.
+    await send(priya, 'DELETE', `/api/table/Shelf Count/${coded.row_id}?as_if_never=1`)
+    await send(priya, 'DELETE', `/api/table/Shelf Count/${again.row_id}?as_if_never=1`)
     await save(priya, WORK, { row_id: 'gone-table', title: 'Its Table goes' })
     await exit(priya)
     // Since then: a comment on the made row, the code taken by a new row, the deleted id made again, a Table gone.
@@ -319,7 +320,8 @@ describe('Act as: review findings', () => {
     expect(await answer(send(priya, 'DELETE', `/api/table/Shelf Count/${made.row_id}`))).toEqual([200, ''])
     await exit(priya)
     expect(await undo(priya, session)).toEqual({ retired: 0, restored: 0, skipped: [], already_undone: false })
-    expect(await sql`select count(*)::int as n from ${sql(shelf)}`).toEqual([{ n: 0 }])
+    // #1966: deleted, it is kept as any deleted row is, and Undo leaves it deleted.
+    expect(await sql`select retired_by, retired_at is not null as deleted from ${sql(shelf)}`).toEqual([{ retired_by: meena.user, deleted: true }])
   })
 })
 

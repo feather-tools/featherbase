@@ -342,7 +342,8 @@ test('Bulk Check edits persist true and false only on rows selected after cleari
   }
 })
 
-test('Act on many rows at once: selected rows can be deleted together', async ({ admin }) => {
+// #1966: a Table that keeps its deleted rows asks nothing first; the toast says how many went and offers Undo.
+test('Act on many rows at once: selected rows are deleted together without a question, and Undo brings them back', async ({ admin }) => {
   await seedTickets(admin, 'Lv Bulk Del', 4)
   await openList(admin, 'Lv Bulk Del')
   await waitFor(() => expect(cellTexts('title')).toHaveLength(4))
@@ -352,25 +353,48 @@ test('Act on many rows at once: selected rows can be deleted together', async ({
   fireEvent.click(checks[1])
   await waitFor(() => expect(screen.getByTestId('bulk-count')).toHaveTextContent('2 selected'))
   fireEvent.click(await screen.findByTestId('bulk-delete'))
-  // #327: it asks first, naming how many rows will go.
-  const dialog = screen.getByRole('dialog', { name: 'Delete 2 rows?' })
-  expect(dialog).toHaveTextContent('The selected rows will be permanently deleted. This cannot be undone.')
-  expect(screen.getByTestId('bulk-delete-cancel')).toHaveFocus()
-  fireEvent.click(screen.getByTestId('bulk-delete-confirm'))
+  expect(screen.queryByTestId('bulk-delete-dialog')).not.toBeInTheDocument()
 
   await waitFor(() => expect(cellTexts('title')).toHaveLength(2))
   expect(screen.getByTestId('list-total')).toHaveTextContent('2 total')
   expect(screen.queryByTestId('bulk-delete-dialog')).not.toBeInTheDocument()
+  expect(await screen.findByTestId('deleted-notice')).toHaveTextContent('2 records deleted')
+  // The rows are kept: out of the list, and still there to bring back.
+  const all = `/api/table/${enc('Lv Bulk Del')}`
+  expect((await admin.get<{ data: unknown[] }>(all)).data).toHaveLength(2)
+
+  const undo = screen.getByTestId('toast-action')
+  expect(undo).toHaveTextContent('Undo')
+  fireEvent.click(undo)
+  await waitFor(() => expect(cellTexts('title')).toHaveLength(4))
+  expect(screen.getByTestId('list-total')).toHaveTextContent('4 total')
+  expect((await admin.get<{ data: unknown[] }>(all)).data).toHaveLength(4)
 })
 
-test('Act on many rows at once: backing out of the delete confirmation deletes nothing (#327)', async ({ admin }) => {
-  await seedTickets(admin, 'Lv Bulk Keep', 3)
-  await openList(admin, 'Lv Bulk Keep')
-  await waitFor(() => expect(cellTexts('title')).toHaveLength(3))
+test('Act on many rows at once: one row deleted is named in what is said', async ({ admin }) => {
+  await seedTickets(admin, 'Lv Bulk One', 2)
+  await openList(admin, 'Lv Bulk One')
+  await waitFor(() => expect(cellTexts('title')).toHaveLength(2))
+  const row = within(rowsEl()).getByText('row-02').closest('tr')!
+  fireEvent.click(within(row).getByTestId('row-check'))
+  fireEvent.click(await screen.findByTestId('bulk-delete'))
+  await waitFor(() => expect(cellTexts('title')).toEqual(['row-01']))
+  expect(await screen.findByTestId('deleted-notice')).toHaveTextContent('“row-02” deleted')
+})
+
+// #327: the platform's own records are not kept when deleted, so deleting them still asks first (a letterhead here).
+test("Act on many rows at once: backing out of the delete confirmation of the platform's own records deletes nothing (#327)", async ({ admin }) => {
+  for (const id of ['Lv Head A', 'Lv Head B', 'Lv Head C'])
+    await admin.post('/api/save_row', { table: 'Letter Head', row: { row_id: id, header_html: `<p>${id}</p>` } })
+  await openList(admin, 'Letter Head')
+  await waitFor(() => expect(within(rowsEl()).getAllByTestId('row-check')).toHaveLength(3))
   fireEvent.click(within(rowsEl()).getAllByTestId('row-check')[0])
 
   fireEvent.click(await screen.findByTestId('bulk-delete'))
-  expect(screen.getByRole('dialog', { name: 'Delete 1 row?' })).toBeInTheDocument()
+  const dialog = screen.getByRole('dialog', { name: 'Delete 1 row?' })
+  // It names how many rows will go, and Cancel has the focus.
+  expect(dialog).toHaveTextContent('The selected rows will be permanently deleted. This cannot be undone.')
+  expect(screen.getByTestId('bulk-delete-cancel')).toHaveFocus()
   fireEvent.click(screen.getByTestId('bulk-delete-cancel'))
   expect(screen.queryByTestId('bulk-delete-dialog')).not.toBeInTheDocument()
 
@@ -387,7 +411,7 @@ test('Act on many rows at once: backing out of the delete confirmation deletes n
   expect(screen.queryByTestId('bulk-delete-dialog')).not.toBeInTheDocument()
 
   expect(screen.getByTestId('bulk-count')).toHaveTextContent('1 selected')
-  expect((await admin.get<{ data: unknown[] }>(`/api/table/${enc('Lv Bulk Keep')}`)).data).toHaveLength(3)
+  expect((await admin.get<{ data: unknown[] }>(`/api/table/${enc('Letter Head')}`)).data).toHaveLength(3)
 })
 
 test('See a row\'s nested rows without opening it: expanding shows references, zero totals and empty lines, and collapsing hides them', async ({ admin, createUser }) => {
@@ -582,7 +606,6 @@ test('deleting the only row of the last page shows the page before it', async ({
   await waitFor(() => expect(cellTexts('title')).toHaveLength(1))
   fireEvent.click(screen.getAllByTestId('row-check')[0]!)
   fireEvent.click(await screen.findByTestId('bulk-delete'))
-  fireEvent.click(await screen.findByTestId('bulk-delete-confirm'))
   await waitFor(() => expect(cellTexts('title')).toHaveLength(20), { timeout: 8000 })
   // #1623: twenty rows are one page, which needs no page controls once the count is read again.
   await waitFor(() => expect(screen.queryByTestId('page-info')).toBeNull())

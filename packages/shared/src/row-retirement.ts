@@ -10,3 +10,10 @@ export function canRetire(meta: { name: string; kind?: string | null; data_sourc
     // #1453: likewise a role from the org chart ends by deleting its rule; the job reads every rule row
     && meta.name !== 'Org Chart Role Rule'
 }
+
+/** #1966: whether a Table keeps the rows deleted from it, so that a delete is never refused for the row's history and
+ *  all of it can come back. A person's own Tables do. The platform's own records (a comment, a file, a tag) have their
+ *  own ends. */
+export function keepsDeleted(meta: (Parameters<typeof canRetire>[0] & { system?: boolean | null }) | null | undefined): boolean {
+  return canRetire(meta) && !meta?.system
+}
