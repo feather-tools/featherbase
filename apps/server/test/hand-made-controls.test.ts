@@ -53,8 +53,8 @@ test('validate shows an app the controls it draws by hand, and refuses nothing f
     const after = await validate({ paths: [root] })
     const where = expect.stringContaining('other')
     expect(after.listed.filter((each) => !before.listed.some((had) => had.message === each.message))).toEqual([
-      { where, message: 'draws 3 <button> by hand (page.tsx: 2, side.tsx: 1): use Button, ChipButton or Segmented of @featherbase/ui-kit' },
-      { where, message: 'draws 1 <textarea> by hand (page.tsx: 1): use TextArea of @featherbase/ui-kit' },
+      { where, message: 'draws its own <button>: 3 (page.tsx: 2, side.tsx: 1): use Button, ChipButton or Segmented of @featherbase/ui-kit' },
+      { where, message: 'draws its own <textarea>: 1 (page.tsx: 1): use TextArea of @featherbase/ui-kit' },
       { where, message: 'imports a stock component (page.tsx: ./components/ui/dialog): a screen takes its controls from @featherbase/ui-kit' },
     ])
     expect([after.ok, after.errors]).toEqual([before.ok, before.errors])

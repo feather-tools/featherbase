@@ -76,7 +76,7 @@ export function handMadeReport(screens: { file: string; source: string }[]): str
     const files = counted.flatMap(({ file, found }) => (found[kind] ? [{ file, count: found[kind] }] : []))
     if (!files.length) return []
     const total = files.reduce((sum, { count }) => sum + count, 0)
-    return [`draws ${total} ${KIT_PARTS[kind].drawn} by hand (${files.map(({ file, count }) => `${file}: ${count}`).join(', ')}): ${inPlaceOf(kind)}`]
+    return [`draws its own ${KIT_PARTS[kind].drawn}: ${total} (${files.map(({ file, count }) => `${file}: ${count}`).join(', ')}): ${inPlaceOf(kind)}`]
   })
   const stock = screens.flatMap(({ file, source }) => stockImports(source).map((from) => `${file}: ${from}`))
   if (stock.length) lines.push(`imports a stock component (${stock.join(', ')}): a screen takes its controls from @featherbase/ui-kit`)
