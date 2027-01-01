@@ -13,6 +13,7 @@ import { registerCollectionAction, type CollectionActionContext } from '../actio
 import { sql, withinTime } from '../db'
 import { scopedWhere } from '../query'
 import { withStablePermissionReads, writesNoRememberedFacts } from '../permission-reads'
+import { askRightsAgain } from '../rights-once'
 import { canRetire, tableRelation, quoteRelation } from '../table-engine'
 
 // IMP-005: bulk import — POST /api/table/:table:import { rows: [...] }.
@@ -557,6 +558,7 @@ async function runImport(meta: TableMeta, rows: unknown[], { table, args, user }
       let conflicts = 0
       const seenNames = new Set<string>()
       for (const [index, row] of rows.entries()) {
+        askRightsAgain()
         if (typeof row !== 'object' || row === null || Array.isArray(row)) {
           failed.push({ index, message: 'row must be an object' })
           actions.push('fail')
@@ -655,6 +657,9 @@ async function runImport(meta: TableMeta, rows: unknown[], { table, args, user }
           : []), user.row_id, runId)
         : new Set<string>()
       for (const [index, row] of rows.entries()) {
+        // #2013: a Table's controller may change a right, and its import may run for minutes, so each row asks again.
+        // A Table without one reads them once for the whole run (#1042, withStablePermissionReads above).
+        askRightsAgain()
         if (typeof row !== 'object' || row === null || Array.isArray(row)) {
           failed.push({ index, message: 'row must be an object' })
           continue

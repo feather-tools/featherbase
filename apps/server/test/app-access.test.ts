@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks'
 import { resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { cp, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
@@ -484,6 +485,21 @@ export const authorizers = {
     await expectRefused(user.post(action + 'discard', { idempotencyKey: 'receipt', payload }), 403)
     await expectRefused(user.post(action + 'discard', { idempotencyKey: 'receipt', payload: { ...payload, storeCodes: ['A'] } }), 409)
     expect(module.calls).toEqual(before)
+  })
+
+  // #2013: a request remembers what the person may do, and an action asks it again after the waits of its own checks.
+  test('access taken away by someone else while an action is being authorized refuses it', async ({ admin, createUser }) => {
+    const { user, module } = await setup(admin, createUser, ['Scope Planner'], ['A'])
+    await admin.post('/api/save_row', { table: 'scopeproof.access', row: { row_id: user.user, pairs: [['A', 'X']] } })
+    const asSomeoneElse = AsyncLocalStorage.snapshot()
+    const taken: Promise<unknown>[] = []
+    Object.defineProperty(module.faults, 'authorizer', { configurable: true,
+      get: () => { asSomeoneElse(() => { taken.push(sql`delete from data_scope where person = ${user.user}`.execute()) }) } })
+    try {
+      await expectRefused(user.post(action + 'product', { idempotencyKey: 'taken', payload: { storeCodes: ['A'], pairs: [['A', 'X']] } }), 403)
+      expect(taken).toHaveLength(1)
+      expect(module.calls.handler).toBe(0)
+    } finally { delete module.faults.authorizer }
   })
 
   test('exact pairs do not form a cross product and fresh product scope blocks replay', async ({ admin, createUser }) => {

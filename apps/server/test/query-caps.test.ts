@@ -29,8 +29,8 @@ describe('a Table whose rows name a person and a store, as someone who may read 
   test('its list, one row, and a save of that row', async ({ admin, createUser }) => {
     const { clerk, visit, row } = await visits(admin, createUser)
     const columns = encodeURIComponent(JSON.stringify(['row_id', 'title', 'minutes', 'visitor', 'store']))
-    expect((await held(20, () => clerk.get<{ data: unknown[] }>(`${visit.url}?limit_page_length=100&fields=${columns}`))).data).toHaveLength(ROWS)
-    await held(18, () => clerk.get(row))
+    expect((await held(11, () => clerk.get<{ data: unknown[] }>(`${visit.url}?limit_page_length=100&fields=${columns}`))).data).toHaveLength(ROWS)
+    await held(10, () => clerk.get(row))
 
     // A save says which version of the row it changes, so each needs the row as it now is.
     const save = async (minutes: number) => {
@@ -38,7 +38,7 @@ describe('a Table whose rows name a person and a store, as someone who may read 
       return () => patchDoc<{ minutes: number }>(clerk, row, { minutes, updated_at })
     }
     await (await save(100))()
-    expect((await atMostQueries(41, await save(101))).minutes).toBe(101)
+    expect((await atMostQueries(28, await save(101))).minutes).toBe(101)
   }, LONG)
 })
 
