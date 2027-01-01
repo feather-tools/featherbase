@@ -85,4 +85,4 @@ const componentTests = defineConfig({
 
 // Storybook runs stories itself, from its test panel and for agents (`storybook tools test run`, #1986). It sets this
 // variable and can only load a file with this name. The stories' own config is imported only then.
-export default process.env.VITEST_STORYBOOK === 'true' ? (await import('./vitest.storybook.config')).default : componentTests
+export default process.env.VITEST_STORYBOOK === 'true' ? (await import('./vitest.storybook.config.ts')).default : componentTests
