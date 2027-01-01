@@ -57,7 +57,7 @@ export function Dialog({
   const form = onSubmit && <form onSubmit={(e: FormEvent) => { e.preventDefault(); e.stopPropagation(); onSubmit() }} />
   return (
     <Root open={open} onOpenChange={(next) => { if (!next && !busy) onClose() }}>
-      <DialogContent ref={window} render={form} className={className} data-testid={testId} finalFocus={returnFocusTo}
+      <DialogContent ref={window} busy={busy} render={form} className={className} data-testid={testId} finalFocus={returnFocusTo}
         coverClassName={place === 'upper' ? 'items-start pt-[18vh]' : undefined}
         initialFocus={() => startOn?.current ?? startIn(window.current)}>
         <DialogTitle>{title}</DialogTitle>

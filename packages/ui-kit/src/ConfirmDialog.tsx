@@ -58,7 +58,7 @@ export function ConfirmDialog({
   const safeButton = useRef<HTMLButtonElement>(null)
   return (
     <AlertDialog open={open} onOpenChange={(next) => { if (!next) safe() }}>
-      <AlertDialogContent className={className} data-testid={testId} onOutsidePress={safe} initialFocus={safeButton} finalFocus={returnFocusTo}>
+      <AlertDialogContent busy={busy} className={className} data-testid={testId} onOutsidePress={safe} initialFocus={safeButton} finalFocus={returnFocusTo}>
         <AlertDialogTitle>{title}</AlertDialogTitle>
         {body && <AlertDialogDescription>{body}</AlertDialogDescription>}
         {problem && <p role="alert" className={`mb-3 text-sm ${problemTone === 'plain' ? 'text-ink' : 'text-negative'}`} data-testid={problemTestId}>{problem}</p>}

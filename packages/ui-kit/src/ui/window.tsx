@@ -10,7 +10,7 @@
 //   Backdrop is gone, and so are its animations: the kit's windows open at once.
 import * as React from 'react'
 import { Dialog as DialogPrimitive } from '@base-ui/react/dialog'
-import { useOpenQuestion } from '../open-window'
+import { OPEN_WINDOW, useOpenQuestion } from '../open-window'
 import { TOP_LAYER_COVER, useTopLayerCover } from '../TopLayer'
 import { cn } from '../lib/utils'
 
@@ -28,16 +28,38 @@ export function WindowPortal({ children, ...props }: Omit<DialogPrimitive.Portal
   )
 }
 
+/** Keeps the focus in the window as its answer starts to be carried out, and when that ends. Every button goes off at
+ *  the start, and a button that is off loses the focus to the page behind: the window itself has it then. */
+function useFocusStays(cover: React.RefObject<HTMLElement | null>, busy: boolean) {
+  const was = React.useRef(busy)
+  React.useLayoutEffect(() => {
+    if (was.current === busy) return
+    was.current = busy
+    const window = cover.current?.querySelector<HTMLElement>(OPEN_WINDOW)
+    const held = (window?.getRootNode() as Document | ShadowRoot | undefined)?.activeElement
+    if (window && (!held || !window.contains(held) || held.matches(':disabled'))) window.focus({ preventScroll: true })
+  }, [cover, busy])
+}
+
 /** The cover: dims the page, centres the window, and is lifted over everything on the page. */
-export function WindowCover({ className, ...props }: DialogPrimitive.Viewport.Props) {
+export function WindowCover({ className, busy = false, ...props }: DialogPrimitive.Viewport.Props & {
+  /** The window's answer is being carried out. */
+  busy?: boolean
+}) {
   const cover = React.useRef<HTMLDivElement>(null)
   useTopLayerCover(cover)
   useOpenQuestion()
+  useFocusStays(cover, busy)
   return (
     <DialogPrimitive.Viewport
       ref={cover}
       data-slot="window-cover"
       className={cn(TOP_LAYER_COVER, 'z-50 flex items-center justify-center bg-scrim/40 p-4 text-ink', className)}
+      onMouseDown={(e) => {
+        // The cover sits where the window was opened, which may be a part of the page that can hold the focus (a record
+        // pane, a list). A press on the cover would give it the focus; it stays in the window instead.
+        if (e.target === e.currentTarget) e.preventDefault()
+      }}
       {...props}
     />
   )

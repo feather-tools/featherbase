@@ -23,17 +23,21 @@ function AlertDialogTrigger({ ...props }: AlertDialogPrimitive.Trigger.Props) {
 function AlertDialogContent({
   className,
   onOutsidePress,
+  busy,
   ...props
 }: AlertDialogPrimitive.Popup.Props & {
   /** A press on the cover, outside the window. Base UI never closes an alert dialog for one; the kit's windows
    *  take it as the safe answer. */
   onOutsidePress?: () => void
+  /** Its answer is being carried out. */
+  busy?: boolean
 }) {
   // Where the press began: text selected from inside the window to outside it ends in a click on the cover too.
   const fromInside = React.useRef(false)
   return (
     <WindowPortal>
       <WindowCover
+        busy={busy}
         onPointerDown={(e) => { fromInside.current = e.target !== e.currentTarget }}
         onClick={(e) => { if (e.target === e.currentTarget && !fromInside.current) onOutsidePress?.(); fromInside.current = false }}>
         <AlertDialogPrimitive.Popup

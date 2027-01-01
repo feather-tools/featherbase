@@ -15,13 +15,15 @@ function Dialog({ ...props }: DialogPrimitive.Root.Props) {
   return <DialogPrimitive.Root data-slot="dialog" {...props} />
 }
 
-function DialogContent({ className, coverClassName, ...props }: DialogPrimitive.Popup.Props & {
+function DialogContent({ className, coverClassName, busy, ...props }: DialogPrimitive.Popup.Props & {
+  /** Its action is being carried out. */
+  busy?: boolean
   /** The cover's own classes: where on the page the window stands. */
   coverClassName?: string
 }) {
   return (
     <WindowPortal>
-      <WindowCover className={coverClassName}>
+      <WindowCover className={coverClassName} busy={busy}>
         <DialogPrimitive.Popup
           data-slot="dialog-content"
           className={cn(raisedClasses('max-h-[90vh] w-full max-w-md overflow-y-auto p-4 outline-none'), className)}
