@@ -1159,12 +1159,12 @@ app.post(REQUEST_TRAIL_PATH, async (c) =>
   c.json({ recorded: await recordPageClicks(c.get('user'), await c.req.json().catch(() => null)) }))
 
 // #1960: what the site is now, for an open page to compare itself with; and what stopped a page from working.
-app.get(SITE_VERSION_PATH, async (c) => {
+app.get(SITE_VERSION_PATH, access.signedIn, async (c) => {
   c.header('Cache-Control', 'no-store')
   return c.json(await siteVersion(webDist))
 })
 const tooLong = () => { throw new AppError('ValidationError', 'The report is too long') }
-app.post(PAGE_CRASH_PATH, bodyLimit({ maxSize: CRASH_REPORT_BYTES, onError: tooLong }), async (c) => {
+app.post(PAGE_CRASH_PATH, access.signedIn, bodyLimit({ maxSize: CRASH_REPORT_BYTES, onError: tooLong }), async (c) => {
   if (!takesReport(c.get('user').row_id)) throw new AppError('RateLimitError', 'Too many reports; try again in a minute')
   console.error('[page crash]', JSON.stringify(await crashForTheLog(await c.req.json().catch(() => null), webDist)))
   return c.json({ ok: true })
