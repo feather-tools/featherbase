@@ -100,7 +100,7 @@ function Box({ onComment, findPeople, findMentions, unsent, onStart, attaching, 
     if (sent) shut()
   }
   return (
-    <div ref={box} onKeyDown={keys.onKeyDown} onPaste={attaching.paste}
+    <div ref={box} onKeyDown={keys.onKeyDown} onPaste={attaching.paste} data-words-kept={unsent ? '' : undefined}
       className={cx('rounded-control border border-border-control bg-surface transition-colors motion-reduce:transition-none', KIND_LOOK[kind].box)}>
       <KindTabs value={kind} onChange={setKind} disabled={busy} />
       <div className="flex flex-col gap-2 px-3.5 pt-1 pb-2.5">

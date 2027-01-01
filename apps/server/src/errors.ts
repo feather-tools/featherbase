@@ -1,4 +1,5 @@
 import type { Context } from 'hono'
+import { SITE_HEADER, type SiteState } from 'shared'
 
 type ErrorType =
   | 'ValidationError'
@@ -7,6 +8,8 @@ type ErrorType =
   | 'PermissionError'
   | 'NotFoundError'
   | 'ConflictError'
+  | 'SiteUpdatedError'
+  | 'SiteUpdatingError'
   | 'NotSetUpError'
   | 'MethodNotAllowedError'
   | 'DataSourceError'
@@ -21,6 +24,11 @@ const STATUS: Record<ErrorType, number> = {
   PermissionError: 403,
   NotFoundError: 404,
   ConflictError: 409,
+  // #1960: the page is from before an update, and the site is switching over
+  // to one. Each answer carries SITE_HEADER too, so a page acts on it
+  // whichever of its clients asked.
+  SiteUpdatedError: 409,
+  SiteUpdatingError: 503,
   // #620: an installed app whose required settings or secrets are missing:
   // an instance still to be configured, not an outage.
   NotSetUpError: 409,
@@ -37,6 +45,8 @@ const STATUS: Record<ErrorType, number> = {
   InternalError: 500,
 }
 
+const SITE_STATE: Partial<Record<ErrorType, SiteState>> = { SiteUpdatedError: 'updated', SiteUpdatingError: 'updating' }
+
 export class AppError extends Error {
   type: ErrorType
   fields?: Record<string, string>
@@ -48,6 +58,9 @@ export class AppError extends Error {
     this.fields = fields
   }
 }
+
+/** #1960: refused only because of an update, over or under way: it says nothing of what the person may see. */
+export const becauseOfAnUpdate = (err: unknown): boolean => err instanceof AppError && SITE_STATE[err.type] !== undefined
 
 /** Run `work`; a refusal it raises (an AppError, of one of the `accept`ed
  *  types when given) is answered by `refused`. Any other failure, such as a
@@ -75,6 +88,8 @@ export function statusOf(err: unknown): number {
 
 export function errorResponse(c: Context, err: unknown) {
   if (err instanceof AppError) {
+    const site = SITE_STATE[err.type]
+    if (site) c.header(SITE_HEADER, site)
     return c.json(
       // ONE envelope, and nothing beside it: `error: { type, message, fields?, row? }`.
       // This body used to carry Frappe's top-level `exc_type` as well (with
