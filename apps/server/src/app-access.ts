@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import { isActingSystemActor } from './system-actor'
 import type { AppAuthorizationContext, AppFactDeclaration, AppOperationDeclaration, AppProductAuthorizer, AppScopeFacts, AppScopeResolver, RuntimeActionAuthorization } from 'shared'
-import { sql, withTransaction } from './db'
+import { sql, withReadTransaction } from './db'
 import { AppNotRunningError, appOperation, assertAppAvailable } from './app-lifecycle'
 import { actionTransaction } from './action-transaction'
 import { assertPermission, getRoles, getScopeMap } from './permissions'
@@ -11,7 +11,7 @@ import { AppError } from './errors'
 import { ArchivedTableError } from './system-written'
 import { logAccess } from './audit'
 import { coversPersonScope, narrowPersonScope, resolvePersonScope, NoPersonScope, type ScopeProviderBinding } from './person-scope'
-import { personScopeSchema } from 'shared'
+import { NO_STORED_VALUE_TYPES, personScopeSchema } from 'shared'
 import { IDENTIFIER_SYSTEM_KEY } from './identifiers'
 import { secretName } from './app-settings'
 
@@ -102,7 +102,7 @@ export function validateOperationFacts(operation: AppOperationDeclaration, table
     for (const declaration of source?.facts ?? []) {
       const table = declared(declaration.table)
       for (const column of table ? declaration.columns : [])
-        if (!table!.columns.some(c => c.column_name === column && !['Sub-table', 'Section Break', 'Column Break'].includes(c.column_type))) throw new Error('Authorization fact column is missing or unsupported')
+        if (!table!.columns.some(c => c.column_name === column && !NO_STORED_VALUE_TYPES.has(c.column_type))) throw new Error('Authorization fact column is missing or unsupported')
     }
   }
 }
@@ -192,7 +192,7 @@ async function withFacts<T>(declarations: AppFactDeclaration[], fn: (facts: AppS
       if (!declaration || typeof rowId !== 'string' || !rowId) refuseAppAccess('facts')
       const meta = await getMeta(table)
       if (!localTable(meta) || declaration.columns.some(column => !meta.columns.some(c => c.column_name === column
-        && !['Sub-table', 'Section Break', 'Column Break'].includes(c.column_type)))) refuseAppAccess('facts')
+        && !NO_STORED_VALUE_TYPES.has(c.column_type)))) refuseAppAccess('facts')
       const [row] = await sql`select ${sql([...new Set([meta.row_key, ...declaration.columns])])}
         from ${sql(await tableRelation(table))} where ${sql(meta.row_key)} = ${rowId} for update`
       if (!row) refuseAppAccess()
@@ -241,7 +241,8 @@ export function withAppAuthorization<T>(request: AccessRequest,
     providerKeys?: readonly (readonly string[])[]) => Promise<T>): Promise<T> {
   return appOperation(async () => {
     try {
-      return await (request.kind === 'action' ? actionTransaction : withTransaction)(async () => {
+      // #1974: a read or a discovery takes a read's place, not one kept for saves.
+      return await (request.kind === 'action' ? actionTransaction : withReadTransaction)(async () => {
         const contribution = request.contribution
         if (!contribution) refuseAppAccess('configuration')
         const { declaration, resolver, authorizer } = contribution

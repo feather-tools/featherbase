@@ -7,7 +7,7 @@ import { AppError } from './errors'
 import { activeApps } from './app-lifecycle'
 import { isActingSystemActor } from './system-actor'
 import { admittedHolding } from './mandatory-access'
-import { readOnce } from './permission-reads'
+import { readOnce, remembering } from './permission-reads'
 import { permissionRefusal } from './refusals'
 import { NOBODYS_ROW, ownsRow, type StoredRow } from './own-rows'
 
@@ -43,6 +43,17 @@ export async function getRolesMany(principals: string[]): Promise<Map<string, st
   }
   for (const principal of asked) roles.set(principal, rolesFrom(rowsOf.get(principal) ?? []))
   return roles
+}
+
+/** #1970: many principals' roles read in one round trip and remembered for the pass in hand (permission-reads.ts), so
+ *  that asking about each of them afterwards (getRoles) sends nothing. Outside such a pass it does nothing: each is
+ *  asked when needed. */
+export async function rememberRolesOf(principals: string[]): Promise<void> {
+  const asked = [...new Set(principals)].filter((principal) => principal !== 'Guest' && !isActingSystemActor(principal))
+  if (!remembering() || asked.length < 2) return
+  const rows = await heldRoleRows(asked)
+  for (const principal of asked)
+    void readOnce(JSON.stringify(['roles', principal]), async () => rows.filter((row) => String(row.principal) === principal))
 }
 
 /** #1328: the roles `principal` holds itself (and everyone's roles), never one held only through an App Role
@@ -122,6 +133,8 @@ export type PermAction =
   | 'cancel'
   | 'amend'
   | 'read_identifiers'
+  // #1952: folding one person's record into another. On Person only.
+  | 'merge'
 
 // PERM-007: an own-rows grant applies only to the user's own rows (own-rows.ts).
 // 'all' = unconditional grant, 'own_rows' = their own rows only, 'none' = denied.
@@ -317,7 +330,7 @@ export async function tableAccessFor(
     join table_def d on d.name = p.ref_table and d.kind = 'table'
     where p.parent_permission is null and p.requires_permission is null and p.role in ${sql(roles)}
       -- Reading identifiers says nothing about using a Table: it opens no Admin.
-      and p.operation <> 'read_identifiers'`
+      and p.operation not in ('read_identifiers', 'merge')`
   // A switched-off app's grants count for nothing, and nor does any grant on its Tables, which refuse.
   const on = (app: unknown) => app == null || activeApps.has(String(app))
   const active = rows.filter((r) => on(r.owner_app) && on(r.table_app))

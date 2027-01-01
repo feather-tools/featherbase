@@ -5,6 +5,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link as RouterLink, useBlocker, useNavigate } from '@tanstack/react-router'
 import { CannotShow } from './CannotShow'
 import { idFromColumn, namingColumn, INSTANCE_SETTINGS_TABLES, tableSchemaToZod, zodFieldErrors } from 'shared'
+import type { MergeInto } from 'shared'
 import { ApiError, api } from '../lib/api'
 import { changeOverride, overrideControl } from '../lib/metadata-override-editor'
 import { isOpaqueId, invalidatePrincipalName } from '../lib/people'
@@ -36,6 +37,7 @@ import { ActivityTimeline } from './ActivityTimeline'
 import { ActionDisclosure } from '@featherbase/ui-kit'
 import { RetireDialog, RetiredBadge, RetiredNotice, useReactivateRow } from './RowRetirement'
 import { PurgeDialog } from './PurgeDialog'
+import { MergeDialog, MergeNotice, useMergeState } from './MergePerson'
 import { WorkflowActions } from './WorkflowActions'
 import { LinkedRecordsPanel, RowConnections, scrollToWhenShown } from './RowPane'
 import { workedOutId } from './WorkedOut'
@@ -187,6 +189,10 @@ export function FormView({
   const [retiring, setRetiring] = useState(false)
   const reactivateRow = useReactivateRow(table, name)
   const [purging, setPurging] = useState(false)
+  // #1952: a Person's record merged into another; what the last merge from this page did.
+  const merging = useMergeState(name, table === 'Person' && !isNew)
+  const [mergeOpen, setMergeOpen] = useState(false)
+  const [merged, setMerged] = useState<MergeInto | null>(null)
   // #1671: a save refused over someone else's change; and one of this page's own changes (retire, reactivate) out.
   const [refusedStale, setRefusedStale] = useState(false)
   const [ownChange, setOwnChange] = useState(false)
@@ -699,6 +705,10 @@ export function FormView({
           {!isNew && <RecordChips meta={meta.data} values={baseline} />}
           {/* #1267 step 3: who the person is, their jobs and stores, and their email. */}
           {personPage && <PersonStanding person={name} email={typeof values.email === 'string' ? values.email : null} />}
+          {/* #1951: a line about who they are, as it is saved. It reads here only, never where a person is chosen or listed. */}
+          {personPage && typeof baseline.description === 'string' && baseline.description.trim() !== '' && (
+            <p className="mt-1 max-w-3xl whitespace-pre-line text-sm text-ink" data-testid="person-description">{baseline.description}</p>
+          )}
           {/* #1340: the line the app describing this record gives under its title ("Business role · 25 people · from HR title"). */}
           {!isNew && facts.data?.facts.rows[name]?.header && (
             <p className="mt-1 text-sm text-ink-muted" data-testid="record-header-line">{facts.data.facts.rows[name]!.header}</p>
@@ -826,6 +836,19 @@ export function FormView({
               className={menuItemClasses()}
             >
               {t('Reactivate')}
+            </button>
+          )}
+          {/* #1952: for one individual with two records. Offered to whoever has the right to merge people. */}
+          {personPage && merging.data?.may_merge && (
+            <button
+              onClick={() => {
+                setRecordActionsOpen(false)
+                setMergeOpen(true)
+              }}
+              data-testid="form-merge"
+              className={menuItemClasses()}
+            >
+              Merge Into…
             </button>
           )}
           </div>
@@ -1052,6 +1075,18 @@ export function FormView({
           onClose={() => { setRetiring(false); setOwnChange(false) }}
         />
       )}
+      {mergeOpen && (
+        <MergeDialog
+          person={name}
+          onClose={() => setMergeOpen(false)}
+          onMerged={(result) => {
+            setMergeOpen(false)
+            setMerged(result)
+            takeNewest()
+          }}
+        />
+      )}
+      {personPage && <MergeNotice person={name} state={merging.data} merged={merged} onChanged={takeNewest} />}
       {!isNew && <RetiredNotice row={baseline} table={table} />}
       {banner && (banner !== 'Saved' || isNew) && (
         <p

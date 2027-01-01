@@ -136,11 +136,21 @@ _Avoid_: employee id (ambiguous)
 
 **Reference**:
 A Column pointing at another Table, holding a target Row's ID.
-_Avoid_: Link, foreign key, relation, lookup
+_Avoid_: Link, foreign key, relation; lookup (a Lookup is the Column that shows a value through one)
 
 **Choice**:
 A Column restricted to a fixed list of values.
 _Avoid_: Select, enum, dropdown
+
+**Lookup**:
+A Column that shows a Column of the Row a Reference points at, as that Row is now. Nothing is stored and nobody types
+into it. One step away only: a Lookup never shows another Lookup.
+_Avoid_: rollup, fetch-from, formula, related field
+
+**Count**:
+A Column that shows how many Rows of a Table point at this Row through a Reference, optionally only those matching a
+filter. Nothing is stored. A person sees a count of the Rows they may read.
+_Avoid_: rollup, backlink count
 
 ## Surfaces
 

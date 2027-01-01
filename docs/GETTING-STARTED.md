@@ -199,6 +199,17 @@ site's apps, settings and linked Tables are checked. `--since` also
 lists what changed since that commit and needs an owner: grants, steps that
 destroy data, ways of signing in. Exit `0` means valid, `1` means errors.
 
+### Make an app, and ask whether it is ready
+
+`featherbase make:app <name>` in the folder that holds your apps writes an app that installs as it is, and what such a
+folder needs once (see [One install per repository](#one-install-per-repository)). `make:table`, `make:column`, `make:page`,
+`make:action`, `make:read` and `make:step` add to an app: the declaration, the code, a test, and the version and upgrade step
+when the app is on the main branch already. `featherbase make --help` lists them.
+
+`featherbase doctor` says whether the apps are ready: `validate`, the versions against the main branch, and each app's own
+typecheck and tests, with what to do next for each finding. Agents read the same in the guide that comes with
+`@featherbase/sdk` (`agent/SKILL.md`).
+
 ### Reset only the selected local instance
 
 `featherbase reset [<client>/<site>] [--yes]` uses the same database selection
@@ -558,7 +569,7 @@ pnpm apps:prepare
 pnpm test
 ```
 
-Tests normally use their own `featherbase_test` database, not development data.
+Tests use databases of their own, which the run makes and drops, not development data.
 See [TESTING.md](TESTING.md) for the individual suites and spec scenarios.
 
 ### Connect an agent

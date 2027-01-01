@@ -25,8 +25,11 @@ export const BIGINT_AS_NUMBER = {
   },
 }
 
-/** Connections to the database, for everything but the app locks (app-lifecycle.ts) and `whileLocked`'s. */
-const CONNECTIONS = 10
+/** Connections to the database, for everything but the app locks (app-lifecycle.ts) and `whileLocked`'s. They are opened
+ *  as they are needed, so a quiet server holds few. */
+const CONNECTIONS = config.databasePoolSize
+/** The most that may hold a lock of one kind at once: the app lock (app-lifecycle.ts), and `whileLocked`'s. Ten, of twenty. */
+export const LOCK_CONNECTIONS = Math.floor(CONNECTIONS / 2)
 
 // The custom type widens the client's generic; the app's Sql type stays the plain one.
 const root = postgres(config.databaseUrl, {
@@ -97,22 +100,66 @@ async function ownedTransaction<T>(client: TxSql, fn: (tx: TxSql) => T | Promise
 // So a slow write holds its place for as long as it runs, and five of them hold up every other write; reads go on. And a
 // transaction must not hold a row that others want while it opens another one inside: those others may fill the inner
 // places, waiting for that row. Nothing does so today. Give inner work the connection it is on (usingTransaction) instead.
-const OPEN_AT_ONCE = [CONNECTIONS - 5, 2, 1]
-/** Longer than this is said in the log: slow writes are holding the others up. */
-const LONG_WAIT_MS = 2_000
-const turns = OPEN_AT_ONCE.map((free) => ({ free, waiting: [] as (() => void)[] }))
+//
+// #1974: an app's read is a transaction too, and has places of its own (withReadTransaction). It took a save's place, so
+// more than five open reads waited for each other, and one opening of an app's page starts more than five. A read asks
+// everything on its own connection and opens nothing beside it, so it never waits for a save's place, nor a save for a
+// read's. The places add up to two fewer than the connections: 5 + 2 + 1 for saves, 10 for reads, and 2 always free for
+// what a save asks beside its transaction. Ten, because a request holds the app lock on one of ten connections
+// (app-lifecycle.ts): more reads than that are never open. When the reads' places are full the next read waits its turn,
+// holding none of these connections.
+//
+// Those are the places of a server's twenty connections. A smaller pool (DATABASE_POOL_SIZE) has the same shares: eight has
+// 2 + 1 + 1 for saves, 2 for reads and 2 free.
+const WRITES_AT_ONCE = [4, 10, 20].map((share) => Math.max(1, Math.floor(CONNECTIONS / share)))
+const READS_AT_ONCE = CONNECTIONS - WRITES_AT_ONCE.reduce((sum, places) => sum + places, 0) - 2
+/** What is remembered between two lines about one kind of wait. */
+interface Said { unsaid: number; longest: number; saidAt: number }
+const saids: Said[] = []
+const nothingSaid = (): Said => { const said = { unsaid: 0, longest: 0, saidAt: -Infinity }; saids.push(said); return said }
+interface Turn { kind: 'write' | 'read'; free: number; waiting: (() => void)[]; said: Said }
+const turnOf = (kind: Turn['kind'], free: number): Turn => ({ kind, free, waiting: [], said: nothingSaid() })
+const turns = WRITES_AT_ONCE.map((free) => turnOf('write', free))
+const readTurn = turnOf('read', READS_AT_ONCE)
+/** A wait longer than this is said in the log: that many are open at once, and the others are held up. */
+const SLOW_WAIT_MS = 200
+/** At most one line in this long for each kind of wait; the line counts the slow waits it left unsaid. */
+const SAY_EVERY_MS = 10_000
 
-async function rootTransaction<T>(fn: (tx: TxSql) => T | Promise<T>): Promise<T> {
+function sayWait(said: Said, who: string, what: string, waited: number, now: number, waiting: number): void {
+  if (waited <= SLOW_WAIT_MS) return
+  said.unsaid++
+  said.longest = Math.max(said.longest, waited)
+  if (now - said.saidAt < SAY_EVERY_MS) return
+  const others = said.unsaid - 1
+  console.warn(`[db] ${who} waited ${said.longest} ms for ${what}; ${waiting} more are waiting`
+    + (others ? ` (the longest of ${said.unsaid} waits over ${SLOW_WAIT_MS} ms since the last line)` : ''))
+  Object.assign(said, { unsaid: 0, longest: 0, saidAt: now })
+}
+
+/** #1974: a kind of wait that is said in the log as a turn's is: slow ones only, one line in ten seconds. Call what it
+ *  gives with how long one waited, in ms, and how many still wait. */
+export function slowWaits(who: string, what: string): (waited: number, waiting: number) => void {
+  const said = nothingSaid()
+  return (waited, waiting) => sayWait(said, who, what, Math.round(waited), performance.now(), waiting)
+}
+
+/** For a test: as a server that has said nothing about waits yet. */
+export function _forgetWaitsSaid(): void {
+  for (const said of saids) Object.assign(said, { unsaid: 0, longest: 0, saidAt: -Infinity })
+}
+
+async function rootTransaction<T>(fn: (tx: TxSql) => T | Promise<T>, reads = false): Promise<T> {
   const owner = owners.getStore()
   const depth = owner?.open ? owner.depth + 1 : 0
-  // Deeper than that there is one at most, inside the last.
-  const turn = turns[depth]
+  // Deeper than that there is one at most, inside the last. A read opened inside a transaction takes that one's kind of place.
+  const turn = reads && depth === 0 ? readTurn : turns[depth]
   if (turn && turn.free > 0) turn.free--
   else if (turn) {
     const since = performance.now()
     await new Promise<void>((next) => turn.waiting.push(next))
-    const waited = Math.round(performance.now() - since)
-    if (waited > LONG_WAIT_MS) console.warn(`[db] a write waited ${waited} ms for its turn; ${turn.waiting.length} more are waiting`)
+    const now = performance.now()
+    sayWait(turn.said, `a ${turn.kind}`, 'its turn', Math.round(now - since), now, turn.waiting.length)
   }
   try { return await root.begin((tx) => ownedTransaction(tx, fn, {}, depth)) as T }
   finally {
@@ -123,7 +170,8 @@ async function rootTransaction<T>(fn: (tx: TxSql) => T | Promise<T>): Promise<T>
 }
 
 // Connections that only hold a lock; none is open while no lock is held.
-const lockHolders = postgres(config.databaseUrl, { max: CONNECTIONS, onnotice: ignoreNotice, prepare: false, idle_timeout: 1 })
+// Ten, as before #1974 raised the connections above: copies that wait on their sources gain nothing from more.
+const lockHolders = postgres(config.databaseUrl, { max: LOCK_CONNECTIONS, onnotice: ignoreNotice, prepare: false, idle_timeout: 1 })
 
 /**
  * Runs `work` while no other server or call runs work under the same `name`; they wait. `work` is in no transaction, so it
@@ -206,9 +254,19 @@ async function savepoint<T>(current: TxSql, fn: (tx: TxSql) => Promise<T>): Prom
 // Like `sql.begin`, work deferred with whenTransactionEnds runs only once the
 // outermost transaction has ended.
 export async function withTransaction<T>(fn: () => Promise<T>): Promise<T> {
+  return openedTransaction(fn, false)
+}
+
+/** #1974: withTransaction for work that changes nothing others wait for, such as an app's read: it takes a read's place,
+ *  not a save's. Only for work that asks everything on this connection and opens no transaction beside it. */
+export async function withReadTransaction<T>(fn: () => Promise<T>): Promise<T> {
+  return openedTransaction(fn, true)
+}
+
+async function openedTransaction<T>(fn: () => Promise<T>, reads: boolean): Promise<T> {
   const current = transactions.getStore() ?? delegate
   const run = (tx: TxSql) => transactions.run(tx as unknown as Sql, fn)
-  return endingTransaction(() => (current !== root ? releasedSavepoint(current as unknown as TxSql, run) : rootTransaction(run)) as Promise<T>)
+  return endingTransaction(() => (current !== root ? releasedSavepoint(current as unknown as TxSql, run) : rootTransaction(run, reads)) as Promise<T>)
 }
 
 /** `look` in no more than `ms` of the database's time in all; undefined when that ran out. `inTime`, called before a

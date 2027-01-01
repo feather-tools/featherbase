@@ -5,7 +5,7 @@
 // Who may decide is checked here, whatever the app says, and no role bypasses it.
 import { randomUUID } from 'node:crypto'
 import { z } from 'zod'
-import { canRetire } from 'shared'
+import { NO_STORED_VALUE_TYPES, canRetire } from 'shared'
 import type { ActionListArgs, ActionRow, ApprovalMode, ApproverRequest, BaseTablesHelper, ChangeProposal, ChangeProposalsHelper, ChangeProposalsReader, ChangeProposalState, DecisionApproval, DecisionNote, ProposalFilter, ProposalRequest, ReviewConfirmation, ReviewUndo } from 'shared'
 import { agentMark } from './agent-context'
 import { anyTableLinkCount } from './any-table-link'
@@ -19,7 +19,7 @@ import { actingAs, actingMark } from './view-as-context'
 import { getMeta, type TableMeta } from './meta'
 import { canSignInNowAmong } from './identities'
 import { getRoles, getRolesMany, permissionScopeHolding } from './permissions'
-import { getList } from './query'
+import { getRows } from './query'
 import { holdBeforeRowLock } from './row-lock-order'
 import { tableRelation } from './table-engine'
 import { linkTargetNames } from './views'
@@ -133,7 +133,7 @@ export function baseTablesReader(app: string, declaration: BaseTablesDeclaration
       // for retired rows, to find the identifiers they still hold.
       const hidden = named.find(column => column !== 'row_id' && column !== 'retired_at' && !columns!.includes(String(column)))
       if (hidden !== undefined) reject(`The app has not declared column ${String(hidden)} of Table ${table}`)
-      return (await getList(table, args)).data as ActionRow[]
+      return await getRows(table, args) as ActionRow[]
     }),
     // #1230: an instance Table an app reads optionally may be unlinked, deleted or reshaped since the
     // app was installed. Asking first lets the app leave that part out instead of failing the whole read.
@@ -158,7 +158,7 @@ export function baseTablesReader(app: string, declaration: BaseTablesDeclaration
       if (typeof args.column !== 'string' || !columns!.includes(args.column)) reject(`The app has not declared column ${String(args?.column)} of Table ${table}`)
       if (!rows.length) return {}
       // Only rows list() would show: the same read, so row privacy and retirement hide history as they hide the row.
-      const visible = ((await getList(table, { fields: ['row_id'], filters: [['row_id', 'in', [...new Set(rows)]]], limit_page_length: 500 })).data as ActionRow[]).map(row => String(row.row_id))
+      const visible = (await getRows(table, { fields: ['row_id'], filters: [['row_id', 'in', [...new Set(rows)]]], limit_page_length: 500 }) as ActionRow[]).map(row => String(row.row_id))
       if (!visible.length) return {}
       const found = await sql`select distinct on (ref_name) ref_name, created_by, created_at from ${sql(await tableRelation('Version'))}
         where ref_table = ${meta.name} and ref_name in ${sql(visible)}
@@ -488,7 +488,7 @@ export function proposalsWriter(app: string, declaration: BaseTablesDeclaration 
     Object.assign(proposed, Object.fromEntries(instead))
     const copied: ActionRow = {}
     if (current) for (const column of meta.columns) {
-      if (['Sub-table', 'Section Break', 'Column Break'].includes(column.column_type) || column.column_name === meta.row_key) continue
+      if (NO_STORED_VALUE_TYPES.has(column.column_type) || column.column_name === meta.row_key) continue
       copied[column.column_name] = current[column.column_name]
     }
     // A read-only column is copied as it stands: only the platform's trusted path can set one.

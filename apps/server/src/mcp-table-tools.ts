@@ -32,6 +32,7 @@ type TableDef = Json & { name: string; label: string | null; description: string
 
 const tableArg = z.string().min(1).describe('The Table\'s name, as list_tables gives it')
 const columnNameArg = z.string().min(1).describe('The column\'s name, as describe_table gives it')
+const columnDryRunArg = z.boolean().optional().describe('Changes nothing: answers what uses the column, which uses would keep the old name after a rename, and how many rows hold a value')
 
 // D2: a column in the words describe_table reads it in.
 const columnArg = z.object({
@@ -233,6 +234,9 @@ export function registerTableTools(tool: RegisterTool, api: Api, tokenId: string
     if (!found) throw noColumn(def.name, name)
     return found
   }
+  // #2010: what the column's pane shows before a change, as the same person is shown it.
+  const usesOf = (table: string, column: string) =>
+    api('GET', `/api/table_def/${encodeURIComponent(table)}/columns/${encodeURIComponent(column)}/uses`)
 
   tool('create_table',
     'Make a new Table with these columns, as the Table builder does; needs the right to build Tables. '
@@ -263,7 +267,7 @@ export function registerTableTools(tool: RegisterTool, api: Api, tokenId: string
   tool('change_column',
     'Change a column: its label, whether it is required, its choices, its description or default, whether it is unique, '
     + 'or turn a text column into a link (links_to: a Table whose row ids its values are) and a link back into text (links_to: null). '
-    + 'Only what you name changes. Any other change of type is refused, as in Featherbase. Needs the right to build Tables.',
+    + 'Only what you name changes. Any other change of type is refused, as in Featherbase. dry_run first says what uses the column. Needs the right to build Tables.',
     {
       table: tableArg,
       column: columnNameArg,
@@ -275,9 +279,11 @@ export function registerTableTools(tool: RegisterTool, api: Api, tokenId: string
       unique: z.boolean().optional(),
       description: z.string().optional(),
       default: z.string().nullable().optional(),
+      dry_run: columnDryRunArg,
     },
     ALTERS,
-    async ({ table, column: name, links_to, ...changes }) => {
+    async ({ table, column: name, links_to, dry_run, ...changes }) => {
+      if (dry_run) return usesOf(table, name)
       const def = await definition(table)
       const changed: Json = {
         ...column(def, name),
@@ -289,20 +295,22 @@ export function registerTableTools(tool: RegisterTool, api: Api, tokenId: string
     })
 
   tool('rename_column',
-    'Give a column a new name, keeping every value in it, as the column editor does. Filters and agents using the old name stop finding it. '
-    + 'Needs the right to build Tables.',
-    { table: tableArg, column: columnNameArg, to: z.string().min(1).describe('The new snake_case name') },
+    'Give a column a new name, keeping every value in it, as the column editor does. Filters and agents using the old name stop finding it: '
+    + 'dry_run first says which. Needs the right to build Tables.',
+    { table: tableArg, column: columnNameArg, to: z.string().min(1).describe('The new snake_case name'), dry_run: columnDryRunArg },
     ALTERS,
-    async ({ table, column, to }) => {
+    async ({ table, column, to, dry_run }) => {
+      if (dry_run) return usesOf(table, column)
       const def = await definition(table)
       return described((await api('POST', `/api/table_def/${encodeURIComponent(def.name)}/rename_column`, { from: column, to })) as TableDef)
     })
 
   tool('remove_column',
     'Take a column out of a Table. Its values are kept, and adding a column of the same name back brings them back. '
-    + 'Needs the right to build Tables.',
-    { table: tableArg, column: columnNameArg }, ALTERS,
-    async ({ table, column }) => {
+    + 'dry_run first says what uses it. Needs the right to build Tables.',
+    { table: tableArg, column: columnNameArg, dry_run: columnDryRunArg }, ALTERS,
+    async ({ table, column, dry_run }) => {
+      if (dry_run) return usesOf(table, column)
       const def = await definition(table)
       return putDefinition(def, def.columns.filter((c) => c.column_name !== column), { remove_columns: [column] })
     })

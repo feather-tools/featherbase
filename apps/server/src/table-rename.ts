@@ -64,6 +64,7 @@ export async function renameColumn(
   const relation = quoteRelation(await tableRelation(meta.name))
   const hasStorage = pgType(column.column_type) !== null && meta.kind !== 'settings'
 
+  let others: string[] = []
   await sql.begin(async (tx) => {
     if (hasStorage)
       await tx.unsafe(`alter table ${relation} rename column ${quoteIdent(from)} to ${quoteIdent(target)}`)
@@ -112,6 +113,8 @@ export async function renameColumn(
     await tx`update table_def set person_column = ${target} where name = ${meta.name} and person_column = ${from}`
     // needs-column: what needs the column follows it.
     await tx`update column_def set needs_column = ${target} where parent = ${meta.name} and needs_column = ${from}`
+    // #2001: and the Lookups and Counts that name it, here and on other Tables. Left stale, each would read as empty.
+    others = await renameInWorkedOutColumns(tx, meta.name, from, target)
     await tx`update metadata_override set value = ${target}
       where table_name = ${meta.name} and column_name is null and property = 'person_column' and trim(value) = ${from}`
     // A Metadata Override names them as text ("login, email"): rename it there too.
@@ -136,11 +139,37 @@ export async function renameColumn(
   })
 
   invalidateMeta(meta.name)
+  for (const other of others) invalidateMeta(other)
   await logAccess(user, `rename_column ${from} -> ${target}`, {
     table: 'Table',
     row_id: meta.name,
   }).catch(() => {})
   return getMeta(meta.name)
+}
+
+/**
+ * #2001: a column's new name, in every Lookup and Count that names it: the Reference a Lookup of this Table goes
+ * through, the column a Lookup on another Table shows, the Reference a Count counts through, and a column a Count
+ * filters by. Returns the other Tables whose definitions changed.
+ */
+async function renameInWorkedOutColumns(tx: TxSql, table: string, from: string, to: string): Promise<string[]> {
+  await tx`update column_def set lookup_reference = ${to} where parent = ${table} and lookup_reference = ${from}`
+  const shown = await tx<{ parent: string }[]>`
+    update column_def shows set lookup_column = ${to} from column_def through
+    where shows.column_type = 'Lookup' and shows.lookup_column = ${from}
+      and through.parent = shows.parent and through.column_name = shows.lookup_reference and through.reference_table = ${table}
+    returning shows.parent`
+  const counted = await tx<{ parent: string }[]>`
+    update column_def set count_reference = ${to} where count_table = ${table} and count_reference = ${from} returning parent`
+  const filtered: string[] = []
+  for (const count of await tx<{ row_id: string; parent: string; count_filters: [string, string, unknown][] }[]>`
+      select row_id, parent, count_filters from column_def where count_table = ${table} and count_filters is not null`) {
+    if (!count.count_filters.some(([column]) => column === from)) continue
+    const filters = count.count_filters.map(([column, operator, value]) => [column === from ? to : column, operator, value])
+    await tx`update column_def set count_filters = ${tx.json(filters as never)} where row_id = ${count.row_id}`
+    filtered.push(count.parent)
+  }
+  return [...new Set([...shown, ...counted].map((c) => c.parent).concat(filtered))]
 }
 
 // #865: an import decides who owns a field from the row's history, the source
@@ -290,6 +319,8 @@ async function moveTable(meta: TableMeta, to: string, relationName: string, user
     await renameTableInSyncRules(tx, from, to)
     await tx`delete from table_def where name = ${from}`
     await tx`update column_def set reference_table = ${to} where reference_table = ${from}`
+    // #2001: a Count of this Table's rows keeps counting them.
+    await tx`update column_def set count_table = ${to} where count_table = ${from}`
     // #881: a link to a row of any Table keeps allowing the Table by its new
     // name; the rows' Table half moves with every other link to Table below.
     await tx`update column_def set choices = array_to_string(array_replace(string_to_array(choices, E'\n'), ${from}::text, ${to}::text), E'\n')

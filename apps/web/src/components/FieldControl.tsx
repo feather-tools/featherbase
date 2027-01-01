@@ -14,8 +14,7 @@ import {
 import { GlossaryHelp } from './GlossaryHelp'
 import { ColumnControl, WaitsNote, emptiedWith, inputClasses, labelClasses, waitsFor } from '@featherbase/ui-kit'
 import type { Row } from './form-row'
-import { LinkControl, anyTableFilters } from './LinkControl'
-import { ChildGrid } from './ChildGrid'
+import { formControls } from './form-controls'
 
 export function FieldControl({
   field,
@@ -68,9 +67,9 @@ export function FieldControl({
   // globally (native inputs can't honor a custom format), so the form
   // reflects System Settings just like lists do. A read-only one shows only
   // that formatted value, once (#1419): never raw text with an echo under it.
-  const formatted = ['Date', 'Datetime', 'Currency', 'Float'].includes(field.column_type)
+  const kind = formControls.of(field.column_type)
   const preview =
-    !field.read_only && value != null && value !== '' && formatted ? (
+    !field.read_only && value != null && value !== '' && kind.formatted ? (
       <p className="mt-1 text-xs text-ink-subtle" data-testid={`preview-${field.column_name}`}>
         {formatValue(field.column_type, value, settings)}
       </p>
@@ -122,11 +121,19 @@ export function FieldControl({
     'data-fieldtype': field.column_type,
   }
 
-  const wide = ['Text', 'Long Text', 'JSON', 'Sub-table'].includes(field.column_type)
-  const wrap = (control: React.ReactNode) => (
-    <div className={`min-w-0 ${wide && columns === 2 ? '@2xl:col-span-2' : ''}`} data-form-field={field.column_name} data-label={field.label ?? field.column_name}>
+  // The kit's controls (#1670), with the Admin's own over them (form-controls.tsx). A file put in a column is private
+  // unless the column says its files are public (#1728).
+  const ReadOnly = field.read_only ? kind.readOnly : undefined
+  const props = {
+    table: meta.name, column: field, value, onChange, inputProps: common, className: base, translate: t,
+    row: typeof values.row_id === 'string' ? values.row_id : undefined,
+  }
+  return (
+    <div className={`min-w-0 ${kind.wide && columns === 2 ? '@2xl:col-span-2' : ''}`} data-form-field={field.column_name} data-label={field.label ?? field.column_name}>
       {label}
-      {control}
+      {ReadOnly
+        ? <ReadOnly {...props} settings={settings} />
+        : <ColumnControl {...props} controls={formControls} form={{ columns: meta.columns, values, setField, errors }} />}
       {waitsNote}
       {hint}
       {managedNote}
@@ -137,77 +144,6 @@ export function FieldControl({
       {err}
     </div>
   )
-
-  if (field.read_only && formatted)
-    return wrap(<input type="text" readOnly value={formatValue(field.column_type, value, settings)} className={base} {...common} />)
-
-  switch (field.column_type) {
-    case 'Sub-table':
-      return wrap(
-        <ChildGrid
-          id={controlId}
-          labelledBy={labelId}
-          field={field}
-          rows={(values[field.column_name] as Row[] | undefined) ?? []}
-          onChange={(rows) => setField(field.column_name, rows)}
-          errors={errors}
-        />,
-      )
-    case 'Reference': {
-      // #881: a link to a row of any Table takes its Table from the row's own
-      // Table column, chosen first; a Table column offers only the Tables its
-      // row column allows, and choosing another Table clears the row.
-      if (field.table_column) {
-        const chosen = values[field.table_column]
-        if (chosen == null || chosen === '')
-          return wrap(
-            <input type="text" className={base} {...common} disabled value="" placeholder="Choose its Table first" />,
-          )
-        return wrap(
-          <LinkControl
-            key={String(chosen)}
-            field={{ ...field, reference_table: String(chosen) }}
-            value={value}
-            onChange={onChange}
-            className={base}
-            common={common}
-            anyTable
-          />,
-        )
-      }
-      const bound = field.reference_table === 'Table'
-        ? meta.columns.filter((c) => c.table_column === field.column_name)
-        : []
-      return wrap(
-        <LinkControl
-          field={field}
-          value={value}
-          onChange={bound.length ? (next) => {
-            if (next !== value) for (const row of bound) setField(row.column_name, null)
-            onChange(next)
-          } : onChange}
-          className={base}
-          common={common}
-          extraFilters={bound.length ? anyTableFilters(bound) : undefined}
-        />,
-      )
-    }
-    default:
-      // The kit's control for the column's kind (#1670), as on any app's page. A file put in a column is private unless
-      // the column says its files are public (#1728).
-      return wrap(
-        <ColumnControl
-          table={meta.name}
-          column={field}
-          value={value}
-          onChange={onChange}
-          row={typeof values.row_id === 'string' ? values.row_id : undefined}
-          inputProps={common}
-          className={base}
-          translate={t}
-        />,
-      )
-  }
 }
 
 // The site file's name never breaks at its slash on a narrow screen.

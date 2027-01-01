@@ -1,12 +1,13 @@
 // Writes that arrive together never wait on each other for ever. A write holds a connection for its transaction, and asks
 // some of its questions on another one (who may do this, is it shared with them). With every connection held that way, none
 // could finish, and the server answered nobody again until it was restarted.
+import './server-pool-size'
 import { expect, vi } from 'vitest'
 import { _getRootSql, sql, whileLocked } from '../src/db'
 import { committedTest } from './pg-test-shared'
 
 const TABLE = 'Storm Job'
-/** More than the server has connections (ten). */
+/** More than the server has connections (twenty, and ten for app locks). */
 const AT_ONCE = 30
 
 /** `work` for all of them at the same moment. One that never comes back fails the test instead of holding it for ever:

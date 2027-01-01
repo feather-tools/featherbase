@@ -3,7 +3,9 @@
 // place that turns a view's name into "base Table plus filter"; every read,
 // permission check and link check asks it first, so a view can never reach
 // more than its base allows.
+import { NO_STORED_VALUE_TYPES } from 'shared'
 import { sql } from './db'
+import { readOnce } from './permission-reads'
 import { AppError } from './errors'
 import { assertRowsWritable } from './system-written'
 import { getMeta, ROW_KEY, type ColumnDef, type TableMeta } from './meta'
@@ -39,8 +41,9 @@ export function resolvedFrom(meta: TableMeta): ResolvedTable {
  *  persisted definition, so a permission probe never fails on metadata it
  *  would not otherwise load. */
 export async function storedTable(name: string): Promise<string> {
-  const [row] = await sql<{ base: string | null }[]>`
-    select to_jsonb(d)->>'view_of' as base from table_def d where name = ${name}`
+  // #1970: remembered where a Table's other facts are (permission-reads.ts): one list read asked this twice.
+  const [row] = await readOnce(JSON.stringify(['view of', name]), () => sql<{ base: string | null }[]>`
+    select to_jsonb(d)->>'view_of' as base from table_def d where name = ${name}`)
   return row?.base ?? name
 }
 
@@ -118,7 +121,7 @@ export function normaliseViewFilters(base: TableMeta, raw: unknown): ViewFilter[
     const [column, op, value] = f as [string, string, unknown]
     // A row's own id is a plain text column a view can name too.
     const col = column === ROW_KEY ? { column_type: 'Data' } : base.columns.find((c) => c.column_name === column)
-    if (!col || ['Sub-table', 'Section Break', 'Column Break', 'JSON'].includes(col.column_type))
+    if (!col || NO_STORED_VALUE_TYPES.has(col.column_type) || col.column_type === 'JSON')
       throw new AppError('ValidationError', `${column} is not a column of ${base.name} a view can filter on`, { [`view_filters.${i}`]: `Unknown column ${column}` })
     if (!(VIEW_OPERATORS as readonly string[]).includes(op))
       throw new AppError('ValidationError', `A view filter cannot use ${op}`, { [`view_filters.${i}`]: `Unknown operator ${op}` })

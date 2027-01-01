@@ -4,7 +4,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import type { RowCapabilities } from 'shared'
 import { buttonClasses } from './Button'
-import { raisedClasses } from './Card'
+import { ConfirmDialog } from './ConfirmDialog'
 import { inputClasses, Select } from './Field'
 import { fmtCount } from './format'
 import { NO_COLUMN_TYPES, type ListColumnDef } from './list-columns'
@@ -104,18 +104,6 @@ export function BulkBar({ table, scope, meta, selected, onSelect, nameOf, onChan
   // #327: deleting asks first, like deleting one row or the whole Table.
   const [confirming, setConfirming] = useState(false)
   const deleteButton = useRef<HTMLButtonElement>(null)
-  // Escape closes it wherever focus has wandered, and focus goes back to the Delete that opened it.
-  useEffect(() => {
-    if (!confirming || busy) return
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setConfirming(false)
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [confirming, busy])
-  useEffect(() => {
-    if (!confirming) return
-    const opener = deleteButton.current
-    return () => opener?.focus()
-  }, [confirming])
   // Tells `send` once the bar has let the rows go that it is done with, or is gone itself.
   const drawn = useRef<(() => void) | null>(null)
   useEffect(() => { drawn.current?.(); drawn.current = null })
@@ -196,34 +184,12 @@ export function BulkBar({ table, scope, meta, selected, onSelect, nameOf, onChan
   if (none) return <div className="mb-3">{saying}</div>
   return (
     <>
-      {confirming && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-scrim/40 p-4" onClick={() => !busy && setConfirming(false)}>
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="bulk-delete-title"
-            className={raisedClasses('w-full max-w-md p-4')}
-            data-testid="bulk-delete-dialog"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <h2 id="bulk-delete-title" className="mb-2 text-base font-semibold text-ink">
-              Delete {fmtCount(selected.size)} row{selected.size === 1 ? '' : 's'}?
-            </h2>
-            <p className="mb-3 text-sm text-ink-muted">
-              The selected rows will be permanently deleted. This cannot be undone.
-            </p>
-            <div className="flex justify-end gap-2">
-              <button autoFocus type="button" onClick={() => setConfirming(false)} disabled={busy} className={buttonClasses()} data-testid="bulk-delete-cancel">
-                Cancel
-              </button>
-              <button type="button" onClick={() => void send('bulk-delete', {})} disabled={busy}
-                className={buttonClasses({ variant: 'danger', className: 'disabled:opacity-40' })} data-testid="bulk-delete-confirm">
-                {busy ? 'Deleting…' : 'Delete'}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      {/* #327, #1991: the question holds the keyboard; its focus goes back to the Delete that opened it. */}
+      <ConfirmDialog open={confirming} className="max-w-md" testId="bulk-delete-dialog" cancelTestId="bulk-delete-cancel" confirmTestId="bulk-delete-confirm"
+        title={<>Delete {fmtCount(selected.size)} row{selected.size === 1 ? '' : 's'}?</>}
+        body="The selected rows will be permanently deleted. This cannot be undone."
+        cancel="Cancel" confirm="Delete" busy={busy} busyWords="Deleting…" returnFocusTo={deleteButton}
+        onCancel={() => setConfirming(false)} onConfirm={() => void send('bulk-delete', {})} />
       <div className="mb-3 flex flex-wrap items-center gap-3 rounded-control bg-action-tint px-3 py-2 text-sm" data-testid="bulk-bar">
         <span className="font-medium text-ink" data-testid="bulk-count">{fmtCount(selected.size)} selected</span>
         {canDelete && (

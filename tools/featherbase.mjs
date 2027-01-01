@@ -12,6 +12,17 @@ const groups = {
   settings: ['settings:set', 'settings:apply', 'settings:export', 'settings:variables', 'settings:compare'],
   operations: ['boot-check', 'mail:test', 'leavers:check', 'console'],
 }
+const makers = {
+  'make:app': { usage: 'make:app <name> [--title <title>] [--table <name> [column…]]', does: 'A new app in a folder of that name, ready to install, with its first Table.',
+    more: 'Run it in the folder that holds your apps. What such a folder needs once (its\npackage.json, a site, a note for your agent) is made too, where it is missing.' },
+  'make:table': { usage: 'make:table <name> [column…]', does: 'A Table, and the grant that lets the app\'s first role work in it.' },
+  'make:column': { usage: 'make:column <table> <column…>', does: 'One or more columns on a Table the app has.' },
+  'make:page': { usage: 'make:page [--table <name>]', does: 'The app\'s own page: a list of a Table, in the platform\'s bar and sidebar.' },
+  'make:action': { usage: 'make:action <name> [--table <name>]', does: 'An action: what a person does through the app.' },
+  'make:read': { usage: 'make:read <name> [--table <name>]', does: 'A read: a question the app answers.' },
+  'make:step': { usage: 'make:step <what_changed>', does: 'The next version and its upgrade step, for a declaration you changed by hand.',
+    more: 'The step is empty. A change to a Table also needs the step\'s operations:\nfeatherbase doctor says when they are missing, and which operations there are.' },
+}
 const help = {
   root: `Featherbase — your local platform
 
@@ -25,6 +36,10 @@ const help = {
           featherbase reset [<client>/<site>] [--yes]
   validate  Check apps and sites from their files: no database.
           featherbase validate [path…] [--since <commit>] [--json]
+  make:…  Make an app, or add a part to one. No database.
+          featherbase make --help
+  doctor  Say whether an app is ready: checks, versions, types, tests.
+          featherbase doctor [path…] [--quick] [--json]
 
 Start here: setup, then start, then sign in as Administrator / admin (local development only).
 Next: featherbase <command> --help
@@ -72,7 +87,27 @@ exports, that module's platform version, and its client folder.
 and other access declarations, steps that destroy data, ways of signing in.
 --json prints the report for a program. No path means the current folder.
 Exit 0 means valid, also when something needs an owner; exit 1 means errors.`,
+  doctor: `featherbase doctor [path…] [--quick] [--since <commit>] [--json]
+Say whether the apps under the paths are ready: everything to pass before the
+work is done, in one command. It runs featherbase validate, compares each app's
+version and upgrade steps with the main branch, then runs each app's own
+"typecheck" and "test" scripts. Each finding says what to do next.
+--quick leaves out the tests, which need a database. --since <commit> measures
+from that commit, not the main branch. --json prints the report for a program.
+No path means the current folder. Exit 0 means ready; exit 1 means not.`,
+  make: `featherbase make:<what> …
+Make an app, or add a part to one: its declaration, its code and a test.
+Nothing is overwritten, and nothing is changed when the result would not be valid.
+
+${Object.values(makers).map(({ usage, does }) => `  featherbase ${usage}\n      ${does}`).join('\n')}
+
+A column is <name>:<Type>, then its choices or its Table, then "required":
+  title:Data:required   stage:Choice:New,Done   taken_by:Reference:Person
+Run in the app's folder, or name it with --app <folder>. --json prints what was
+done for a program. Next: featherbase doctor`,
 }
+for (const [what, { usage, does, more }] of Object.entries(makers))
+  help[what] = `featherbase ${usage}\n${does}${more ? `\n${more}` : ''}\nAll of them, and how a column is written: featherbase make --help`
 
 function advancedHelp(group) {
   const selected = group ? { [group]: groups[group] } : groups
@@ -88,7 +123,8 @@ console requires an interactive terminal. Apps are installed only by explicit na
 async function main(argv) {
   const [action, ...args] = argv.filter((arg) => arg !== '--')
   if (!action || action === '--help' || action === 'help') return console.log(help.root)
-  if (!['setup', 'start', 'health', 'reset', 'validate', 'advanced'].includes(action)) throw new DevError(`Unknown command "${action}". Run featherbase --help`)
+  if (action === 'make') return console.log(help.make)
+  if (!Object.hasOwn(makers, action) && !['doctor', 'setup', 'start', 'health', 'reset', 'validate', 'advanced'].includes(action)) throw new DevError(`Unknown command "${action}". Run featherbase --help`)
   if (action === 'advanced') {
     const [group, operation, ...rest] = args
     if (!group || group === '--help') return console.log(advancedHelp())
@@ -100,7 +136,8 @@ async function main(argv) {
   }
   if (args.includes('--help')) return console.log(help[action])
   if (action === 'start') return start(args)
-  if (action === 'validate') return validate(args)
+  if (action === 'validate') return fromFiles('src/validate-cli.ts', args)
+  if (action === 'doctor' || Object.hasOwn(makers, action)) return fromFiles('src/authoring/cli.ts', [action, ...args])
   if (action === 'reset') {
     let name
     let clientFolder
@@ -125,8 +162,8 @@ async function main(argv) {
 }
 
 /** No instance and no database: only the caller's folder, for its paths. */
-function validate(args) {
-  const result = spawnSync(process.execPath, ['--import', 'tsx', 'src/validate-cli.ts', `--cwd=${process.cwd()}`, ...args], {
+function fromFiles(entry, args) {
+  const result = spawnSync(process.execPath, ['--import', 'tsx', entry, `--cwd=${process.cwd()}`, ...args], {
     cwd: join(root, 'apps/server'), stdio: 'inherit',
   })
   if (result.error) throw new DevError('Could not start Featherbase. Run pnpm install, then try again.')

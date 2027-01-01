@@ -1,6 +1,7 @@
 // #1178 (D8): the refusals and the rollback of delivering an app fix. The
 // happy path and the scenarios are in scenarios/trusted-runtime-packages.test.ts.
 import { cp, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { describe, expect, vi } from 'vitest'
 import type { TestClient } from 'feather-testing-postgres'
@@ -26,22 +27,28 @@ async function filesOf(folder: string, under = ''): Promise<{ path: string; data
 }
 
 async function installed(admin: TestClient) {
-  const image = await mkdtemp(resolve('test/.delivery-image-'))
-  const storage = await mkdtemp(resolve('test/.delivery-volume-'))
+  const made: string[] = []
+  const folder = async (name: string) => {
+    const path = await mkdtemp(join(tmpdir(), `delivery-${name}-`))
+    made.push(path)
+    return path
+  }
+  const image = await folder('image')
+  const storage = await folder('volume')
   await cp(OTHER, image, { recursive: true })
   vi.stubEnv('FEATHERBASE_APP_PATHS', JSON.stringify([image]))
   vi.stubEnv('FILE_STORAGE_DIR', storage)
   await discoverPackages([image])
   await admin.post('/api/install_app', { name: 'other' })
   const copy = async (change: (folder: string) => Promise<void>) => {
-    const folder = await mkdtemp(resolve('test/.delivery-copy-'))
-    await cp(image, folder, { recursive: true })
-    await change(folder)
-    return folder
+    const copied = await folder('copy')
+    await cp(image, copied, { recursive: true })
+    await change(copied)
+    return copied
   }
   const cleanup = async () => {
     vi.unstubAllEnvs()
-    for (const folder of await readdir(resolve('test'))) if (folder.startsWith('.delivery-')) await rm(resolve('test', folder), { recursive: true, force: true })
+    for (const path of made) await rm(path, { recursive: true, force: true })
     await discoverPackages([])
     await loadInstalledApps()
   }
@@ -84,14 +91,14 @@ describe('a delivery is refused, changing nothing', () => {
     await expect(deliverApp({ files: [] })).rejects.toThrow(/needs FILE_STORAGE_DIR/)
     expect(appPathsFromEnvironment()).toEqual([])
     expect(await deliveredOver(OTHER)).toBeNull()
-    vi.stubEnv('FILE_STORAGE_DIR', resolve('test/.delivery-none'))
+    vi.stubEnv('FILE_STORAGE_DIR', join(tmpdir(), 'delivery-none'))
     await expect(deliverApp(null)).rejects.toThrow(/Expected \{ files/)
     await expect(deliverApp({ files: [] })).rejects.toThrow(/Expected \{ files/)
     vi.unstubAllEnvs()
   })
 
   test('with a path that leaves the app folder, or one that is not relative', async () => {
-    vi.stubEnv('FILE_STORAGE_DIR', resolve('test/.delivery-none'))
+    vi.stubEnv('FILE_STORAGE_DIR', join(tmpdir(), 'delivery-none'))
     for (const path of ['../escape.js', '/etc/passwd', 'dist\\x.js', 'node_modules/x.js', '', 7])
       await expect(deliverApp({ files: [{ path, data: '' }] })).rejects.toThrow(/relative path|may not leave/)
     vi.unstubAllEnvs()

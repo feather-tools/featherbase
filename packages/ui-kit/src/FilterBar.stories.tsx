@@ -32,12 +32,14 @@ function Lines() {
  */
 const meta = {
   title: 'Shop floor/FilterBar',
-  component: Lines,
+  component: FilterBar,
   tags: ['autodocs'],
   parameters: { layout: 'padded' },
-} satisfies Meta<typeof Lines>
+  render: () => <Lines />,
+} satisfies Meta<typeof FilterBar>
 export default meta
-type Story = StoryObj<typeof meta>
+// Each story draws a page around the bar, which needs the page's rows.
+type Story = StoryObj
 
 /** Choosing a store narrows the rows, and the sections offered. */
 export const Narrowing: Story = {
