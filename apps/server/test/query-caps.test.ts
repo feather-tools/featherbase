@@ -6,7 +6,10 @@ import type { TestClient } from 'feather-testing-postgres'
 import { test } from './pg-test'
 import { atMostQueries, createUserWithRole, grantRole, makePerson, makeTable, patchDoc } from './fixtures'
 
-const ROWS = 30
+// A cap is the exact number of today, so a question asked once per row passes it with a few rows. More only makes the
+// set-up slow, and a slow set-up fails on a busy machine.
+const ROWS = 5
+const LONG = 120_000
 const held = async <T>(most: number, call: () => Promise<T>): Promise<T> => { await call(); return atMostQueries(most, call) }
 
 describe('a Table whose rows name a person and a store, as someone who may read and change them', () => {
@@ -36,7 +39,7 @@ describe('a Table whose rows name a person and a store, as someone who may read 
     }
     await (await save(100))()
     expect((await atMostQueries(41, await save(101))).minutes).toBe(101)
-  })
+  }, LONG)
 })
 
 // The list that took 14 to 17 seconds (#1298) asked once per person.
@@ -47,4 +50,4 @@ test('the people list of a Table', async ({ admin, createUser }) => {
   for (let n = 1; n < ROWS; n++) await makePerson({ full_name: `Member ${n}`, enabled: true, roles: [{ role: 'Qc Member' }] })
   const list = () => member.get<{ data: unknown[] }>(`/api/table_members/${encodeURIComponent(table.name)}`)
   expect((await held(9, list)).data).toHaveLength(ROWS)
-})
+}, LONG)

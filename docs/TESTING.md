@@ -194,7 +194,7 @@ Permission), `createUserWithRole`, and `expectApiError` for asserting an error
 envelope whether the call threw or returned a non-ok `Response`.
 
 `atMostQueries(n, call)` fails a call that asks the database more than `n` times, and lists what it asked.
-`apps/server/test/query-caps.test.ts` holds a list, a row, a save and the people list to what they ask today, with 30 rows,
+`apps/server/test/query-caps.test.ts` holds a list, a row, a save and the people list to what they ask today, with a few rows,
 so a read that starts to ask once per row fails there. Lower a number when it goes down; before raising one, read the list.
 
 **A component test must not end with a request in flight.** Writes fired as
