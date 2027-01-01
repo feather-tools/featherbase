@@ -640,7 +640,7 @@ When a System Manager opens it from outside the Admin
 Then they stay in the Admin, which says <words>
 Examples:
   | record                         | words              |
-  | a ticket that is retired       | it is retired      |
+  | a ticket that is deleted       | it is deleted      |
   | a ticket that does not exist   | it is not there    |
 ```
 
