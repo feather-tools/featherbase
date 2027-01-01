@@ -252,6 +252,28 @@ Table that stops being givable SHALL lose the rights its jobs gave at once.
 - **WHEN** an installed app declares a role named like an Admin job and a person holds it
 - **THEN** the person holds no Admin job and no right the job gives
 
+### Requirement: Merging two people carries what was given
+
+When one person's record is merged into another, the apps and jobs given to the closed record SHALL move to the kept
+one, and an Undo SHALL give them back. Where both were given the same app, the kept record SHALL keep its own level,
+and the comparison SHALL say so. Someone who is not a System Manager SHALL NOT merge, or undo a merge of, a record
+that was given an app or a job they do not have.
+
+#### Scenario: What was given moves, and comes back
+
+- **WHEN** a System Manager merges a person who was given Claims and an Admin job into a person who was given neither
+- **THEN** the kept person can use Claims and do the job, and after an Undo they cannot
+
+#### Scenario: Both have the app
+
+- **WHEN** a Claimant and a Manager of Claims are two records of one individual, and the Claimant is the one kept
+- **THEN** the comparison says the level is not carried over, and the kept record is still a Claimant
+
+#### Scenario: The right to merge is no way to pass on access
+
+- **WHEN** someone given the right to merge, who does not have Claims, merges a record that was given Claims
+- **THEN** it is refused, whichever of the two records is kept
+
 ### Requirement: What a watcher is not told
 
 Instance Health SHALL keep the finding about the Administrator's default password for System Managers. A person who

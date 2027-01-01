@@ -20,7 +20,7 @@ import { assertUserPermissions, deleteDoc, getDoc, saveDoc } from './document'
 import { NOT_WHILE_ACTING, actingAs, viewingAs } from './view-as-context'
 import { holdBeforeRowLock } from './row-lock-order'
 import { documentActivity, retainedDocumentCounts } from './document-activity'
-import { countDocs, getList } from './query'
+import { countDocs, getRows } from './query'
 import { publishTableEvent, type TellChanged } from './realtime'
 import { logActivity } from './audit'
 import { installedRights } from './app-rights'
@@ -199,9 +199,9 @@ export function callerDocuments(app: string, allowed: string[], user: string, li
       await metaFor(table)
       if (args.filters?.some(([, operator]) => operator === 'related' || operator === 'not related')) reject('Action lists do not support cross-table related filters')
       // What the caller may not read of a linked Table reads as nothing.
-      if (readOnly(table)) return getList(table, args, user).then(r => r.data, (error: unknown) =>
+      if (readOnly(table)) return getRows(table, args, user).catch((error: unknown) =>
         error instanceof AppError && error.type === 'PermissionError' ? [] : Promise.reject(error))
-      return (await getList(table, args, user)).data
+      return getRows(table, args, user)
     }),
     // #1196: a count as the caller, scoped as list is. A linked Table the
     // caller may not read, or whose columns no longer fit the filter, gives no

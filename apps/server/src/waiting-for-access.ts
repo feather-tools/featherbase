@@ -13,7 +13,9 @@ import { recordUndeliveredNotice, systemManagerEmails } from './system-notice'
 import { config } from './config'
 import { adminLinkOrigin } from './instance-addresses'
 import { canUseAdmin } from './landing'
-import { accessApprovers, appCatalog, appsUserMayOpen, canOpenApp, servedApp } from './runtime-packages'
+import { accessApprovers, appCatalog, appsUserMayOpen, canOpenApp, servedApp, type InstalledApps } from './runtime-packages'
+import { listInstalledApps } from './apps'
+import { rememberRolesOf } from './permissions'
 import { errorMessage } from './errors'
 
 export const ALERT_SUBJECT = 'Someone is waiting for access'
@@ -45,18 +47,18 @@ export async function accessTarget(name: string): Promise<AccessTarget | null> {
 }
 
 /** Can `person` open `app` now: the same rule as the page they opened. */
-export async function canOpen(person: string, app: string): Promise<boolean> {
-  if (app !== FEATHERBASE_APP.name) return canOpenApp(person, app)
+export async function canOpen(person: string, app: string, installed?: InstalledApps): Promise<boolean> {
+  if (app !== FEATHERBASE_APP.name) return canOpenApp(person, app, installed)
   return canUseAdmin(person)
 }
 
 /** Why `person` is not waiting for `app`, or null when they are: they can open
  *  it, or it is Featherbase and they can open some app. One rule for asking and
  *  for settling (#1204): a request goes once this answers. */
-async function whyNotWaiting(person: string, app: string): Promise<'open' | 'apps' | null> {
-  if (await canOpen(person, app)) return 'open'
+async function whyNotWaiting(person: string, app: string, installed?: InstalledApps): Promise<'open' | 'apps' | null> {
+  if (await canOpen(person, app, installed)) return 'open'
   // Only apps open to everyone (a grant to All earns no Admin): shown them, and nobody is told.
-  if (app === FEATHERBASE_APP.name && (await appsUserMayOpen(person)).size) return 'apps'
+  if (app === FEATHERBASE_APP.name && (await appsUserMayOpen(person, installed)).size) return 'apps'
   return null
 }
 
@@ -83,8 +85,12 @@ export async function settleAccessRequests(): Promise<void> {
     from access_request r left join person p on p.row_id = r.person`
   const settled: string[] = []
   const letIn: string[] = []
+  // #1970: inside an app's read, everyone's roles come in one round trip; each check then finds its person's there.
+  await rememberRolesOf(rows.filter((row) => row.live).map((row) => String(row.person)))
+  // #1970: the installed apps are listed once for the whole pass, not again for each request.
+  let listed: Promise<InstalledApps> | undefined
   const check = async (row: (typeof rows)[number]) => {
-    const why = row.live ? await whyNotWaiting(String(row.person), String(row.app_name)) : null
+    const why = row.live ? await whyNotWaiting(String(row.person), String(row.app_name), await (listed ??= listInstalledApps())) : null
     if (row.live && !why) return
     settled.push(String(row.row_id))
     if (why === 'open') letIn.push(String(row.person))

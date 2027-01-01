@@ -11,7 +11,8 @@ import { loadInstalledApps } from '../src/apps'
 import { levelActions, resolveRights } from '../src/app-rights'
 import { sql } from '../src/db'
 import { readFileSync } from 'node:fs'
-import { searchHits } from './fixtures'
+import type { MergeInto, MergePreview, MergeUndone } from 'shared'
+import { expectRefused, grantRole, searchHits } from './fixtures'
 import { connectAgent, issueToken } from './agent-driver'
 
 const folders = [resolve('../..', 'test-apps/claims'), resolve('../..', 'test-apps/lending')]
@@ -568,6 +569,82 @@ describe('found in review', () => {
     expect(await status(again, '/api/table/claims.claim')).toBe(403)
     const who = await again.get<{ roles: string[] }>('/api/whoami')
     expect(who.roles.filter((r) => r.startsWith('claims:'))).toEqual([])
+  })
+})
+
+describe('one individual with two records, merged (#1952)', () => {
+  const at = (person: TestClient, name: string) => `/api/table/Person/${person.user}:${name}`
+  const merge = (who: TestClient, closed: TestClient, kept: TestClient) => who.post<MergeInto>(at(closed, 'merge_into'), { into: kept.user })
+  const undo = (who: TestClient, closed: TestClient) => who.post<MergeUndone>(at(closed, 'undo_merge'), {})
+  const preview = (who: TestClient, closed: TestClient, kept: TestClient) => who.get<MergePreview>(`${at(closed, 'merge_preview')}?into=${kept.user}`)
+  const givenTo = async (person: TestClient) =>
+    (await sql`select app, thing from featherbase.app_grant where holder_kind = 'person' and holder = ${person.user!} order by app, thing`).map((r) => `${r.app}: ${r.thing}`)
+  const pair = async (createUser: CreateUserFn) =>
+    ({ kept: await createUser({ roles: [], fullName: 'Ravi Kumar R' }), closed: await createUser({ roles: [], fullName: 'Ravi Kumar' }) })
+
+  test('the apps and jobs given to the closed record go to the kept one, and come back with an Undo', async ({ admin, createUser }) => {
+    await installBoth(admin)
+    const { kept, closed } = await pair(createUser)
+    await give(admin, closed, 'claims', 'claimant')
+    await allow(admin, closed, 'claims', 'pay_claims', { reason: 'Covers payments' })
+    await allow(admin, closed, 'admin', 'watch_health_and_jobs')
+    expect(await status(kept, '/api/table/claims.claim')).toBe(403)
+
+    await merge(admin, closed, kept)
+    expect(await givenTo(kept)).toEqual(['admin: watch_health_and_jobs', 'claims: claimant', 'claims: pay_claims'])
+    expect(await givenTo(closed)).toEqual([])
+    expect(await status(kept, '/api/table/claims.claim')).toBe(200)
+    expect(await status(kept, '/api/instance-health')).toBe(200)
+
+    expect(await undo(admin, closed)).toMatchObject({ not_restored: [] })
+    expect(await givenTo(closed)).toEqual(['admin: watch_health_and_jobs', 'claims: claimant', 'claims: pay_claims'])
+    expect(await givenTo(kept)).toEqual([])
+    expect(await status(kept, '/api/table/claims.claim')).toBe(403)
+  })
+
+  test('where both were given the app, the kept record keeps its own level, and the comparison says so', async ({ admin, createUser }) => {
+    await installBoth(admin)
+    const { kept, closed } = await pair(createUser)
+    await give(admin, kept, 'claims', 'claimant')
+    await give(admin, closed, 'claims', 'manager')
+    await give(admin, kept, 'lending')
+    await give(admin, closed, 'lending')
+    expect((await preview(admin, closed, kept)).notes).toContain("Both were given Claims. Ravi Kumar R keeps its own level there; Ravi Kumar's is not carried over.")
+
+    await merge(admin, closed, kept)
+    expect((await givenTo(kept)).filter((g) => g.startsWith('claims'))).toEqual(['claims: claimant'])
+    expect((await givenTo(closed)).filter((g) => g.startsWith('claims'))).toEqual(['claims: manager'])
+    expect(await undo(admin, closed)).toMatchObject({ not_restored: [] })
+  })
+
+  test('someone given the right to merge cannot pass on an app or a job they do not have', async ({ admin, createUser }) => {
+    await installBoth(admin)
+    await grantRole(admin, { role: 'People Merger', table: 'Person', can_read: true })
+    await admin.post('/api/save_row', { table: 'Permission', row: { ref_table: 'Person', role: 'People Merger', operation: 'merge', scope_mode: 'all', column_rule: 'basic' } })
+    const meena = await createUser({ roles: ['People Merger'], fullName: 'Meena Das' })
+    const { kept, closed } = await pair(createUser)
+    const refused = 'was given an app or a job you do not have'
+    await give(admin, closed, 'claims', 'approver')
+    await expectRefused(merge(meena, closed, kept), 403, refused)
+    await expectRefused(merge(meena, kept, closed), 403, refused)
+    await expectRefused(preview(meena, closed, kept), 403, refused)
+    // In the app, but with less: still no.
+    await give(admin, meena, 'claims', 'claimant')
+    await expectRefused(merge(meena, closed, kept), 403, refused)
+    // With more than the record holds: it hands out nothing she lacks.
+    await give(admin, meena, 'claims', 'manager')
+    await merge(meena, closed, kept)
+    // An Undo gives it back, so it asks the same.
+    await admin.post('/api/app_rights/take', { person: meena.user, app: 'claims' })
+    await expectRefused(undo(meena, closed), 403, refused)
+    await undo(admin, closed)
+    // One job in the Admin counts like any other.
+    await admin.post('/api/app_rights/take', { person: closed.user, app: 'claims' })
+    await allow(admin, closed, 'admin', 'watch_health_and_jobs')
+    await expectRefused(merge(meena, closed, kept), 403, refused)
+    // One that has ended gives nothing, so it is in nobody's way.
+    await sql`update featherbase.app_grant set ends_on = '2020-01-01' where holder = ${closed.user!}`
+    expect(await merge(meena, closed, kept)).toMatchObject({ kept: kept.user })
   })
 })
 

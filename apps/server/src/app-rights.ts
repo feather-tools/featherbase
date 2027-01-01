@@ -6,6 +6,7 @@ import { AppError } from './errors'
 import { logActivity } from './audit'
 import { ADMIN_DUTIES, NEVER_GIVEN_TABLES, adminDutyForRequest } from './admin-duties'
 import { isActingSystemActor } from './system-actor'
+import { readOnce } from './permission-reads'
 
 // #1772: one way to give access. Three steps, and you stop at the first that is enough.
 //
@@ -277,7 +278,11 @@ async function adminRights(): Promise<InstalledRights> {
 
 /** The app's jobs and levels as this site enforces them: the app's own, with the site's changes on top. Null for
  *  an app that is not installed, or whose access is still its own roles and grants. */
-export async function installedRights(app: string): Promise<InstalledRights | null> {
+export function installedRights(app: string): Promise<InstalledRights | null> {
+  // Asked about each person waiting for an app (#1970): once for a read, like their Tables' other facts.
+  return readOnce(JSON.stringify(['app rights', app]), () => readRights(app))
+}
+async function readRights(app: string): Promise<InstalledRights | null> {
   if (app === ADMIN_APP) return adminRights()
   const [row] = await sql`select manifest from installed_app where name = ${app} and runtime_package`
   const manifest = row?.manifest as (ManifestForRights & { title?: string; summary?: string }) | null | undefined
