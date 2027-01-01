@@ -125,7 +125,7 @@ describe('Tickets independently installed product contract (#810)', () => {
     ticket = await verify(w.verifier, ticket)
     const verified = serialized(await detail(w.support, ticket))
     for (const text of ['anjali@example.com', 'Kerala', w.verifier.user, 'Fictional HR confirmation']) expect(verified).toContain(text)
-    expect(verified).toMatch(/2026-\d\d-\d\dT/)
+    expect(verified).toMatch(/\b20\d\d-\d\d-\d\dT/)
     await refused(approve(w.shiva, ticket))
     ticket = await approve(w.bala, ticket)
     const decision = serialized(await detail(w.support, ticket))
