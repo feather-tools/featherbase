@@ -1,5 +1,7 @@
 import { runHooks, type HookContext } from './controllers'
+import type { TableMeta } from './meta'
 import { runDocEventScripts } from './server-scripts'
+import { tableRelation } from './table-engine'
 
 // The row write pipeline (#1984; CLAUDE.md § Architecture invariants, 2): the one place that says in what order a
 // save's steps run, and the one place that stores the row. A path that changes a Table's row calls saveRow inside its
@@ -69,4 +71,20 @@ async function storeRow(tx: HookContext['tx'], store: RowStore): Promise<Row> {
   const [updated] = await tx`
     update ${tx(store.in)} set ${tx(store.update as Record<string, never>)} where ${tx(store.key)} = ${store.id} returning *`
   return updated as Row
+}
+
+/**
+ * A step of the platform's own (a workflow action, an assignment rule's stamp) changes a stored row, already locked in
+ * `tx`, through the whole trigger chain. The hooks and scripts see `whole`, the row with its lines, as it will be, and
+ * may refuse it. Only the columns in `set` and `stamp` are stored, whatever a hook changes: the step is not a person's
+ * edit, so it opens no other column. `stamp` is who and when (updated_by, updated_at), for a step that says so.
+ */
+export async function changeStoredRow(tx: HookContext['tx'], meta: TableMeta, whole: Row, user: string, set: Row, stamp: Row = {}): Promise<Row> {
+  const ctx: HookContext = { row: { ...whole, ...set, ...stamp }, old: whole, meta, user, isNew: false, tx }
+  const relation = await tableRelation(meta.name)
+  return saveRow(ctx, {
+    scripts: true,
+    store: async () => ({ update: { ...set, ...stamp }, in: relation, key: meta.row_key, id: String(whole[meta.row_key]) }),
+    stored: async (updated) => ({ ...whole, ...updated }),
+  })
 }

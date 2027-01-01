@@ -43,7 +43,6 @@ const STILL_OUTSIDE: Record<string, number> = {
   'apps/server/src/runtime-migrations.ts': 3,
   'apps/server/src/table-engine.ts': 4,
   'apps/server/src/table-rename.ts': 4,
-  'apps/server/src/workflow.ts': 1,
 }
 
 const allowed = (file: string) => STILL_OUTSIDE[file] ?? ON_PURPOSE[file]?.writes ?? 0
