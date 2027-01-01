@@ -15,6 +15,7 @@ import { AppError } from './errors'
 import { sql } from './db'
 import { PLATFORM_SCHEMA } from './platform-schema'
 import { agentMark } from './agent-context'
+import { QueryCount, countingQueries, uncounted } from './query-count'
 import { requestNotes, runInRequest, type RequestNotes } from './request-context'
 import type { ViewingAs } from './view-as-context'
 
@@ -94,6 +95,9 @@ interface LogRow {
   error_type?: string | null
   http_status?: number | null
   duration_ms: number
+  /** What it asked of the database (#1997); none for a click, which asks nothing. */
+  queries?: number
+  database_ms?: number
   method?: string | null
   path?: string | null
   started_from?: string | null
@@ -106,7 +110,12 @@ const cut = (value: string | null | undefined, max: number) => (value ? value.sl
 
 /** Write one row. A row that cannot be written is reported and dropped: the
  *  record of a call never fails the call. */
-async function write(row: LogRow): Promise<void> {
+function write(row: LogRow): Promise<void> {
+  // Inside an agent's call, its own writing is not what the call asked (#1997).
+  return uncounted(() => insert(row))
+}
+
+async function insert(row: LogRow): Promise<void> {
   try {
     if (!(await ready())) return
     const actor = row.person ?? 'Administrator'
@@ -131,6 +140,8 @@ async function write(row: LogRow): Promise<void> {
       error_type: cut(row.error_type, 140),
       http_status: row.http_status ?? null,
       duration_ms: Math.round(row.duration_ms),
+      queries: row.queries ?? null,
+      database_ms: row.database_ms === undefined ? null : Math.round(row.database_ms),
       method: row.method ?? null,
       path: cut(row.path, 1000),
       started_from: row.started_from ?? null,
@@ -162,11 +173,12 @@ export async function requestLog(c: Context, next: Next): Promise<void> {
   // A call an MCP tool makes runs inside the /mcp call that asked for it.
   const outer = requestNotes()
   const notes: RequestNotes = { id: newId() }
+  const asked = new QueryCount()
   const startedAt = new Date()
   const started = performance.now()
   let threw: unknown
   try {
-    await runInRequest(notes, next)
+    await countingQueries(asked, () => runInRequest(notes, next))
   } catch (error) {
     threw = error
   }
@@ -192,6 +204,8 @@ export async function requestLog(c: Context, next: Next): Promise<void> {
     message: threw ? 'Internal server error' : told.message,
     error_type: threw ? 'InternalError' : told.type,
     http_status: status,
+    queries: asked.queries,
+    database_ms: asked.databaseMs,
     duration_ms: performance.now() - started,
     method: c.req.method,
     path,
@@ -240,7 +254,7 @@ export async function recordPageClicks(caller: { row_id: string; full_name?: str
 }
 
 /** A job's attempt, beside its Job Execution row: jobs change data too, and nobody clicked. */
-export async function recordJobRun(run: { job: string; method: string; outcome: 'success' | 'error' | 'refused'; startedAt: Date; durationMs: number; error?: string; result?: string }): Promise<void> {
+export async function recordJobRun(run: { job: string; method: string; outcome: 'success' | 'error' | 'refused'; startedAt: Date; durationMs: number; asked?: QueryCount; error?: string; result?: string }): Promise<void> {
   await write({
     row_id: newId(),
     started_at: run.startedAt,
@@ -249,6 +263,8 @@ export async function recordJobRun(run: { job: string; method: string; outcome: 
     operation: run.method,
     message: run.outcome === 'error' ? run.error : run.outcome === 'refused' ? run.result : null,
     duration_ms: run.durationMs,
+    queries: run.asked?.queries,
+    database_ms: run.asked?.databaseMs,
     started_from: run.job,
   })
 }
