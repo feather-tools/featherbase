@@ -67,7 +67,7 @@ const ALLOWED: Record<string, Counts> = {
   'apps/web/src/components/SidebarStarred.tsx': { button: 1 },
   'apps/web/src/components/SidewaysMenu.tsx': { button: 2, input: 1, menu: 1 },
   'apps/web/src/components/SignInPanel.tsx': { button: 2 },
-  'apps/web/src/components/TableDefaultDialog.tsx': { button: 3, window: 1 },
+  'apps/web/src/components/TableDefaultDialog.tsx': { button: 1 },
   'apps/web/src/components/TableNaming.tsx': { button: 1 },
   'apps/web/src/components/TableSettings.tsx': { button: 1 },
   'apps/web/src/components/TableSettingsAccess.tsx': { button: 3 },
