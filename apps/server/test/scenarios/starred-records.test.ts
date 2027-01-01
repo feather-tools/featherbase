@@ -234,7 +234,8 @@ describe('starred-records', () => {
     let user!: TestClient
     await step(/numbered T-1/, async () => { user = (await tasks(admin, createUser)).user; await star(user, CALL) })
     await step('it is deleted and a new task is numbered T-1', async () => {
-      await admin.delete(`/api/table/${encodeURIComponent(TASK)}/${CALL}`)
+      // #1966: a plain Delete keeps the task and its number; the number is free again once it is gone as if it had never been.
+      await admin.delete(`/api/table/${encodeURIComponent(TASK)}/${CALL}?as_if_never=1`)
       await admin.post('/api/save_row', { table: TASK, row: { row_id: CALL, title: 'Call the electrician', status: 'Open' } })
     })
     await step('the user has no starred records', async () => expect(await stars(user)).toEqual([]))

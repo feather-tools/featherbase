@@ -76,13 +76,14 @@ describe.for(WAYS)('while Depot is %s', (way) => {
     await page('<h2>Today</h2><fb-list table="depot.place"></fb-list>\n<fb-list table="Order" columns="title"></fb-list>')
   })
 
-  test('an order one of its trips links to is not deleted, for good or not', async ({ admin }) => {
+  test('an order one of its trips links to is not removed, for good or as if never', async ({ admin }) => {
     const { add, stop } = await depotAndShop(admin)
     await add('Order', { row_id: 'O1', title: 'Pens' })
     await add('Trip', { row_id: 'T1', title: 'Morning run', order: 'O1' })
     await stop(way)
     const { updated_at } = await admin.get<{ updated_at: string }>('/api/table/Order/O1')
-    await expectRefused(await admin.fetch(`/api/table/Order/O1?${new URLSearchParams({ updated_at })}`, { method: 'DELETE' }), 403, 'App depot')
+    // #1966: a plain Delete keeps the order, and the trip's link with it. Gone as if it had never been, or for good, it would leave the trip pointing at nothing.
+    await expectRefused(await admin.fetch(`/api/table/Order/O1?${new URLSearchParams({ updated_at, as_if_never: '1' })}`, { method: 'DELETE' }), 403, 'App depot')
     await expectRefused(admin.post('/api/table/Order:purge', { ids: ['O1'], reason: 'Made by mistake', confirm: true }), 403, 'App depot')
     expect(await sql`select o.row_id from featherbase."order" o join featherbase.trip t on t."order" = o.row_id`).toEqual([{ row_id: 'O1' }])
   })

@@ -104,7 +104,7 @@ describe('Act as: a change runs as the person, and is marked', () => {
     const made = await (await send(priya, 'POST', `/api/table/${WORK}`, { row_id: 'by-create', title: 'Made' })).json() as Saved
     expect(await sql`select created_by, updated_by from actionproof.work where row_id = 'by-create'`).toEqual([{ created_by: meena.user, updated_by: meena.user }])
     const saved = await priya.post<Saved>('/api/save_row', { table: WORK, row: { row_id: 'by-create', title: 'Made, then saved', updated_at: made.updated_at } })
-    expect(await answer(send(priya, 'DELETE', `/api/table/${WORK}/by-create?updated_at=${encodeURIComponent(saved.updated_at)}`))).toEqual([417, expect.stringContaining('history')])
+    expect(await answer(send(priya, 'DELETE', `/api/table/${WORK}/by-create?as_if_never=1&updated_at=${encodeURIComponent(saved.updated_at)}`))).toEqual([417, expect.stringContaining('history')])
     expect(await changes()).toEqual([
       { tester: priya.user, person: meena.user, ref_table: WORK, ref_name: 'by-create', kind: 'created' },
       { tester: priya.user, person: meena.user, ref_table: WORK, ref_name: 'by-create', kind: 'changed' },

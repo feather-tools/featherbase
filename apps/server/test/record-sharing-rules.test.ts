@@ -91,14 +91,15 @@ describe('record sharing: giving', () => {
     expect(JSON.stringify(await guest.get('/api/stars'))).not.toContain('First')
   })
 
-  test('sharing holds a record back from being deleted only while someone still has it', async ({ admin, createUser }) => {
+  // #1966: a plain Delete keeps the record and its shares. This is the rule for one taken back as if it had never been.
+  test('sharing holds a record back from being deleted as if it had never been only while someone still has it', async ({ admin, createUser }) => {
     const { editor, viewer, guest, other } = await world(admin, createUser)
     const { id } = await give(viewer, guest.user)
     const ended = await give(editor, other.user, { ends_on: '2099-01-01' })
     await sql`update share set ends_on = '2020-01-01' where row_id = ${ended.id}`
-    await expectRefused(admin.delete(NOTE.rowUrl('N-1')), 417)
+    await expectRefused(admin.delete(`${NOTE.rowUrl('N-1')}?as_if_never=1`), 417)
     await viewer.delete(`/api/shares/${id}`)
-    await admin.delete(NOTE.rowUrl('N-1'))
+    await admin.delete(`${NOTE.rowUrl('N-1')}?as_if_never=1`)
     // A later record of the same id starts with no share and no history of one.
     expect(await sql`select row_id from share where share_table = ${NOTE.name}`).toEqual([])
     expect(await sql`select row_id from version where ref_table = ${NOTE.name}`).toEqual([])

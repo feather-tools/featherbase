@@ -223,7 +223,7 @@ describe('#1667 who may undo what', () => {
       run: { reverted_at: null }, rows: [{ row_id: Salt, now: 'put-back' }, { row_id: Rice, now: 'there' }, { row_id: Dal, now: 'gone' }],
     })
     await sql`delete from version where ref_name = ${order.row_id}`
-    await admin.delete(`/api/table/Past%20Order/${order.row_id}`)
+    await admin.delete(`/api/table/Past%20Order/${order.row_id}?as_if_never=1`)
     // Nor is a tag: it changes nothing the import wrote.
     await admin.post('/api/tags', { table: LIST, row_id: Salt, tag: 'checked' })
     expect(await undo(admin, 'second', { dry_run: true })).toMatchObject({

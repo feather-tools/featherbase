@@ -579,7 +579,8 @@ describe('trusted-runtime-packages', () => {
       await step('the app "Depot" is switched off', off)
       await step('the user deletes the order, for good or not', async () => {
         const { updated_at } = await admin.get<Order>(O1)
-        refusals.push((await admin.fetch(`${O1}?${new URLSearchParams({ updated_at })}`, { method: 'DELETE' })).status)
+        // #1966: a plain Delete keeps the order; the delete that would leave the trip pointing at nothing is the one as if never.
+        refusals.push((await admin.fetch(`${O1}?${new URLSearchParams({ updated_at, as_if_never: '1' })}`, { method: 'DELETE' })).status)
         refusals.push((await admin.fetch('/api/table/Order:purge', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ids: ['O1'], reason: 'Made by mistake', confirm: true }) })).status)
       })
       await step('the delete is refused', () => expect(refusals).toEqual([403, 403]))

@@ -136,13 +136,14 @@ describe('What its history keeps of them', () => {
     expect(await told(admin)).toEqual(['added urgent', 'removed very urgent', 'added very urgent', 'removed very urgent', 'added very urgent'])
   })
 
-  test('it does not hold back the deletion of the row, and a later row of that id has neither its tags nor their history', async ({ admin }) => {
+  test('it does not hold back the deletion of the row as if it had never been, and a later row of that id has neither its tags nor their history', async ({ admin }) => {
     await setup(admin)
     await tagged(admin, { t2: ['urgent'] })
     await tag(admin, 'urgent')
     await tag(admin, 'finance')
     await admin.delete(`${tagPath}/urgent`)
-    await admin.delete(`/api/table/${encodeURIComponent(DT)}/t1`)
+    // #1966: a plain Delete keeps the row and its id; a later row of the id follows one taken back as if it had never been.
+    await admin.delete(`/api/table/${encodeURIComponent(DT)}/t1?as_if_never=1`)
     await admin.post(`/api/table/${encodeURIComponent(DT)}`, { row_id: 't1', title: 'another' })
     expect(await admin.get(tagPath)).toEqual({ tags: [] })
     expect(await told(admin)).toEqual([])
@@ -469,10 +470,11 @@ describe('Changing a tag itself', () => {
     expect(await admin.get(`/api/tags/${encodeURIComponent(DT)}/t2`)).toEqual({ tags: ['mine', 'very urgent'] })
   })
 
-  test('a deleted row holds its tags no more, and neither does a later row of its id', async ({ admin }) => {
+  // #1966: a plain Delete keeps the row, its id and its tags; this is a row taken back as if it had never been.
+  test('a row deleted as if never holds its tags no more, and neither does a later row of its id', async ({ admin }) => {
     await setup(admin)
     await tag(admin, 'urgent')
-    const row = () => admin.delete(`/api/table/${encodeURIComponent(DT)}/t1`)
+    const row = () => admin.delete(`/api/table/${encodeURIComponent(DT)}/t1?as_if_never=1`)
     await row()
     await admin.post(`/api/table/${encodeURIComponent(DT)}`, { row_id: 't1', title: 'x' })
     expect(await admin.get(tagPath)).toEqual({ tags: [] })

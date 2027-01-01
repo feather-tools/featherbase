@@ -87,14 +87,15 @@ describe('a column that links to a row of any Table', () => {
       .toMatchObject({ status: 200 })
   })
 
-  test('a linked row cannot be deleted, and says which row links to it', async ({ admin }) => {
+  // #1966: a plain Delete keeps the row, whatever links to it. This is the rule for a row taken back as if it had never been.
+  test('a linked row cannot be taken back as if it had never been, and says which row links to it', async ({ admin }) => {
     await setup(admin)
     const decision = await decide(admin, { shapes_table: PLANT, shapes: '8151' })
-    await expect(admin.delete(row(PLANT, '8151')))
+    await expect(admin.delete(`${row(PLANT, '8151')}?as_if_never=1`))
       .rejects.toThrow(`Cannot delete ${PLANT} 8151: it is linked from ${DECISION} ${decision.row_id}`)
     // A row of another Table with the same id is not linked.
     await admin.post('/api/save_row', { table: OTHER, row: { row_id: '8151' } })
-    await admin.delete(row(OTHER, '8151'))
+    await admin.delete(`${row(OTHER, '8151')}?as_if_never=1`)
   })
 
   test("a row's new id carries its links along", async ({ admin }) => {
@@ -166,7 +167,7 @@ describe('a column that links to a row of any Table', () => {
     await makeTable(admin, { name: 'Atl Step', kind: 'sub_table', columns: shapes() })
     await makeTable(admin, { name: 'Atl Plan', columns: [{ column_name: 'steps', column_type: 'Sub-table', row_table: 'Atl Step' }] })
     const plan = await admin.post<{ row_id: string }>('/api/save_row', { table: 'Atl Plan', row: { steps: [{ title: 'Close', shapes_table: PLANT, shapes: '8151' }] } })
-    await expect(admin.delete(row(PLANT, '8151')))
+    await expect(admin.delete(`${row(PLANT, '8151')}?as_if_never=1`))
       .rejects.toThrow(`Cannot delete ${PLANT} 8151: it is linked from Atl Plan ${plan.row_id}`)
   })
 

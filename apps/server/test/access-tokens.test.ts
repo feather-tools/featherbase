@@ -298,7 +298,8 @@ describe('A token acts as its owner', () => {
     const { token } = await admin.post<{ token: string }>('/api/access_tokens', { label: 'crate script', owner: owner.user })
     const bearer = { authorization: `Bearer ${token}` }
 
-    await expectStatus(await api.fetch(dt.rowUrl(first.row_id), { method: 'DELETE', headers: bearer }), 200)
+    // #1966: a plain Delete keeps the row (delete-keeps.test.ts); taken back as if it had never been, it is gone.
+    await expectStatus(await api.fetch(`${dt.rowUrl(first.row_id)}?as_if_never=1`, { method: 'DELETE', headers: bearer }), 200)
     await expectStatus(await admin.fetch(dt.rowUrl(first.row_id)), 404)
     // No wider than the owner: the role cannot create, so neither can the token.
     expect(

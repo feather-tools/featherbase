@@ -71,14 +71,15 @@ describe('TLC-R2: creating a row', () => {
   })
 })
 
+// #1966: a plain Delete keeps the row (delete-keeps.test.ts). These are the rules for a row taken back as if it had never been.
 describe('TLC-R3: deleting a row', () => {
-  test('TLC-R3: an existing unreferenced row is removed, and reading it afterwards is a 404', async ({
+  test('TLC-R3: an existing unreferenced row, deleted as if never, is removed, and reading it afterwards is a 404', async ({
     admin,
   }) => {
     await setup(admin)
     await admin.post('/api/save_row', { table: NOTE, row: { row_id: 'note-1', body: 'gone soon' } })
 
-    const res = await admin.delete<{ ok: boolean }>(rowPath(NOTE, 'note-1'))
+    const res = await admin.delete<{ ok: boolean }>(`${rowPath(NOTE, 'note-1')}?as_if_never=1`)
     expect(res).toEqual({ ok: true })
 
     await expectRefused(admin.get(rowPath(NOTE, 'note-1')), 404)
@@ -103,7 +104,7 @@ describe('TLC-R3: deleting a row', () => {
 
     // The refusal has to be actionable: knowing something references the row
     // is useless without knowing WHAT, which is the whole point of R3.referenced.
-    await expect(admin.delete(rowPath(NOTE, 'note-1'))).rejects.toMatchObject({
+    await expect(admin.delete(`${rowPath(NOTE, 'note-1')}?as_if_never=1`)).rejects.toMatchObject({
       status: 417,
       message: expect.stringContaining('ref-1'),
     })
