@@ -2,6 +2,9 @@
 // when it stops working. The Admin and the platform's bar in jsdom against the in-process server, with a real upgrade of
 // a made-up app. What the server answers is apps/server/test/scenarios/open-pages-after-an-update.test.ts; files that
 // change under a page, and the page really loading again, need a browser: apps/web/tours/open-over-an-update.tour.ts.
+//
+// why raw: the bar and the record pane live in shadow roots of an app's page, and a tab left and come back to has no word in
+// the Session.
 import { resolve } from 'node:path'
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { QueryClient } from '@tanstack/react-query'
