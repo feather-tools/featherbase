@@ -1,10 +1,14 @@
 // #2001: Lookup and Count columns. What a person may read through one is decided here, as one list of cases; what the
 // spec promises in its own words is in scenarios/lookup-count-columns.test.ts. A made-up office: a Client has
 // Projects, a Project has Tasks, and a Task may have a parent Task.
+import { resolve } from 'node:path'
 import { describe, expect } from 'vitest'
 import type { TestClient } from 'feather-testing-postgres'
 import { patchDoc, test } from './pg-test'
 import { expectRefused, grantRole, makeTable, tableRef, type ColumnSpec } from './fixtures'
+import { sql } from '../src/db'
+import { discoverPackages } from '../src/runtime-packages'
+import { indexCountedLinks, storedRelation } from '../src/table-engine'
 
 const CLIENT = tableRef('Lk Client')
 const PROJECT = tableRef('Lk Project')
@@ -346,5 +350,50 @@ describe('a Lookup and a Count follow a rename of what they name', () => {
     expect(await project(admin)).toMatchObject({ tasks: 3, open_tasks: 2 })
     await admin.post(`/api/table_def/${encodeURIComponent(TASK.name)}/rename`, { to: 'Lk Job' })
     expect(await project(admin)).toMatchObject({ tasks: 3, open_tasks: 2 })
+  })
+})
+
+// A Count matches the counted Table's rows to each row by its Reference column. Without an index on it, every row of a
+// list scans the whole counted Table: 100,000 tasks made a list of 5,000 projects take most of a minute.
+describe('the Reference a Count counts through is indexed', () => {
+  /** The indexes of a Table that lead with `column`. */
+  const indexesOn = async (table: string, column: string) => {
+    const relation = (await storedRelation(table)).split('.').map((part) => `"${part}"`).join('.')
+    return sql`select i.indexrelid from pg_index i join pg_attribute a on a.attrelid = i.indrelid and a.attnum = i.indkey[0]
+      where i.indrelid = to_regclass(${relation}) and a.attname = ${column}`
+  }
+
+  test('once a Table with a Count is saved, and only once however often it is saved again', async ({ admin }) => {
+    await office(admin)
+    expect(await indexesOn(TASK.name, 'project')).toHaveLength(1)
+    const described = (await admin.get<{ columns: Row[] }>(PROJECT.metaUrl)).columns
+    await admin.put(PROJECT.defUrl, { columns: described.map((column) => (column.column_name === 'title' ? { ...column, label: 'Project' } : column)) })
+    expect(await indexesOn(TASK.name, 'project')).toHaveLength(1)
+    // A Reference nothing counts through has none.
+    expect(await indexesOn(PROJECT.name, 'client')).toHaveLength(0)
+  })
+
+  test('and it follows a rename of that Reference, with no second one made', async ({ admin }) => {
+    await office(admin)
+    await admin.post(`/api/table_def/${encodeURIComponent(TASK.name)}/rename_column`, { from: 'project', to: 'job' })
+    expect(await indexesOn(TASK.name, 'job')).toHaveLength(1)
+    const described = (await admin.get<{ columns: Row[] }>(PROJECT.metaUrl)).columns
+    await admin.put(PROJECT.defUrl, { columns: described })
+    expect(await indexesOn(TASK.name, 'job')).toHaveLength(1)
+  })
+
+  test('once an app whose Tables have a Count is installed, whichever of its Tables is made first', async ({ admin }) => {
+    expect(await discoverPackages([resolve('../..', 'test-apps/worksite')])).toEqual([])
+    await admin.post('/api/install_app', { name: 'worksite' })
+    expect(await indexesOn('worksite.task', 'project')).toHaveLength(1)
+  })
+
+  test('a Count that was there before its index is given one when the server migrates', async ({ admin }) => {
+    await office(admin)
+    const [{ indexrelid }] = await indexesOn(TASK.name, 'project')
+    await sql.unsafe(`drop index ${(await sql`select ${indexrelid}::regclass::text as name`)[0]!.name}`)
+    expect(await indexesOn(TASK.name, 'project')).toHaveLength(0)
+    await indexCountedLinks()
+    expect(await indexesOn(TASK.name, 'project')).toHaveLength(1)
   })
 })
