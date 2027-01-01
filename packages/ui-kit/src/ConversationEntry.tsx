@@ -3,9 +3,11 @@ import { WrittenVia } from './AgentMark'
 import { Button, textButtonClasses } from './Button'
 import { Chip, statusHue } from './Chip'
 import { KIND_LOOK, KindWord } from './CommentKind'
+import type { RecordFiles } from './AttachFiles'
 import type { ConversationComment, ConversationPeople, ConversationPerson, ConversationProps } from './Conversation'
 import { MenuButton, MentionArea, PersonField, SendHint, filledIn, firstName, useCall, useSendKeys, type FoundPerson, type MenuItem } from './ConversationParts'
 import { cx } from './cx'
+import { EditComment, type EditDraft } from './EditComment'
 import { Field, TextInput } from './Field'
 import { fmtDate, fmtInstant, fmtShortDay, fmtTimeOfDay } from './format'
 import { Ellipsis } from './icons'
@@ -14,7 +16,6 @@ import { WRITE_ATTRIBUTE, Writes } from './LookOnly'
 import { Notice } from './Notice'
 import { ActingBy, PersonLabel } from './PersonLabel'
 import { RecordLink } from './RecordLink'
-import { Segmented } from './Segmented'
 import type { UnsentWords } from './unsent-words'
 
 // One comment of the comments and history panel (Conversation.tsx, #1654), with its thread and its small forms.
@@ -86,7 +87,10 @@ export function Words({ comment: { content: text, mentions = [] }, strong = fals
 
 type Question = NonNullable<ConversationComment['question']>
 
-/** Where a question stands, in small words. `mine`: it waits for the person reading. `asker`: who is to close it, when that is someone else. */
+/** Where a question stands that nobody is asked any more. A reply is the answer once its asker says so (#1936). */
+export const questionWords = ({ state, no_longer_needed }: Question) => (state === 'Closed' ? (no_longer_needed ? 'No longer needed' : 'Answered') : state === 'Answered' ? 'Replied' : 'Waiting')
+
+/** Where a question stands, in small words. `mine`: it waits for the person reading. `asker`: who is to mark it as answered, when that is someone else. */
 function Standing({ question, mine, asker }: { question: Question; mine: boolean; asker?: string }) {
   const { state, needed_by, overdue } = question
   const day = needed_by && fmtShortDay(new Date(`${needed_by}T00:00:00`))
@@ -96,8 +100,8 @@ function Standing({ question, mine, asker }: { question: Question; mine: boolean
     </span>
   )
   // What no longer hurries anyone is there for whoever points at it.
-  const more = [...(state === 'Answered' && asker ? [`Waiting for ${asker} to close it.`] : []), ...(needed_by ? [`It was needed by ${fmtDate(needed_by)}.`] : [])].join(' ')
-  return <span title={more || undefined} className="text-xs text-ink-subtle">· {state === 'Closed' && question.no_longer_needed ? 'Closed without an answer' : state}</span>
+  const more = [...(state === 'Answered' && asker ? [`Waiting for ${asker} to mark it as answered.`] : []), ...(needed_by ? [`It was needed by ${fmtDate(needed_by)}.`] : [])].join(' ')
+  return <span title={more || undefined} className="text-xs text-ink-subtle">· {questionWords(question)}</span>
 }
 
 function Head({ comment, people, timed = false, className }: { comment: ConversationComment; people: ConversationPeople; timed?: boolean; className?: string }) {
@@ -111,16 +115,38 @@ function Head({ comment, people, timed = false, className }: { comment: Conversa
       {/* Only the person it is with may pass it on, so for them it waits. */}
       {question && <Standing question={question} mine={comment.may.includes('pass_on')} asker={comment.may.includes('close') ? undefined : firstName(comment.author_name)} />}
       {!timed && <span className="text-xs">· <When at={comment.created_at} withDay /></span>}
+      {comment.edited_at && <span className="text-xs text-ink-subtle" data-testid="comment-edited" title={`Edited ${fmtInstant(new Date(comment.edited_at))}. The words it had are in the history.`}>· edited {fmtShortDay(new Date(comment.edited_at))}, {fmtTimeOfDay(new Date(comment.edited_at))}</span>}
     </div>
   )
 }
 
-function Replies({ replies, people }: { replies: ConversationComment[]; people: ConversationPeople }) {
+type ReplyActions = Pick<Actions, 'onEdit' | 'onDelete' | 'findPeople' | 'findMentions'>
+
+function Replies({ replies, ...rest }: { replies: ConversationComment[]; people: ConversationPeople; actions: ReplyActions; unsent?: UnsentWords; onSaid: (said: string | null) => void }) {
+  return <div className="mt-1 flex flex-col gap-2.5 border-l-2 border-border pl-3">{replies.map((reply) => <Reply key={reply.row_id} reply={reply} {...rest} />)}</div>
+}
+
+/** One reply, which its writer edits and deletes from its own menu (#1936). */
+function Reply({ reply, people, actions, unsent, onSaid }: { reply: ConversationComment; people: ConversationPeople; actions: ReplyActions; unsent?: UnsentWords; onSaid: (said: string | null) => void }) {
+  const left = unsent?.of<EditDraft>(reply.row_id)
+  const [form, setForm] = useState<'edit' | 'delete' | null>(left && reply.may.includes('edit') ? 'edit' : null)
+  const line = useRef<HTMLDivElement>(null)
+  const start = (next: 'edit' | 'delete') => { onSaid(null); setForm(next) }
+  const leave = (said: string | null = null) => { unsent?.keep(reply.row_id, null); setForm(null); onSaid(said) }
+  const cancel = () => { leave(); requestAnimationFrame(() => line.current?.querySelector<HTMLElement>('[aria-haspopup]')?.focus()) }
+  const items: MenuItem[] = [
+    ...(reply.may.includes('edit') ? [{ label: 'Edit', writes: true, onPick: () => start('edit') }] : []),
+    ...(reply.may.includes('delete') ? [{ label: 'Delete', writes: true, onPick: () => start('delete') }] : []),
+  ]
   return (
-    <div className="mt-1 flex flex-col gap-2.5 border-l-2 border-border pl-3">
-      {replies.map((reply) => (
-        <div key={reply.row_id} role="group" aria-label={`${reply.reply_as === 'Answer' ? 'Answer' : 'Reply'} by ${reply.author_name}`} className="flex flex-col gap-0.5"><Head comment={reply} people={people} /><Words comment={reply} /></div>
-      ))}
+    <div ref={line} role="group" aria-label={`${reply.reply_as === 'Answer' ? 'Answer' : 'Reply'} by ${reply.author_name}`} className="group/reply relative flex flex-col gap-0.5">
+      <Head comment={reply} people={people} className={items.length ? 'pr-8' : undefined} />
+      {form !== 'edit' && <Words comment={reply} />}
+      {form === 'edit' ? <Writes><EditComment comment={reply} onEdit={actions.onEdit} findPeople={actions.findPeople} findMentions={actions.findMentions} draft={left}
+        onDraft={(draft, changed) => unsent?.keep(reply.row_id, changed ? draft : null)} onDone={() => leave()} onCancel={cancel} /></Writes>
+        : form === 'delete' ? <Writes><DeleteForm comment={reply} replies={0} onDelete={() => actions.onDelete(reply)} onDone={() => leave('Deleted.')} onCancel={cancel} /></Writes>
+          : items.length > 0 && <div className="absolute -top-1 right-0 bg-surface pointer-fine:opacity-0 pointer-fine:group-focus-within/reply:opacity-100 pointer-fine:group-hover/reply:opacity-100">
+            <MenuButton label="More" small align="right" icon={<Ellipsis aria-hidden size={16} />} items={items} /></div>}
     </div>
   )
 }
@@ -144,26 +170,21 @@ export interface Draft {
   form: FormKind
   text?: string
   person?: FoundPerson | null
-  newKind?: Changeable
-  /** The comment's own words when writing began. */
-  was?: string
+  edit?: EditDraft
 }
 
-type FormKind = 'reply' | 'ask_again' | 'pass_on' | 'close_unanswered' | 'edit' | 'change_kind' | 'ticket'
-type Actions = Pick<ConversationProps, 'onReply' | 'onPassOn' | 'onClose' | 'onEdit' | 'onMakeTicket' | 'findPeople' | 'findMentions'>
+type SmallForm = 'reply' | 'ask_again' | 'pass_on' | 'close_unanswered' | 'ticket'
+type FormKind = SmallForm | 'edit' | 'delete'
+type Actions = Pick<ConversationProps, 'onReply' | 'onPassOn' | 'onClose' | 'onEdit' | 'onDelete' | 'onMakeTicket' | 'findPeople' | 'findMentions'>
 
 /** What the person must be allowed for a form they left to be opened again. */
 const NEEDS: Record<FormKind, ConversationComment['may'][number]> = {
-  reply: 'reply', ask_again: 'ask_again', pass_on: 'pass_on', close_unanswered: 'close_unanswered', edit: 'edit', change_kind: 'edit', ticket: 'make_ticket',
+  reply: 'reply', ask_again: 'ask_again', pass_on: 'pass_on', close_unanswered: 'close_unanswered', edit: 'edit', delete: 'delete', ticket: 'make_ticket',
 }
-
-/** The kinds a comment may change between; a question is asked, never made from one. */
-const CHANGEABLE = ['Comment', 'Note', 'Decision'] as const
-type Changeable = (typeof CHANGEABLE)[number]
 
 /** The small form under a comment. What is typed stays until the call goes through or the person cancels. */
 function EntryForm({ kind, comment, actions, draft, onDraft, onDone, onCancel }: {
-  kind: FormKind
+  kind: SmallForm
   draft?: Draft
   /** `written`: whether the person has put anything in it. */
   onDraft: (draft: Draft, written: boolean) => void
@@ -177,30 +198,23 @@ function EntryForm({ kind, comment, actions, draft, onDraft, onDone, onCancel }:
   const { busy, refusal, run } = useCall()
   const oneLine = kind === 'ticket'
   const keys = useSendKeys({ oneLine })
-  const [was] = useState(draft?.was ?? comment.content)
-  const [first] = useState(kind === 'edit' ? was : kind === 'ticket' ? was.split(/[.?\n]/)[0]! : '')
+  const [first] = useState(kind === 'ticket' ? comment.content.split(/[.?\n]/)[0]! : '')
   const [text, setText] = useState(draft?.text ?? first)
   const [person, setPerson] = useState<FoundPerson | null>(draft?.person ?? null)
-  const [newKind, setNewKind] = useState(draft?.newKind ?? comment.kind as Changeable)
   const keep = useRef(onDraft)
   keep.current = onDraft
-  const written = (text.trim() !== '' && text !== first) || person !== null || (kind === 'change_kind' && newKind !== comment.kind)
-  useEffect(() => { keep.current({ form: kind, text, person, newKind, was }, written) }, [kind, text, person, newKind, was, written])
-  // Words there already are gone on with: the caret starts after them, not before.
-  useEffect(() => {
-    const words = kind === 'edit' ? box.current!.querySelector('textarea') : null
-    words?.setSelectionRange(words.value.length, words.value.length)
-  }, [kind])
+  const written = (text.trim() !== '' && text !== first) || person !== null
+  useEffect(() => { keep.current({ form: kind, text, person }, written) }, [kind, text, person, written])
   const asker = firstName(comment.author_name)
   // Whether the reply was the answer: somebody else's may have come first.
   const answered = useRef(false)
   const id = comment.row_id
   const content = text.trim()
 
-  const FORMS: Record<FormKind, { label: string; hint?: string; button: string; send: () => Promise<unknown>; said?: string }> = {
+  const FORMS: Record<SmallForm, { label: string; hint?: string; button: string; send: () => Promise<unknown>; said?: string }> = {
     reply: {
       label: 'Your Reply', button: 'Reply', send: async () => { answered.current = (await actions.onReply(id, { content }))?.reply_as === 'Answer' },
-      ...(comment.may.includes('answer') && { hint: `${asker} is told, and closes the question once satisfied.` }),
+      ...(comment.may.includes('answer') && { hint: `${asker} is told, and marks it as answered once satisfied.` }),
     },
     ask_again: {
       label: 'What Is Still Missing?', hint: `The question opens again for ${firstName(comment.question?.with.name ?? '')}.`, button: 'Ask Again',
@@ -212,11 +226,9 @@ function EntryForm({ kind, comment, actions, draft, onDraft, onDone, onCancel }:
       send: () => actions.onPassOn(id, { to: person!.row_id, words: content }), said: `Passed on to ${firstName(person?.label ?? '')}.`,
     },
     close_unanswered: {
-      label: 'Why It Is No Longer Needed (Optional)', hint: `${firstName(comment.question?.with.name ?? '')} is told that no answer is needed.`, button: 'Close Question',
-      send: () => actions.onClose(id, content), said: 'Question closed.',
+      label: 'Why It Is No Longer Needed (Optional)', hint: `${firstName(comment.question?.with.name ?? '')} is told that no answer is needed.`, button: 'No Longer Needed',
+      send: () => actions.onClose(id, content), said: 'Nobody is waited for any more.',
     },
-    edit: { label: `Your ${comment.kind}`, button: 'Save', send: () => actions.onEdit(comment, { content }) },
-    change_kind: { label: 'Its Kind', button: 'Save', send: () => actions.onEdit(comment, { kind: newKind }) },
     ticket: {
       label: 'Ticket Title', button: 'Make The Ticket', send: () => actions.onMakeTicket(id, content),
       hint: 'The comment’s words go in as the description. The comment then shows the new ticket, and it links back here.',
@@ -225,35 +237,49 @@ function EntryForm({ kind, comment, actions, draft, onDraft, onDone, onCancel }:
   const form = FORMS[kind]
   const optional = kind === 'pass_on' || kind === 'close_unanswered'
   async function save() {
-    if (!filledIn(box.current) || (!content && !optional && kind !== 'change_kind')) return
-    if (await run(form.send)) onDone(answered.current ? `Answered. ${asker} can now close it or ask again.` : form.said)
+    if (!filledIn(box.current) || (!content && !optional)) return
+    if (await run(form.send)) onDone(answered.current ? `Sent. ${asker} can now mark it as answered or ask again.` : form.said)
   }
   const field = { value: text, readOnly: busy, required: !optional, autoFocus: kind !== 'pass_on' && !draft }
   return (
     <div ref={box} onKeyDown={keys.onKeyDown} className="flex flex-col gap-2">
       {kind === 'pass_on' && <PersonField label="Who Knows The Answer?" chosen={person} onChoose={setPerson} findPeople={actions.findPeople} disabled={busy} />}
-      {kind === 'change_kind'
-        ? <Segmented label={form.label} value={newKind} onChange={(next) => { if (!busy) setNewKind(next) }} options={CHANGEABLE.map((value) => ({ value, label: value }))} />
-        : (
-          <Field label={form.label} hint={form.hint}>
-            {oneLine
-              ? <TextInput {...field} onChange={(event) => setText(event.target.value)} />
-              : <MentionArea {...field} onText={setText} findMentions={kind === 'close_unanswered' ? undefined : actions.findMentions} />}
-          </Field>
-        )}
-      {kind === 'edit' && !busy && comment.content !== was && <Notice tone="caution">This {comment.kind.toLowerCase()} was changed after you began. Save puts your words in place of the ones above.</Notice>}
+      <Field label={form.label} hint={form.hint}>
+        {oneLine
+          ? <TextInput {...field} onChange={(event) => setText(event.target.value)} />
+          : <MentionArea {...field} onText={setText} findMentions={kind === 'close_unanswered' ? undefined : actions.findMentions} />}
+      </Field>
       {refusal && <Notice tone="negative">{refusal}</Notice>}
       <div className="flex flex-wrap items-center gap-2">
-        <Button {...keys.button} variant="primary" loading={busy} disabled={kind === 'change_kind' && newKind === comment.kind} onClick={save}>{form.button}</Button>
+        <Button {...keys.button} variant="primary" loading={busy} onClick={save}>{form.button}</Button>
         <Button disabled={busy} onClick={onCancel}>Cancel</Button>
-        {kind !== 'change_kind' && <SendHint oneLine={oneLine} verb={kind === 'edit' ? 'save' : kind === 'close_unanswered' ? 'close' : 'send'} />}
+        <SendHint oneLine={oneLine} />
       </div>
     </div>
   )
 }
 
-export function ConversationEntry({ comment, replies, people, actions, hidden = false, time, page, draft, onDraft, unsent, onSaid, files, repliesBy }: {
+/** Asks once before a comment goes. One with replies stays, and says so before anybody presses. */
+function DeleteForm({ comment, replies, onDelete, onDone, onCancel }: { comment: ConversationComment; replies: number; onDelete: () => Promise<unknown>; onDone: () => void; onCancel: () => void }) {
+  const { busy, refusal, run } = useCall()
+  const what = comment.reply_to ? 'reply' : comment.kind.toLowerCase()
+  return (
+    <div role="group" aria-label={`Delete this ${what}?`} className="flex flex-col gap-2 pt-1">
+      <p className="text-sm text-ink">{replies ? `This ${what} has ${replies === 1 ? 'a reply' : `${replies} replies`}, so it can’t be deleted. You can still edit it.`
+        : <>Delete this {what}? It can’t be brought back.{comment.files?.length ? ' Its files stay on the record.' : ''}</>}</p>
+      {refusal && <Notice tone="negative">{refusal}</Notice>}
+      <div className="flex flex-wrap items-center gap-2">
+        {!replies && <Button variant="danger" autoFocus loading={busy} onClick={async () => { if (await run(onDelete)) onDone() }}>Delete</Button>}
+        <Button autoFocus={replies > 0} disabled={busy} onClick={onCancel}>{replies ? 'Close' : 'Cancel'}</Button>
+      </div>
+    </div>
+  )
+}
+
+export function ConversationEntry({ comment, replies, people, actions, hidden = false, time, page, draft, onDraft, unsent, onSaid, files, record, repliesBy }: {
   comment: ConversationComment
+  /** The record's files, for editing which of them it is about. */
+  record?: RecordFiles
   /** The files it is about, as the panel draws them. */
   files?: ReactNode
   /** Only this person's entries are shown, so a reply of theirs is not left folded away (#1897). */
@@ -279,12 +305,13 @@ export function ConversationEntry({ comment, replies, people, actions, hidden = 
   const [form, setForm] = useState<FormKind | null>(draft?.form ?? null)
   // Opened again as it was left, once the server has said the person may still use it.
   if (!form && left && comment.may.includes(NEEDS[left.form])) setForm(left.form)
-  const [threadOpen, setThreadOpen] = useState(false)
   const closing = useCall()
   const { question, may } = comment
   // An answer, and what was still missing from it, are the question's own; anything else said is folded.
   const answers = replies.filter((r) => r.reply_as)
   const rest = replies.filter((r) => !r.reply_as)
+  // One with an edit not saved yet is not left folded away.
+  const [threadOpen, setThreadOpen] = useState(() => rest.some((r) => r.may.includes('edit') && unsent?.of(r.row_id)))
   useEffect(() => { if (repliesBy && rest.some((r) => r.created_by === repliesBy || r.acting?.tester === repliesBy)) setThreadOpen(true) }, [repliesBy]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const start = (kind: FormKind) => { onSaid(null); setForm(kind) }
@@ -302,9 +329,11 @@ export function ConversationEntry({ comment, replies, people, actions, hidden = 
     leave()
     onSaid(said ?? null)
   }
+  const kept = (next: Draft, written: boolean) => { onDraft?.(next); unsent?.keep(comment.row_id, written ? next : null) }
+  const cancel = () => { leave(); setCancelled(true) }
   async function close() {
     onSaid(null)
-    if (await closing.run(() => actions.onClose(comment.row_id))) onSaid('Question closed.')
+    if (await closing.run(() => actions.onClose(comment.row_id))) onSaid('Marked as answered.')
   }
   async function copyLink() {
     onSaid(null)
@@ -315,7 +344,7 @@ export function ConversationEntry({ comment, replies, people, actions, hidden = 
     ...(may.includes('make_ticket') ? [{ label: 'Turn Into A Ticket', writes: true, onPick: () => start('ticket') }] : []),
     { label: 'Copy Link', onPick: copyLink },
     ...(may.includes('edit') ? [{ label: 'Edit', writes: true, onPick: () => start('edit') }] : []),
-    ...(may.includes('edit') && comment.kind !== 'Question' ? [{ label: 'Change Its Kind', writes: true, onPick: () => start('change_kind') }] : []),
+    ...(may.includes('delete') ? [{ label: 'Delete', writes: true, onPick: () => start('delete') }] : []),
   ]
   // What only looks (Show Replies, Copy Link) works while viewing as someone; the rest explains instead.
   const writes = { [WRITE_ATTRIBUTE]: '' }
@@ -324,11 +353,12 @@ export function ConversationEntry({ comment, replies, people, actions, hidden = 
   const replyWaits = may.includes('reply') && may.includes('pass_on')
   const links = [
     rest.length > 0 && <button key="replies" {...link} aria-expanded={threadOpen} onClick={() => setThreadOpen(!threadOpen)}>{threadOpen ? 'Hide' : 'Show'} {rest.length} {rest.length === 1 ? 'Reply' : 'Replies'}</button>,
-    may.includes('close_unanswered') && <button key="close_unanswered" {...link} {...writes} onClick={() => start('close_unanswered')}>Close Question</button>,
-    may.includes('close') && <button key="close" {...link} {...writes} aria-busy={closing.busy || undefined} onClick={close}>Close Question</button>,
+    may.includes('close_unanswered') && <button key="close_unanswered" {...link} {...writes} onClick={() => start('close_unanswered')}>No Longer Needed</button>,
+    may.includes('close') && <button key="close" {...link} {...writes} aria-busy={closing.busy || undefined} onClick={close}>Mark As Answered</button>,
     may.includes('ask_again') && <button key="ask_again" {...link} {...writes} onClick={() => start('ask_again')}>Ask Again</button>,
     replyWaits && <button key="reply" {...link} {...writes} onClick={() => start('reply')}>Reply</button>,
   ].filter(Boolean)
+  const under = { people, actions, unsent, onSaid }
   const replyFloats = may.includes('reply') && !replyWaits
   return (
     <article data-testid="activity-comment" id={commentAnchor(comment.row_id)} aria-label={`${comment.kind} by ${comment.author_name}`} hidden={hidden}
@@ -336,20 +366,23 @@ export function ConversationEntry({ comment, replies, people, actions, hidden = 
       <div className={cx('group/entry relative flex min-w-0 flex-col gap-0.5', KIND_LOOK[comment.kind].frame)}>
         {/* Its first line leaves room for what shows at its end. */}
         <Head comment={comment} people={people} timed={!!time} className={form ? undefined : replyFloats ? 'pointer-fine:pr-22' : 'pointer-fine:pr-8'} />
-        {question ? <div className="text-[13px]"><LongValue lines={2} className=""><Words comment={comment} /></LongValue></div> : <Words comment={comment} strong={comment.kind === 'Decision'} />}
-        {files && <div className="py-1">{files}</div>}
+        {/* Its box takes the place of its words. */}
+        {form !== 'edit' && (question ? <div className="text-[13px]"><LongValue className=""><Words comment={comment} /></LongValue></div> : <Words comment={comment} strong={comment.kind === 'Decision'} />)}
+        {files && form !== 'edit' && <div className="py-1">{files}</div>}
         {question && <QuestionLines question={question} people={people} />}
-        {answers.length > 0 && <Replies replies={answers} people={people} />}
+        {answers.length > 0 && <Replies replies={answers} {...under} />}
         {comment.became?.map((record) => (
           <p key={record.row_id} className="text-sm text-ink-muted">
             Became <RecordLink table={record.table} rowId={record.row_id} name={record.name} detail={record.row_id} />
             {record.status && <>{' '}<Chip hue={statusHue(record.status) ?? 'grey'}>{record.status}</Chip></>}
           </p>
         ))}
-        {threadOpen && rest.length > 0 && <Replies replies={rest} people={people} />}
+        {threadOpen && rest.length > 0 && <Replies replies={rest} {...under} />}
         {form
-          ? <Writes><EntryForm key={form} kind={form} comment={comment} actions={actions} draft={left?.form === form ? left : undefined}
-            onDraft={(next, written) => { onDraft?.(next); unsent?.keep(comment.row_id, written ? next : null) }} onDone={done} onCancel={() => { leave(); setCancelled(true) }} /></Writes>
+          ? <Writes>{form === 'delete' ? <DeleteForm comment={comment} replies={replies.length} onDelete={() => actions.onDelete(comment)} onDone={() => done('Deleted.')} onCancel={cancel} />
+            : form === 'edit' ? <EditComment comment={comment} files={record} onEdit={actions.onEdit} findPeople={actions.findPeople} findMentions={actions.findMentions} draft={left?.form === 'edit' ? left.edit : undefined}
+              onDraft={(edit, changed) => kept({ form, edit }, changed)} onDone={() => done()} onCancel={cancel} />
+              : <EntryForm key={form} kind={form} comment={comment} actions={actions} draft={left?.form === form ? left : undefined} onDraft={kept} onDone={done} onCancel={cancel} />}</Writes>
           : (
             <div className={cx('flex flex-wrap items-center gap-x-3.5', !links.length && 'pointer-fine:contents')}>
               {links}

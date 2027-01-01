@@ -2,8 +2,9 @@
 import { describe, expect } from 'vitest'
 import { test } from '../pg-test'
 import { scenarioFor } from '../scenario'
-import { expectRefused } from '../fixtures'
-import { answer, ask, close, closeUnanswered, collected, conversationWorld, one, passOn, say, seen, toldOf, waiting } from '../conversation-world'
+import { sql } from '../../src/db'
+import { expectRefused, patchDoc } from '../fixtures'
+import { activity, answer, ask, close, closeUnanswered, collected, conversationWorld, one, passOn, say, seen, toldOf, waiting } from '../conversation-world'
 
 const scenario = scenarioFor(test, 'comments-and-history')
 type World = Awaited<ReturnType<typeof conversationWorld>>
@@ -157,8 +158,8 @@ describe('comments-and-history', () => {
   scenario('Asha found it out herself', async ({ admin, createUser }, step) => {
     let w!: Awaited<ReturnType<typeof conversationWorld>>, question!: string
     await step(/^Asha asked Ravi/, async () => { w = await conversationWorld(admin, createUser); question = await ask(w.asha, w.racks, w.ravi, 'Which supplier?'); expect(await waiting(w.ravi)).toBe(1) })
-    await step(/^Asha closes the question/, () => closeUnanswered(w.asha, question, ' Found it on the bill '))
-    await step(/^the question is closed without an answer/, async () =>
+    await step(/^Asha says that it is no longer needed/, () => closeUnanswered(w.asha, question, ' Found it on the bill '))
+    await step(/^the question is no longer needed/, async () =>
       expect((await one(w.dev, w.racks, 'Which supplier?'))!.question).toMatchObject({ state: 'Closed', no_longer_needed: { words: 'Found it on the bill' } }))
     await step('no question waits for Ravi', async () => {
       expect(await waiting(w.ravi)).toBe(0)
@@ -170,10 +171,105 @@ describe('comments-and-history', () => {
     let w!: Awaited<ReturnType<typeof conversationWorld>>, call!: Promise<unknown>
     let question!: string
     await step(/^Asha asked Ravi/, async () => { w = await conversationWorld(admin, createUser); question = await ask(w.asha, w.racks, w.ravi, 'Which supplier?') })
-    await step(/^Ravi tries to close the question/, async () => { call = closeUnanswered(w.ravi, question, 'Not mine'); await call.catch(() => {}) })
+    await step(/^Ravi tries to say that it is no longer needed/, async () => { call = closeUnanswered(w.ravi, question, 'Not mine'); await call.catch(() => {}) })
     await step('it is refused, and the question still waits for Ravi', async () => {
       await expectRefused(call, 403)
       expect(await waiting(w.ravi)).toBe(1)
     })
+  })
+
+  const edit = async (who: World['asha'], id: string, change: Record<string, unknown>) => {
+    const { updated_at } = await who.get<{ updated_at: string }>(`/api/table/Comment/${id}`)
+    return patchDoc(who, `/api/table/Comment/${id}`, { ...change, updated_at })
+  }
+
+  /** Everyone reads and writes comments, and nobody is given to edit or delete them, as sites are set up. */
+  const onlyWriting = async (admin: Parameters<typeof conversationWorld>[0], createUser: Parameters<typeof conversationWorld>[1]) => {
+    const w = await conversationWorld(admin, createUser)
+    await sql`delete from permission where ref_table = 'Comment' and operation not in ('read', 'create')`
+    return w
+  }
+
+  scenario('A comment becomes a question', async ({ admin, createUser }, step) => {
+    let w!: World, comment!: string
+    await step('Asha commented "Which supplier?" on the order "Racks"', async () => { w = await conversationWorld(admin, createUser); comment = await say(w.asha, w.racks, 'Which supplier?') })
+    await step('she edits it into a question for Ravi, needed by 5-Jan-2099', () => edit(w.asha, comment, { kind: 'Question', asked_of: w.ravi.user, needed_by: '2099-01-05' }))
+    await step('the question waits for Ravi, and he is told once', async () => {
+      expect(await waiting(w.ravi)).toBe(1)
+      expect(await toldOf(w.ravi)).toEqual(['Asha Rao has a question for you'])
+    })
+  })
+
+  scenario('A question for the wrong person', async ({ admin, createUser }, step) => {
+    let w!: World, question!: string
+    await step(/^Asha asked Ravi/, async () => { w = await conversationWorld(admin, createUser); question = await ask(w.asha, w.racks, w.ravi, 'Which supplier?') })
+    await step('she edits it to be for Dev', () => edit(w.asha, question, { asked_of: w.dev.user }))
+    await step('the question waits for Dev and no longer for Ravi', async () => expect([await waiting(w.dev), await waiting(w.ravi)]).toEqual([1, 0]))
+  })
+
+  scenario('A question Ravi has answered', async ({ admin, createUser }, step) => {
+    let w!: Awaited<ReturnType<typeof answered>>, call!: Promise<unknown>
+    await step(ANSWERED, async () => { w = await answered(admin, createUser) })
+    await step('Asha tries to make it a note', async () => { call = edit(w.asha, w.question, { kind: 'Note', asked_of: null }); await call.catch(() => {}) })
+    await step('it is refused because Ravi has answered, and the question and its answer stay', async () => {
+      await expectRefused(call, 417, 'answered this question')
+      expect((await one(w.asha, w.racks, 'Which supplier?'))!.question!.state).toBe('Answered')
+      expect(await one(w.asha, w.racks, 'The second one')).toMatchObject({ reply_as: 'Answer' })
+    })
+  })
+
+  scenario('Asha takes her comment back', async ({ admin, createUser }, step) => {
+    let w!: World, comment!: string
+    await step(/^Asha, who may only read and write comments/, async () => { w = await onlyWriting(admin, createUser); comment = await say(w.asha, w.racks, 'Wrong order') })
+    await step('she deletes the comment', async () => {
+      expect((await one(w.asha, w.racks, 'Wrong order'))!.may).toContain('delete')
+      await w.asha.delete(`/api/table/Comment/${comment}`)
+    })
+    await step('nobody sees "Wrong order" on "Racks"', async () => expect([await seen(w.asha, w.racks), await seen(w.ravi, w.racks)]).toEqual([[], []]))
+  })
+
+  scenario("Ravi can't delete what Asha wrote", async ({ admin, createUser }, step) => {
+    let w!: World, may!: string[]
+    await step(/^Asha, who may only read and write comments/, async () => { w = await onlyWriting(admin, createUser); await say(w.asha, w.racks, 'Wrong order') })
+    await step('Ravi reads "Racks"', async () => { may = (await one(w.ravi, w.racks, 'Wrong order'))!.may })
+    await step('he is not offered to delete or edit "Wrong order"', async () => expect(may).toEqual(['reply']))
+    // Nor by asking the server directly; and what is his own he may change.
+    const id = (await one(w.asha, w.racks, 'Wrong order'))!.row_id
+    await expectRefused(w.ravi.delete(`/api/table/Comment/${id}`), 403)
+    await expectRefused(edit(w.ravi, id, { content: 'Right order' }), 403)
+    const his = await say(w.ravi, w.racks, 'I see')
+    await edit(w.ravi, his, { content: 'I see it' })
+    await w.ravi.delete(`/api/table/Comment/${his}`)
+    expect((await seen(w.asha, w.racks)).map((c) => c.content)).toEqual(['Wrong order'])
+  })
+
+  // #1936, owner 01-Jan-2027: nothing about a comment changes unseen.
+  const lines = async (w: World) => (await activity(w.ravi, w.racks)).versions.flatMap((v) => { const { comment } = v.data as { comment?: Record<string, unknown> }; return comment ? [comment] : [] })
+
+  scenario('A decision is reworded', async ({ admin, createUser }, step) => {
+    let w!: World, decision!: string
+    await step('Asha decided "Cheaper racks from A" on the order "Racks"', async () => { w = await conversationWorld(admin, createUser); decision = await say(w.asha, w.racks, 'Cheaper racks from A', { kind: 'Decision' }) })
+    await step('she edits it to "Dearer racks from B"', () => edit(w.asha, decision, { content: 'Dearer racks from B' }))
+    await step(/^the decision says it was edited/, async () => {
+      expect(Number.isFinite(Date.parse(String((await one(w.ravi, w.racks, 'Dearer racks from B') as { edited_at?: string }).edited_at)))).toBe(true)
+      expect(await lines(w)).toEqual([{ action: 'edited', id: decision, kind: 'Decision', was: 'Cheaper racks from A', now: 'Dearer racks from B' }])
+    })
+  })
+
+  scenario('A note is deleted', async ({ admin, createUser }, step) => {
+    let w!: World, note!: string
+    await step('Asha noted "The supplier rang" on the order "Racks"', async () => { w = await conversationWorld(admin, createUser); note = await say(w.asha, w.racks, 'The supplier rang', { kind: 'Note' }) })
+    await step('she deletes the note', () => w.asha.delete(`/api/table/Comment/${note}`))
+    await step(/^the history of "Racks" says Asha deleted a note/, async () => {
+      expect(await lines(w)).toEqual([{ action: 'deleted', kind: 'Note' }])
+      expect(JSON.stringify(await activity(w.ravi, w.racks))).not.toContain('supplier rang')
+    })
+  })
+
+  scenario('A question is taken back', async ({ admin, createUser }, step) => {
+    let w!: World, question!: string
+    await step('Asha asked Ravi "Which supplier?" on the order "Racks"', async () => { w = await conversationWorld(admin, createUser); question = await ask(w.asha, w.racks, w.ravi, 'Which supplier?') })
+    await step('she deletes the question', () => w.asha.delete(`/api/table/Comment/${question}`))
+    await step(/^Ravi is told that Asha no longer needs an answer/, async () => expect(await toldOf(w.ravi)).toEqual(['Asha Rao no longer needs an answer from you.']))
   })
 })

@@ -62,7 +62,7 @@ const light = said('S1', PRIYA, '2026-12-20T17:10', 'The light over the side ent
 /** A page that keeps nothing: each call goes through, and only the follow choice is seen to change. */
 const settled = async () => {}
 const calls = {
-  onComment: settled, onReply: settled, onPassOn: settled, onClose: settled, onEdit: settled, onFollow: settled, onMakeTicket: settled,
+  onComment: settled, onReply: settled, onPassOn: settled, onClose: settled, onEdit: settled, onDelete: settled, onFollow: settled, onMakeTicket: settled,
   findPeople: async (query: string) => FOUND.filter((p) => p.label.toLowerCase().includes(query.toLowerCase())),
 }
 const change = (column: string, from: string, to: string) => (
@@ -200,18 +200,18 @@ export const EveryKind: Story = {
 }
 
 export const YourNote: Story = {
-  args: { ...empty, comments: [said('P2', KAVITHA, '2026-12-17T10:00', 'Ask for the yearly price next time. The second supplier hinted at 12% less.', { kind: 'Note', may: ['reply', 'edit'] })] },
+  args: { ...empty, comments: [said('P2', KAVITHA, '2026-12-17T10:00', 'Ask for the yearly price next time. The second supplier hinted at 12% less.', { kind: 'Note', may: ['reply', 'edit', 'change_kind', 'delete'] })] },
 }
 
-export const More: Story = { args: { ...empty, comments: [{ ...light, may: ['reply', 'edit', 'make_ticket'] }] }, play: opens('More') }
+export const More: Story = { args: { ...empty, comments: [{ ...light, may: ['reply', 'edit', 'change_kind', 'delete', 'make_ticket'] }] }, play: opens('More') }
 
-export const ChangingItsKind: Story = {
+export const EditingIt: Story = {
   args: More.args,
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
     await userEvent.click(c.getByRole('button', { name: 'More' }))
-    await userEvent.click(c.getByRole('menuitem', { name: 'Change Its Kind' }))
-    await userEvent.click(within(c.getByRole('group', { name: 'Its Kind' })).getByRole('button', { name: 'Decision' }))
+    await userEvent.click(c.getByRole('menuitem', { name: 'Edit' }))
+    await userEvent.click(within(c.getAllByRole('group', { name: 'Kind' }).at(-1)!).getByRole('button', { name: 'Question' }))
   },
 }
 

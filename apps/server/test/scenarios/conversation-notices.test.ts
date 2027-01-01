@@ -58,9 +58,9 @@ describe('notifications-email-and-webhooks', () => {
       question = await ask(w.asha, w.racks, w.ravi, 'Which supplier?', { needed_by: yesterday() })
       await follow(w.ravi, w.racks, 'Muted')
     })
-    await step(/^Asha closes the question/, () => closeUnanswered(w.asha, question, 'Found it on the bill'))
+    await step(/^Asha says that the question is no longer needed/, () => closeUnanswered(w.asha, question, 'Found it on the bill'))
     await step('Ravi is told that no answer is needed, and why', async () =>
-      expect(await toldOf(w.ravi)).toEqual(['Asha Rao closed a question to you. No answer is needed: Found it on the bill', 'Asha Rao has a question for you']))
+      expect(await toldOf(w.ravi)).toEqual(['Asha Rao has a question for you', 'Asha Rao no longer needs an answer from you: Found it on the bill']))
     await step('the daily work of the system reminds nobody', async () => {
       await dailyWorkTwice()
       expect([...await reminders(w.asha), ...await reminders(w.ravi)]).toEqual([])

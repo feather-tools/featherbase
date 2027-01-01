@@ -131,12 +131,12 @@ describe('FieldGrid', () => {
     const user = userEvent.setup()
     render(<FieldGrid groups={groups} />)
     const value = screen.getByText(/Keep upright/)
-    expect(value.className).toMatch(/line-clamp-3/)
+    expect(value.className).toMatch(/line-clamp-5/)
     await user.click(screen.getByRole('button', { name: 'Show more' }))
-    expect(value.className).not.toMatch(/line-clamp-3/)
+    expect(value.className).not.toMatch(/line-clamp-5/)
     expect(screen.getByRole('button', { name: 'Show less' })).toHaveAttribute('aria-expanded', 'true')
   })
-  test('a long value that fits its three lines offers no Show more', () => {
+  test('a long value that fits its five lines offers no Show more', () => {
     const sizes = ['clientHeight', 'scrollHeight'].map((name) => [name, Object.getOwnPropertyDescriptor(Element.prototype, name)!] as const)
     // Laid out: the value takes 60px and needs no more.
     for (const [name] of sizes) Object.defineProperty(Element.prototype, name, { configurable: true, get: () => 60 })

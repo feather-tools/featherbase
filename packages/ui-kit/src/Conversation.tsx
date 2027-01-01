@@ -40,6 +40,8 @@ export interface ConversationComment {
   agent?: { token_label: string }
   /** Changed since by the other hand: an agent, or a person where an agent wrote it. */
   edited?: { agent: { token_label: string } } | { by_hand: true }
+  /** When its words, or what it is, were last changed (#1936): said beside it. The words it had are in the record's history. */
+  edited_at?: string
   kind: CommentKind
   /** The comment whose thread this is in; threads are one level deep. */
   reply_to: string | null
@@ -55,13 +57,17 @@ export interface ConversationComment {
     no_longer_needed?: { words: string | null } | null
   }
   /** What the viewer may do with it: the server's word, and the only thing that decides the buttons. `answer`: their
-   *  reply would be the question's answer (#1794). */
-  may: ('reply' | 'answer' | 'pass_on' | 'close' | 'close_unanswered' | 'ask_again' | 'edit' | 'make_ticket')[]
+   *  reply would be the question's answer (#1794). `change_kind`: an edit may also say what it is, and whom a question is
+   *  for and by when (#1936). */
+  may: ('reply' | 'answer' | 'pass_on' | 'close' | 'close_unanswered' | 'ask_again' | 'edit' | 'change_kind' | 'delete' | 'make_ticket')[]
   /** #1896: the files it is about, by their ids among the record's. */
   files?: string[]
   /** The tickets made from it, where the page knows them. */
   became?: { table: string; row_id: string; name: string; status?: string }[]
 }
+
+/** What an edit changes; what it leaves out stays. */
+export interface CommentEdit { content?: string; kind?: CommentKind; asked_of?: string; needed_by?: string | null; files?: string[] }
 
 /** A change to the record. */
 export interface ConversationChange {
@@ -99,7 +105,8 @@ export interface ConversationProps {
   onPassOn: (commentId: string, pass: { to: string; words: string }) => Promise<unknown>
   /** `noLongerNeeded`: why, or nothing, for a question that still waits. */
   onClose: (commentId: string, noLongerNeeded?: string) => Promise<unknown>
-  onEdit: (comment: ConversationComment, edit: { content?: string; kind?: Exclude<CommentKind, 'Question'> }) => Promise<unknown>
+  onEdit: (comment: ConversationComment, edit: CommentEdit) => Promise<unknown>
+  onDelete: (comment: ConversationComment) => Promise<unknown>
   onFollow: (mode: FollowMode) => Promise<unknown>
   /** People who can open this record, by part of a name; everyone for an empty query. */
   findPeople: (query: string) => Promise<FoundPerson[]>
@@ -278,7 +285,7 @@ export function Conversation({ comments, changes, follow, mayComment, people = {
             </h3>
             <div hidden={!open} className="flex flex-col gap-3">
               {day.entries.map((entry) => entry.comment
-                ? <ConversationEntry key={entry.key} comment={entry.comment} replies={replies(entry.comment.row_id)} people={people} actions={{ ...actions, findPeople, findMentions }} hidden={!inView(entry)} time={side} unsent={unsent} onSaid={setSaid} repliesBy={person === EVERYONE ? undefined : person}
+                ? <ConversationEntry key={entry.key} comment={entry.comment} replies={replies(entry.comment.row_id)} people={people} actions={{ ...actions, findPeople, findMentions }} hidden={!inView(entry)} time={side} unsent={unsent} record={files} onSaid={setSaid} repliesBy={person === EVERYONE ? undefined : person}
                   files={filesOf(entry.comment).length > 0 && <FileChips files={filesOf(entry.comment)} onOpen={attaching.open} />} />
                 : inView(entry) && <Change key={entry.key} change={entry.change} named={named.includes(entry)} people={people} side={side} />)}
             </div>

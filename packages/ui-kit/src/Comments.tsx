@@ -2,7 +2,7 @@
 // writes through the page's PlatformCalls (platform.ts), as Tags does; the server decides who sees what, and what the
 // person may do. Conversation.tsx draws it.
 import { useEffect, useMemo, useRef } from 'react'
-import { Conversation, type ConversationComment, type ConversationPeople, type FollowMode } from './Conversation'
+import { Conversation, type CommentEdit, type ConversationComment, type ConversationPeople, type FollowMode } from './Conversation'
 import { changesOf, plainFormat, type ChangeFormat, type ChangeWords, type RecordVersion } from './ConversationChanges'
 import type { FoundMention, FoundPerson } from './ConversationParts'
 import { Notice } from './Notice'
@@ -63,7 +63,8 @@ export function useCommentActions() {
     return {
       onComment: (comment: object) => save({ ref_table: table, ref_name: row_id, ...comment }),
       onReply: (id: string, reply: object) => save({ ref_table: table, ref_name: row_id, reply_to: id, ...reply }),
-      onEdit: (comment: ConversationComment, edit: object) => save({ row_id: comment.row_id, updated_at: comment.updated_at, ...edit }),
+      onEdit: (comment: ConversationComment, edit: CommentEdit) => save({ row_id: comment.row_id, updated_at: comment.updated_at, ...edit }),
+      onDelete: (comment: ConversationComment) => sent(calls.delete(`/api/table/Comment/${encodeURIComponent(comment.row_id)}`)),
       onPassOn: (id: string, pass: object) => sent(calls.post(`${question(id)}/pass_on`, pass)),
       onClose: (id: string, no_longer_needed?: string) => sent(calls.post(`${question(id)}/close`, { no_longer_needed })),
       onMakeTicket: (id: string, title: string) => sent(calls.post(`/api/comments/${encodeURIComponent(id)}/ticket`, { title })),

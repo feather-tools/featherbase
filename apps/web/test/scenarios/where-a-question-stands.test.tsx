@@ -55,8 +55,8 @@ scenario('Ravi has answered', async ({ admin, createUser }, step) => {
     await say(w.meena, w.racks, 'I agree', { reply_to: w.question.row_id })
   })
   await step('Meena reads "Racks"', async () => { question = await read(w.meena, w.racks) })
-  await step('the question says "Answered", with Ravi\'s "The second one" under it', async () => {
-    await waitFor(() => expect(question).toHaveTextContent(/Answered.*Which supplier\?/))
+  await step('the question says "Replied", with Ravi\'s "The second one" under it', async () => {
+    await waitFor(() => expect(question).toHaveTextContent(/Replied.*Which supplier\?/))
     expect(within(question).getByRole('group', { name: 'Answer by Ravi Nair' })).toHaveTextContent('The second one')
     expect(question).not.toHaveTextContent('I agree')
   })

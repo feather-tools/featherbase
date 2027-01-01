@@ -37,7 +37,7 @@ scenario('Ravi answers from the page', async ({ admin, createUser }, step) => {
     await userEvent.click(within(late!).getByRole('button', { name: 'Reply' }))
     await userEvent.type(within(late!).getByRole('textbox'), 'The second one')
     await userEvent.click(within(late!).getByRole('button', { name: 'Reply' }))
-    expect(await screen.findByText('Answered. Asha can now close it or ask again.')).toBeInTheDocument()
+    expect(await screen.findByText('Sent. Asha can now mark it as answered or ask again.')).toBeInTheDocument()
   })
   await step("the sidebar's number goes from 2 to 1", async () => {
     await waitFor(async () => expect(within(await row()).getByText('1')).toBeInTheDocument())

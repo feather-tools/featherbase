@@ -21,6 +21,8 @@ export interface RecordVersion {
     import_run?: string
     resolution?: { field: string; decision: 'keep' | 'source'; incoming: unknown }
     retirement?: { action: 'retired' | 'reactivated'; reason?: string }
+    /** #1936: a comment on the record was edited, with the words it had, or deleted, without them. */
+    comment?: { action: 'edited' | 'deleted'; kind: string; was_kind?: string; was?: string; now?: string }
     sharing?: SharingEntry & { person_name: string }
     tag?: TagEntry
     reason?: ReasonEntry & { ticket_opens?: boolean }
@@ -65,7 +67,7 @@ function Value({ column, value, format, people }: { column: string; value: unkno
   if (person?.name) return person.can_open ? <RecordLink table="Person" rowId={String(value)} name={person.name} /> : <>{person.name}</>
   const wraps = format.type(column) === 'JSON' ? 'break-all' : 'whitespace-pre-wrap wrap-anywhere'
   const words = format.value(column, value)
-  return isLong(words) ? <LongValue lines={2} className={wraps}>{words}</LongValue> : <span className={wraps}>{words}</span>
+  return isLong(words) ? <LongValue className={wraps}>{words}</LongValue> : <span className={wraps}>{words}</span>
 }
 
 /** Each changed column in a row of its own, lined up with the others: its name, the old value, the new. A long one has the
@@ -138,16 +140,26 @@ export function besideWords(data: RecordVersion['data'], people: ConversationPeo
   return null
 }
 
+/** "edited a decision", "changed a note into a question", "deleted a comment". */
+function commentWords({ action, kind, was_kind }: NonNullable<NonNullable<RecordVersion['data']>['comment']>): string {
+  const a = (of: string) => `a ${of.toLowerCase()}`
+  if (action === 'deleted') return `deleted ${a(kind)}`
+  // What it became says more than that it was edited; the words it had are under the line either way.
+  return was_kind ? `changed ${a(was_kind)} into ${a(kind)}` : `edited ${a(kind)}`
+}
+
 /** What was done, where the rows don't say it all, and what goes under it. */
 function changeWords(version: RecordVersion, format: ChangeFormat, people: ConversationPeople): Pick<ConversationChange, 'did' | 'details'> {
-  const { changed = [], created, import_run, resolution, retirement, undo, agent } = version.data ?? {}
+  const { changed = [], created, import_run, resolution, retirement, undo, agent, comment } = version.data ?? {}
   const beside = besideWords(version.data, people)
   const did = undo ? 'undid what was changed while acting'
     : retirement ? `${retirement.action} this`
+    : comment ? commentWords(comment)
     : beside ? beside
     : resolution ? (resolution.decision === 'keep' ? 'kept their correction' : 'adopted the import value')
     : import_run ? 'imported this' : created ? 'created this'
     : agent || !changed.length ? 'edited' : undefined
+  if (comment?.was !== undefined) return { did, details: <p className="whitespace-pre-wrap wrap-anywhere" data-testid="activity-comment-was">It said: “{comment.was}”</p> }
   if (!import_run && !resolution && !retirement?.reason && !changed.length) return { did }
   return {
     did,

@@ -187,9 +187,10 @@ scenario('Someone changed the comment meanwhile', async ({ admin, createUser }, 
   })
   await step('she goes back to "Racks"', () => open(w.racks))
   await step(/^she sees "Eleven racks"/, async () => {
-    const mine = comment('Eleven racks')
-    expect(mine.getByRole('textbox', { name: 'Your Comment' })).toHaveValue('Twelve racks')
-    expect(mine.getByText(/changed after you began/)).toBeInTheDocument()
+    const box = await screen.findByRole('textbox', { name: 'Your Comment' }, LONG)
+    const mine = within(box.closest<HTMLElement>('article')!)
+    expect(box).toHaveValue('Twelve racks')
+    expect(mine.getByText(/changed after you began/)).toHaveTextContent('“Eleven racks”')
     await press('Save', mine)
     await waitFor(async () => expect((await one(w.asha, w.racks, 'Twelve racks'))?.row_id).toBe(id), LONG)
   })

@@ -138,7 +138,7 @@ is on, whatever their access to comments in general.
 
 ### Requirement: Say what a comment is
 
-The user SHALL be able to mark a comment as a question, a note or a decision; anything else is a plain comment. Its writer can change this later, except that a question stays a question.
+The user SHALL be able to mark a comment as a question, a note or a decision; anything else is a plain comment. Its writer can change this later.
 
 #### Scenario: A decision is kept as a decision
 
@@ -269,7 +269,7 @@ And it offers no way to write or reply
 
 ### Requirement: Read a change in words
 
-A change to a record SHALL be read between its comments, with who made it and when: each changed column with its old and its new value, and a dash for an empty one. A person it names SHALL be named to everyone who reads it, and lead to their record only for someone who may open it. A long value SHALL show its first two lines, and the rest when asked for; an old and a new value fold apart.
+A change to a record SHALL be read between its comments, with who made it and when: each changed column with its old and its new value, and a dash for an empty one. A person it names SHALL be named to everyone who reads it, and lead to their record only for someone who may open it. A long value SHALL show its first five lines, and the rest when asked for; an old and a new value fold apart.
 
 #### Scenario: A change that names a person
 
@@ -283,9 +283,9 @@ And for a System Manager both names are links
 #### Scenario: A change to a long description
 
 ```gherkin
-Given a store's short description changed to one of six lines, and then its city from "Kochi" to "Kollam"
+Given a store's short description changed to one of seven lines, and then its city from "Kochi" to "Kollam"
 When the user reads its history
-Then the long description is folded to two lines and offers to show more
+Then the long description is folded to five lines and offers to show more
 And showing more opens all of it, and it can be folded again
 And the change of city reads "Kochi → Kollam", with nothing to open
 ```
@@ -392,14 +392,14 @@ Then the question is answered, with both lines as its answer
 
 ### Requirement: Close a question that no longer matters
 
-The person who asked SHALL be able to close their question while it still waits for an answer, and say why if they like. Nobody else can. The question then shows as closed without an answer, with the reason under it for everyone who can open the record, and it no longer waits for anybody. If it was answered in the meantime it is not closed, so that no answer goes unread.
+The person who asked SHALL be able to say that their question is no longer needed while it still waits for an answer, and why if they like. Nobody else can. The question then shows as no longer needed, with the reason under it for everyone who can open the record, and it no longer waits for anybody. If somebody replied in the meantime it stays, so that no answer goes unread.
 
 #### Scenario: Asha found it out herself
 
 ```gherkin
 Given Asha asked Ravi "Which supplier?" on the order "Racks"
-When Asha closes the question, saying "Found it on the bill"
-Then the question is closed without an answer, and "Found it on the bill" is under it
+When Asha says that it is no longer needed: "Found it on the bill"
+Then the question is no longer needed, and "Found it on the bill" is under it
 And no question waits for Ravi
 ```
 
@@ -407,7 +407,7 @@ And no question waits for Ravi
 
 ```gherkin
 Given Asha asked Ravi "Which supplier?" on the order "Racks"
-When Ravi tries to close the question, saying "Not mine"
+When Ravi tries to say that it is no longer needed: "Not mine"
 Then it is refused, and the question still waits for Ravi
 ```
 
@@ -416,8 +416,8 @@ Then it is refused, and the question still waits for Ravi
 ```gherkin
 Given Asha is saying why her question "Which supplier?" to Ravi on the order "Racks" is no longer needed
 And Ravi answers "The second one"
-When Asha closes the question
-Then it is refused because the question has an answer now, and her words are still there
+When Asha says that it is no longer needed
+Then it is refused because somebody has replied, and her words are still there
 ```
 
 ### Requirement: Read the history by day
@@ -504,7 +504,7 @@ And Meena sees "Waiting for Ravi, by 31-Dec-2030"
 ```gherkin
 Given Asha asked Ravi "Which supplier?" on the order "Racks", Ravi replied "The second one" and Meena added "I agree"
 When Meena reads "Racks"
-Then the question says "Answered", with Ravi's "The second one" under it
+Then the question says "Replied", with Ravi's "The second one" under it
 And "I agree" shows once she opens the other replies
 ```
 
@@ -544,7 +544,7 @@ And the question is not on "Racks"
 
 ### Requirement: Attach files where people comment
 
-Whoever may add a file to a record SHALL be able to drop it anywhere on the record's comments and history, paste it into the box to write in, or pick it there. The file SHALL be on the record at once, and the box SHALL open to write about it. The comment then sent SHALL show the files it is about. A comment SHALL name only files on its own record, and which ones SHALL NOT change once it is written.
+Whoever may add a file to a record SHALL be able to drop it anywhere on the record's comments and history, paste it into the box to write in, or pick it there. The file SHALL be on the record at once, and the box SHALL open to write about it. The comment then sent SHALL show the files it is about. A comment SHALL name only files on its own record, and only its writer changes which.
 
 #### Scenario: Asha comments on a file she drops
 
@@ -581,4 +581,80 @@ When Meena looks at what she did there
 Then the history says it shows only what she did, with "It jams" and without the change
 When she shows everything again
 Then the change is there too
+```
+
+### Requirement: Edit a comment as it was written
+
+Whoever may write comments SHALL edit their own, with nothing more to grant, in the box it was written in, with all it offers: its kind, its words, its files and, for a question, whom it is for and by when. A comment may become a question, which tells the person it is for. Once somebody has answered a question or passed it on, only its words and files change. A reply stays a reply.
+
+#### Scenario: A comment becomes a question
+
+```gherkin
+Given Asha commented "Which supplier?" on the order "Racks"
+When she edits it into a question for Ravi, needed by 5-Jan-2099
+Then the question waits for Ravi, and he is told once
+```
+
+#### Scenario: A question for the wrong person
+
+```gherkin
+Given Asha asked Ravi "Which supplier?" on the order "Racks", and Dev can open "Racks"
+When she edits it to be for Dev
+Then the question waits for Dev and no longer for Ravi
+```
+
+#### Scenario: A question Ravi has answered
+
+```gherkin
+Given Ravi answered Asha's question "Which supplier?" on the order "Racks"
+When Asha tries to make it a note
+Then it is refused because Ravi has answered, and the question and its answer stay
+```
+
+### Requirement: Delete one's own comment
+
+Whoever may write comments SHALL delete their own, replies too, from its menu, after being asked once, with nothing more to grant. Nobody deletes another's without a grant for that. One with replies stays and says why, and so does the answer to a question marked as answered.
+
+#### Scenario: Asha takes her comment back
+
+```gherkin
+Given Asha, who may only read and write comments, commented "Wrong order" on the order "Racks"
+When she deletes the comment
+Then nobody sees "Wrong order" on "Racks"
+```
+
+#### Scenario: Ravi can't delete what Asha wrote
+
+```gherkin
+Given Asha, who may only read and write comments, commented "Wrong order" on the order "Racks"
+When Ravi reads "Racks"
+Then he is not offered to delete or edit "Wrong order"
+```
+
+### Requirement: A comment changed or deleted leaves a mark
+
+Nothing about a comment SHALL change unseen. One whose words or kind were changed SHALL say beside it that it was edited, and when. The record's history SHALL say who edited it, with the words it had, and who deleted one, without its words. A question taken back before anybody answered, by deleting it, making it something else or asking another person, SHALL tell the person who was asked, and a notice of it they have not read SHALL go.
+
+#### Scenario: A decision is reworded
+
+```gherkin
+Given Asha decided "Cheaper racks from A" on the order "Racks"
+When she edits it to "Dearer racks from B"
+Then the decision says it was edited, and the history of "Racks" says Asha edited a decision that said "Cheaper racks from A"
+```
+
+#### Scenario: A note is deleted
+
+```gherkin
+Given Asha noted "The supplier rang" on the order "Racks"
+When she deletes the note
+Then the history of "Racks" says Asha deleted a note, and "The supplier rang" is nowhere on "Racks"
+```
+
+#### Scenario: A question is taken back
+
+```gherkin
+Given Asha asked Ravi "Which supplier?" on the order "Racks"
+When she deletes the question
+Then Ravi is told that Asha no longer needs an answer from him, and no notice says she has a question for him
 ```

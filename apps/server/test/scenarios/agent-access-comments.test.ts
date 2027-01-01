@@ -201,7 +201,8 @@ describe('#1955 a comment changed later', () => {
     expect((await only(w)).edited).toBeUndefined()
   })
 
-  test('nor are those an Act as undo puts back', async ({ admin, createUser }) => {
+  // #1936: it used to be changed and put back by Undo. A tester no longer changes what the person, or their agent, wrote.
+  test('a tester acting as the person does not change what their agent wrote', async ({ admin, createUser }) => {
     const w = await actAsWorld(admin, createUser)
     await makeTable(admin, { name: 'Shelf Count', columns: ['note'] })
     await grantRole(admin, { role: 'All', table: 'Shelf Count', can_read: true, can_create: true })
@@ -210,12 +211,9 @@ describe('#1955 a comment changed later', () => {
     const agent = await connectAgent(await issueToken(w.meena, LABEL))
     const written = await agent.ok<Saved>('comment_on_row', { table: place.table, id: place.row_id, text: 'Counted' })
     await expectStatus(await start(w.priya, w.meena.user), 200)
-    await patchDoc(w.priya, COMMENT.rowUrl(written.row_id), { content: 'Not counted', updated_at: written.updated_at })
-    expect((await seen(w.meena, place))[0]).toMatchObject({ content: 'Not counted', edited: { by_hand: true } })
-    const [session] = await sql`select act_session from view_as_session where ended_at is null`
-    await w.priya.post(`/api/view_as/sessions/${session!.act_session}/undo`, {})
-    const [back] = await seen(w.meena, place)
-    expect(back).toMatchObject({ content: 'Counted', agent: { token_label: LABEL } })
-    expect(back!.edited).toBeUndefined()
+    await expect(patchDoc(w.priya, COMMENT.rowUrl(written.row_id), { content: 'Not counted', updated_at: written.updated_at })).rejects.toMatchObject({ status: 403, message: expect.stringContaining('acting as someone') })
+    const [still] = await seen(w.meena, place)
+    expect(still).toMatchObject({ content: 'Counted', agent: { token_label: LABEL } })
+    expect(still!.edited).toBeUndefined()
   })
 })

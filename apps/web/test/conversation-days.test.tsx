@@ -23,7 +23,7 @@ afterEach(() => { vi.useRealTimers(); signPageCallsAs({}); history.replaceState(
 
 const nothing = async () => {}
 const props = (more: Partial<ConversationProps>): ConversationProps => ({
-  comments: [], changes: [], follow: 'Following', mayComment: true, onComment: nothing, onReply: nothing, onPassOn: nothing, onClose: nothing, onEdit: nothing, onFollow: nothing, onMakeTicket: nothing,
+  comments: [], changes: [], follow: 'Following', mayComment: true, onComment: nothing, onReply: nothing, onPassOn: nothing, onClose: nothing, onEdit: nothing, onDelete: nothing, onFollow: nothing, onMakeTicket: nothing,
   findPeople: async () => [], ...more,
 })
 const draw = (more: Partial<ConversationProps>) => render(<Conversation {...props(more)} />)
@@ -210,8 +210,8 @@ test('two long changes in one save each have their old and new words, and Show m
   expect(folds()).toEqual(['Show more', 'Show more', 'Show more'])
   await userEvent.click(under('Terms').getAllByRole('button', { name: 'Show more' })[1]!)
   expect(folds()).toEqual(['Show more', 'Show less', 'Show more'])
-  expect(under('Terms').getByText(long('new'))).not.toHaveClass('line-clamp-2')
-  expect(under('Terms').getByText(long('old'))).toHaveClass('line-clamp-2')
+  expect(under('Terms').getByText(long('new'))).not.toHaveClass('line-clamp-5')
+  expect(under('Terms').getByText(long('old'))).toHaveClass('line-clamp-5')
   await userEvent.click(under('Terms').getByRole('button', { name: 'Show less' }))
   expect(folds()).toEqual(['Show more', 'Show more', 'Show more'])
 })
@@ -265,4 +265,18 @@ test('what is posted while another person’s entries are shown is seen', async 
   await userEvent.type(await commentBox(), 'It came.')
   await press('Post Comment')
   expect(screen.queryByText(/Showing only/)).toBeNull()
+})
+
+// #1936: nothing about a comment changes unseen (owner, 01-Jan-2027).
+test('the history says that a comment was edited, with the words it had, and that one was deleted, without them', () => {
+  const by = (data: NonNullable<RecordVersion['data']>, created_at: string): RecordVersion => ({ created_by: 'psn_asha', author_name: 'Asha Rao', created_at, data })
+  draw({ changes: changesOf([
+    by({ comment: { action: 'edited', kind: 'Decision', was: 'Cheaper racks from A', now: 'Dearer racks from B' } }, '2026-12-24T08:47:00'),
+    by({ comment: { action: 'edited', kind: 'Question', was_kind: 'Note' } }, '2026-12-24T09:47:00'),
+    by({ comment: { action: 'deleted', kind: 'Note' } }, '2026-12-24T10:47:00'),
+  ], undefined, plainFormat([]), {}) })
+  const lines = screen.getAllByTestId('activity-version').map((line) => line.textContent)
+  expect(lines.find((line) => line!.includes('edited a decision'))).toContain('It said: “Cheaper racks from A”')
+  expect(lines.some((line) => line!.includes('changed a note into a question'))).toBe(true)
+  expect(lines.some((line) => line!.includes('deleted a note'))).toBe(true)
 })

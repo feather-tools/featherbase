@@ -1,6 +1,7 @@
 import type { TableController } from '../controllers'
-import { checkDeletedComment, checkEditedComment, checkNewComment, settleNewComment } from '../conversation'
+import { checkDeletedComment, checkEditedComment, checkNewComment, settleEditedComment, settleNewComment } from '../conversation'
 import { getDoc } from '../document'
+import { AppError } from '../errors'
 import { mentionedPeople } from '../mentions'
 
 // UI-018: a comment's @mentions. Who is told, and how, is the conversation's (conversation.ts).
@@ -16,10 +17,15 @@ const controller: TableController = {
     validate: async (ctx) => {
       if (ctx.undo) return
       await getDoc(String(ctx.row.ref_table), String(ctx.row.ref_name), ctx.user)
+      // Retired, it is out of the conversation as if it were deleted, so the same comments stay.
+      if (ctx.old && ctx.row.retired_at && !ctx.old.retired_at) return checkDeletedComment(ctx)
       await (ctx.isNew ? checkNewComment(ctx) : checkEditedComment(ctx))
     },
     after_insert: async (ctx) => settleNewComment(ctx, [...new Set((await mentionedPeople([String(ctx.row.content)], ctx.tx)).values())]),
+    on_update: async (ctx) => { if (!ctx.undo) await settleEditedComment(ctx) },
     on_trash: checkDeletedComment,
+    // #1936: its replies, its tickets and a copied link go by its id.
+    before_rename: () => { throw new AppError('ValidationError', 'A comment keeps its id: its replies and links go by it') },
   },
 }
 

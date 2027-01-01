@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { AttachButton, AttachedFiles, type Attaching } from './AttachFiles'
 import { Button } from './Button'
 import { KIND_LOOK } from './CommentKind'
@@ -13,7 +13,7 @@ import { Notice } from './Notice'
 // The box a new comment is written in, at the newest end of a record's comments and history (Conversation.tsx). One line
 // until somebody writes; then it looks like the comment it will be (#1827).
 
-const KINDS: Record<CommentKind, { placeholder: string; button: string }> = {
+export const KINDS: Record<CommentKind, { placeholder: string; button: string }> = {
   Comment: { placeholder: 'Write a comment. Use @ to name someone.', button: 'Post Comment' },
   Question: { placeholder: 'What do you want to know?', button: 'Ask Question' },
   Note: { placeholder: 'A link, a number, an idea worth finding again', button: 'Save Note' },
@@ -22,7 +22,7 @@ const KINDS: Record<CommentKind, { placeholder: string; button: string }> = {
 
 /** The writing box as it was left, under this name among the record's boxes. */
 const NEW = 'new'
-interface NewComment { kind: CommentKind; text: string; person: FoundPerson | null; neededBy: string }
+export interface NewComment { kind: CommentKind; text: string; person: FoundPerson | null; neededBy: string }
 
 type ComposerProps = Pick<ConversationProps, 'onComment' | 'findPeople' | 'findMentions' | 'unsent'> & { onStart: () => void; attaching: Attaching }
 
@@ -68,17 +68,11 @@ function Line({ onOpen, focus, onAttach }: { onOpen: (kind: CommentKind) => void
 }
 
 function Box({ onComment, findPeople, findMentions, unsent, onStart, attaching, start, focus, onShut }: ComposerProps & { start: NewComment; focus: boolean; onShut: () => void }) {
-  const box = useRef<HTMLDivElement>(null)
+  const [now, setNow] = useState(start)
+  const { kind, text, person, neededBy } = now
   const { busy, refusal, run } = useCall()
-  const keys = useSendKeys()
-  const [kind, setKind] = useState(start.kind)
-  const [text, setText] = useState(start.text)
-  const [person, setPerson] = useState(start.person)
-  const [neededBy, setNeededBy] = useState(start.neededBy)
-  useEffect(() => { unsent?.keep(NEW, text.trim() ? { kind, text, person, neededBy } satisfies NewComment : null) }, [unsent, kind, text, person, neededBy])
+  useEffect(() => { unsent?.keep(NEW, text.trim() ? now : null) }, [unsent, now]) // eslint-disable-line react-hooks/exhaustive-deps -- `text` is part of `now`
   const { placeholder, button } = KINDS[kind]
-  const today = timelineDayKey(new Date())
-  const passed = neededBy !== '' && neededBy < today
 
   function shut() {
     // said here too: the person may have left the page while it was on its way
@@ -90,44 +84,84 @@ function Box({ onComment, findPeople, findMentions, unsent, onStart, attaching, 
   const alone = attaching.ids.length > 0 && kind === 'Comment' && !text.trim()
   async function post() {
     if (alone) return shut()
-    const content = text.trim()
-    if (!filledIn(box.current) || !content) return
     onStart()
     const sent = await run(() => onComment({
-      kind, content, ...(attaching.ids.length && { files: attaching.ids }),
+      kind, content: text.trim(), ...(attaching.ids.length && { files: attaching.ids }),
       ...(kind === 'Question' && { asked_of: person!.row_id, ...(neededBy && { needed_by: neededBy }) }),
     }))
     if (sent) shut()
   }
+  return <WritingBox now={now} onChange={setNow} kinds label={placeholder} placeholder={placeholder} autoFocus={focus} attaching={attaching} alone={alone}
+    findPeople={findPeople} findMentions={findMentions} busy={busy} refusal={refusal} button={alone ? 'Done' : button} verb={alone ? 'close' : 'send'} onSend={post} onCancel={shut} />
+}
+
+/** The box itself, the same for a new comment and for one being edited (#1936): its kind, its words, whom a question is
+ *  for and by when, and its files. */
+export function WritingBox({ now, onChange, kinds, label, placeholder, autoFocus, attaching, alone = false, tells = true, findPeople, findMentions, busy, refusal, button, verb, disabled, onSend, onCancel, children }: {
+  now: NewComment
+  onChange: (next: NewComment) => void
+  /** Whether what it is can be chosen: its kind, and what a question says of whom and when. */
+  kinds: boolean
+  label: string
+  placeholder?: string
+  autoFocus: boolean
+  /** Absent where files are not shown. */
+  attaching?: Attaching
+  /** Only files, with no words: nothing is sent. */
+  alone?: boolean
+  /** Whether sending it tells the person a question is for: not the one who was told already. */
+  tells?: boolean
+  busy: boolean
+  refusal: string | null
+  button: string
+  verb: 'send' | 'save' | 'close'
+  disabled?: boolean
+  /** Everything it asks for is filled in. */
+  onSend: () => void
+  onCancel: () => void
+  children?: ReactNode
+} & Pick<ConversationProps, 'findPeople' | 'findMentions'>) {
+  const box = useRef<HTMLDivElement>(null)
+  const keys = useSendKeys()
+  const { kind, text, person, neededBy } = now
+  const [first] = useState(neededBy)
+  const today = timelineDayKey(new Date())
+  // The day a question had already may have passed; only a new one is refused.
+  const passed = neededBy !== '' && neededBy !== first && neededBy < today
+  function send() {
+    if (alone || (filledIn(box.current) && text.trim())) onSend()
+  }
   return (
-    <div ref={box} onKeyDown={keys.onKeyDown} onPaste={attaching.paste}
+    <div ref={box} onKeyDown={keys.onKeyDown} onPaste={attaching?.paste}
       className={cx('rounded-control border border-border-control bg-surface transition-colors motion-reduce:transition-none', KIND_LOOK[kind].box)}>
-      <KindTabs value={kind} onChange={setKind} disabled={busy} />
-      <div className="flex flex-col gap-2 px-3.5 pt-1 pb-2.5">
-        <MentionArea bare autoFocus={focus} className={kind === 'Decision' ? 'font-medium' : undefined} aria-label={placeholder} placeholder={placeholder} required={!alone} readOnly={busy}
-          data-testid="comment-input" value={text} onText={setText} findMentions={findMentions} />
-        {kind === 'Question' && (
+      {kinds && <KindTabs value={kind} onChange={(next) => onChange({ ...now, kind: next })} disabled={busy} />}
+      <div className={cx('flex flex-col gap-2 px-3.5 pb-2.5', kinds ? 'pt-1' : 'pt-2')}>
+        <MentionArea bare autoFocus={autoFocus} className={kind === 'Decision' ? 'font-medium' : undefined} aria-label={label} placeholder={placeholder} required={!alone} readOnly={busy}
+          data-testid="comment-input" value={text} onText={(next) => onChange({ ...now, text: next })} findMentions={findMentions} />
+        {kinds && kind === 'Question' && (
           <>
             <div className="flex flex-wrap items-center gap-2 text-sm text-ink">
               <span>For</span>
               <PersonField inSentence label="Who Is It For?" chosen={person} findPeople={findPeople} disabled={busy}
-                onChoose={(next) => { setPerson(next); if (next) box.current!.querySelector<HTMLInputElement>('[type=date]')!.focus() }} />
+                onChoose={(next) => { onChange({ ...now, person: next }); if (next) box.current!.querySelector<HTMLInputElement>('[type=date]')!.focus() }} />
               <span>needed by</span>
-              <span className="w-40"><TextInput type="date" min={today} aria-label="Needed By (Optional)" aria-invalid={passed || undefined} disabled={busy} value={neededBy} onChange={(event) => setNeededBy(event.target.value)} /></span>
+              <span className="w-40"><TextInput type="date" min={first && first < today ? first : today} aria-label="Needed By (Optional)" aria-invalid={passed || undefined} disabled={busy} value={neededBy} onChange={(event) => onChange({ ...now, neededBy: event.target.value })} /></span>
               <span className="text-xs text-ink-subtle">optional</span>
             </div>
             <p aria-live="polite" className={cx('text-xs', passed ? 'text-negative' : 'text-ink-muted')}>
-              {passed ? 'That day has passed. Choose today or a later day.' : <>{person ? firstName(person.label) : 'Whoever you choose'} is told now.{neededBy && ` If nobody has answered by ${fmtShortDay(new Date(`${neededBy}T00:00:00`))}, both of you get a reminder.`}</>}
+              {passed ? 'That day has passed. Choose today or a later day.' : <>{tells && `${person ? firstName(person.label) : 'Whoever you choose'} is told now.`}{neededBy >= today && ` If nobody has answered by ${fmtShortDay(new Date(`${neededBy}T00:00:00`))}, both of you get a reminder.`}</>}
             </p>
           </>
         )}
-        <AttachedFiles attaching={attaching} alone={alone} />
+        {attaching && <AttachedFiles attaching={attaching} alone={alone} />}
+        {children}
+        {attaching?.stays && attaching.problem && <Notice tone="negative">{attaching.problem}</Notice>}
         {refusal && <Notice tone="negative">{refusal}</Notice>}
         <div className="flex flex-wrap items-center justify-end gap-2">
-          {attaching.may && <span className="mr-auto -ml-2"><AttachButton onPress={attaching.pick} disabled={busy} /></span>}
-          <SendHint verb={alone ? 'close' : 'send'} />
-          {!alone && <Button variant="quiet" disabled={busy} onClick={shut}>Cancel</Button>}
-          <Button {...keys.button} variant="primary" loading={busy} disabled={attaching.uploading > 0} data-testid="comment-submit" onClick={post}>{alone ? 'Done' : button}</Button>
+          {attaching?.may && <span className="mr-auto -ml-2"><AttachButton onPress={attaching.pick} disabled={busy} /></span>}
+          <SendHint verb={verb} />
+          {!alone && <Button variant="quiet" disabled={busy} onClick={onCancel}>Cancel</Button>}
+          <Button {...keys.button} variant="primary" loading={busy} disabled={disabled || (attaching?.uploading ?? 0) > 0} data-testid="comment-submit" onClick={send}>{button}</Button>
         </div>
       </div>
     </div>
