@@ -22,13 +22,15 @@ An old empty run is recognised by what it recorded: a Job Execution that succeed
 
 ### 4. A daily job's time is a field on the job, in the site's time zone
 
-`runs_at`, "HH:MM". The next run is the next time the site's clock shows it, worked out by Postgres so daylight saving is right. Rejected: one site-wide hour, which cannot order jobs that read each other's work. The people jobs get 6:00, 6:01, 6:02, 6:03 and 6:04: jobs run one at a time, in the order they fall due, so this is their order.
+`runs_at`, "HH:MM". The next run is the next time the site's clock shows it, worked out by Postgres so daylight saving is right. An update moves a waiting run only earlier, so no day is skipped; a person's own change of the time moves it either way. Rejected: one site-wide hour, which cannot order jobs that read each other's work. The people jobs get 6:00, 6:01, 6:02, 6:03 and 6:04: jobs run one at a time, in the order they fall due, so this is their order.
 
 ### 5. A lost run is found by a heartbeat on the queue row
 
 While a job runs, its worker stamps the row every 30 seconds. A `running` row not stamped for five minutes has lost its server, whichever server that was. Rejected: resetting `running` rows at start-up, which during an update would run a job twice while the old server is still working on it (#978). A lost run counts as a failed try and goes back on the queue; jobs are at-least-once already.
 
-Deliberately not handled: a server that stalls for more than five minutes and then finishes its job, after another server has run it again.
+A worker's ending is applied only while the entry is still on the try it claimed, so one that ends after its run was taken for lost changes nothing. A lost run found more than a day later is failed and shown, not run again by itself: a site's first update may hold entries left running months ago, and nobody wants last month's email sent today.
+
+Deliberately not handled: a server that stalls for more than five minutes and then finishes its job, after another server has run it again (the work is done twice; the records are right). During the one update that brings this in, the old server stamps nothing, so a job it has been running for over five minutes is run again by the new one.
 
 ## What stays
 
