@@ -8,7 +8,7 @@ import { basename, dirname, join, relative, resolve, sep } from 'node:path'
 import { repoNameOf } from '../../../../tools/instance-apps.mjs'
 import { COLUMN_TYPE_VALUES } from '../meta'
 import { SUPPORTED_PLATFORM_VERSIONS } from '../runtime-packages'
-import { RESERVED_COLUMNS } from '../table-engine'
+import { RESERVED_COLUMNS, TABLE_NAME } from '../table-engine'
 import { validate } from '../validate'
 import { append, jsonText, put } from './json-text'
 import { mainBranch } from './main-branch'
@@ -173,10 +173,18 @@ function column(said: string, app: { name: string; tables: string[] }): Json {
   } else if (column_type === 'Reference' || column_type === 'Sub-table') {
     if (!detail) refuse(`"${said}": a ${column_type} says its Table, as in ${name}:${type}:${column_type === 'Reference' ? 'Person' : 'line'}`)
     const own = `${app.name}.${detail}`
-    made[column_type === 'Reference' ? 'reference_table' : 'row_table'] = app.tables.includes(own) ? own : detail
+    const table = app.tables.includes(own) ? own : detail
+    if (!TABLE_NAME.test(table)) refuse(`"${said}": "${detail}" cannot be a Table's name. ${app.tables.length ? `The app has ${app.tables.join(', ')}; a` : 'A'}nother app's is app.table, and the platform's is in words, as in Person`)
+    made[column_type === 'Reference' ? 'reference_table' : 'row_table'] = table
   } else if (detail) refuse(`"${said}": a ${column_type} column takes nothing after its type but "required"`)
   return made
 }
+
+/** The Tables the columns link to that the app does not hold, said so that a typo is seen. Whether a site has them is
+ *  known only where its apps are: another app's Table and the platform's are both allowed. */
+const linksOutside = (app: string, columns: Json[], tables: string[]) =>
+  [...new Set(columns.map((c) => c.reference_table ?? c.row_table).filter((table) => table && !tables.includes(table)))]
+    .map((table) => `${app} has no Table ${table}: the link works where the platform or another app on the site has it. Check the name.`)
 
 const LISTED = new Set(['Data', 'Int', 'Float', 'Currency', 'Check', 'Choice', 'Date', 'Datetime', 'Reference'])
 
@@ -230,7 +238,7 @@ async function makeApp({ cwd, name: asked, title: said, table, columns }: Reques
   change.create(at('src/reads/index.ts'), template.operationIndex('read'))
   change.create(at('platform-test/site.ts'), template.siteTs(name))
   change.create(at('platform-test/app.test.ts'), template.appTest(role, first.table.name))
-  const next = repository(change, cwd, name, role)
+  const next = [...linksOutside(name, first.table.columns, [first.table.name]), ...repository(change, cwd, name, role)]
   return { app: name, version: '0.1.0', ...await change.apply(folder), next }
 }
 
@@ -272,7 +280,7 @@ async function makeTable({ cwd, app: folder, name: asked, columns }: Request): P
   const { table, grant } = tableAndGrant({ name: owner, title, tables: names }, name, columns, roles[0])
   declare(app, (text) => append(text, ['tables'], table))
   if (grant) declare(app, (text) => append(text, ['permissions'], grant))
-  const next = addStep(app, `add_${name}`, [{ kind: 'addTable', table }])
+  const next = [...linksOutside(owner, table.columns, [...names, table.name]), ...addStep(app, `add_${name}`, [{ kind: 'addTable', table }])]
   next.push(grant ? `${roles[0]} may read, create and change its rows: see "permissions" in featherbase.json.` : 'The app declares no role, so only System Managers reach it: add a role and a grant to featherbase.json.')
   return finish(app, next)
 }
@@ -282,13 +290,15 @@ async function makeColumn({ cwd, app: folder, name: asked, columns }: Request): 
   if (!asked || !columns.length) refuse('Say the Table and its new columns, as in featherbase make:column repair due:Date')
   const table = tableOf(app, asked)
   const at = ['tables', app.declaration.tables.indexOf(table), 'columns']
-  const made = columns.map((said) => column(said, { name: app.declaration.name, tables: app.declaration.tables.map((t: Json) => t.name) }))
+  const names = app.declaration.tables.map((t: Json) => t.name)
+  const made = columns.map((said) => column(said, { name: app.declaration.name, tables: names }))
   for (const one of made) {
     if (table.columns.some((c: Json) => c.column_name === one.column_name)) refuse(`${table.name}.${one.column_name} is already there`)
     table.columns.push(one)
   }
   for (const one of made) declare(app, (text) => append(text, at, one))
-  return finish(app, addStep(app, `${table.name.split('.').pop()}_${made[0]!.column_name}`, made.map((one) => ({ kind: 'addColumn', table: table.name, column: one }))))
+  const step = addStep(app, `${table.name.split('.').pop()}_${made[0]!.column_name}`, made.map((one) => ({ kind: 'addColumn', table: table.name, column: one })))
+  return finish(app, [...linksOutside(app.declaration.name, made, names), ...step])
 }
 
 async function makeStep({ cwd, app: folder, name }: Request): Promise<Made> {
