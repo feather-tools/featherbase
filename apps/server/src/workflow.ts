@@ -6,12 +6,16 @@ import { AppError, errorMessage } from './errors'
 import { getMeta, invalidateMeta, physicalRowKey } from './meta'
 import { tableRelation, quoteRelation } from './table-engine'
 import { getRoles } from './permissions'
-import { getDoc } from './document'
+import { getDoc, loadChildren } from './document'
 import { assertNotSystemWritten, assertRowsWritable } from './system-written'
 import { assertDirectWriteAllowed, assertSecurityWriter } from './security-tables'
 import { assertFieldNotManaged, holdManagedSet } from './managed-settings'
 import { queueEmail } from './email'
 import { evaluateEmailRules } from './email-rules'
+import { evaluateWebhooks } from './webhooks'
+import { runHooks } from './controllers'
+import { changeStoredRow } from './row-write'
+import { afterCommitOf } from './action-transaction'
 import { publishDocEvent } from './realtime'
 import { evalCondition } from './server-scripts'
 import { runAsSystemActor } from './system-actor'
@@ -224,13 +228,14 @@ export async function applyWorkflowAction(
   await ensureStateField(table, sql, field)
 
   const relation = await tableRelation(table)
-  const { transition, before } = await withTransaction(async () => {
+  const meta = await getMeta(table)
+  const { transition, before } = await afterCommitOf(() => withTransaction(async () => {
     // #465 D5: nor may it rewrite a field the instance settings file sets,
     // judged under the settings lock held to commit (#493).
     await holdManagedSet(sql, table)
     // #572: lock before reading or deciding. withTransaction also routes
     // getDoc's reads through this connection, including after a lock wait.
-    const [held] = await sql`select 1 from ${sql(relation)}
+    const [held] = await sql`select * from ${sql(relation)}
       where ${sql(physicalRowKey(table))} = ${name} for update`
     // The read answers for a record that is not there, too.
     await getDoc(table, name, user)
@@ -261,10 +266,11 @@ export async function applyWorkflowAction(
 
     // A workflow legitimately moves submitted rows between states/statuses.
     await assertFieldNotManaged(sql, table, name, field, user)
-    await sql`
-      update ${sql(relation)}
-      set ${sql(field)} = ${transition.next_state}, submission_status = ${status}, updated_at = now()
-      where ${sql(physicalRowKey(table))} = ${name}`
+    // #1984: through the whole trigger chain, as any save: the Table's hooks and scripts see the row in its next
+    // state and may refuse the action. Only the state and the status are stored.
+    const [{ at }] = await sql<{ at: Date }[]>`select now() as at`
+    await changeStoredRow(sql, meta, await loadChildren(meta, { table, ...held }), user,
+      { [field]: transition.next_state, submission_status: status }, { updated_at: at, updated_by: user })
 
     await sql`
       insert into workflow_action ${sql({
@@ -279,7 +285,7 @@ export async function applyWorkflowAction(
         actor: user,
       })}`
     return { transition, before }
-  })
+  }))
 
   // WF-004: entering a state that still has outgoing transitions means the
   // row is now pending someone's action. Email every user who could take
@@ -295,6 +301,9 @@ export async function applyWorkflowAction(
   // column the acting user cannot see; it strips those from what it sends.
   const after = await runAsSystemActor('workflow-read', () => getDoc(table, name, 'workflow-read'))
   await evaluateEmailRules('on_save', table, after, before)
+  // #1984: and what follows any save's commit follows this one.
+  await evaluateWebhooks('on_update', table, after)
+  await runHooks('after_commit', { row: after, old: before, meta, user, isNew: false, tx: sql })
   publishDocEvent(table, name, 'updated')
   return result
 }

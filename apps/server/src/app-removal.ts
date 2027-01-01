@@ -210,7 +210,7 @@ async function carryOut(name: string, user: string): Promise<{ preview: RemovalP
   await take('app_grant', sql`app = ${name} and kind = 'level'`, 'Given the app')
   await take('app_grant', sql`app = ${name} and kind = 'duty'`, 'One more job')
   await take('app_level_change', sql`app = ${name}`, 'Changes to a level')
-  await sql`delete from ${sql(`${PLATFORM_SCHEMA}.app_level_duty`)} where app = ${name}`
+  await sql`delete from featherbase.app_level_duty where app = ${name}`
   await sql`delete from role where starts_with(row_id, ${`${name}:`}) and not exists (select 1 from permission where permission.role = role.row_id)`
 
   // Its cached reads. The loads of a read-only copy go with the copy, which finds their storage by these records.

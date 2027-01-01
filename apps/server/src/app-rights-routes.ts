@@ -1,5 +1,6 @@
 import { Hono } from 'hono'
 import { who, type Env } from './route-context'
+import { access } from './declared-access'
 import { AppError } from './errors'
 import { assertSystemManager, isPrivileged } from './permissions'
 import { getDoc } from './document'
@@ -10,13 +11,11 @@ import { accessApps, allowDuty, appAccess, changeLevel, giveApp, personAccess, r
 // changes, so nobody gives more than they hold; a person may read why they themselves can do something. Every change is one transaction, grants included.
 export const appRightsRoutes = new Hono<Env>()
 
-const asManager = async (c: Parameters<typeof who>[0]) => { const user = who(c); await assertSystemManager(user); return user }
+appRightsRoutes.get('/api/app_rights/apps', access.systemManager, async (c) => c.json({ apps: await accessApps() }))
+appRightsRoutes.get('/api/app_rights/app/:app', access.systemManager, async (c) => c.json(await appAccess(c.req.param('app'))))
+appRightsRoutes.get('/api/app_rights/person/:person', access.systemManager, async (c) => c.json(await personAccess(c.req.param('person'))))
 
-appRightsRoutes.get('/api/app_rights/apps', async (c) => { await asManager(c); return c.json({ apps: await accessApps() }) })
-appRightsRoutes.get('/api/app_rights/app/:app', async (c) => { await asManager(c); return c.json(await appAccess(c.req.param('app'))) })
-appRightsRoutes.get('/api/app_rights/person/:person', async (c) => { await asManager(c); return c.json(await personAccess(c.req.param('person'))) })
-
-appRightsRoutes.get('/api/app_rights/why/:person/:app', async (c) => {
+appRightsRoutes.get('/api/app_rights/why/:person/:app', access.signedIn, async (c) => {
   const user = who(c)
   const manager = await isPrivileged(user)
   if (user !== c.req.param('person') && !manager) await assertSystemManager(user)
@@ -28,14 +27,14 @@ appRightsRoutes.get('/api/app_rights/why/:person/:app', async (c) => {
 })
 
 for (const [path, change] of [['give', giveApp], ['take', takeApp], ['allow', allowDuty], ['disallow', removeDuty], ['change_level', changeLevel], ['reset_level', resetLevel]] as const)
-  appRightsRoutes.post(`/api/app_rights/${path}`, async (c) => {
-    const user = await asManager(c)
+  appRightsRoutes.post(`/api/app_rights/${path}`, access.systemManager, async (c) => {
+    const user = who(c)
     const body: unknown = await c.req.json().catch(() => { throw new AppError('ValidationError', 'Expected JSON') })
     return c.json(await withTransaction<unknown>(() => change(user, body)))
   })
 
 // The buttons one record offers this person: the actions its app declares on its Table that they may use now.
-appRightsRoutes.get('/api/app_rights/record_actions/:table/:row', async (c) => {
+appRightsRoutes.get('/api/app_rights/record_actions/:table/:row', access.signedIn, async (c) => {
   const user = who(c)
   const row = await getDoc(c.req.param('table'), c.req.param('row'), user)
   return c.json({ actions: await recordActions(user, c.req.param('table'), row, await isPrivileged(user)) })
