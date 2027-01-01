@@ -13,6 +13,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { Page } from '@playwright/test'
+import { SIDEBAR_ROWS_EVENT, SIDEBAR_ROWS_GLOBAL } from '../../../packages/shared/src/app-sidebar'
 import { withOpenRecord } from '../../../packages/shared/src/open-record'
 import { ADMIN, ensureApp, ensurePerson, expect, tour, type Person } from './tour'
 
@@ -65,6 +66,20 @@ function nextPages() {
   for (const [was, is] of renamed) renameSync(join(assets, was), join(assets, is))
 }
 
+/** What she may leave unfinished on an app's page that the page can't know of: a box of the app's own, and how she fills
+ *  it. Each stays on screen, or in the app's hands, while she goes from page to page of the app. */
+const UNFINISHED: Record<string, { box: string; fill: (page: Page) => Promise<unknown>; guard?: boolean }> = {
+  'words in a box of its own': { box: '<textarea id="own"></textarea>', fill: (page) => page.locator('#own').pressSequentially('Call the depot') },
+  'words in a frame': { box: '<iframe title="Plan" srcdoc="<textarea></textarea>"></iframe>', fill: (page) => page.frameLocator('iframe').locator('textarea').pressSequentially('Call the depot') },
+  'the words of a step already passed': { box: '<input id="own">', fill: async (page) => { await page.locator('#own').pressSequentially('Call the depot'); await page.locator('#own').evaluate((box) => box.remove()) } },
+  'words in a box of plain text': { box: '<div id="own" contenteditable="plaintext-only" style="height:2em"></div>', fill: (page) => page.locator('#own').pressSequentially('Call the depot') },
+  'a file not sent yet': { box: '<input id="own" type="file">', fill: (page) => page.locator('#own').setInputFiles({ name: 'plan.txt', mimeType: 'text/plain', buffer: Buffer.from('x') }) },
+  'a tick': { box: '<input id="own" type="checkbox">', fill: (page) => page.locator('#own').check() },
+  'a choice from a list': { box: '<select id="own"><option>North</option><option>South</option></select>', fill: (page) => page.locator('#own').selectOption('South') },
+  // The browser asks here, as the page told it to in the way pages used to.
+  'a form that says so itself': { box: '<button id="own">Write</button>', guard: true, fill: async (page) => { await page.locator('#own').click(); await page.evaluate(() => { window.onbeforeunload = () => 'You have unsaved changes' }) } },
+}
+
 let stopFirst: () => Promise<void>
 tour.beforeAll(async () => {
   cpSync(DIST, join(scratch, 'dist'), { recursive: true })
@@ -96,8 +111,35 @@ tour('Nila keeps working while the site is updated', async ({ story, request, co
   const madeOf = (page: Page) => page.evaluate(() => document.querySelector('script[type=module][src^="/assets/"], script[src^="/featherbase/bar.js"]')!.getAttribute('src'))
   const notes = errands.locator('featherbase-record [data-field=notes]')
   let before = '', adminBefore = ''
+  /** A page of the app, which says that it follows its address. */
+  const followsItsAddress = async (box: string) => {
+    const page = await context.newPage()
+    await page.goto('/errands/')
+    await expect(page.getByText('Order the racks').first()).toBeVisible()
+    await page.evaluate(([all, event, html]) => {
+      const rows = { followsAddress: true, sections: [{ id: 'days', items: [{ label: 'Tomorrow', address: '?day=tomorrow', icon: 'list' }] }] }
+      Object.assign(window, { [all!]: rows })
+      window.dispatchEvent(new CustomEvent(event!, { detail: rows }))
+      document.body.insertAdjacentHTML('beforeend', `<section style="position:fixed;right:1rem;bottom:1rem;z-index:5">${html}</section>`)
+    }, [SIDEBAR_ROWS_GLOBAL, SIDEBAR_ROWS_EVENT, box])
+    return { page, was: (await madeOf(page))! }
+  }
+  /** She comes back to the tab after this long. */
+  const backAfter = async (page: Page, minutes: number) => {
+    await page.bringToFront()
+    const turn = (to: string) => page.evaluate((state) => {
+      Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => state })
+      document.dispatchEvent(new Event('visibilitychange'))
+    }, to)
+    await turn('hidden')
+    // Playwright's own clock is the whole browser's, and keeps the errors a page throws from it.
+    await page.evaluate((by) => { const now = Date.now; Date.now = () => now() + by }, minutes * 60_000)
+    await turn('visible')
+  }
+  const unfinished: [string, Awaited<ReturnType<typeof followsItsAddress>>][] = []
+  let nothing!: Awaited<ReturnType<typeof followsItsAddress>>, untouched!: typeof nothing
 
-  await s.chapter('Her pages are open', 30_000, async () => {
+  await s.chapter('Her pages are open', 60_000, async () => {
     await s.step('She is writing a note on an errand', async () => {
       await s.session.visit(withOpenRecord('/errands/', { table: 'errands.errand', row: 'ERR-001' })).clickButton('Edit')
       await notes.fill('Ask for the grey ones')
@@ -107,6 +149,14 @@ tour('Nila keeps working while the site is updated', async ({ story, request, co
       await people.goto('/featherbase/admin/table/Person')
       await expect(people.getByText('Nila Rao').first()).toBeVisible()
       adminBefore = (await madeOf(people))!
+    })
+    await s.step('She has begun things in other tabs', async () => {
+      for (const [what, { box, fill }] of Object.entries(UNFINISHED)) {
+        const tab = await followsItsAddress(box)
+        await fill(tab.page)
+        unfinished.push([what, tab])
+      }
+      nothing = await followsItsAddress(''); untouched = await followsItsAddress('')
     })
   })
 
@@ -176,6 +226,39 @@ tour('Nila keeps working while the site is updated', async ({ story, request, co
       await people.getByRole('link', { name: 'Nila Rao' }).first().click()
       await expect.poll(() => madeOf(people).catch(() => adminBefore)).not.toBe(adminBefore)
       await expect(notice(people)).toHaveCount(0)
+    })
+  })
+
+  await s.chapter('What she had begun is never lost unasked', 90_000, async () => {
+    const tomorrow = (page: Page) => page.getByRole('link', { name: /Tomorrow/ }).click()
+    for (const [what, { page, was }] of unfinished)
+      await s.step(`With ${what}, nothing loads by itself, and the button asks`, async () => {
+        await backAfter(page, 60)
+        await expect(notice(page)).toContainText(JUST_UPDATED)
+        await tomorrow(page)
+        await expect(page).toHaveURL(/day=tomorrow/)
+        expect(await madeOf(page)).toBe(was)
+        const button = notice(page).getByRole('button', { name: 'Load Again' })
+        if (UNFINISHED[what]!.guard) {
+          const asked = page.waitForEvent('dialog')
+          await Promise.all([asked.then((dialog) => dialog.dismiss()), button.click()])
+        } else {
+          await button.click()
+          await page.getByRole('dialog', { name: 'Load the page again?' }).getByRole('button', { name: 'Stay' }).click()
+        }
+        expect(await madeOf(page)).toBe(was)
+        await page.evaluate(() => { window.onbeforeunload = null })
+        await page.close()
+      })
+    await s.step('With nothing begun, the next page of the app is the new version', async () => {
+      await backAfter(nothing.page, 1)
+      await expect(notice(nothing.page)).toBeVisible()
+      await tomorrow(nothing.page)
+      await expect.poll(() => madeOf(nothing.page).catch(() => nothing.was)).not.toBe(nothing.was)
+    })
+    await s.step('And so is a page she had not touched, an hour later', async () => {
+      await backAfter(untouched.page, 60)
+      await expect.poll(() => madeOf(untouched.page).catch(() => untouched.was)).not.toBe(untouched.was)
     })
   })
 
