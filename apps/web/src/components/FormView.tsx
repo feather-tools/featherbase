@@ -4,6 +4,7 @@ import { ModuleCrumb } from './ModuleCrumb'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link as RouterLink, useBlocker, useNavigate } from '@tanstack/react-router'
 import { CannotShow } from './CannotShow'
+import { LoadAgain } from './LoadAgain'
 import { idFromColumn, namingColumn, INSTANCE_SETTINGS_TABLES, tableSchemaToZod, zodFieldErrors } from 'shared'
 import type { MergeInto } from 'shared'
 import { ApiError, api } from '../lib/api'
@@ -170,6 +171,8 @@ export function FormView({
   const overrideTarget = useMeta(editingOverride ? String(values.table_name ?? '') : '')
   const [errors, setErrors] = useState<Record<string, string>>({})
   const [banner, setBanner] = useState<string | null>(null)
+  /** The last save was refused because the site was updated since this page was loaded (#1960). */
+  const [savedTooLate, setSavedTooLate] = useState(false)
   // #1267: when this page last saved the record, for the save state's tooltip.
   const [savedAt, setSavedAt] = useState<Date | null>(null)
   // #1267 step 3: what someone outside is and does is asked only while a Person is External, or new.
@@ -499,6 +502,7 @@ export function FormView({
     }
     setSaving(true)
     setBanner(null)
+    setSavedTooLate(false)
     setErrors({})
     try {
       const payload: Row = { ...json.values }
@@ -550,6 +554,7 @@ export function FormView({
       else if (asksRowId && err instanceof ApiError && err.type === 'ConflictError' && err.message.endsWith(' already exists'))
         setErrors({ [ROW_ID_FIELD.column_name]: 'Already in use' })
       setBanner(err instanceof ApiError ? err.message : 'Save failed')
+      setSavedTooLate(err instanceof ApiError && err.type === 'SiteUpdatedError')
     } finally {
       setSaving(false)
     }
@@ -592,7 +597,7 @@ export function FormView({
     <div className="@container min-w-0 max-w-[50rem] flex-1">
       {/* #1012: one column narrows the fields only, so the toolbar above stays put.
           The wrapper is wider than the fields because the toolbar needs 50rem on one line in a wide font. */}
-      <div className={arrangement.columns === 1 && !isNew ? 'max-w-2xl' : 'max-w-3xl'} data-testid="form-fields" {...scriptFillGuard}>
+      <div className={arrangement.columns === 1 && !isNew ? 'max-w-2xl' : 'max-w-3xl'} data-testid="form-fields" data-nothing-lost="" {...scriptFillGuard}>
       {!isNew && !arrangement.ready ? (
         <p className="text-sm text-ink-subtle">Loading…</p>
       ) : !isNew && arrangement.mode !== 'source' ? (() => {
@@ -1096,6 +1101,7 @@ export function FormView({
           {banner}
         </p>
       )}
+      {banner && savedTooLate && <div className="mb-3"><LoadAgain /></div>}
       {!isNew && access.isError && <p role="alert" className="mb-3 text-sm text-negative">Available operations could not be checked. Reload to retry.</p>}
       {scriptError && (
         <div

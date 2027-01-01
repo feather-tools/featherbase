@@ -87,7 +87,7 @@ import { MIN_PASSWORD_LENGTH } from './password-reset'
 import { createServiceAccount } from './service-accounts'
 import { logActivity } from './audit'
 import { runMigrations } from './migrate'
-import { readNamedVariable, readVariable } from './env'
+import { isSet, readNamedVariable, readVariable } from './env'
 
 // --- tiny flag parser: collects --key value, repeatable keys become arrays,
 // bare --flags become boolean true, everything else is a positional. --------
@@ -557,8 +557,14 @@ export async function main(argv: string[], io: CommandIO = processIO): Promise<n
   }
 }
 
+/** The commands that reach no database, or report a missing DATABASE_URL themselves. */
+const WITHOUT_A_DATABASE = ['settings:compare', 'boot-check']
+
 async function runCommand(argv: string[], io: CommandIO): Promise<number> {
   const [cmd, ...rest] = argv
+  // #1981: these change data, so never in the shared local database just because nobody named one.
+  if (cmd && !isSet('DATABASE_URL') && !WITHOUT_A_DATABASE.includes(cmd) && !rest.includes('--database-url'))
+    throw new Error("DATABASE_URL is not set, so there is no telling which database to work on. Put it in the checkout's .env.local, or before the command.")
   const { flags, positional } = parseArgs(rest)
   // #534: the same per-Table controllers the server registers at start
   // (index.ts), for every command, so a row saved here runs the full save

@@ -135,6 +135,7 @@ export const REACH: Readonly<Record<string, Reach>> = {
 
   // What draws a screen.
   'GET /api/ping': out('screen'),
+  'GET /api/site_version': out('browser'),
   'GET /api/brand': out('screen'),
   'GET /api/whoami': out('screen'),
   'GET /api/whoami/account': out('screen'),
@@ -151,6 +152,7 @@ export const REACH: Readonly<Record<string, Reach>> = {
   'GET /api/events/summary': out('browser'),
   'POST /api/access_log': out('browser'),
   'POST /api/request_trail': out('browser'),
+  'POST /api/page_crash': out('browser'),
   'POST /api/app_views': out('browser'),
   'POST /api/acting_marks': out('browser'),
 

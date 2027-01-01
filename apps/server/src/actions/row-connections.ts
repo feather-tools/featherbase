@@ -76,7 +76,7 @@ registerRowAction('connections', {
     const add = async (link: { table: string; column: string; via: string | null }, filters: Filter[]) => {
       if ((await permissionScope(user.row_id, link.table, 'read')) === 'none') return
       const count = await orWhenRefused(() => countDocs(link.table, filters, user.row_id), () => null,
-        link.via ? ['PermissionError'] : ['ValidationError', 'PermissionError'])
+        link.via ? ['PermissionError', 'SiteUpdatingError'] : ['ValidationError', 'PermissionError', 'SiteUpdatingError'])
       if (count === null) return
       const { table: from, column, via } = link
       connections.push({ table: from, column, via, count, filters, system_written: (await getMeta(from)).system_written === true })

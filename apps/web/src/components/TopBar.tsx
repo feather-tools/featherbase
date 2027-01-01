@@ -17,11 +17,12 @@ import { BarControls, useBarControls } from './BarControls'
 import { AppSwitcher, useOpenAdmin } from './AppSwitcher'
 import { Logo } from './Logo'
 import { KeyboardShortcutsItem, ShortcutTeachingHost } from './ShortcutTeaching'
+import { SiteUpdated } from './LoadAgain'
 import { ViewAsBanner, ViewAsButton } from './ViewAs'
 import { RecordLink, TabBar, buttonClasses, iconButtonClasses, labelClasses, menuItemClasses, touchRowClasses, useMediaQuery, raisedClasses , useTopLayer } from '@featherbase/ui-kit'
 import { CircleHelp, List, Menu, Monitor, Moon, Sun, type LucideIcon } from '@featherbase/ui-kit'
 import { COMMAND_SHORTCUT, SIDEBAR_DRAWER_QUERY, SIDEBAR_SHORTCUT, listenForSidebarKeys, offerPickerSlot, usePickerSlot, useSidebar, useSidebarSlots } from '../lib/sidebar-collapsed'
-import { APP_ICON } from '../lib/app-icons'
+import { iconFor } from '../lib/app-icons'
 import { useCurrentPageTitle } from '../lib/page-title'
 import { CommandField, CommandPalette } from './CommandPalette'
 import { Bell } from './bell/Bell'
@@ -242,7 +243,7 @@ export function TopBar({
   const phoneTabs = isPhone && caps && name && tabs.length > 0 && (
     <TabBar
       label={name}
-      tabs={tabs.map((tab) => ({ label: tab.label, icon: APP_ICON[tab.icon] ?? List, href: tab.href, current: tab.href === open }))}
+      tabs={tabs.map((tab) => ({ label: tab.label, icon: iconFor(tab.icon), href: tab.href, current: tab.href === open }))}
     />
   )
 
@@ -256,6 +257,7 @@ export function TopBar({
         <PreviewBanner />
         {/* #1222: who is being viewed, on every page, while a tester views as someone. */}
         <ViewAsBanner />
+        <SiteUpdated />
         {/* The menu button is for the phone drawer only (md:hidden); with no
             pickers the whole strip is gone from a wide window. The bar is
             sticky over a scrolling page, so the strip has the page's own
@@ -333,6 +335,7 @@ export function TopBar({
       <PreviewBanner />
       {/* #1222: who is being viewed, on every page, while a tester views as someone. */}
       <ViewAsBanner />
+      <SiteUpdated />
       <header
         // Where the bar draws an app's controls (on the app's address, or over
         // the app's own page) it frames the phone list of a declared control.

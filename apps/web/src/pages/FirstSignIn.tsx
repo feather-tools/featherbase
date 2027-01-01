@@ -26,7 +26,7 @@ export function FirstSignInPage() {
   const error = answer.error && (answer.error instanceof ApiError && answer.error.type !== 'ValidationError' ? answer.error.message : 'That did not go through. Please try again.')
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-canvas px-4">
+    <div data-nothing-lost="" className="flex min-h-screen items-center justify-center bg-canvas px-4">
       <main className={panelClasses('w-full max-w-sm p-6')} data-testid="first-sign-in">
         {connected ? <CheckMyDetails service={service?.label ?? 'HR'} onDone={() => goOn(connected)} />
           : notStaff && service ? <WhoYouAre email={waiting.data!.email} onDone={goOn} onBack={() => setNotStaff(false)} />

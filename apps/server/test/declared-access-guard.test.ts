@@ -35,7 +35,6 @@ const OPEN_NOT_DECLARED = [
   'POST /api/accounts/sign_out_all',
   'POST /api/accounts/remove',
   'POST /api/logout',
-  'POST /api/reset_password_request',
   'POST /api/reset_password',
   'POST /api/password_invite/check',
   'POST /api/password_invite/accept',

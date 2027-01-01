@@ -6,6 +6,7 @@
 // sees in the shared bar is in apps/web/test/scenarios/.
 import { randomUUID } from 'node:crypto'
 import { cp, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { afterEach, describe, expect, vi } from 'vitest'
 import { makeClient, type CreateUserFn, type TestClient } from 'feather-testing-postgres'
@@ -142,15 +143,15 @@ describe('trusted-runtime-packages', () => {
   // ---- An app's code fix can be delivered to a running instance ----
 
   async function runningVersionOne(admin: TestClient) {
-    const installed = await mkdtemp(resolve('test/.delivery-installed-'))
-    const storage = await mkdtemp(resolve('test/.delivery-storage-'))
+    const installed = await mkdtemp(join(tmpdir(), 'delivery-installed-'))
+    const storage = await mkdtemp(join(tmpdir(), 'delivery-storage-'))
     await cp(OTHER, installed, { recursive: true })
     vi.stubEnv('FEATHERBASE_APP_PATHS', JSON.stringify([installed]))
     vi.stubEnv('FILE_STORAGE_DIR', storage)
     vi.stubEnv('APP_DELIVERY_TOKEN', DELIVERY_KEY)
     expect(await discoverPackages([installed])).toEqual([])
     await admin.post('/api/install_app', { name: 'other' })
-    const fixed = await mkdtemp(resolve('test/.delivery-fixed-'))
+    const fixed = await mkdtemp(join(tmpdir(), 'delivery-fixed-'))
     await cp(installed, fixed, { recursive: true })
     const html = await readFile(join(fixed, 'client/index.html'), 'utf8')
     await writeFile(join(fixed, 'client/index.html'), html.replace('<h1>Other tasks</h1>', '<h1>Other tasks, fixed</h1>'))

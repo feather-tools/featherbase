@@ -27,7 +27,9 @@ export const BIGINT_AS_NUMBER = {
 
 /** Connections to the database, for everything but the app locks (app-lifecycle.ts) and `whileLocked`'s. They are opened
  *  as they are needed, so a quiet server holds few. */
-const CONNECTIONS = 20
+const CONNECTIONS = config.databasePoolSize
+/** The most that may hold a lock of one kind at once: the app lock (app-lifecycle.ts), and `whileLocked`'s. Ten, of twenty. */
+export const LOCK_CONNECTIONS = Math.floor(CONNECTIONS / 2)
 
 // The custom type widens the client's generic; the app's Sql type stays the plain one.
 const root = postgres(config.databaseUrl, {
@@ -106,7 +108,10 @@ async function ownedTransaction<T>(client: TxSql, fn: (tx: TxSql) => T | Promise
 // what a save asks beside its transaction. Ten, because a request holds the app lock on one of ten connections
 // (app-lifecycle.ts): more reads than that are never open. When the reads' places are full the next read waits its turn,
 // holding none of these connections.
-const WRITES_AT_ONCE = [5, 2, 1]
+//
+// Those are the places of a server's twenty connections. A smaller pool (DATABASE_POOL_SIZE) has the same shares: eight has
+// 2 + 1 + 1 for saves, 2 for reads and 2 free.
+const WRITES_AT_ONCE = [4, 10, 20].map((share) => Math.max(1, Math.floor(CONNECTIONS / share)))
 const READS_AT_ONCE = CONNECTIONS - WRITES_AT_ONCE.reduce((sum, places) => sum + places, 0) - 2
 /** What is remembered between two lines about one kind of wait. */
 interface Said { unsaid: number; longest: number; saidAt: number }
@@ -166,7 +171,7 @@ async function rootTransaction<T>(fn: (tx: TxSql) => T | Promise<T>, reads = fal
 
 // Connections that only hold a lock; none is open while no lock is held.
 // Ten, as before #1974 raised the connections above: copies that wait on their sources gain nothing from more.
-const lockHolders = postgres(config.databaseUrl, { max: 10, onnotice: ignoreNotice, prepare: false, idle_timeout: 1 })
+const lockHolders = postgres(config.databaseUrl, { max: LOCK_CONNECTIONS, onnotice: ignoreNotice, prepare: false, idle_timeout: 1 })
 
 /**
  * Runs `work` while no other server or call runs work under the same `name`; they wait. `work` is in no transaction, so it

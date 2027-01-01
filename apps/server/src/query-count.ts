@@ -49,16 +49,17 @@ export function uncounted<T>(fn: () => T): T {
 }
 
 /** What the client publishes for a query, of what is used here. */
-interface PublishedQuery { query: string | null; database: string }
+export interface PublishedQuery { query: string | null; database: string }
 
 // A data source on PostgreSQL uses the same client; it reads another database.
 const ours = (_getRootSql().options as unknown as { database: string }).database
+export const isOurs = (published: PublishedQuery): boolean => published.database === ours
 const underWay = new WeakMap<object, readonly QueryCount[]>()
 
 tracingChannel<PublishedQuery, PublishedQuery>('postgres:query').subscribe({
   start(published) {
     const counts = counting.getStore()
-    if (!counts || published.database !== ours) return
+    if (!counts || !isOurs(published)) return
     underWay.set(published, counts)
     for (const count of counts) count.started(published.query ?? '')
   },

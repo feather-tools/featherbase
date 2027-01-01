@@ -6,7 +6,7 @@ import { api } from '../lib/api'
 import { useGoTo } from './go-to'
 import { useBarAddress } from '../lib/bar-address'
 import { useWhoAmI } from '../lib/session'
-import { APP_ICON } from '../lib/app-icons'
+import { iconFor } from '../lib/app-icons'
 import { Logo } from './Logo'
 import { Check, ChevronDown, MENU_GROUP_CLASSES, cx, iconButtonClasses, menuItemClasses, raisedClasses , useTopLayer } from '@featherbase/ui-kit'
 import { APP_ACCENT_ATTRIBUTE } from '@featherbase/ui-kit/theme'
@@ -41,7 +41,7 @@ interface CatalogApp {
 /** An app's icon on a tile in its own accent (ADR 0019), or the Featherbase mark. */
 function AppMark({ icon, accent, admin = false }: { icon?: AppTabIcon; accent?: string; admin?: boolean }) {
   if (admin || !icon) return <Logo className="size-8 shrink-0" />
-  const Icon = APP_ICON[icon]
+  const Icon = iconFor(icon)
   return (
     <span
       {...(accent ? { [APP_ACCENT_ATTRIBUTE]: accent } : {})}
