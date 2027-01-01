@@ -8,7 +8,7 @@ import { appendFile, cp, mkdtemp, readFile, rm, writeFile } from 'node:fs/promis
 import type { TestClient } from 'feather-testing-postgres'
 import { committedTest } from './pg-test-shared'
 import { discoverPackages } from '../src/runtime-packages'
-import { _getRootSql, sql } from '../src/db'
+import { _forgetWaitsSaid, _getRootSql, sql, withReadTransaction } from '../src/db'
 
 const BAR_PROOF = resolve('../..', 'test-apps/fixtures/bar-proof')
 const tableRead = { policy: { kind: 'table' }, authorization: { kind: 'generic' } }
@@ -123,3 +123,22 @@ committedTest("an app's read is given no way to write", async ({ admin }) => {
   await installed(admin)
   expect(await appRead(admin, 'ways')).toEqual({ documents: ['activity', 'count', 'get', 'isReader', 'list'], baseTables: expect.not.arrayContaining(['create', 'update', 'delete', 'save']) })
 }, 60_000)
+
+committedTest('a slow wait for a turn is said in the log once, with how long and how many, not once for each', async () => {
+  const said: string[] = []
+  // The tests above made reads wait too: start as a server that has said nothing yet.
+  _forgetWaitsSaid()
+  const warn = vi.spyOn(console, 'warn').mockImplementation((line: unknown) => { said.push(String(line)) })
+  try {
+    const open = (begin: (work: () => Promise<void>) => Promise<void>) => begin(async () => { await sql`select pg_sleep(0.4)` })
+    // Fourteen reads: ten places, so four wait about 400 ms. Eight writes: five places, so three wait.
+    await Promise.all([
+      ...Array.from({ length: 14 }, () => open((work) => withReadTransaction(work))),
+      ...Array.from({ length: 8 }, () => open((work) => sql.begin(work) as Promise<void>)),
+    ])
+    const turns = said.filter((line) => line.startsWith('[db] a '))
+    expect(turns.filter((line) => / a read waited \d+ ms for its turn; \d+ more are waiting/.test(line))).toHaveLength(1)
+    expect(turns.filter((line) => / a write waited \d+ ms for its turn; \d+ more are waiting/.test(line))).toHaveLength(1)
+    expect(turns).toHaveLength(2)
+  } finally { warn.mockRestore() }
+}, 30_000)
