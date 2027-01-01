@@ -26,6 +26,9 @@ type Story = StoryObj<typeof meta>
 const COMFORTABLE_ROW = 44
 const COMPACT_ROW = 32
 const HEADER_ROW = 36
+// Under a finger a row makes room for its links' 48px targets.
+const COMFORTABLE_TOUCH_ROW = 72
+const COMPACT_TOUCH_ROW = 60
 
 /** Waits until the list has drawn its three rows. */
 async function listShown(canvasElement: HTMLElement) {
@@ -44,6 +47,25 @@ export const EveryRowIsOneLine: Story = {
     await expect(rowHeights(canvasElement)).toEqual([COMFORTABLE_ROW, COMFORTABLE_ROW, COMFORTABLE_ROW])
     const header = canvasElement.querySelector('[data-testid="list-rows"]')!.closest('table')!.querySelector('thead tr')!
     await expect(header.getBoundingClientRect().height).toBe(HEADER_ROW)
+  },
+}
+
+export const TouchKeepsItsTargets: Story = {
+  name: 'Under a finger every row is as tall as its links need',
+  tags: ['touch', '!autodocs'],
+  play: async ({ canvasElement }) => {
+    const canvas = await listShown(canvasElement)
+    await expect(matchMedia('(pointer: coarse)').matches).toBe(true)
+    await expect(rowHeights(canvasElement)).toEqual([COMFORTABLE_TOUCH_ROW, COMFORTABLE_TOUCH_ROW, COMFORTABLE_TOUCH_ROW])
+    await userEvent.click(canvas.getByRole('button', { name: 'Views' }))
+    await userEvent.click(await canvas.findByRole('button', { name: 'Compact Rows' }))
+    await waitFor(() => expect(rowHeights(canvasElement)).toEqual([COMPACT_TOUCH_ROW, COMPACT_TOUCH_ROW, COMPACT_TOUCH_ROW]))
+    // The box that clips a name leaves the whole target to press: the star beside it makes the row tall either way.
+    for (const name of ['Site 0', 'Site 1', 'Site 2']) {
+      const link = within(canvas.getByTestId('list-rows')).getByRole('link', { name })
+      const [target, clip] = [link.getBoundingClientRect(), link.closest('.truncate')!.getBoundingClientRect()]
+      await expect({ name, height: target.height, whole: target.top >= clip.top && target.bottom <= clip.bottom }).toEqual({ name, height: 48, whole: true })
+    }
   },
 }
 

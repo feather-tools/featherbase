@@ -90,6 +90,7 @@ pnpm --filter server test                        # server suite
 pnpm --filter server test test/naming.test.ts    # one file (anything after is a vitest filter)
 pnpm --filter web test                           # web component suite
 pnpm --filter web test:stories                   # every Storybook story, in a headless browser; no database
+                                                 # (a story tagged `touch` runs with a finger for a pointer)
 pnpm --filter web e2e                            # Playwright e2e, on its own isolated stack
 pnpm tour                                        # the tours; add a file name for one
 pnpm test:notices                                # what stands out in the tests of this change
