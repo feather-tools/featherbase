@@ -214,13 +214,13 @@ it for the server and the web suite:
 
 - **Two runs never meet**, in two checkouts or in one: the names come from the folder and the run's process. What a killed
   run left is dropped by the next run in that checkout, and a deleted checkout's template by the next run in any.
-- **`DATABASE_URL` only says which Postgres** to make them on. A run writes nothing to the database it names, and refuses
-  to start when that one is stamped as another environment's. The login must be allowed to create databases and to connect
+- **`DATABASE_URL` only says which Postgres** to make them on, so a run without one can't reach another checkout's tables.
+  It writes nothing to the database named, and refuses to start when that one is stamped as another environment's. The login must be allowed to create databases and to connect
   to the one named `postgres`.
 - **How many:** half the cores, at most 6 (`tools/test-workers.mjs`); `pnpm --filter server test --maxWorkers=1` runs one
   file at a time. Each worker may hold some 20 connections, and a Postgres allows 100.
 - **A file runs after others on the same database, and which ones changes from run to run.** So a file that commits must
-  clean up, as below. To see what a failing test's database held, run its file with `--maxWorkers=1` and look while it is stopped.
+  clean up, as below. To see what a failing test's database held, run its file with `--maxWorkers=1` and a debugger, and look while it is stopped.
 - **The server is still shared.** A role belongs to the whole Postgres, so name one you create at random; a question to
   `pg_locks` or `pg_stat_activity` names `current_database()`. So are the checkout's folders: write to a folder from
   `mkdtemp`, and listen on port 0.
