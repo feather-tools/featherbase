@@ -98,4 +98,13 @@ describe('the databases', { timeout: 60_000 }, () => {
     await dropLeftovers(run)
     expect(await databases()).toEqual([`${run.prefix}1`])
   })
+
+  it('a template with a comment that is not ours is left alone, and stops no run', async () => {
+    await admin.unsafe(`create database "${run.template}"`)
+    for (const comment of ['kept by hand', 'null', '{"checkout": 1}']) {
+      await admin.unsafe(`comment on database "${run.template}" is '${comment}'`)
+      await dropLeftovers(run)
+      expect(await databases()).toEqual([run.template])
+    }
+  })
 })
