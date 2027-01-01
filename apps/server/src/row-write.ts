@@ -77,14 +77,24 @@ async function storeRow(tx: HookContext['tx'], store: RowStore): Promise<Row> {
  * A step of the platform's own (a workflow action, an assignment rule's stamp) changes a stored row, already locked in
  * `tx`, through the whole trigger chain. The hooks and scripts see `whole`, the row with its lines, as it will be, and
  * may refuse it. Only the columns in `set` and `stamp` are stored, whatever a hook changes: the step is not a person's
- * edit, so it opens no other column. `stamp` is who and when (updated_by, updated_at), for a step that says so.
+ * edit, so it opens no other column; a change a hook makes to another column is named in a warning. `stamp` is who and when (updated_by, updated_at), for a step that says so.
  */
 export async function changeStoredRow(tx: HookContext['tx'], meta: TableMeta, whole: Row, user: string, set: Row, stamp: Row = {}): Promise<Row> {
-  const ctx: HookContext = { row: { ...whole, ...set, ...stamp }, old: whole, meta, user, isNew: false, tx }
+  const asked: Row = { ...whole, ...set, ...stamp }
+  const ctx: HookContext = { row: { ...asked }, old: whole, meta, user, isNew: false, tx }
   const relation = await tableRelation(meta.name)
   return saveRow(ctx, {
     scripts: true,
-    store: async () => ({ update: { ...set, ...stamp }, in: relation, key: meta.row_key, id: String(whole[meta.row_key]) }),
+    store: async () => {
+      // So an app's author can find out: a hook's change to the row is not stored by this step.
+      const dropped = meta.columns.map((c) => c.column_name).filter((name) => !sameValue(ctx.row[name], asked[name]))
+      if (dropped.length)
+        console.warn(`[row-write] ${meta.name} ${String(whole[meta.row_key])}: a hook or script changed ${dropped.join(', ')} during a step that stores only ${Object.keys(set).join(', ')}; that change is not stored`)
+      return { update: { ...set, ...stamp }, in: relation, key: meta.row_key, id: String(whole[meta.row_key]) }
+    },
     stored: async (updated) => ({ ...whole, ...updated }),
   })
 }
+
+const sameValue = (a: unknown, b: unknown) =>
+  JSON.stringify(a instanceof Date ? a.toISOString() : (a ?? null)) === JSON.stringify(b instanceof Date ? b.toISOString() : (b ?? null))

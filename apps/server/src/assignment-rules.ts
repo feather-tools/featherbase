@@ -6,7 +6,7 @@ import { getMeta } from './meta'
 import { createAssignment } from './assign'
 import { evalCondition } from './server-scripts'
 import { directWriteRestriction } from './security-tables'
-import { AppError, errorMessage } from './errors'
+import { errorMessage } from './errors'
 import { loadChildren } from './document'
 import { changeStoredRow } from './row-write'
 import { afterCommitOf } from './action-transaction'
@@ -82,9 +82,9 @@ export async function evaluateAssignmentRules(
         await changeStoredRow(stx, meta, await loadChildren(meta, { table, ...held }), 'Administrator', { [field]: next })
         return true
       })).catch((err) => {
-        // A check that refuses the assignee leaves the column empty; the row is still assigned. Raised, it would
-        // take with it the webhooks and after-commit hooks of the new row, which run after this.
-        if (!(err instanceof AppError)) throw err
+        // A check that refuses the assignee, or a hook that breaks, leaves the column empty; the row is still
+        // assigned. Raised, it would fail a create that has already committed, and take with it the webhooks and
+        // after-commit hooks of the new row, which run after this.
         console.warn(`[assignment-rules] ${String(rule.row_id)} could not record ${next} in ${table} ${String(row.row_id)}: ${errorMessage(err)}`)
         return false
       })
