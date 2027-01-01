@@ -13,7 +13,14 @@ const locks = postgres(config.databaseUrl, {
   // must not keep those short-lived processes alive after their main pool ends.
   idle_timeout: 1,
 })
-const scope = new AsyncLocalStorage<{ exclusive: boolean; provisioning?: string }>()
+interface LifecycleScope {
+  exclusive: boolean
+  provisioning?: string
+  /** #1970: each app's installation as first read under this operation's shared lock; gone once the lock is. */
+  installations?: Map<string, Promise<InstallationRow | undefined>>
+}
+type InstallationRow = Record<'enabled' | 'activation_pending' | 'package_version' | 'migration_ledger', unknown>
+const scope = new AsyncLocalStorage<LifecycleScope>()
 /** #1211: an agent's call through /mcp speaks each app's installed version,
  *  read at the check itself (under the lifecycle lock), never a snapshot. */
 const INSTALLED = Symbol('installed application versions')
@@ -77,8 +84,28 @@ export async function appOperation<T>(fn: () => Promise<T>, exclusive = false): 
   return locks.begin(async (tx) => {
     if (exclusive) await tx`select pg_advisory_xact_lock(296, 1)`
     else await tx`select pg_advisory_xact_lock_shared(296, 1)`
-    return scope.run({ exclusive }, fn)
+    // Only the exclusive lock changes an installation, so under the shared one each is read once (#1970).
+    const held: LifecycleScope = exclusive ? { exclusive } : { exclusive, installations: new Map() }
+    // Work that outlives the operation (a streamed answer) no longer holds the lock: it asks again.
+    try { return await scope.run(held, fn) }
+    finally { held.installations = undefined }
   }) as Promise<T>
+}
+
+/** `owner`'s installation: read once for an operation under the shared lifecycle lock, since nothing can install,
+ *  upgrade, switch off or remove an app while that lock is held; read each time anywhere else. */
+function installation(owner: string): Promise<InstallationRow | undefined> {
+  const read = async () => (await sql`select enabled, activation_pending, package_version, migration_ledger from installed_app where name = ${owner}`)[0] as InstallationRow | undefined
+  const known = scope.getStore()?.installations
+  if (!known) return read()
+  let row = known.get(owner)
+  if (!row) {
+    row = read()
+    known.set(owner, row)
+    // A failed read is not kept: the next caller asks again.
+    row.catch(() => known.delete(owner))
+  }
+  return row
 }
 
 /** #625 (E5): the installed version and artifact an app is serving now. An
@@ -187,7 +214,7 @@ export async function orWhenAppUnavailable<T, R>(work: () => Promise<T>, instead
 /** The installed app `owner`, refused unless it is switched on, activated and running here. With
  *  `uninstalledOk`, an owner with no installation passes: there is nothing to switch off. */
 async function switchedOn(owner: string, uninstalledOk = false) {
-  const [installed] = await sql`select enabled, activation_pending, package_version, migration_ledger from installed_app where name = ${owner}`
+  const installed = await installation(owner)
   if (!installed && uninstalledOk) return undefined
   if (!installed?.enabled || installed.activation_pending)
     throw new AppUnavailableError(`App ${owner} is disabled or unavailable`)

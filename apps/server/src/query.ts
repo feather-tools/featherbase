@@ -824,10 +824,15 @@ async function summarizeDocsImpl(
   return { count: total.count as number, sums: sumsOf(total), groups }
 }
 
-export function getList(...args: Parameters<typeof getListImpl>) {
-  return appOperation(() => readFiltered(args[1]?.filters, () => getListImpl(...args)))
+export function getList(table: string, args: ListArgs = {}, user = 'Administrator') {
+  return appOperation(() => readFiltered(args.filters, () => getListImpl(table, args, user, true)))
 }
-async function getListImpl(table: string, args: ListArgs = {}, user = 'Administrator') {
+/** #1970: a list's rows without its `total`, for a caller that wants only the rows: counting every matching row is a
+ *  second pass over the Table. */
+export function getRows(table: string, args: ListArgs = {}, user = 'Administrator') {
+  return appOperation(() => readFiltered(args.filters, async () => (await getListImpl(table, args, user, false)).data))
+}
+async function getListImpl(table: string, args: ListArgs, user: string, counted: boolean) {
   // M3 seam: source-bound Tables list from the source — filters, sort and
   // paging pushed down to the driver (spec EDS-5).
   const boundMeta = await getMeta(await storedTable(table))
@@ -863,7 +868,7 @@ async function getListImpl(table: string, args: ListArgs = {}, user = 'Administr
     where ${where}
     order by ${readExpression(orderField)} ${orderDir === 'desc' ? sql`desc` : sql`asc`}${orderField === ROW_KEY ? sql`` : sql`, ${sql(phys(ROW_KEY))} asc`}
     limit ${limit} offset ${offset}`
-  const [{ count }] = await sql`
-    select count(*)::int as count from ${sql(tbl)} where ${where}`
+  const [{ count }] = counted ? await sql`
+    select count(*)::int as count from ${sql(tbl)} where ${where}` : [{ count: 0 }]
   return { data: rows, total: count as number, limit_start: offset, limit_page_length: limit }
 }
