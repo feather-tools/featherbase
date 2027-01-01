@@ -493,6 +493,32 @@ export async function storedRelation(name: string): Promise<string> {
   return resolvedRelation(row)
 }
 
+/**
+ * #2001: an index on the Reference column each Count counts through. A Count matches the counted Table's rows to one
+ * row by that column; unindexed, every row of a list scans the whole counted Table. Asked after a Table is saved (for
+ * the Counts it has and the Counts of it), and for every Count when the server migrates. It looks for an index that
+ * leads with the column, by the column and not by a name, so it makes one once and a renamed column or Table keeps
+ * its own. Nothing for a Table bound to an outside database, whose storage is not ours (a Count of one is refused).
+ * The columns are read as JSON: an earlier migration saves Tables before the one that adds them has run.
+ */
+export async function indexCountedLinks(table?: string, db: TxSql | typeof sql = sql): Promise<void> {
+  const counts = await db<{ counted: string; reference: string }[]>`
+    select distinct coalesce(to_jsonb(t)->>'view_of', t.name) as counted, to_jsonb(cd)->>'count_reference' as reference
+    from column_def cd join table_def t on t.name = to_jsonb(cd)->>'count_table'
+    where cd.column_type = 'Count' and to_jsonb(cd)->>'count_reference' is not null
+      ${table ? db`and ${table} in (cd.parent, t.name, to_jsonb(t)->>'view_of')` : db``}`
+  for (const { counted, reference } of counts) {
+    const [row] = await db<{ name: string; kind: string; data_source: string | null; physical_schema: string | null; physical_relation: string | null }[]>`
+      select name, kind, data_source, physical_schema, physical_relation from table_def where name = ${counted}`
+    if (!row || row.data_source || row.kind !== 'table') continue
+    const relation = quoteRelation(resolvedRelation(row))
+    const [column] = await db<{ indexed: boolean }[]>`
+      select exists (select 1 from pg_index i where i.indrelid = a.attrelid and i.indkey[0] = a.attnum) as indexed
+      from pg_attribute a where a.attrelid = to_regclass(${relation}) and a.attname = ${reference} and not a.attisdropped`
+    if (column && !column.indexed) await db.unsafe(`create index on ${relation} (${quoteIdent(reference)})`)
+  }
+}
+
 export function quoteRelation(relation: string): string {
   return relation.split('.').map(quoteIdent).join('.')
 }
@@ -851,6 +877,7 @@ export async function updateTable(
       else if (type && existing.kind !== 'settings' && !isBound && old.unique)
         await tx.unsafe(`alter table ${relation} drop constraint if exists ${quoteIdent(`${table}_${column_name}_uq`)}`)
     }
+    await indexCountedLinks(name, tx)
   })
   invalidateMeta(name)
   return getMeta(name)
@@ -1232,6 +1259,7 @@ export async function createTable(
         )
       await applyRls(tx, def, relation)
     }
+    await indexCountedLinks(def.name, tx)
   })
   invalidateMeta(def.name)
   return getMeta(def.name)
