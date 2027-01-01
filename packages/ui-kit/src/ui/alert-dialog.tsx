@@ -14,6 +14,7 @@ import * as React from 'react'
 import { AlertDialog as AlertDialogPrimitive } from '@base-ui/react/alert-dialog'
 import { buttonClasses } from '../Button'
 import { raisedClasses } from '../Card'
+import { useOpenQuestion } from '../open-window'
 import { TOP_LAYER_COVER, useTopLayerCover } from '../TopLayer'
 import { cn } from '../lib/utils'
 
@@ -43,6 +44,7 @@ function AlertDialogPortal({ children, ...props }: Omit<AlertDialogPrimitive.Por
 function AlertDialogOverlay({ className, ...props }: AlertDialogPrimitive.Viewport.Props) {
   const cover = React.useRef<HTMLDivElement>(null)
   useTopLayerCover(cover)
+  useOpenQuestion()
   return (
     <AlertDialogPrimitive.Viewport
       ref={cover}

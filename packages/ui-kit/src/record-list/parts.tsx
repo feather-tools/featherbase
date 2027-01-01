@@ -3,7 +3,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefO
 import { useRowSelection } from '../BulkBar'
 import { buttonClasses, iconButtonClasses } from '../Button'
 import { cx } from '../cx'
-import { OPEN_WINDOW } from '../open-window'
+import { OPEN_WINDOW, pressedIn, questionIsOpen } from '../open-window'
 import { rowsBetween } from './rules'
 
 /** A button that fits on a list's own lines. */
@@ -48,7 +48,7 @@ const ASKING = `:is(${OPEN_WINDOW},[role=menu],[role=listbox])`
 export function useListKeys(keys: (key: string) => boolean) {
   useEffect(() => {
     const press = (e: KeyboardEvent) => {
-      if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || (e.target as Element | null)?.closest?.(TYPING)) return
+      if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || pressedIn(e, TYPING) || questionIsOpen()) return
       // Asked before the menu itself hears the key and closes. The platform's bar has menus of its own.
       if ([...document.querySelectorAll(ASKING)].some((open) => !open.closest('featherbase-bar,featherbase-sidebar'))) return
       if (keys(e.key)) e.preventDefault()

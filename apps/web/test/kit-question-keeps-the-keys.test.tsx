@@ -57,7 +57,8 @@ function shadowRoom() {
 }
 
 test('a question inside a shadow root keeps the keys from a list on the page outside it', () => {
-  const keys = vi.fn(() => true), replace = vi.fn()
+  // The list leaves the key alone here, so the walk hears it too once the question is gone.
+  const keys = vi.fn(() => false), replace = vi.fn()
   const walk = { position: 1, total: 2, next: { kind: 'row' } } as unknown as Walk
   function Page() {
     useListKeys(keys)
