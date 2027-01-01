@@ -83,7 +83,7 @@ next. A program SHALL be able to read the answer.
 
 ```gherkin
 Given the app "workshop" at version 0.1.0 on the main branch
-When the developer changes a label in its declaration by hand and asks whether the app is ready
+When the developer changes the title in its declaration by hand and asks whether the app is ready
 Then the command fails and says the app needs a higher version, and how to give it one
 And the same answer, asked for by a program, names the check, the app and what to do next
 ```
