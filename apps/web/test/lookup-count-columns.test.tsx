@@ -115,6 +115,13 @@ describe('the form of a row with a Lookup and a Count', () => {
     expect(field('client_since')).toBeDisabled()
     expect(field('client_since').value).toMatch(/2024/)
   })
+
+  test('the chips under the row\'s name are its own: the client\'s city is not the project\'s status', async ({ admin }) => {
+    const { bridge } = await worksite(admin)
+    await renderApp(rowHref(PROJECT, bridge), admin)
+    await waitFor(() => expect(document.querySelector<HTMLInputElement>('[data-field="client_city"]')).toHaveValue('Kochi'), W)
+    expect(screen.queryByTestId('record-status-chips')).toBeNull()
+  })
 })
 
 describe('the list an app\'s page places', () => {
