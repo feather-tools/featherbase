@@ -140,6 +140,7 @@ function EnableApp({ app, enabled }: { app: CatalogApp; enabled: boolean }) {
       {setEnabled.isError && !confirming && <Notice tone="negative">{setEnabled.error.message}</Notice>}
       <ConfirmDialog
         open={confirming}
+        className="max-w-md"
         title={`Disable ${app.title}?`}
         body={`Disabling ${app.title} stops its pages, actions and jobs for everyone. Its data stays, and you can enable it again.`}
         problem={setEnabled.isError && setEnabled.error.message}

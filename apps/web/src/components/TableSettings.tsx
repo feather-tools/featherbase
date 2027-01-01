@@ -170,6 +170,7 @@ function DeleteTable({ table, meta }: { table: string; meta: TableMeta }) {
       <ConfirmDialog
         open={confirming}
         testId="delete-table-dialog"
+        className="max-w-md"
         title={`Delete ${table}?`}
         body={<span data-testid="delete-table-count">
           {isView(meta)
