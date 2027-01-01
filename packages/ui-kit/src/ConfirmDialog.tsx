@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import type { ReactNode, RefObject } from 'react'
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogTitle,
 } from './ui/alert-dialog'
@@ -23,6 +23,9 @@ export interface ConfirmDialogProps {
   /** The safe answer: its button, Escape from anywhere, or a click outside the window. */
   onCancel: () => void
   onConfirm: () => void
+  /** Where the focus goes when it closes, where that is not simply where it was: the button that opened it, in a
+   *  browser that does not focus a button on a click. */
+  returnFocusTo?: RefObject<HTMLElement | null>
   /** The window's size and spacing, where it differs (`max-w-md`). */
   className?: string
   testId?: string
@@ -38,12 +41,12 @@ export interface ConfirmDialogProps {
  * and over an app's frames. Built on shadcn/ui's Alert Dialog (./ui/alert-dialog).
  */
 export function ConfirmDialog({
-  open, title, body, cancel, confirm, tone = 'danger', busy = false, busyWords, onCancel, onConfirm, className, testId, cancelTestId, confirmTestId,
+  open, title, body, cancel, confirm, tone = 'danger', busy = false, busyWords, onCancel, onConfirm, returnFocusTo, className, testId, cancelTestId, confirmTestId,
 }: ConfirmDialogProps) {
   const safe = () => { if (!busy) onCancel() }
   return (
     <AlertDialog open={open} onOpenChange={(next) => { if (!next) safe() }}>
-      <AlertDialogContent className={className} data-testid={testId} onOutsidePress={safe}>
+      <AlertDialogContent className={className} data-testid={testId} onOutsidePress={safe} finalFocus={returnFocusTo}>
         <AlertDialogTitle>{title}</AlertDialogTitle>
         {body != null && <AlertDialogDescription>{body}</AlertDialogDescription>}
         <AlertDialogFooter>
