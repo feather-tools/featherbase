@@ -11,6 +11,7 @@ import {
   useRouter,
   defaultParseSearch,
   useLocation,
+  type ErrorComponentProps,
 } from '@tanstack/react-router'
 import { QUESTIONS_AND_NOTES_PATH, STARRED_PATH, UNAVAILABLE_PATH, meansAdmin, parseFilters, tableHref, tableSlug, withoutMeansAdmin, type ListLayout } from 'shared'
 import { LoginPage } from './pages/Login'
@@ -31,6 +32,8 @@ import { useAdminLinks } from './lib/admin-links'
 import { adminIsShown } from './lib/admin-shown'
 import { pageToGoOnTo } from './lib/own-page'
 import { pageLoad } from './lib/page-load'
+import { leavesAnOlderPage } from './lib/page-age'
+import { AdminPageStopped } from './components/LoadAgain'
 import { isListLayout, useListLayout } from './lib/list-layout'
 import { rememberFilters, useRememberedFilters } from './lib/remembered-filters'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
@@ -91,6 +94,13 @@ import { NavigationProvider, useAddressNavigation } from './lib/navigation'
 import type { NavStep } from './lib/nav-path'
 
 const rootRoute = createRootRoute({
+  // #1960: a page from before an update loads in full when its person moves on; what is being read stays till then.
+  beforeLoad: async ({ location, preload }) => {
+    if (preload || !leavesAnOlderPage(location.pathname)) return
+    pageLoad.reload()
+    await new Promise(() => {}) // the page is on its way out
+  },
+  errorComponent: AdminPageStopped,
   // #1282 A4: short confirmations (Saved as the Table's default · Undo) for every page.
   component: () => <ToastProvider><Outlet /></ToastProvider>,
   notFoundComponent: () => <PageNotFound />,
@@ -123,7 +133,7 @@ const tableAddress = {
   beforeLoad: ({ location }: { location: { href: string } }) => {
     if (!getToken()) throw redirect({ href: loginHref(location.href) })
   },
-  errorComponent: TableAddressError,
+  errorComponent: (failed: ErrorComponentProps) => (failed.error instanceof ApiError ? <TableAddressError {...failed} /> : <AdminPageStopped {...failed} />),
 }
 
 const rowAddress = {

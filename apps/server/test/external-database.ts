@@ -1,7 +1,7 @@
 // #432: a Data Source may never connect to the platform's own database, so the
 // "foreign" stores the source tests read and write live in a sibling
-// database on the same server: `<test database>_ext`. global-setup.ts creates
-// it once per run; the tests create and drop their own schemas inside it.
+// database on the same server: `<test database>_ext`. Loading this file
+// creates it; the tests create and drop their own schemas inside it.
 import postgres from 'postgres'
 import { config } from '../src/config'
 
@@ -11,7 +11,7 @@ export const EXTERNAL_DATABASE_URL = (() => {
   return url.toString()
 })()
 
-export async function ensureExternalDatabase(): Promise<void> {
+async function ensureExternalDatabase(): Promise<void> {
   const name = decodeURIComponent(new URL(EXTERNAL_DATABASE_URL).pathname.slice(1))
   const admin = postgres(config.databaseUrl, { max: 1, onnotice: () => {} })
   try {
@@ -24,3 +24,5 @@ export async function ensureExternalDatabase(): Promise<void> {
     await admin.end({ timeout: 5 })
   }
 }
+
+await ensureExternalDatabase()

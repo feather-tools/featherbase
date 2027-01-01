@@ -2,10 +2,15 @@
 // volume, so Railway stops the old server before the new one serves; for
 // about 11 s its edge answers 502 itself, marked `x-railway-fallback: true`
 // (measured on dev, 17-Nov-2026). Featherbase's own answers never carry that
-// mark, so only the edge's are held. Installed by both page entries: the
-// platform's (main.tsx) and the shared bar every app page loads (bar/main.tsx).
+// mark, so only the edge's are held. #1960: a release puts an app's new version in
+// place before that, and the old server answers for it with SITE_HEADER
+// "updating" until the new one is up: held the same way. Installed by both page
+// entries: the platform's (main.tsx) and the shared bar every app page loads
+// (bar/main.tsx).
 
-export const NOTICE_TEXT = 'Updating to the latest version. Back in a few seconds.'
+import { SITE_HEADER, type SiteState } from 'shared'
+
+export const NOTICE_TEXT = 'The site is being updated. Back in a moment.'
 /** What a write the edge answered fails with, once the server is back. */
 export const INTERRUPTED_WRITE = 'The app was updating when this change was sent, so it may not have been saved. Check, then try again.'
 
@@ -14,11 +19,14 @@ const READS = new Set(['GET', 'HEAD'])
 // An app's declared read is sent as a POST (it carries a payload), but the
 // server runs it writing nothing (runtime-actions.ts, #1254), so it is retried
 // like a GET (Codex round 2: Dash's reports). Its sibling, app_actions, is a write.
-const APP_READ = /^\/api\/app_reads\/[^/]+\/[^/]+$/
+// So are the names of the records a page shows.
+const POSTED_READ = /^\/api\/(?:app_reads\/[^/]+\/[^/]+|row_titles)$/
 
 interface Options {
   /** Told true once a request has been held `noticeAfterMs`, false when none is. */
   onWaiting: (waiting: boolean) => void
+  /** Called when the site may have been updated: a wait ended, or an answer said so (#1960). */
+  onUpdated?: () => void
   pingPath?: string
   firstPollMs?: number
   pollMs?: number
@@ -44,7 +52,7 @@ const abortError = () => new DOMException('The operation was aborted.', 'AbortEr
  *  for a slow app too. It waits out the gap, then fails with INTERRUPTED_WRITE
  *  in Featherbase's own error shape, which every page already shows. */
 export function waitThroughDeploys(base: Fetch, options: Options): Fetch {
-  const { onWaiting, pingPath = '/api/ping', firstPollMs = 250, pollMs = 1000, pingTimeoutMs = 5000, suspectAfterMs = 3000, reachTimeoutMs = 2000, noticeAfterMs = 1000, giveUpMs = 90_000 } = options
+  const { onWaiting, onUpdated, pingPath = '/api/ping', firstPollMs = 250, pollMs = 1000, pingTimeoutMs = 5000, suspectAfterMs = 3000, reachTimeoutMs = 2000, noticeAfterMs = 1000, giveUpMs = 90_000 } = options
   // Every held request waits on the same ping, so a gap is asked about once a
   // second, not once per request.
   const held = new Set<{ since: number }>()
@@ -77,12 +85,12 @@ export function waitThroughDeploys(base: Fetch, options: Options): Fetch {
 
   /** One ping, its own timer (not AbortSignal.timeout, so one clock drives
    *  it in tests): true when Featherbase itself answered it. */
-  const ping = async (timeoutMs: number): Promise<boolean> => {
+  const ping = async (timeoutMs: number, answers: (answer: Response) => boolean): Promise<boolean> => {
     const stalled = new AbortController()
     const timer = setTimeout(() => stalled.abort(), timeoutMs)
     const answer = await base(pingPath, { cache: 'no-store', signal: stalled.signal }).catch(() => null)
     clearTimeout(timer)
-    return Boolean(answer?.ok && answer.headers.get('x-railway-fallback') !== 'true')
+    return Boolean(answer?.ok && answers(answer))
   }
 
   const reachable = () => {
@@ -96,7 +104,7 @@ export function waitThroughDeploys(base: Fetch, options: Options): Fetch {
     checking = true
     try {
       for (;;) {
-        if (await ping(reachTimeoutMs)) return reachable()
+        if (await ping(reachTimeoutMs, (a) => !fromEdge(a))) return reachable()
         if (!inFlight && !held.size) return reachable()
         if (!unreachable) {
           unreachable = true
@@ -118,9 +126,10 @@ export function waitThroughDeploys(base: Fetch, options: Options): Fetch {
       const next = () => (Date.now() - started < noticeAfterMs ? firstPollMs : pollMs)
       const ask = (delay: number) => {
         setTimeout(async () => {
-          if (await ping(pingTimeoutMs)) {
+          if (await ping(pingTimeoutMs, (a) => !switching(a))) {
             back = null
             resolve()
+            onUpdated?.()
           } else if (held.size) ask(next())
           else back = null
         }, delay)
@@ -134,7 +143,7 @@ export function waitThroughDeploys(base: Fetch, options: Options): Fetch {
     const url = new URL(input instanceof Request ? input.url : String(input), window.location.href)
     if (url.origin !== window.location.origin || !url.pathname.startsWith('/api/')) return base(input, init)
     const method = (init?.method ?? (input instanceof Request ? input.method : 'GET')).toUpperCase()
-    const read = READS.has(method) || (method === 'POST' && APP_READ.test(url.pathname))
+    const read = READS.has(method) || (method === 'POST' && POSTED_READ.test(url.pathname))
     // A body that is a stream can be sent only once; such a request is not held.
     if (init?.body instanceof ReadableStream) return base(input, init)
     // A Request's body is consumed by sending it, so each try sends a copy.
@@ -158,9 +167,10 @@ export function waitThroughDeploys(base: Fetch, options: Options): Fetch {
       }
     }
     const first = await attempt()
-    if ('answer' in first && !fromEdge(first.answer)) {
+    if ('answer' in first && !switching(first.answer)) {
       // Featherbase itself answered: it is reachable.
       reachable()
+      if (siteOf(first.answer) === 'updated') onUpdated?.()
       return first.answer
     }
     // A write that failed on the network may have reached the server: it is
@@ -200,8 +210,13 @@ export function waitThroughDeploys(base: Fetch, options: Options): Fetch {
 
 /** An answer Railway's edge made itself (the server did not answer). */
 function fromEdge(answer: Response): boolean {
-  return EDGE_STATUSES.has(answer.status) && answer.headers.get('x-railway-fallback') === 'true'
+  return answer.headers.get('x-railway-fallback') === 'true' && (answer.ok || EDGE_STATUSES.has(answer.status))
 }
+
+const siteOf = (answer: Response) => answer.headers.get(SITE_HEADER) as SiteState | null
+
+/** An answer from between the two versions: nobody's yet, or the old server's about an app it no longer runs. */
+const switching = (answer: Response): boolean => fromEdge(answer) || siteOf(answer) === 'updating'
 
 function interruptedWrite(): Response {
   return new Response(JSON.stringify({ error: { type: 'ServiceUnavailableError', message: INTERRUPTED_WRITE } }), {
@@ -213,12 +228,12 @@ const INSTALLED = Symbol.for('featherbase.deploy-wait')
 const NOTICE_TAG = 'featherbase-updating'
 
 /** Wrap the page's fetch (once) and draw the notice while a deploy is waited out. */
-export function installDeployWait(win: Window & typeof globalThis, doc: Document): void {
+export function installDeployWait(win: Window & typeof globalThis, doc: Document, onUpdated?: () => void): void {
   const marked = win as unknown as Record<symbol, boolean>
   if (marked[INSTALLED]) return
   marked[INSTALLED] = true
   win.fetch = waitThroughDeploys(win.fetch.bind(win), {
-    onWaiting: (waiting) => (waiting ? showNotice(doc) : hideNotice(doc)),
+    onUpdated, onWaiting: (waiting) => (waiting ? showNotice(doc) : hideNotice(doc)),
   })
 }
 

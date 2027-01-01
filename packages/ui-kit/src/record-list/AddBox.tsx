@@ -155,6 +155,8 @@ export function AddBox({ noun, verb = 'Add', placeholder, marks = [], table, col
   const asked = [...new Set([...fields, ...Object.keys(problems?.fields ?? {}).filter((name) => name !== column)])]
   return (
     <div ref={root} className="relative flex min-w-0 flex-1 items-center gap-2" data-testid={testid}
+      // #1960: what is here is a row once it is added, so only what is not added yet would be lost with the page.
+      data-nothing-lost="" data-unsaved={said || Object.keys(picked).length || Object.keys(values).length ? '' : undefined}
       // Left altogether, the lines under it go; what is written stays.
       onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setOpen(false) }}>
       <span className="relative flex min-w-0 flex-1">

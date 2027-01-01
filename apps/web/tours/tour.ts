@@ -25,16 +25,17 @@ export const ADMIN = { user: 'Administrator', password: process.env.ADMIN_PASSWO
 
 type Problem = string
 
-function watch(page: Page, problems: Problem[], who: string): void {
-  page.on('pageerror', (e) => problems.push(`${who}: page error: ${e.message}`))
+function watch(page: Page, problems: Problem[], who: string, expected: RegExp[]): void {
+  const found = (problem: Problem) => { if (!expected.some((e) => e.test(problem))) problems.push(problem) }
+  page.on('pageerror', (e) => found(`${who}: page error: ${e.message}`))
   page.on('response', (r) => {
-    if (r.status() >= 500) problems.push(`${who}: ${r.status()} from ${r.request().method()} ${new URL(r.url()).pathname}`)
+    if (r.status() >= 500) found(`${who}: ${r.status()} from ${r.request().method()} ${new URL(r.url()).pathname}`)
   })
   page.on('requestfailed', (r) => {
     const failure = r.failure()?.errorText ?? ''
     // A navigation cancels the requests of the page it leaves; that's not a fault.
     if (/ERR_ABORTED|NS_BINDING_ABORTED|cancelled/i.test(failure)) return
-    problems.push(`${who}: request failed: ${r.method()} ${new URL(r.url()).pathname} (${failure})`)
+    found(`${who}: request failed: ${r.method()} ${new URL(r.url()).pathname} (${failure})`)
   })
 }
 
@@ -88,6 +89,8 @@ export interface Story {
   part(title: string, subtitle?: string): Promise<void>
   /** A step the platform can't do yet: a card in the video and a note in the report. */
   gap(title: string, issue: number, what: string): Promise<void>
+  /** Problems the story is about while `body` runs (a server that is down): any other still fails the tour. */
+  expecting(problems: RegExp[], body: () => Promise<void>): Promise<void>
   /** Another person's browser, signed in, watched like the first. */
   as(person: Person): Promise<Page>
   /** Go back to a page opened earlier (the lead's is `lead`). */
@@ -161,8 +164,9 @@ export const tour = base.extend<{ story: (lead: Person) => Promise<Story> }>({
   story: async ({ page, browser }, use, testInfo: TestInfo) => {
     const problems: Problem[] = []
     const extra: Page[] = []
+    const expected: RegExp[] = []
     let current = page
-    watch(page, problems, 'lead')
+    watch(page, problems, 'lead', expected)
 
     const make = async (lead: Person): Promise<Story> => {
       await signIn(page, lead)
@@ -239,6 +243,10 @@ export const tour = base.extend<{ story: (lead: Person) => Promise<Story> }>({
             }
           })
         },
+        async expecting(some, body) {
+          expected.push(...some)
+          try { await body() } finally { expected.length = 0 }
+        },
         async as(person) {
           const ctx = await browser.newContext({
             baseURL: testInfo.project.use.baseURL,
@@ -246,7 +254,7 @@ export const tour = base.extend<{ story: (lead: Person) => Promise<Story> }>({
             ...(VIDEO ? { recordVideo: { dir: testInfo.outputPath('videos'), size: { width: 1280, height: 800 } } } : {}),
           })
           const p = await ctx.newPage()
-          watch(p, problems, person.fullName)
+          watch(p, problems, person.fullName, expected)
           await signIn(p, person)
           extra.push(p)
           current = p
