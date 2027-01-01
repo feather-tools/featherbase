@@ -138,7 +138,7 @@ rest. `unit` and `e2e` report on every PR, so never add a workflow-level
 an app's `version` to one not greater than `main`'s (`pnpm check:app-versions`).
 
 Nightly, for coverage, the server suite runs in three shards and the component suite in four, each with a runner and a
-PostgreSQL of its own. Files run one after another within a shard, because their server and instance-wide state is shared.
+PostgreSQL of its own. Files run one after another within a shard: coverage was measured that way, and a runner has few cores.
 `coverage-server` and `unit-web` merge the shards and enforce the floors; `coverage-merged` adds the browser runs. The
 required `unit` and `e2e` checks are light verdicts over the jobs that were wanted: a skipped job passes only when the run
 did not want it.
@@ -199,18 +199,36 @@ rollback and commit for real, breaking a later test. Wait for the round trip —
 poll the server until it reports the new value. `apps/web/test/theme.test.tsx`
 carries the helper.
 
-### Shared database: no file parallelism, and a cleared job queue
+### A database for each worker
 
-Both Vitest configs set `fileParallelism: false` and Playwright sets
-`workers: 1`: every file shares one database, so parallel files steal each
-other's `background_job` rows (`drainJobs()` drains every queued job) and
-contend on id-pattern row locks. Do not turn parallelism back on.
+Vitest runs several test files side by side, each in a worker, and **every worker has a Postgres database of its own**
+(#1981). Files on one database can't run together: `drainJobs()` drains every queued job, so they take each other's, and
+they wait for each other's row locks on numbering. There is nothing to set up; `apps/server/test/worker-databases.ts` does
+it for the server and the web suite:
 
-`background_job` is the one piece of state that outlives a run: a killed run
-leaves `queued` rows, and the next run's `drainJobs()` count comes back too
-high (`expected 2 to be 1`). `apps/server/test/global-setup.ts`, a `globalSetup`
-both suites share, empties the queue once per run outside any transaction —
-so that symptom clears on rerun.
+| Database | What it is |
+|---|---|
+| `featherbase_test_<checkout>_template` | Migrated once and kept. Built again when a file in `migrations/` changes. |
+| `featherbase_test_<checkout>_<run>_w<n>` | Worker n's copy of the template, dropped when the run ends. |
+| `…_w<n>_ext` | That worker's outside database, for the Data Source tests. |
+
+- **Two runs never meet**, in two checkouts or in one: the names come from the folder and the run's process. What a killed
+  run left is dropped by the next run in that checkout, and a deleted checkout's template by the next run in any.
+- **`DATABASE_URL` only says which Postgres** to make them on. A run writes nothing to the database it names, and refuses
+  to start when that one is stamped as another environment's. The login must be allowed to create databases and to connect
+  to the one named `postgres`.
+- **How many:** half the cores, at most 6 (`tools/test-workers.mjs`); `pnpm --filter server test --maxWorkers=1` runs one
+  file at a time. Each worker may hold some 20 connections, and a Postgres allows 100.
+- **A file runs after others on the same database, and which ones changes from run to run.** So a file that commits must
+  clean up, as below. To see what a failing test's database held, run its file with `--maxWorkers=1` and look while it is stopped.
+- **The server is still shared.** A role belongs to the whole Postgres, so name one you create at random; a question to
+  `pg_locks` or `pg_stat_activity` names `current_database()`. So are the checkout's folders: write to a folder from
+  `mkdtemp`, and listen on port 0.
+
+Two kinds of run stay on the one database `DATABASE_URL` names, one file at a time: the opt-in committed-write proofs
+below, and an app's own platform tests (`packages/app-test-kit`). `apps/server/test/global-setup.ts` migrates it and empties
+`background_job`, where a killed run leaves `queued` rows that the next `drainJobs()` would count. Playwright has
+`workers: 1`, because every spec drives one running server.
 
 ### Tests that commit for real
 
