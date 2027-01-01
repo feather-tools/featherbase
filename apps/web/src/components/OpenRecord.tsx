@@ -120,7 +120,7 @@ function Fields({ meta, form, row, editing, setEditing }: {
   return (
     <PaneSection title="Edit">
       <SaveNotice form={form} />
-      <form className="flex flex-col gap-4" onSubmit={(event) => { event.preventDefault(); void save() }}>
+      <form data-nothing-lost="" className="flex flex-col gap-4" onSubmit={(event) => { event.preventDefault(); void save() }}>
         {columns.map((c) => (
           <ColumnField key={c.column_name} table={meta.name} column={c.column_name} row={row}
             value={form.values[c.column_name]} onChange={(value) => form.set(c.column_name, value)} error={form.errors[c.column_name]} />

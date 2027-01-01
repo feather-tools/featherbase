@@ -4,7 +4,7 @@
 
 ### Requirement: An open page says that the site was updated
 
-A page open in the Admin or in an app while the platform, or an app it was working with, moves to another version SHALL say at its top that the site was just updated, with one button that loads the page again. An app added or switched off is no update. Words typed and not saved SHALL never be lost by that button without asking first.
+A page open in the Admin or in an app while the platform, or an app it was working with, moves to another version SHALL say at its top that the site was just updated, with one button that loads the page again. An app added or switched off is no update. What somebody wrote, chose or attached on the page SHALL never be lost by that button without asking first. Where the page can't know whether something would be lost, it SHALL ask.
 
 #### Scenario: The site is updated under an open page
 
@@ -58,7 +58,7 @@ Then they read that the site was just updated, and not that they can't see the r
 
 ### Requirement: A page loads itself again only where nothing is lost
 
-A page from before an update SHALL load itself again when the person moves to another page of the Admin, and when they come back to it after half an hour or more away and had touched nothing on it. In every other case it SHALL only offer to. A page holding unsaved changes SHALL never load itself.
+A page from before an update SHALL load itself again when the person moves to another page of the Admin, or of an app that follows its address, and when they come back to it after half an hour or more away and had touched nothing on it. In every other case it SHALL only offer to. A page on which something was written, chosen or attached and may not be saved SHALL never load itself, nor SHALL one that shows a frame, since it can't know what was done in there.
 
 #### Scenario: Moving to another page of the Admin
 
@@ -75,6 +75,17 @@ Given a person has chosen what a report shows
 And the site is updated while they are on another tab for an hour
 When they come back
 Then the report is as they left it, and the page offers to load again
+```
+
+#### Scenario: A page with a frame
+
+```gherkin
+Given a page that shows another page in a frame
+And the site is updated while the person is on another tab for an hour
+When they come back
+Then the page is as they left it, and offers to load again
+When they choose to load it again
+Then they are asked first
 ```
 
 #### Scenario: A page left alone
@@ -112,7 +123,7 @@ Then the record is read, without the person asking again
 
 ### Requirement: A page that stops working says so
 
-A page that can no longer draw itself SHALL say so in plain words and offer to load again, and SHALL show no error of its own code. The site's log SHALL get what failed and where in the code, and none of the record's words, its address included.
+A page that can no longer draw itself SHALL say so in plain words and offer to load again, and SHALL show no error of its own code. The site's log SHALL get what failed and where in the code, and none of the record's words, its address included. A page SHALL tell it once, whoever the person is acting as, and what a report holds besides SHALL NOT reach the log.
 
 #### Scenario: A page stops working
 

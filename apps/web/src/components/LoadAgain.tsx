@@ -1,20 +1,21 @@
 import { Component, useEffect, useState, type ReactNode } from 'react'
 import { useRouter, type ErrorComponentProps } from '@tanstack/react-router'
-import { Button, LeaveWarning, Notice, ProblemPage } from '@featherbase/ui-kit'
-import { browserAsks, checkPageAge, typedHere, usePageIsOlder } from '../lib/page-age'
+import { Button, Notice, ProblemPage, UnsavedDialog } from '@featherbase/ui-kit'
+import { browserAsks, checkPageAge, mayLoseSomething, usePageIsOlder } from '../lib/page-age'
 import { pageLoad } from '../lib/page-load'
 import { reportCrash } from '../lib/page-crash'
 
 // #1960: what a page says when the site was updated under it, and when it stops working: one button for both.
 
-/** Loads this page again. Asks first where typed words would be lost; a form that guards itself is asked about by the
- *  browser. */
+/** Loads this page again. Asks first where something may be lost; the browser asks about a form that guards itself. */
 export function LoadAgain() {
   const [asking, setAsking] = useState(false)
   return (
     <>
-      <Button className="w-fit shrink-0" onClick={() => { if (!browserAsks() && typedHere()) setAsking(true); else pageLoad.reload() }}>Load Again</Button>
-      <LeaveWarning open={asking} onStay={() => setAsking(false)} onLeave={() => pageLoad.reload()} />
+      <Button className="w-fit shrink-0" onClick={() => { if (!browserAsks() && mayLoseSomething()) setAsking(true); else pageLoad.reload() }}>Load Again</Button>
+      <UnsavedDialog open={asking} testId="load-again-dialog" title="Load the page again?" stay="Stay" go="Load Again"
+        body="Anything you typed or chose here that isn't saved yet will be lost."
+        onStay={() => setAsking(false)} onGo={() => pageLoad.reload()} />
     </>
   )
 }

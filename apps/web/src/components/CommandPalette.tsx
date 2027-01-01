@@ -372,6 +372,7 @@ export function CommandPalette({ open: barFocused, onOpenChange: setBarFocused, 
           }}
           className="relative w-full"
           data-testid="awesomebar"
+          data-nothing-lost=""
         >
           <div className="relative">
           <input

@@ -673,7 +673,7 @@ export function ListView({
       {/* #1017: filters, Add filter and the list's layouts share a line, so the rows start high up. */}
       {/* #1289: the filters (and their chips) wrap inside the left part, so the view tools keep the first line. */}
       {/* #1348 (UI owner): at phone width the view tools wrap under the search; they never cover it. */}
-      <div className="mb-2 flex flex-wrap items-start gap-2" data-testid="list-filter-row">
+      <div className="mb-2 flex flex-wrap items-start gap-2" data-testid="list-filter-row" data-nothing-lost="">
         <div className="flex min-w-0 flex-[1_1_20rem] flex-wrap items-end gap-2">
         {onFiltersChange && meta.data && (
           <>

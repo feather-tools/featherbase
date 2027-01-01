@@ -10,27 +10,30 @@ import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-libra
 import { QueryClient } from '@tanstack/react-query'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, onTestFinished, vi } from 'vitest'
-import { withOpenRecord } from 'shared'
+import { SIDEBAR_ROWS_GLOBAL, withOpenRecord } from 'shared'
 import type { TestClient } from 'feather-testing-postgres'
 import { loadInstalledApps } from 'server/src/apps'
 import { sql } from 'server/src/db'
 import { discoverPackages } from 'server/src/runtime-packages'
+import { PAGE_WORDS } from 'server/src/site-version'
 import { registerScriptReport } from 'server/src/script-report'
 import { scenarioFor } from 'server/test/scenario'
 import { pageCalls, signPageCallsAs } from '@featherbase/ui-kit'
+import { setSidebarRows } from '@featherbase/ui-kit/sidebar'
 import { readRowTitles } from '../../../../packages/ui-kit/src/platform-reads'
 import { openSwitcher, switcherButton } from '../app-switcher'
-import { barOver, closeBar, recordOpen } from '../app-with-bar'
+import { barOver, closeBar, left, recordOpen } from '../app-with-bar'
 import { renderApp, test } from '../pg-test'
 import { clearSession, setSession } from '../../src/lib/api'
 import { rowTitleQuery } from '../../src/lib/row-titles'
 import { installDeployWait } from '../../src/lib/deploy-wait'
 import { checkPageAge, watchPageAge } from '../../src/lib/page-age'
 import { pageLoad } from '../../src/lib/page-load'
+import { reportCrash } from '../../src/lib/page-crash'
 
 const scenario = scenarioFor(test, 'running-an-instance')
 const V1 = resolve('../..', 'test-apps/fixtures/notebook-v1'), V2 = resolve('../..', 'test-apps/fixtures/notebook-v2')
-const ERRANDS = resolve('../..', 'test-apps/errands')
+const ERRANDS = resolve('../..', 'test-apps/errands'), PLANNER_APP = resolve('../..', 'test-apps/planner')
 const PLANNER = { name: 'planner', title: 'Planner' }
 const UPDATED = 'The site was just updated. Load the page again to go on.'
 const LONG = 60_000, SOON = { timeout: 15_000 }
@@ -106,7 +109,7 @@ describe('an open page says that the site was updated', () => {
     await step('the site is updated', async () => { await updateIt(admin); await backAfter(1) })
     await step('they choose to load the page again', async () => userEvent.click(await bar.findByRole('button', { name: 'Load Again' })))
     await step(/asked before anything is lost/, () => {
-      expect(bar.getByRole('dialog', { name: 'Leave without saving?' })).toBeInTheDocument()
+      expect(bar.getByRole('dialog', { name: 'Load the page again?' })).toBeInTheDocument()
       expect(reload).not.toHaveBeenCalled()
     })
     await step('they choose to stay', () => userEvent.click(bar.getByRole('button', { name: 'Stay' })))
@@ -254,12 +257,131 @@ describe('a page loads itself again only where nothing is lost', () => {
     await step('the page loads itself again', () => waitFor(() => expect(reload).toHaveBeenCalledTimes(1)))
   }, LONG)
 
+  test('a page somebody had clicked or scrolled is left as it is, however long they were away', async ({ admin }) => {
+    const reload = reloads()
+    await notebook(admin); await renderApp('/featherbase/admin/table/Person', admin); await checkPageAge()
+    fireEvent.wheel(document.body)
+    await updateIt(admin); await backAfter(60)
+    expect(await screen.findByTestId('site-updated')).toHaveTextContent(UPDATED)
+    expect(reload).not.toHaveBeenCalled()
+  }, LONG)
+
   test('a page somebody was only briefly away from offers to load again, and does not', async ({ admin }) => {
     const reload = reloads()
     await notebook(admin); await renderApp('/featherbase/admin/table/Person', admin); await checkPageAge()
     await updateIt(admin); await backAfter(29)
     expect(await screen.findByTestId('site-updated')).toHaveTextContent(UPDATED)
     expect(reload).not.toHaveBeenCalled()
+  }, LONG)
+})
+
+// What a page can't know it holds counts as something to lose: the button asks, and nothing loads by itself.
+describe('nothing written or chosen on an older page is lost unasked', () => {
+  const put = (root: HTMLElement, html: string) => { root.insertAdjacentHTML('beforeend', html); return root.lastElementChild as HTMLElement }
+  const guard = (ask: (event: BeforeUnloadEvent) => void) => {
+    window.addEventListener('beforeunload', ask)
+    onTestFinished(() => window.removeEventListener('beforeunload', ask))
+  }
+  const HELD: Record<string, (root: HTMLElement) => unknown> = {
+    'words in a box': async (root) => userEvent.type(put(root, '<textarea></textarea>'), 'Call the depot'),
+    'words of a step already passed': async (root) => { const box = put(root, '<input>'); await userEvent.type(box, 'Call the depot'); box.remove() },
+    'words in a box of plain text': (root) => { const box = put(root, '<div contenteditable="plaintext-only"></div>'); box.textContent = 'Call the depot'; fireEvent.input(box) },
+    'a chosen file': (root) => userEvent.upload(put(root, '<input type="file">'), new File(['x'], 'plan.txt')),
+    'a file dropped on it': (root) => fireEvent.drop(root, { dataTransfer: { files: [new File(['x'], 'plan.txt')] } }),
+    'a tick': (root) => userEvent.click(put(root, '<input type="checkbox">')),
+    'a choice from a list': (root) => userEvent.selectOptions(put(root, '<select><option>North</option><option>South</option></select>'), 'South'),
+    "a choice from a list of the app's own": (root) => userEvent.click(put(root, '<div role="option">South</div>')),
+    'a frame, untouched': (root) => put(root, '<iframe title="Plan"></iframe>'),
+  }
+
+  /** An app that follows its address, opened before an update; `left` has what was loaded in full. */
+  async function planner(admin: TestClient) {
+    await notebook(admin)
+    window.history.replaceState(null, '', '/planner/?page=today')
+    onTestFinished(() => { delete (window as unknown as Record<string, unknown>)[SIDEBAR_ROWS_GLOBAL] })
+    const page = appPage(admin)
+    act(() => setSidebarRows({ followsAddress: true, sections: [{ id: 'days', items: [{ label: 'Tomorrow', address: '?page=tomorrow', icon: 'list' }] }] }))
+    await checkPageAge()
+    return { ...page, goOn: async () => userEvent.click(await page.sidebar.findByRole('link', { name: /Tomorrow/ }, SOON)) }
+  }
+
+  for (const [what, hold] of Object.entries(HELD))
+    test(`${what}: the button asks, and neither moving nor coming back loads the page`, async ({ admin }) => {
+      const reload = reloads()
+      const { root, bar, goOn } = await planner(admin)
+      await hold(root)
+      await updateIt(admin); await backAfter(60)
+      const button = await bar.findByRole('button', { name: 'Load Again' })
+      await goOn()
+      expect([left, window.location.search, reload.mock.calls.length]).toEqual([[], '?page=tomorrow', 0])
+      await userEvent.click(button)
+      expect(bar.getByRole('dialog', { name: 'Load the page again?' })).toBeInTheDocument()
+      expect(reload).not.toHaveBeenCalled()
+      await userEvent.click(within(bar.getByRole('dialog')).getByRole('button', { name: 'Load Again' }))
+      expect(reload).toHaveBeenCalledTimes(1)
+    }, LONG)
+
+  test("with nothing to lose, the next page of an app that follows its address is the new version's", async ({ admin }) => {
+    const { bar, goOn } = await planner(admin)
+    await updateIt(admin); await backAfter(1)
+    await bar.findByTestId('site-updated')
+    await goOn()
+    expect([left.map((href) => new URL(href, window.location.href).search), window.location.search]).toEqual([['?page=tomorrow'], '?page=today'])
+  }, LONG)
+
+  scenario('A page with a frame', async ({ admin }, step) => {
+    const reload = reloads()
+    let bar!: ReturnType<typeof appPage>['bar']
+    await step(/shows another page in a frame/, async () => {
+      const page = await planner(admin)
+      bar = page.bar
+      // Inside a part of the page that keeps to itself, as a record open beside it is.
+      put(page.root, '<div></div>').attachShadow({ mode: 'open' }).innerHTML = '<iframe title="Report"></iframe>'
+    })
+    await step(/updated while the person is on another tab/, () => updateIt(admin))
+    await step('they come back', () => backAfter(60))
+    await step(/as they left it/, async () => {
+      expect(await bar.findByTestId('site-updated')).toHaveTextContent(UPDATED)
+      expect(reload).not.toHaveBeenCalled()
+    })
+    await step('they choose to load it again', () => userEvent.click(bar.getByRole('button', { name: 'Load Again' })))
+    await step('they are asked first', () => {
+      expect(bar.getByRole('dialog', { name: 'Load the page again?' })).toBeInTheDocument()
+      expect(reload).not.toHaveBeenCalled()
+    })
+  }, LONG)
+
+  // The older ways a page can say so are not in jsdom: the tour has one.
+  test('unsaved changes stop a page of the Admin from loading by itself', async ({ admin }) => {
+    const reload = reloads()
+    await notebook(admin)
+    const { router } = await renderApp('/featherbase/admin/table/Person', admin)
+    await checkPageAge()
+    guard((event) => event.preventDefault())
+    await updateIt(admin); await backAfter(60)
+    await screen.findByTestId('site-updated')
+    expect(reload).not.toHaveBeenCalled()
+    await act(() => router.navigate({ to: '/featherbase/admin/table/Role' }))
+    await waitFor(() => expect((router.state as { location: { pathname: string } }).location.pathname).toBe('/featherbase/admin/table/Role'))
+    expect(reload).not.toHaveBeenCalled()
+    // The browser asks by itself, so the page doesn't ask as well.
+    await userEvent.click(notice().getByRole('button', { name: 'Load Again' }))
+    expect([screen.queryByRole('dialog'), reload.mock.calls.length]).toEqual([null, 1])
+  }, LONG)
+
+  test('a form of the Admin saved since, or a search, is nothing to lose', async ({ admin }) => {
+    const reload = reloads()
+    const { row_id } = await notebook(admin)
+    const person = await admin.post<{ row_id: string }>('/api/save_row', { table: 'Person', row: { full_name: 'Nila Rao', email: 'nila@people.example.test' } })
+    void row_id
+    await renderApp(`/featherbase/admin/table/Person/row/${person.row_id}`, admin)
+    await checkPageAge()
+    await userEvent.type(await screen.findByDisplayValue('Nila Rao', undefined, SOON), ' Menon')
+    await userEvent.click(screen.getByTestId('form-save'))
+    await screen.findByText('Saved', undefined, SOON)
+    await updateIt(admin); await backAfter(1)
+    await userEvent.click(within(await screen.findByTestId('site-updated')).getByRole('button', { name: 'Load Again' }))
+    expect([screen.queryByRole('dialog'), reload.mock.calls.length]).toEqual([null, 1])
   }, LONG)
 })
 
@@ -314,7 +436,10 @@ describe('a page that stops working says so', () => {
   scenario("An app's page stops working", async ({ admin }, step) => {
     const log = noise()
     let page!: ReturnType<typeof appPage>
-    await step('a person has an app open', async () => { page = appPage(admin); await switcherButton(page.sidebar, SOON) })
+    await step('a person has an app open', async () => {
+      await discoverPackages([PLANNER_APP]); await admin.post('/api/install_app', { name: 'planner' })
+      page = appPage(admin); await switcherButton(page.sidebar, SOON)
+    })
     await step(/goes blank/, () => act(async () => {
       page.root.replaceChildren()
       window.dispatchEvent(new ErrorEvent('error', { error: new TypeError('x is not a function') }))
@@ -332,6 +457,20 @@ describe('a page that stops working says so', () => {
     await act(async () => { window.dispatchEvent(new ErrorEvent('error', { error: new TypeError('x is not a function') })); await new Promise((r) => setTimeout(r, 700)) })
     expect(page.bar.queryByText(/stopped working/)).toBeNull()
   }, LONG)
+
+  test('a page that goes on failing is told of once, and a long report is cut', async () => {
+    const sent = vi.spyOn(window, 'fetch').mockResolvedValue(Response.json({}))
+    for (let n = 0; n < 50; n++) reportCrash(Object.assign(new Error('x'.repeat(9000)), { stack: 'y'.repeat(90_000) }), '/errands/')
+    expect(sent).toHaveBeenCalledTimes(1)
+    expect(JSON.parse(String(sent.mock.calls[0]![1]!.body))).toEqual({ message: 'x'.repeat(500), stack: 'y'.repeat(4000), page: '/errands/' })
+  })
+
+  test("every kind of page of the Admin's is one the log knows", async ({ admin }) => {
+    const { router } = await renderApp('/featherbase/admin/table/Person', admin)
+    const words = Object.keys((router as unknown as { routesByPath: object }).routesByPath).flatMap((kind) => kind.split('/')).filter(Boolean)
+    expect(words.length).toBeGreaterThan(50)
+    expect([...new Set(words)].filter((word) => !PAGE_WORDS.has(word))).toEqual([])
+  })
 
   scenario("An app with an icon the page doesn't know", async ({ admin }, step) => {
     await step(/from before an icon was added/, async () => {

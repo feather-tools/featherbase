@@ -60,29 +60,55 @@ export function checkPageAge(): Promise<void> {
 }
 
 // ---- What loading again would lose ----
+//
+// A page can't know everything its own code holds, so this is the other way round: whatever was written or chosen here
+// counts, a box that has since left the page too (a step already passed), unless it is known to be safe. In doubt the
+// button asks and nothing loads by itself.
 
-const typed = new Set<HTMLElement>()
+/** Nothing typed here is lost unasked: a form the browser asks about, or words that only search. */
+const SAFE = '[data-nothing-lost], [type=search], featherbase-bar, featherbase-sidebar'
+const TEXT = 'textarea, [contenteditable]:not([contenteditable=false]), input:not([type=checkbox], [type=radio], [type=range], [type=file], [type=color])'
+/** A choice made with the platform's or an app's own controls, which no field tells of. */
+const CHOICE = '[role=option], [role=menuitemradio], [role=menuitemcheckbox], [role=checkbox], [role=radio], [role=switch]'
+/** The comment boxes' drafts are there again after the load (#1777): the words, not a person, a day or a file beside them. */
+const KEPT = '[data-words-kept] textarea'
+
+const written = new Set<HTMLElement>()
+let chosen = false
 let touched = false
-const WRITTEN_IN = 'textarea, [contenteditable=""], [contenteditable=true], input:not([type=search], [type=checkbox], [type=radio], [type=range], [type=file])'
 
 function noteTouch(event: Event) {
   touched = true
-  const box = event.composedPath()[0]
-  if (event.type === 'input' && box instanceof HTMLElement && box.matches(WRITTEN_IN)) typed.add(box)
+  const path = event.composedPath().filter((at) => at instanceof HTMLElement)
+  if (path.some((el) => el.matches(SAFE))) return
+  const box = path[0]
+  if (event.type === 'input' || event.type === 'change') {
+    if (box?.matches(TEXT)) written.add(box)
+    else chosen = true
+  } else if (event.type === 'click') chosen ||= path.some((el) => el.matches(CHOICE))
+  else if (event.type === 'keydown') chosen ||= (event as KeyboardEvent).key === 'Enter' && Boolean(box?.matches('[role=combobox], [role=listbox], [role=option]'))
+  else if (event.type === 'drop' || event.type === 'paste')
+    chosen ||= Boolean(((event as DragEvent).dataTransfer ?? (event as ClipboardEvent).clipboardData)?.files.length)
 }
 
 /** The browser itself asks before this page is left: a form on it holds unsaved changes. */
 export function browserAsks(): boolean {
-  const leaving = new Event('beforeunload', { cancelable: true })
+  // The browser's own kind of event, which also holds what a page gives back in the older ways (`returnValue`).
+  const leaving = document.createEvent('BeforeUnloadEvent')
+  leaving.initEvent('beforeunload', false, true)
   window.dispatchEvent(leaving)
-  return leaving.defaultPrevented
+  const given: unknown = leaving.returnValue
+  return leaving.defaultPrevented || (typeof given === 'string' && given !== '')
 }
 
-/** Words typed in a box that is still on the page, and not ones the page keeps over a load (`data-words-kept`). */
-export function typedHere(): boolean {
-  for (const box of typed) if (!box.isConnected) typed.delete(box)
-  return [...typed].some((box) => Boolean((box as HTMLInputElement).value ?? box.textContent) && !box.closest('[data-words-kept]'))
-}
+/** A frame's page is another page: nothing done in it is seen here. */
+const showsAFrame = (root: Document | ShadowRoot = document): boolean => root.querySelector('iframe, frame, object, embed') !== null
+  || [...root.querySelectorAll('*')].some((el) => el.shadowRoot !== null && showsAFrame(el.shadowRoot))
+
+const holdsWords = (box: HTMLElement) => Boolean((box as HTMLInputElement).value ?? box.textContent) && !box.matches(KEPT)
+
+/** Whether loading the page again could lose something its person did on it. */
+export const mayLoseSomething = () => chosen || [...written].some(holdsWords) || showsAFrame() || browserAsks()
 
 // ---- Loading by itself ----
 
@@ -91,10 +117,10 @@ let path: string | undefined
 export function leavesAnOlderPage(next: string): boolean {
   const was = path
   path = next
-  return older && was !== undefined && was !== next && !browserAsks()
+  return older && was !== undefined && was !== next && !mayLoseSomething()
 }
 /** The same for an app's page moved by the platform's bar. */
-export const loadsInFull = () => older && !browserAsks()
+export const loadsInFull = () => older && !mayLoseSomething()
 
 let hiddenAt: number | undefined
 async function shownOrHidden() {
@@ -102,10 +128,10 @@ async function shownOrHidden() {
   const away = hiddenAt === undefined ? 0 : Date.now() - hiddenAt
   hiddenAt = undefined
   await checkPageAge()
-  if (older && away >= LONG_AWAY && !touched && !browserAsks()) pageLoad.reload()
+  if (older && away >= LONG_AWAY && !touched && !mayLoseSomething()) pageLoad.reload()
 }
 
-const TOUCHES = ['input', 'change', 'pointerdown', 'keydown', 'wheel'] as const
+const TOUCHES = ['input', 'change', 'pointerdown', 'click', 'keydown', 'wheel', 'drop', 'paste'] as const
 
 /** Starts watching: once per page, by the Admin and by the bar on an app's page. Returns how to stop. */
 export function watchPageAge(): () => void {
@@ -122,7 +148,7 @@ export function watchPageAge(): () => void {
     window.removeEventListener('vite:preloadError', gone)
     clearInterval(timer)
     older = false; opened = undefined; touched = false; path = undefined; hiddenAt = undefined
-    typed.clear()
+    written.clear(); chosen = false
     listeners.forEach((listener) => listener())
   }
 }

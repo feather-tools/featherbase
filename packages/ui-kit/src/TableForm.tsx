@@ -99,7 +99,7 @@ function OneRow({ table, row, fields, label = 'Save', onSaved, onDirty }: TableF
   if (!form.record) return <p className="text-sm text-ink-subtle">Loading…</p>
   const save = async () => { if (await form.save()) { void changed(`list:${table}`); onSaved?.(form.values) } }
   return (
-    <form className={cardClasses('p-5')} onSubmit={(event) => { event.preventDefault(); void save() }} noValidate>
+    <form data-nothing-lost="" className={cardClasses('p-5')} onSubmit={(event) => { event.preventDefault(); void save() }} noValidate>
       <SaveNotice form={form} />
       <Fields table={table} row={row} fields={fields} values={form.values} errors={form.errors} set={form.set} />
       <div className="mt-4 flex items-center gap-3">
