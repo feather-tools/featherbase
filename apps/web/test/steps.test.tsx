@@ -6,10 +6,12 @@ import { LookOnly, RecordPagesProvider, Steps, stepLines, type Step } from '@fea
 
 afterEach(() => { cleanup(); vi.unstubAllGlobals() })
 const STEPS: Step[] = [{ id: 'T-1', name: 'Read the meter', done: true }, { id: 'T-2', name: 'Check the filters', done: false }]
+/** A promise answered when the test says. */
+function later<T>() { let resolve!: (value: T) => void; const promise = new Promise<T>((r) => { resolve = r }); return { promise, resolve } }
 const box = () => screen.getByRole<HTMLInputElement>('textbox', { name: 'Add A Step' })
 
 test('says how many are done, and each is a link to its own record', () => {
-  render(<RecordPagesProvider pageFor={(table, row) => `/chores/${table}/${row}`}><Steps table="chore" steps={STEPS} after={(step) => <i>{step.id}</i>} /></RecordPagesProvider>)
+  render(<RecordPagesProvider pageFor={(table, row) => `/chores/${table}/${row}`}><Steps of="C-1" table="chore" steps={STEPS} after={(step) => <i>{step.id}</i>} /></RecordPagesProvider>)
   const list = within(screen.getByRole('region', { name: 'Steps' }))
   expect(list.getByTestId('steps-done')).toHaveTextContent('1 of 2')
   expect(list.getByRole('link', { name: 'Check the filters' })).toHaveAttribute('href', '/chores/chore/T-2')
@@ -17,14 +19,14 @@ test('says how many are done, and each is a link to its own record', () => {
 })
 
 test('one the viewer may not open is plain text', () => {
-  render(<Steps table="chore" steps={[{ ...STEPS[0]!, canOpen: false }]} />)
+  render(<Steps of="C-1" table="chore" steps={[{ ...STEPS[0]!, canOpen: false }]} />)
   expect(screen.queryByRole('link')).toBeNull()
   expect(screen.getByText('Read the meter')).toBeInTheDocument()
 })
 
 test('Enter adds one, and the box is ready for the next', async () => {
   const onAdd = vi.fn(async () => true)
-  render(<Steps table="chore" steps={STEPS} onAdd={onAdd} />)
+  render(<Steps of="C-1" table="chore" steps={STEPS} onAdd={onAdd} />)
   await userEvent.type(box(), '  Lock up {Enter}')
   expect(onAdd).toHaveBeenCalledExactlyOnceWith(['Lock up'])
   await waitFor(() => expect(box()).toHaveValue(''))
@@ -35,7 +37,7 @@ test('Enter adds one, and the box is ready for the next', async () => {
 
 test('several pasted lines are one step each, after what was typed; one line is only words', async () => {
   const onAdd = vi.fn(async () => true)
-  render(<Steps table="chore" steps={[]} onAdd={onAdd} />)
+  render(<Steps of="C-1" table="chore" steps={[]} onAdd={onAdd} />)
   // With none yet it is one line: the box.
   expect(screen.queryByRole('heading')).toBeNull()
   await userEvent.type(box(), 'First')
@@ -48,7 +50,7 @@ test('several pasted lines are one step each, after what was typed; one line is 
 
 test('one refused, or too long, keeps its words and says why', async () => {
   const onAdd = vi.fn(async () => { throw new Error('This task is archived.') })
-  render(<Steps table="chore" steps={STEPS} onAdd={onAdd} maxLength={20} />)
+  render(<Steps of="C-1" table="chore" steps={STEPS} onAdd={onAdd} maxLength={20} />)
   await userEvent.type(box(), 'Lock up{Enter}')
   expect(await screen.findByRole('alert')).toHaveTextContent('This task is archived.')
   expect(box()).toHaveValue('Lock up')
@@ -66,11 +68,11 @@ test('one refused, or too long, keeps its words and says why', async () => {
 test('a tick is sent once, also when pressed twice, and a refusal is said', async () => {
   let answer!: (err: Error) => void
   const onTick = vi.fn(() => new Promise((_, reject) => { answer = reject }))
-  render(<Steps table="chore" steps={STEPS} onTick={onTick} />)
-  const tick = screen.getByRole('checkbox', { name: 'Mark done: Check the filters' })
+  render(<Steps of="C-1" table="chore" steps={STEPS} onTick={onTick} />)
+  const tick = screen.getByRole('checkbox', { name: 'Done: Check the filters' })
   await userEvent.click(tick)
   await userEvent.click(tick)
-  expect(onTick).toHaveBeenCalledExactlyOnceWith(STEPS[1])
+  expect(onTick).toHaveBeenCalledExactlyOnceWith(STEPS[1], true)
   // It shows as pressed at once, and goes back when it is refused.
   expect(tick).toBeChecked()
   answer(new Error('Someone else changed it.'))
@@ -80,7 +82,7 @@ test('a tick is sent once, also when pressed twice, and a refusal is said', asyn
 
 test('typed fast, on a slow line: no letter and no step is lost, and they come in the order typed', async () => {
   const added: string[] = [], calls: (() => void)[] = []
-  render(<Steps table="chore" steps={STEPS} onAdd={async ([name]) => { await new Promise<void>((go) => calls.push(go)); added.push(name!) }} />)
+  render(<Steps of="C-1" table="chore" steps={STEPS} onAdd={async ([name]) => { await new Promise<void>((go) => calls.push(go)); added.push(name!) }} />)
   await userEvent.type(box(), 'alpha{Enter}bravo{Enter}charlie{Enter}del')
   expect(box()).toHaveValue('del')
   expect(screen.getAllByTestId('step-adding').map((line) => line.textContent)).toEqual(['alpha', 'bravo', 'charlie'])
@@ -93,7 +95,7 @@ test('typed fast, on a slow line: no letter and no step is lost, and they come i
 test('one refused while the next is typed waits beside the box, to be tried again or left out', async () => {
   let refuse!: (err: Error) => void
   const onAdd = vi.fn<(names: string[]) => Promise<boolean>>().mockImplementationOnce(() => new Promise((_, reject) => { refuse = reject })).mockResolvedValue(true)
-  render(<Steps table="chore" steps={STEPS} onAdd={onAdd} />)
+  render(<Steps of="C-1" table="chore" steps={STEPS} onAdd={onAdd} />)
   await userEvent.type(box(), 'alpha{Enter}bra')
   refuse(new Error('Changed meanwhile.'))
   expect(await screen.findByRole('alert')).toHaveTextContent(/Changed meanwhile\.\s*Not added: “alpha”/)
@@ -105,32 +107,85 @@ test('one refused while the next is typed waits beside the box, to be tried agai
 
 test('several ticked one right after another are all ticked, and each shows at once', async () => {
   const many = ['a', 'b', 'c', 'd'].map((id) => ({ id, name: id, done: false })), sent: string[] = []
-  render(<Steps table="chore" steps={many} onTick={async (step) => { await new Promise((later) => setTimeout(later, 20)); sent.push(step.id) }} />)
-  for (const { name } of many) fireEvent.click(screen.getByRole('checkbox', { name: `Mark done: ${name}` }))
-  expect(screen.getByTestId('steps-done')).toHaveTextContent('4 of 4')
+  render(<Steps of="C-1" table="chore" steps={many} onTick={async (step) => { await new Promise((later) => setTimeout(later, 20)); sent.push(step.id) }} />)
+  for (const { name } of many) fireEvent.click(screen.getByRole('checkbox', { name: `Done: ${name}` }))
+  expect(screen.getByTestId('steps-done')).toHaveTextContent('4 of 4 · Saving…')
   await waitFor(() => expect(sent).toEqual(['a', 'b', 'c', 'd']))
 })
 
 test('to someone who only looks: nothing to tick or add; with no steps, nothing at all', () => {
-  const { rerender } = render(<Steps table="chore" steps={STEPS} />)
+  const { rerender } = render(<Steps of="C-1" table="chore" steps={STEPS} />)
   expect(screen.getAllByRole('checkbox').every((tick) => (tick as HTMLInputElement).disabled)).toBe(true)
   expect(screen.queryByRole('textbox')).toBeNull()
-  rerender(<Steps table="chore" steps={[]} />)
+  rerender(<Steps of="C-1" table="chore" steps={[]} />)
   expect(screen.queryByTestId('steps')).toBeNull()
 })
 
 test('while viewing as someone, ticking explains instead', async () => {
   vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ may: true, viewing: { acting: false, person: 'p', name: 'Asha' } }))))
   const onTick = vi.fn()
-  render(<><LookOnly /><Steps table="chore" steps={STEPS} onTick={onTick} onAdd={async () => true} /></>)
+  render(<><LookOnly /><Steps of="C-1" table="chore" steps={STEPS} onTick={onTick} onAdd={async () => true} /></>)
   await screen.findByText(/viewing/i, {}, { timeout: 5000 })
-  await userEvent.click(screen.getByRole('checkbox', { name: 'Mark done: Check the filters' }))
+  await userEvent.click(screen.getByRole('checkbox', { name: 'Done: Check the filters' }))
   expect(onTick).not.toHaveBeenCalled()
 })
 
 test('a page that opens records in place is told which', async () => {
   const onOpen = vi.fn()
-  render(<RecordPagesProvider pageFor={() => '/x'}><Steps table="chore" steps={STEPS} onOpen={onOpen} /></RecordPagesProvider>)
+  render(<RecordPagesProvider pageFor={() => '/x'}><Steps of="C-1" table="chore" steps={STEPS} onOpen={onOpen} /></RecordPagesProvider>)
   await userEvent.click(screen.getByRole('link', { name: 'Check the filters' }))
   expect(onOpen).toHaveBeenCalledExactlyOnceWith(STEPS[1])
+})
+
+// Found by an independent check of #1964, on a slow connection.
+test('a tick carries what the person pressed, so one that waited does not undo somebody else’s', async () => {
+  const slow = later<void>()
+  const onTick = vi.fn((step: Step, _done: boolean) => (step.id === 'T-1' ? slow.promise : Promise.resolve()))
+  const open: Step[] = [{ id: 'T-1', name: 'Read the meter', done: false }, { id: 'T-2', name: 'Check the filters', done: false }]
+  const { rerender } = render(<Steps of="C-1" table="chore" steps={open} onTick={onTick} />)
+  const ticks = () => screen.getAllByTestId('step-tick')
+  await userEvent.click(ticks()[0]!)
+  await userEvent.click(ticks()[1]!)
+  expect(onTick).toHaveBeenCalledExactlyOnceWith(open[0], true)
+  // Somebody else ticks the second meanwhile: the page hears of it before this person's own tick is sent.
+  rerender(<Steps of="C-1" table="chore" steps={[open[0]!, { ...open[1]!, done: true }]} onTick={onTick} />)
+  slow.resolve()
+  await waitFor(() => expect(ticks()[1]).not.toHaveAttribute('aria-busy'))
+  expect(onTick).toHaveBeenCalledTimes(1)
+  expect(ticks()[1]).toBeChecked()
+})
+
+test('what was typed for one record stays with it when another is opened', async () => {
+  const slow = later<boolean>()
+  const first = vi.fn(() => slow.promise), second = vi.fn(async () => true)
+  const { rerender } = render(<Steps of="C-1" table="chore" steps={[]} onAdd={first} />)
+  await userEvent.type(box(), 'One{Enter}Two{Enter}Half a wo')
+  rerender(<Steps of="C-2" table="chore" steps={[]} onAdd={second} />)
+  // The other record starts with an empty box and nothing on its way.
+  expect(box()).toHaveValue('')
+  expect(screen.queryByTestId('step-adding')).toBeNull()
+  slow.resolve(true)
+  await waitFor(() => expect(first).toHaveBeenCalledTimes(2))
+  expect(first.mock.calls).toEqual([[['One']], [['Two']]])
+  expect(second).not.toHaveBeenCalled()
+})
+
+test('of several pasted lines the ones that fit are added, and one too long comes back to be shortened', async () => {
+  const onAdd = vi.fn(async () => true)
+  render(<Steps of="C-1" table="chore" steps={[]} onAdd={onAdd} maxLength={12} />)
+  fireEvent.paste(box(), { clipboardData: { getData: () => 'Lock up\nRead the meter in the cellar\nGo home' } })
+  await waitFor(() => expect(onAdd).toHaveBeenCalledExactlyOnceWith(['Lock up', 'Go home']))
+  expect(box()).toHaveValue('Read the meter in the cellar')
+  expect(screen.getByRole('alert')).toHaveTextContent('too long')
+})
+
+test('while something is on its way the count says so, and a done step is named as done', async () => {
+  const slow = later<void>()
+  render(<Steps of="C-1" table="chore" steps={STEPS} onTick={() => slow.promise} />)
+  expect(screen.getByRole('checkbox', { name: 'Done: Read the meter' })).toBeChecked()
+  await userEvent.click(screen.getByRole('checkbox', { name: 'Done: Check the filters' }))
+  expect(screen.getByTestId('steps-done')).toHaveTextContent('2 of 2 · Saving…')
+  // Saved; the page has not said so yet, so it is as the page has it.
+  slow.resolve()
+  await waitFor(() => expect(screen.getByTestId('steps-done')).toHaveTextContent(/^1 of 2$/))
 })

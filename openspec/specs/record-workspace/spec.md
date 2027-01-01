@@ -264,3 +264,17 @@ The platform SHALL offer one list of a record's steps, which an app can put on i
 
 - **WHEN** someone pastes four lines, each with a bullet before it, into the box
 - **THEN** there are four steps, without the bullets
+
+### Requirement: What a person presses in the list of steps is what is saved, on the record it was pressed for
+
+A tick SHALL save what the person pressed, done or not done, whatever the step has become meanwhile, and SHALL save nothing when the step is already so. What is typed or ticked for one record SHALL be saved to that record, also when another record is opened before it is saved, and SHALL never show on the other. While anything is still on its way the list SHALL say so.
+
+#### Scenario: Two people tick the same step
+
+- **WHEN** Asha ticks a step while her earlier tick is still being saved, and Ravi ticks the same step meanwhile
+- **THEN** the step is done, and Asha's tick does not undo Ravi's
+
+#### Scenario: Another record is opened while steps are being saved
+
+- **WHEN** someone types two steps on one task and opens another task before they are saved
+- **THEN** both steps are on the first task, and the second task's box is empty

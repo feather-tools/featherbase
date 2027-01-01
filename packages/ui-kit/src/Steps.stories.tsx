@@ -7,7 +7,7 @@ const FIRST: Step[] = [{ id: 'S-1', name: 'Read the meter', done: true }, { id: 
 
 function OnAPage() {
   const [steps, setSteps] = useState(FIRST)
-  return <div className="max-w-xl"><Steps table="Chore" steps={steps} onTick={(step) => setSteps((all) => all.map((s) => (s.id === step.id ? { ...s, done: !s.done } : s)))}
+  return <div className="max-w-xl"><Steps of="C-1" table="Chore" steps={steps} onTick={(step, done) => setSteps((all) => all.map((s) => (s.id === step.id ? { ...s, done } : s)))}
     onAdd={async (names) => { setSteps((all) => [...all, ...names.map((name, i) => ({ id: `S-${all.length + i + 1}`, name, done: false }))]) }}
     after={(step) => step.id === 'S-2' && <span className="text-[13px] text-ink-muted">Asha</span>} /></div>
 }
@@ -21,7 +21,7 @@ const meta = {
   component: Steps,
   tags: ['autodocs'],
   parameters: { layout: 'padded' },
-  args: { table: 'Chore', steps: FIRST },
+  args: { of: 'C-1', table: 'Chore', steps: FIRST },
 } satisfies Meta<typeof Steps>
 export default meta
 type Story = StoryObj<typeof meta>
@@ -33,7 +33,7 @@ export const AddingAndTicking: Story = {
     const canvas = within(canvasElement)
     await userEvent.type(canvas.getByRole('textbox', { name: 'Add A Step' }), 'Lock the store room{Enter}')
     await expect(canvas.getByText('1 of 4')).toBeInTheDocument()
-    await userEvent.click(canvas.getByRole('checkbox', { name: 'Mark done: Lock the store room' }))
+    await userEvent.click(canvas.getByRole('checkbox', { name: 'Done: Lock the store room' }))
     await expect(canvas.getByText('2 of 4')).toBeInTheDocument()
   },
 }
