@@ -1,5 +1,5 @@
 import { tagKey } from 'shared'
-import type { TableController } from '../controllers'
+import { storedRowId, type TableController } from '../controllers'
 import { sql } from '../db'
 import { AppError } from '../errors'
 import { publishRowTagged, publishTableEvent } from '../realtime'
@@ -22,7 +22,7 @@ const controller: TableController = {
       row.tag_key = tagKey(tag)
       const [taken] = await tx`
         select t.tag, coalesce(d.label, d.name) as used_on from tag t join table_def d on d.name = t.ref_table
-        where t.ref_table = ${String(row.ref_table ?? '')} and t.tag_key = ${row.tag_key as string} and t.row_id <> ${String(row.row_id ?? '')}`
+        where t.ref_table = ${String(row.ref_table ?? '')} and t.tag_key = ${row.tag_key as string} and t.row_id <> ${storedRowId({ row, old })}`
       if (taken) throw refused(`${taken.used_on} already has the tag "${taken.tag}"`)
     },
     // Its old word still means it (hasWord, tags-in-use.ts), until that word is given to a tag, this one included.

@@ -32,6 +32,13 @@ export interface HookContext {
 
 export type Hook = (ctx: HookContext) => void | Promise<void>
 
+/**
+ * The id a row is stored under while the hooks before the save run (#2014). During a rename `row.row_id` is already
+ * the new id and the stored row still has the old one, so a check of "the other rows" excludes this id, never
+ * `row.row_id`: otherwise the row finds itself and takes itself for another.
+ */
+export const storedRowId = (ctx: Pick<HookContext, 'row' | 'old'>): string => String(ctx.old?.row_id ?? ctx.row.row_id ?? '')
+
 export const HOOK_EVENTS = [
   // Inside the write's transaction, BEFORE the row is locked or read: the
   // place to take a lock that other paths take before touching this Table's
