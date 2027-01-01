@@ -89,6 +89,8 @@ pnpm test                                        # every workspace's suite
 pnpm --filter server test                        # server suite
 pnpm --filter server test test/naming.test.ts    # one file (anything after is a vitest filter)
 pnpm --filter web test                           # web component suite
+pnpm --filter web test:stories                   # every Storybook story, in a headless browser; no database
+                                                 # (a story tagged `touch` runs with a finger for a pointer)
 pnpm --filter web e2e                            # Playwright e2e, on its own isolated stack
 pnpm tour                                        # the tours; add a file name for one
 pnpm test:notices                                # what stands out in the tests of this change
@@ -121,7 +123,7 @@ tears them down. `pnpm smoke` does not; it drives whatever is already up on
 - **The merge path**, run once per change by the merge queue, by a manual run,
   or on a PR labelled `run-ci`: both typechecks, the app-version check, the
   server and web component suites, the committed-write proofs, the client apps'
-  tests, the smoke test and the tours. No coverage. The suites run in lanes packed by each
+  tests, every Storybook story, the smoke test and the tours. No coverage. The suites run in lanes packed by each
   file's last measured time (`tools/ci-lanes.mjs`, `tools/ci-timings.json`),
   three lanes per runner, each on a database of its own. A file missing from
   the timings counts as the median; refresh the file when lanes drift apart.
@@ -192,6 +194,10 @@ Reach for `apps/server/test/fixtures.ts` before writing a per-file setup:
 `makeTable` (column shorthand like `'qty:Int'`), `grantRole` (idempotent Role →
 Permission), `createUserWithRole`, and `expectApiError` for asserting an error
 envelope whether the call threw or returned a non-ok `Response`.
+
+`atMostQueries(n, call)` fails a call that asks the database more than `n` times, and lists what it asked.
+`apps/server/test/query-caps.test.ts` holds a list, a row, a save and the people list to what they ask today, with a few rows,
+so a read that starts to ask once per row fails there. Lower a number when it goes down; before raising one, read the list.
 
 **A component test must not end with a request in flight.** Writes fired as
 `void api.post(...)` (theme, language, list settings) would otherwise run after

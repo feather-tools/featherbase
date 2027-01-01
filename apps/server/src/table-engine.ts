@@ -40,6 +40,9 @@ export const STANDARD_COLUMNS = [
 // these beside the standard columns; the names are reserved on every Table.
 export const RETIREMENT_COLUMNS = ['retired_at', 'retired_by', 'retired_reason'] as const
 
+/** A Table's name: the platform's own in words, an app's as app.table. */
+export const TABLE_NAME = /^(?:[A-Za-z][A-Za-z0-9 ]{0,60}|[a-z][a-z0-9_]{0,30}\.[a-z][a-z0-9_]{0,30})$/
+
 // Names no builder's column may take: the standard columns and the retirement ones.
 export const RESERVED_COLUMNS: readonly string[] = [...STANDARD_COLUMNS, ...RETIREMENT_COLUMNS]
 
@@ -201,7 +204,7 @@ export const tableDefSchema = z.object({
   access_policy: accessPolicySchema.nullish().transform(value => value ?? undefined).optional(),
   name: z
     .string()
-    .regex(/^(?:[A-Za-z][A-Za-z0-9 ]{0,60}|[a-z][a-z0-9_]{0,30}\.[a-z][a-z0-9_]{0,30})$/, 'invalid Table name'),
+    .regex(TABLE_NAME, 'invalid Table name'),
   label: optionalString,
   module: moduleName,
   // Replaces the old istable/issingle booleans: 'table' = normal collection,
