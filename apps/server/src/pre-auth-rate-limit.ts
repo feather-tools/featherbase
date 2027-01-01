@@ -145,8 +145,9 @@ export function publicLimit(kind: Exclude<Kind, 'PASSWORD'>) {
 }
 
 // `scope` keeps credential namespaces apart: a local username and an ID at a
-// delegated sign-in provider (delegated-login.ts) never share one budget.
-export async function passwordAttempt(c: Context, username: string, scope: 'password' | 'delegated' = 'password') {
+// delegated sign-in provider (delegated-login.ts) never share one budget, and
+// asking for a reset email (#1992) uses up no sign-in attempts for that name.
+export async function passwordAttempt(c: Context, username: string, scope: 'password' | 'delegated' | 'reset' = 'password') {
   const policy = preAuthPolicy()
   const ticket = await admit(bucketKey(['PASSWORD', scope, source(c, policy), username.trim().toLowerCase()]), policy.limits.PASSWORD, policy.windowMs)
   return { ticket, refusal: ticket.revision ? null : rejection(c, ticket.retryAfter) }

@@ -94,8 +94,8 @@ only a source using `MOTHERDUCK_URL` or marked as holding a read-scaling token.
 | `MAIL_FROM` | no | no |  | the From of every SMTP message (`Dash <noreply@example.com>`); it wins over any Email Account address. Unset, the default Email Account's address is used |
 | `SMTP_NAME` | no | no |  | the `EHLO` hostname. Unset, the domain of `MAIL_FROM`, then the host of the `INSTANCE_ADDRESSES` entry marked for emails, then the sender's domain |
 | `PREAUTH_WINDOW_MS` | no | no | `900000` | pre-auth fixed window, in milliseconds |
-| `PREAUTH_LOGIN_MAX` | no | no | `60` | password and delegated sign-in submissions per source and window |
-| `PREAUTH_PASSWORD_MAX` | no | no | `5` | per provider, username and source |
+| `PREAUTH_LOGIN_MAX` | no | no | `60` | password and delegated sign-in submissions, and requests for a reset email, per source and window |
+| `PREAUTH_PASSWORD_MAX` | no | no | `5` | per provider, username and source; requests for a reset email are counted apart, per name and source |
 | `PREAUTH_OAUTH_LOGIN_MAX` | no | no | `30` | OAuth initiations per source and window |
 | `PREAUTH_OAUTH_CALLBACK_MAX` | no | no | `30` | OAuth callbacks per source and window |
 | `PREAUTH_LOOKUP_MAX` | no | no | `300` | searches for a colleague or a company by someone new, while their first sign-in waits (#1213), per source and window |
