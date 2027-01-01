@@ -17,6 +17,7 @@ import { BarControls, useBarControls } from './BarControls'
 import { AppSwitcher, useOpenAdmin } from './AppSwitcher'
 import { Logo } from './Logo'
 import { KeyboardShortcutsItem, ShortcutTeachingHost } from './ShortcutTeaching'
+import { SiteUpdated } from './LoadAgain'
 import { ViewAsBanner, ViewAsButton } from './ViewAs'
 import { RecordLink, TabBar, buttonClasses, iconButtonClasses, labelClasses, menuItemClasses, touchRowClasses, useMediaQuery, raisedClasses , useTopLayer } from '@featherbase/ui-kit'
 import { CircleHelp, List, Menu, Monitor, Moon, Sun, type LucideIcon } from '@featherbase/ui-kit'
@@ -255,6 +256,7 @@ export function TopBar({
         <PreviewBanner />
         {/* #1222: who is being viewed, on every page, while a tester views as someone. */}
         <ViewAsBanner />
+        <SiteUpdated />
         {/* The menu button is for the phone drawer only (md:hidden); with no
             pickers the whole strip is gone from a wide window. The bar is
             sticky over a scrolling page, so the strip has the page's own
@@ -332,6 +334,7 @@ export function TopBar({
       <PreviewBanner />
       {/* #1222: who is being viewed, on every page, while a tester views as someone. */}
       <ViewAsBanner />
+      <SiteUpdated />
       <header
         // Where the bar draws an app's controls (on the app's address, or over
         // the app's own page) it frames the phone list of a declared control.

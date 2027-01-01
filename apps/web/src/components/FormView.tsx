@@ -4,6 +4,7 @@ import { ModuleCrumb } from './ModuleCrumb'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link as RouterLink, useBlocker, useNavigate } from '@tanstack/react-router'
 import { CannotShow } from './CannotShow'
+import { LoadAgain } from './LoadAgain'
 import { idFromColumn, namingColumn, INSTANCE_SETTINGS_TABLES, tableSchemaToZod, zodFieldErrors } from 'shared'
 import { ApiError, api } from '../lib/api'
 import { changeOverride, overrideControl } from '../lib/metadata-override-editor'
@@ -168,6 +169,8 @@ export function FormView({
   const overrideTarget = useMeta(editingOverride ? String(values.table_name ?? '') : '')
   const [errors, setErrors] = useState<Record<string, string>>({})
   const [banner, setBanner] = useState<string | null>(null)
+  /** The last save was refused because the site was updated since this page was loaded (#1960). */
+  const [savedTooLate, setSavedTooLate] = useState(false)
   // #1267: when this page last saved the record, for the save state's tooltip.
   const [savedAt, setSavedAt] = useState<Date | null>(null)
   // #1267 step 3: what someone outside is and does is asked only while a Person is External, or new.
@@ -493,6 +496,7 @@ export function FormView({
     }
     setSaving(true)
     setBanner(null)
+    setSavedTooLate(false)
     setErrors({})
     try {
       const payload: Row = { ...json.values }
@@ -544,6 +548,7 @@ export function FormView({
       else if (asksRowId && err instanceof ApiError && err.type === 'ConflictError' && err.message.endsWith(' already exists'))
         setErrors({ [ROW_ID_FIELD.column_name]: 'Already in use' })
       setBanner(err instanceof ApiError ? err.message : 'Save failed')
+      setSavedTooLate(err instanceof ApiError && err.type === 'SiteUpdatedError')
     } finally {
       setSaving(false)
     }
@@ -1061,6 +1066,7 @@ export function FormView({
           {banner}
         </p>
       )}
+      {banner && savedTooLate && <div className="mb-3"><LoadAgain /></div>}
       {!isNew && access.isError && <p role="alert" className="mb-3 text-sm text-negative">Available operations could not be checked. Reload to retry.</p>}
       {scriptError && (
         <div

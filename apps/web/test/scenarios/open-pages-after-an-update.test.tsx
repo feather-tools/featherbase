@@ -1,0 +1,354 @@
+// running-an-instance (#1960): what a page shows that was open while the site was updated, while it switches over, and
+// when it stops working. The Admin and the platform's bar in jsdom against the in-process server, with a real upgrade of
+// a made-up app. What the server answers is apps/server/test/scenarios/open-pages-after-an-update.test.ts; files that
+// change under a page, and the page really loading again, need a browser: apps/web/tours/open-over-an-update.tour.ts.
+import { resolve } from 'node:path'
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { QueryClient } from '@tanstack/react-query'
+import userEvent from '@testing-library/user-event'
+import { afterEach, beforeEach, describe, expect, onTestFinished, vi } from 'vitest'
+import { withOpenRecord } from 'shared'
+import type { TestClient } from 'feather-testing-postgres'
+import { loadInstalledApps } from 'server/src/apps'
+import { sql } from 'server/src/db'
+import { discoverPackages } from 'server/src/runtime-packages'
+import { registerScriptReport } from 'server/src/script-report'
+import { scenarioFor } from 'server/test/scenario'
+import { pageCalls, signPageCallsAs } from '@featherbase/ui-kit'
+import { readRowTitles } from '../../../../packages/ui-kit/src/platform-reads'
+import { openSwitcher, switcherButton } from '../app-switcher'
+import { barOver, closeBar, recordOpen } from '../app-with-bar'
+import { renderApp, test } from '../pg-test'
+import { clearSession, setSession } from '../../src/lib/api'
+import { rowTitleQuery } from '../../src/lib/row-titles'
+import { installDeployWait } from '../../src/lib/deploy-wait'
+import { checkPageAge, watchPageAge } from '../../src/lib/page-age'
+import { pageLoad } from '../../src/lib/page-load'
+
+const scenario = scenarioFor(test, 'running-an-instance')
+const V1 = resolve('../..', 'test-apps/fixtures/notebook-v1'), V2 = resolve('../..', 'test-apps/fixtures/notebook-v2')
+const ERRANDS = resolve('../..', 'test-apps/errands')
+const PLANNER = { name: 'planner', title: 'Planner' }
+const UPDATED = 'The site was just updated. Load the page again to go on.'
+const LONG = 60_000, SOON = { timeout: 15_000 }
+
+// What both page entries do first (main.tsx, bar/main.tsx).
+let stop: () => void
+beforeEach(() => { stop = watchPageAge() })
+afterEach(() => {
+  closeBar(); cleanup(); stop()
+  vi.restoreAllMocks(); clearSession()
+  document.querySelectorAll('.app-page').forEach((el) => el.remove())
+  window.history.replaceState(null, '', '/')
+})
+
+/** A made-up app at its first version, with one page in it. */
+async function notebook(admin: TestClient) {
+  await discoverPackages([V1])
+  await admin.post('/api/install_app', { name: 'notebook' })
+  return admin.post<{ row_id: string }>('/api/save_row', { table: 'notebook.page', row: { page_name: 'Lakeside delivery' } })
+}
+async function updateIt(admin: TestClient) {
+  await discoverPackages([V1, V2]); await loadInstalledApps()
+  const { planId } = await admin.post<{ planId: string }>('/api/preview_app_upgrade', { name: 'notebook', version: '2.0.0' })
+  await admin.post('/api/upgrade_app', { name: 'notebook', version: '2.0.0', planId })
+  await admin.post('/api/activate_app_upgrade', { name: 'notebook', version: '2.0.0' })
+}
+/** The person is back at the tab, after `minutes` on another. */
+async function backAfter(minutes: number) {
+  const now = vi.spyOn(Date, 'now'), at = Date.now(), seen = vi.spyOn(document, 'visibilityState', 'get')
+  const turn = (state: DocumentVisibilityState, when: number) => { seen.mockReturnValue(state); now.mockReturnValue(when); document.dispatchEvent(new Event('visibilitychange')) }
+  await act(async () => { turn('hidden', at); turn('visible', at + minutes * 60_000); now.mockRestore(); await checkPageAge() })
+  seen.mockRestore()
+}
+const reloads = () => vi.spyOn(pageLoad, 'reload').mockImplementation(() => {})
+const notice = () => within(screen.getByTestId('site-updated'))
+/** An app's own page: its root, and the bar over it. */
+function appPage(as: TestClient) {
+  const root = Object.assign(document.createElement('main'), { className: 'app-page', textContent: 'Plan for today' })
+  document.body.append(root)
+  return { root, ...barOver(PLANNER, as) }
+}
+
+describe('an open page says that the site was updated', () => {
+  scenario('The site is updated under an open page', async ({ admin }, step) => {
+    const reload = reloads()
+    let bar!: ReturnType<typeof appPage>['bar']
+    await step(/has a page of an app open/, async () => { await notebook(admin); ({ bar } = appPage(admin)); await checkPageAge() })
+    expect(bar.queryByTestId('site-updated')).toBeNull()
+    await step('the site is updated', async () => { await updateIt(admin); await backAfter(1) })
+    await step(/was just updated, and offers/, async () => { expect(await bar.findByTestId('site-updated')).toHaveTextContent(UPDATED) })
+    await step('they load it again', () => userEvent.click(bar.getByRole('button', { name: 'Load Again' })))
+    await step(/the new version and says nothing/, async () => {
+      expect(reload).toHaveBeenCalledTimes(1)
+      closeBar(); stop(); clearSession(); stop = watchPageAge()
+      const { bar: fresh, sidebar } = barOver(PLANNER, admin)
+      await checkPageAge()
+      await switcherButton(sidebar, SOON)
+      expect(fresh.queryByTestId('site-updated')).toBeNull()
+    })
+  }, LONG)
+
+  scenario('Something typed is not saved', async ({ admin }, step) => {
+    const reload = reloads()
+    let box!: HTMLElement, bar!: ReturnType<typeof appPage>['bar']
+    await step(/typed in a page and not saved/, async () => {
+      await notebook(admin)
+      const page = appPage(admin)
+      bar = page.bar
+      box = page.root.appendChild(document.createElement('textarea'))
+      await checkPageAge()
+      await userEvent.type(box, 'Call the depot')
+    })
+    await step('the site is updated', async () => { await updateIt(admin); await backAfter(1) })
+    await step('they choose to load the page again', async () => userEvent.click(await bar.findByRole('button', { name: 'Load Again' })))
+    await step(/asked before anything is lost/, () => {
+      expect(bar.getByRole('dialog', { name: 'Leave without saving?' })).toBeInTheDocument()
+      expect(reload).not.toHaveBeenCalled()
+    })
+    await step('they choose to stay', () => userEvent.click(bar.getByRole('button', { name: 'Stay' })))
+    await step(/still there/, () => {
+      expect(box).toHaveValue('Call the depot')
+      expect([bar.queryByRole('dialog'), reload.mock.calls.length]).toEqual([null, 0])
+    })
+  }, LONG)
+
+  scenario('An app is added to the site', async ({ admin }, step) => {
+    await step('a person has a page open', async () => { await notebook(admin); await renderApp('/featherbase/admin/table/Person', admin); await checkPageAge() })
+    await step('an app is added to the site', async () => {
+      await discoverPackages([V1, ERRANDS])
+      await admin.post('/api/install_app', { name: 'errands' })
+      await backAfter(1)
+    })
+    await step(/says nothing of an update/, () => expect(screen.queryByTestId('site-updated')).toBeNull())
+  }, LONG)
+})
+
+describe('a page from before an update is refused in plain words', () => {
+  scenario('A change saved from before the update', async ({ admin }, step) => {
+    const reload = reloads()
+    let record!: Awaited<ReturnType<typeof recordOpen>>
+    await step(/a record open from before/, async () => {
+      const { row_id } = await notebook(admin)
+      window.history.replaceState(null, '', withOpenRecord('/planner/', { table: 'notebook.page', row: row_id }))
+      appPage(admin)
+      record = await recordOpen('Lakeside delivery')
+      await userEvent.click(await record.findByRole('button', { name: 'Edit' }))
+      await record.findByDisplayValue('Lakeside delivery')
+      await updateIt(admin)
+    })
+    await step('they save a change to it', async () => {
+      fireEvent.change(record.getByDisplayValue('Lakeside delivery'), { target: { value: 'Lakeside delivery at noon' } })
+      await userEvent.click(record.getByRole('button', { name: 'Save' }))
+    })
+    await step(/just updated and that the page must be loaded/, async () => { expect(await record.findByTestId('save-refusal', undefined, SOON)).toHaveTextContent(UPDATED) })
+    await step(/offered where the save was refused/, () => {
+      expect(within(record.getByTestId('save-refusal')).getByRole('button', { name: 'Load Again' })).toBeInTheDocument()
+      expect(record.getByDisplayValue('Lakeside delivery at noon')).toBeInTheDocument()
+      expect(reload).not.toHaveBeenCalled()
+    })
+  }, LONG)
+
+  test("the Admin's own form offers the same where a save is refused", async ({ admin }) => {
+    const { row_id } = await notebook(admin)
+    await renderApp(`/featherbase/admin/table/notebook.page/row/${row_id}`, admin)
+    const name = await screen.findByDisplayValue('Lakeside delivery', undefined, SOON)
+    await updateIt(admin)
+    await userEvent.type(name, ' at noon')
+    await userEvent.click(screen.getByTestId('form-save'))
+    await waitFor(() => expect(screen.getByTestId('form-banner')).toHaveTextContent(UPDATED), SOON)
+    expect(screen.getByRole('button', { name: 'Load Again' })).toBeInTheDocument()
+    expect(name).toHaveValue('Lakeside delivery at noon')
+  }, LONG)
+
+  scenario('A record opened from before the update', async ({ admin }, step) => {
+    let row = ''
+    await step(/an app open from before another app was updated/, async () => {
+      row = (await notebook(admin)).row_id
+      await switcherButton(appPage(admin).sidebar, SOON)
+      await checkPageAge()
+      await updateIt(admin)
+    })
+    await step('they open a record of the updated app', () => act(async () => { window.history.pushState(null, '', withOpenRecord('/planner/', { table: 'notebook.page', row })) }))
+    await step(/and not that they can't see the record/, async () => {
+      const pane = await waitFor(() => {
+        const shown = document.querySelector('featherbase-record')?.shadowRoot?.querySelector<HTMLElement>('.record-root')
+        expect(shown).toHaveTextContent('The site was just updated. Load the page again to see this record.')
+        return shown!
+      }, SOON)
+      expect(pane).not.toHaveTextContent("can't see")
+      expect(within(pane).getByRole('button', { name: 'Load Again' })).toBeInTheDocument()
+    })
+  }, LONG)
+
+  test("neither an app's page nor the Admin takes the name of a record of an updated app for one the person may not see", async ({ admin }) => {
+    const { row_id } = await notebook(admin)
+    localStorage.setItem('fc_token', admin.token!)
+    signPageCallsAs({ storedSignIn: true, app: 'notebook@1.0.0' })
+    onTestFinished(() => signPageCallsAs({}))
+    const row = { table: 'notebook.page', row_id }
+    expect([...await readRowTitles(pageCalls, [row])]).toEqual([[expect.any(String), 'Lakeside delivery']])
+    setSession(admin.token!, { row_id: 'Administrator', email: '', full_name: null })
+    const inTheAdmin = () => new QueryClient().fetchQuery({ ...rowTitleQuery(row.table, row.row_id), retry: false })
+    expect(await inTheAdmin()).toBe('Lakeside delivery')
+    await updateIt(admin)
+    await expect(readRowTitles(pageCalls, [row])).rejects.toThrow()
+    await expect(inTheAdmin()).rejects.toThrow()
+  }, LONG)
+})
+
+describe('a page loads itself again only where nothing is lost', () => {
+  scenario('Moving to another page of the Admin', async ({ admin }, step) => {
+    const reload = reloads()
+    let router!: Awaited<ReturnType<typeof renderApp>>['router']
+    await step(/the Admin open from before an update/, async () => {
+      await notebook(admin);
+      ({ router } = await renderApp('/featherbase/admin/table/Person', admin))
+      await checkPageAge()
+      await updateIt(admin); await backAfter(1)
+      await screen.findByTestId('site-updated')
+      // Only what the same page shows changes: nobody is moved for that.
+      await act(() => router.navigate({ to: '/featherbase/admin/table/Person?sort=full_name' }))
+      expect(reload).not.toHaveBeenCalled()
+    })
+    await step(/move to another/, () => act(async () => { void router.navigate({ to: '/featherbase/admin/table/Role' }) }))
+    await step(/arrives in the new version/, () => waitFor(() => {
+      expect(reload).toHaveBeenCalledTimes(1)
+      expect((router.state as { location: { pathname: string } }).location.pathname).toBe('/featherbase/admin/table/Role')
+    }))
+  }, LONG)
+
+  scenario('A report being read', async ({ admin }, step) => {
+    const reload = reloads()
+    registerScriptReport({
+      name: 'issue1960-deliveries', filters: [{ column_name: 'note', label: 'Note', column_type: 'Data' }],
+      execute: async (filters) => ({ columns: ['shown'], rows: [{ shown: `for ${String(filters.note ?? 'everyone')}` }] }),
+    })
+    await step(/chosen what a report shows/, async () => {
+      await notebook(admin)
+      await admin.post('/api/save_row', { table: 'Report', row: { row_id: 'Deliveries', ref_table: 'Person', report_type: 'Script Report', report_script: 'issue1960-deliveries' } })
+      await renderApp('/featherbase/admin/script-report/Deliveries', admin)
+      await checkPageAge()
+      await userEvent.type(await screen.findByTestId('sr-filter-note', undefined, SOON), 'Lakeside')
+      await userEvent.click(screen.getByTestId('script-report-run'))
+      await screen.findByText('for Lakeside', undefined, SOON)
+    })
+    await step(/updated while they are on another tab/, () => updateIt(admin))
+    await step('they come back', () => backAfter(60))
+    await step(/as they left it/, async () => {
+      await screen.findByTestId('site-updated')
+      expect(notice().getByRole('button', { name: 'Load Again' })).toBeInTheDocument()
+      expect(screen.getByText('for Lakeside')).toBeInTheDocument()
+      expect(reload).not.toHaveBeenCalled()
+    })
+  }, LONG)
+
+  scenario('A page left alone', async ({ admin }, step) => {
+    const reload = reloads()
+    await step(/touched nothing on it/, async () => { await notebook(admin); await renderApp('/featherbase/admin/table/Person', admin); await checkPageAge() })
+    await step(/updated while they are on another tab/, () => updateIt(admin))
+    await step('they come back', () => backAfter(60))
+    await step('the page loads itself again', () => waitFor(() => expect(reload).toHaveBeenCalledTimes(1)))
+  }, LONG)
+
+  test('a page somebody was only briefly away from offers to load again, and does not', async ({ admin }) => {
+    const reload = reloads()
+    await notebook(admin); await renderApp('/featherbase/admin/table/Person', admin); await checkPageAge()
+    await updateIt(admin); await backAfter(29)
+    expect(await screen.findByTestId('site-updated')).toHaveTextContent(UPDATED)
+    expect(reload).not.toHaveBeenCalled()
+  }, LONG)
+})
+
+describe('while the site switches over', () => {
+  scenario('A record is read while the site switches over', async ({ admin }, step) => {
+    const plain = window.fetch
+    installDeployWait(window, document, checkPageAge)
+    onTestFinished(() => { window.fetch = plain; delete (window as never as Record<symbol, unknown>)[Symbol.for('featherbase.deploy-wait')] })
+    const { row_id } = await notebook(admin)
+    const waiting = () => document.querySelector('featherbase-updating')?.shadowRoot?.querySelector('.pill')?.textContent
+    await step(/still runs the one before/, () => sql`update installed_app set package_version = '99.0.0' where name = 'notebook'`)
+    await step('a page reads a record of that app', () => renderApp(`/featherbase/admin/table/notebook.page/row/${row_id}`, admin))
+    await step(/back in a moment/, () => waitFor(() => expect(waiting()).toBe('The site is being updated. Back in a moment.'), SOON))
+    await step('the server runs the new version', () => sql`update installed_app set package_version = '1.0.0' where name = 'notebook'`)
+    await step(/without the person asking again/, async () => {
+      expect(await screen.findByDisplayValue('Lakeside delivery', undefined, SOON)).toBeInTheDocument()
+      await waitFor(() => expect(waiting()).toBeUndefined())
+    })
+  }, LONG)
+})
+
+describe('a page that stops working says so', () => {
+  const noise = () => vi.spyOn(console, 'error').mockImplementation(() => {})
+  const logged = (log: ReturnType<typeof noise>) => log.mock.calls.filter(([tag]) => tag === '[page crash]').map(([, line]) => JSON.parse(String(line)))
+
+  scenario('A page stops working', async ({ admin }, step) => {
+    const log = noise(), reload = reloads()
+    let row = ''
+    await step(/on a record's page/, async () => { row = (await notebook(admin)).row_id })
+    await step('the page fails while drawing', async () => {
+      // why pretend server: a record's Table whose columns this page can't read stands for data newer than its code.
+      const real = window.fetch
+      vi.spyOn(window, 'fetch').mockImplementation(async (input, init) => {
+        const answer = await real(input, init)
+        if (!String(input).includes('notebook.page:meta')) return answer
+        return Response.json({ ...await answer.json(), columns: [null] })
+      })
+      await renderApp(`/featherbase/admin/table/notebook.page/row/${row}`, admin)
+    })
+    await step(/read that the page stopped working/, async () => {
+      expect(await screen.findByText('This page stopped working', undefined, SOON)).toBeInTheDocument()
+      await userEvent.click(screen.getByRole('button', { name: 'Load Again' }))
+      expect(reload).toHaveBeenCalledTimes(1)
+    })
+    await step(/the site's log says what failed/, async () => {
+      await waitFor(() => expect(logged(log)).toHaveLength(1))
+      expect(logged(log)[0]).toMatchObject({ what: expect.stringMatching(/^Cannot read properties of null/), page: '/featherbase/admin/table/$table/row/$name' })
+      expect(JSON.stringify(logged(log))).not.toMatch(new RegExp(`Lakeside|${row}`))
+    })
+  }, LONG)
+
+  scenario("An app's page stops working", async ({ admin }, step) => {
+    const log = noise()
+    let page!: ReturnType<typeof appPage>
+    await step('a person has an app open', async () => { page = appPage(admin); await switcherButton(page.sidebar, SOON) })
+    await step(/goes blank/, () => act(async () => {
+      page.root.replaceChildren()
+      window.dispatchEvent(new ErrorEvent('error', { error: new TypeError('x is not a function') }))
+    }))
+    await step(/read that the page stopped working/, async () => {
+      expect(await page.bar.findByText(/^This page stopped working/)).toBeInTheDocument()
+      expect(page.bar.getByRole('button', { name: 'Load Again' })).toBeInTheDocument()
+      await waitFor(() => expect(logged(log)).toMatchObject([{ page: '/planner/' }]))
+    })
+  }, LONG)
+
+  test("an app's page that goes on after an error is left alone", async ({ admin }) => {
+    const page = appPage(admin)
+    await switcherButton(page.sidebar, SOON)
+    await act(async () => { window.dispatchEvent(new ErrorEvent('error', { error: new TypeError('x is not a function') })); await new Promise((r) => setTimeout(r, 700)) })
+    expect(page.bar.queryByText(/stopped working/)).toBeNull()
+  }, LONG)
+
+  scenario("An app with an icon the page doesn't know", async ({ admin }, step) => {
+    await step(/from before an icon was added/, async () => {
+      await discoverPackages([ERRANDS]); await admin.post('/api/install_app', { name: 'errands' })
+      // why pretend server: the server and this page know the same icons; only one from after an update does not.
+      const real = window.fetch
+      vi.spyOn(window, 'fetch').mockImplementation(async (input, init) => {
+        const answer = await real(input, init)
+        if (!String(input).startsWith('/api/app_catalog')) return answer
+        return Response.json((await answer.json() as object[]).map((app) => ({ ...app, icon: 'hot-air-balloon' })))
+      })
+    })
+    let menu!: HTMLElement
+    await step(/listed in the app switcher/, async () => {
+      await renderApp('/featherbase/admin/table/Person', admin);
+      ({ menu } = await openSwitcher(screen, SOON))
+    })
+    await step(/with a plain icon/, async () => {
+      const listed = await waitFor(() => { const item = menu.querySelector('[data-title="Errands"]'); expect(item).toBeInTheDocument(); return item! }, SOON)
+      expect(listed.querySelector('svg.lucide-list')).toBeInTheDocument()
+    })
+  }, LONG)
+})

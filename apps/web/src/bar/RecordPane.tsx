@@ -1,9 +1,10 @@
-import { Component, Suspense, lazy, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
+import { Suspense, lazy, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { createPortal } from 'react-dom'
 import { openRecordIn } from 'shared'
-import { Button, DrillPane, LeaveWarning, PANE_RIGHT_MIN_WIDTH, useMediaQuery } from '@featherbase/ui-kit'
+import { DrillPane, LeaveWarning, PANE_RIGHT_MIN_WIDTH, useMediaQuery } from '@featherbase/ui-kit'
 import { APP_ACCENT_ATTRIBUTE, APP_THEME_ATTRIBUTE, THEME_CHANGE_EVENT } from '@featherbase/ui-kit/theme'
 import platformCss from '../index.css?inline'
+import { LoadAgain, Undrawn } from '../components/LoadAgain'
 import { shadowCss } from './style'
 import type { OpenRecords } from './open-record'
 
@@ -15,14 +16,6 @@ import type { OpenRecords } from './open-record'
 //
 // What it shows is asked for when a record is first opened, so an app's page that opens none loads none of it.
 const OpenRecord = lazy(() => import('../components/OpenRecord'))
-
-/** A record that can't be drawn (an app's page left open while the platform was updated) says so in its own pane: the
- *  bar around it, with search and signing out, stays. */
-class Undrawn extends Component<{ instead: ReactNode; children: ReactNode }, { failed: boolean }> {
-  state = { failed: false }
-  static getDerivedStateFromError() { return { failed: true } }
-  render() { return this.state.failed ? this.props.instead : this.props.children }
-}
 
 const ELEMENT = 'featherbase-record'
 const PLACE = 'data-featherbase-record'
@@ -170,10 +163,12 @@ export function RecordPane({ records, app, accent }: { records: OpenRecords; app
 
   if (!shown) return null
   return createPortal(<>
-    <Undrawn key={JSON.stringify([shown.table, shown.row])} instead={
+    {/* A record that can't be drawn (an app's page left open while the platform was updated) says so in its own pane: the
+        bar around it, with search and signing out, stays. */}
+    <Undrawn key={JSON.stringify([shown.table, shown.row])} page="/$app/$record" instead={
       <DrillPane kind="" title="Not Loaded" place={side} onClose={records.close}>
-        <p className="text-sm text-ink-muted">This record didn't open. The page may be older than the platform; loading it again opens the record.</p>
-        <Button className="self-start" onClick={() => window.location.reload()}>Load Again</Button>
+        <p className="text-sm text-ink-muted">This record didn't open. Load the page again to try once more.</p>
+        <LoadAgain />
       </DrillPane>}>
     <Suspense fallback={null}>
       <OpenRecord shown={shown} app={app} place={side}
