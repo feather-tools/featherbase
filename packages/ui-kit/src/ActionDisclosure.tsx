@@ -47,6 +47,20 @@ export function ActionDisclosure({ label, ariaLabel, compact = false, children, 
       window.removeEventListener('scroll', measure, true)
     }
   }, [open])
+  // #2017: an item that closed the menu is gone, and the focus with it. It goes to the button, so a window the item opened
+  // gives it back there. Not when the person went elsewhere, which closes the menu too.
+  const wentElsewhere = useRef(false)
+  useLayoutEffect(() => {
+    if (!open) return
+    wentElsewhere.current = false
+    const at = button.current!
+    return () => {
+      const page = at.getRootNode() as Document | ShadowRoot
+      if (wentElsewhere.current || !at.isConnected) return
+      const held = page.activeElement
+      if (!held || held === document.body || !held.isConnected || root.current?.contains(held)) at.focus({ preventScroll: true })
+    }
+  }, [open])
   return (
     <div
       ref={root}
@@ -55,7 +69,7 @@ export function ActionDisclosure({ label, ariaLabel, compact = false, children, 
         // A dialog opened from this menu renders inside it: closing the menu
         // would take the dialog and anything it has to say with it.
         if (e.currentTarget.querySelector(OPEN_WINDOW)) return
-        if (!e.currentTarget.contains(e.relatedTarget)) setOpen(false)
+        if (!e.currentTarget.contains(e.relatedTarget)) { wentElsewhere.current = true; setOpen(false) }
       }}
       onKeyDown={(e) => {
         if (e.key !== 'Escape') return
