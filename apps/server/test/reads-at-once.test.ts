@@ -8,6 +8,7 @@ import { appendFile, cp, mkdtemp, readFile, rm, writeFile } from 'node:fs/promis
 import type { TestClient } from 'feather-testing-postgres'
 import { committedTest } from './pg-test-shared'
 import { discoverPackages } from '../src/runtime-packages'
+import { appOperation } from '../src/app-lifecycle'
 import { _forgetWaitsSaid, _getRootSql, sql, withReadTransaction } from '../src/db'
 
 const BAR_PROOF = resolve('../..', 'test-apps/fixtures/bar-proof')
@@ -140,5 +141,17 @@ committedTest('a slow wait for a turn is said in the log once, with how long and
     expect(turns.filter((line) => / a read waited \d+ ms for its turn; \d+ more are waiting/.test(line))).toHaveLength(1)
     expect(turns.filter((line) => / a write waited \d+ ms for its turn; \d+ more are waiting/.test(line))).toHaveLength(1)
     expect(turns).toHaveLength(2)
+  } finally { warn.mockRestore() }
+}, 30_000)
+
+committedTest('a slow wait for one of the ten app-lock connections is said in the log once', async () => {
+  // In a flood this is the wait that happens: at most ten requests are inside at once, reads and saves together.
+  _forgetWaitsSaid()
+  const said: string[] = []
+  const warn = vi.spyOn(console, 'warn').mockImplementation((line: unknown) => { said.push(String(line)) })
+  try {
+    // Fourteen requests of 400 ms each: four wait for the first ten.
+    await Promise.all(Array.from({ length: 14 }, () => appOperation(() => new Promise((done) => setTimeout(done, 400)))))
+    expect(said.filter((line) => /^\[db\] a request waited \d+ ms for the app lock; \d+ more are waiting/.test(line))).toHaveLength(1)
   } finally { warn.mockRestore() }
 }, 30_000)
