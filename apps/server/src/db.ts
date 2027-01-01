@@ -108,31 +108,40 @@ async function ownedTransaction<T>(client: TxSql, fn: (tx: TxSql) => T | Promise
 // holding none of these connections.
 const WRITES_AT_ONCE = [5, 2, 1]
 const READS_AT_ONCE = CONNECTIONS - WRITES_AT_ONCE.reduce((sum, places) => sum + places, 0) - 2
-interface Turn { kind: 'write' | 'read'; free: number; waiting: (() => void)[]; unsaid: number; longest: number; saidAt: number }
-const turnOf = (kind: Turn['kind'], free: number): Turn => ({ kind, free, waiting: [], unsaid: 0, longest: 0, saidAt: -Infinity })
+/** What is remembered between two lines about one kind of wait. */
+interface Said { unsaid: number; longest: number; saidAt: number }
+const saids: Said[] = []
+const nothingSaid = (): Said => { const said = { unsaid: 0, longest: 0, saidAt: -Infinity }; saids.push(said); return said }
+interface Turn { kind: 'write' | 'read'; free: number; waiting: (() => void)[]; said: Said }
+const turnOf = (kind: Turn['kind'], free: number): Turn => ({ kind, free, waiting: [], said: nothingSaid() })
 const turns = WRITES_AT_ONCE.map((free) => turnOf('write', free))
 const readTurn = turnOf('read', READS_AT_ONCE)
-/** A wait for a turn longer than this is said in the log: that many are open at once, and the others are held up. */
+/** A wait longer than this is said in the log: that many are open at once, and the others are held up. */
 const SLOW_WAIT_MS = 200
-/** At most one line in this long for writes, and one for reads; the line counts the slow waits it left unsaid. */
+/** At most one line in this long for each kind of wait; the line counts the slow waits it left unsaid. */
 const SAY_EVERY_MS = 10_000
 
-function sayWait(turn: Turn, waited: number, now: number): void {
+function sayWait(said: Said, who: string, what: string, waited: number, now: number, waiting: number): void {
   if (waited <= SLOW_WAIT_MS) return
-  turn.unsaid++
-  turn.longest = Math.max(turn.longest, waited)
-  if (now - turn.saidAt < SAY_EVERY_MS) return
-  const others = turn.unsaid - 1
-  console.warn(`[db] a ${turn.kind} waited ${turn.longest} ms for its turn; ${turn.waiting.length} more are waiting`
-    + (others ? ` (the longest of ${turn.unsaid} waits over ${SLOW_WAIT_MS} ms since the last line)` : ''))
-  turn.saidAt = now
-  turn.unsaid = 0
-  turn.longest = 0
+  said.unsaid++
+  said.longest = Math.max(said.longest, waited)
+  if (now - said.saidAt < SAY_EVERY_MS) return
+  const others = said.unsaid - 1
+  console.warn(`[db] ${who} waited ${said.longest} ms for ${what}; ${waiting} more are waiting`
+    + (others ? ` (the longest of ${said.unsaid} waits over ${SLOW_WAIT_MS} ms since the last line)` : ''))
+  Object.assign(said, { unsaid: 0, longest: 0, saidAt: now })
+}
+
+/** #1974: a kind of wait that is said in the log as a turn's is: slow ones only, one line in ten seconds. Call what it
+ *  gives with how long one waited, in ms, and how many still wait. */
+export function slowWaits(who: string, what: string): (waited: number, waiting: number) => void {
+  const said = nothingSaid()
+  return (waited, waiting) => sayWait(said, who, what, Math.round(waited), performance.now(), waiting)
 }
 
 /** For a test: as a server that has said nothing about waits yet. */
 export function _forgetWaitsSaid(): void {
-  for (const turn of [...turns, readTurn]) Object.assign(turn, { unsaid: 0, longest: 0, saidAt: -Infinity })
+  for (const said of saids) Object.assign(said, { unsaid: 0, longest: 0, saidAt: -Infinity })
 }
 
 async function rootTransaction<T>(fn: (tx: TxSql) => T | Promise<T>, reads = false): Promise<T> {
@@ -145,7 +154,7 @@ async function rootTransaction<T>(fn: (tx: TxSql) => T | Promise<T>, reads = fal
     const since = performance.now()
     await new Promise<void>((next) => turn.waiting.push(next))
     const now = performance.now()
-    sayWait(turn, Math.round(now - since), now)
+    sayWait(turn.said, `a ${turn.kind}`, 'its turn', Math.round(now - since), now, turn.waiting.length)
   }
   try { return await root.begin((tx) => ownedTransaction(tx, fn, {}, depth)) as T }
   finally {

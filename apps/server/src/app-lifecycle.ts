@@ -1,7 +1,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks'
 import postgres from 'postgres'
 import { config } from './config'
-import { ignoreNotice, sql } from './db'
+import { ignoreNotice, slowWaits, sql } from './db'
 import { AppError } from './errors'
 
 // A separate pool holds the operation-length lock: document work needs its
@@ -21,6 +21,9 @@ interface LifecycleScope {
 }
 type InstallationRow = Record<'enabled' | 'activation_pending' | 'package_version' | 'migration_ledger', unknown>
 const scope = new AsyncLocalStorage<LifecycleScope>()
+/** Requests waiting for the app lock now, and the line that says a slow wait for it. */
+let waiting = 0
+const sayLockWait = slowWaits('a request', 'the app lock')
 /** #1211: an agent's call through /mcp speaks each app's installed version,
  *  read at the check itself (under the lifecycle lock), never a snapshot. */
 const INSTALLED = Symbol('installed application versions')
@@ -81,15 +84,23 @@ export async function appOperation<T>(fn: () => Promise<T>, exclusive = false): 
       throw new AppError('ConflictError', 'An app lifecycle change cannot run inside a data operation')
     return fn()
   }
+  // #1974: in a flood this is where requests wait: for one of the lock's ten connections, or behind an install.
+  const since = performance.now()
+  let waits = true
+  waiting++
+  const arrived = () => { if (waits) { waits = false; waiting-- } }
   return locks.begin(async (tx) => {
-    if (exclusive) await tx`select pg_advisory_xact_lock(296, 1)`
-    else await tx`select pg_advisory_xact_lock_shared(296, 1)`
+    try {
+      if (exclusive) await tx`select pg_advisory_xact_lock(296, 1)`
+      else await tx`select pg_advisory_xact_lock_shared(296, 1)`
+    } finally { arrived() }
+    sayLockWait(performance.now() - since, waiting)
     // Only the exclusive lock changes an installation, so under the shared one each is read once (#1970).
     const held: LifecycleScope = exclusive ? { exclusive } : { exclusive, installations: new Map() }
     // Work that outlives the operation (a streamed answer) no longer holds the lock: it asks again.
     try { return await scope.run(held, fn) }
     finally { held.installations = undefined }
-  }) as Promise<T>
+  }).finally(arrived) as Promise<T>
 }
 
 /** `owner`'s installation: read once for an operation under the shared lifecycle lock, since nothing can install,
