@@ -1662,7 +1662,8 @@ async function setStatus(
   const tbl = await tableRelation(table)
   const [saved] = await afterCommitOf(() => sql.begin(async (tx) => {
     const stx = tx as unknown as typeof sql
-    await runHooks('before_lock', { row: { [meta.row_key]: name }, meta, user, isNew: false, tx: stx })
+    // #693: the same holds, in the same order, as any save takes before it locks a row.
+    await holdBeforeRowLock(stx, meta, user, { [meta.row_key]: name })
     const [existing] = await tx`
       select * from ${tx(tbl)} where ${tx(meta.row_key)} = ${name} for update`
     const action = event === 'on_submit' ? 'submit' : 'cancel'
@@ -1678,7 +1679,13 @@ async function setStatus(
     // before the row is stored, on_submit / on_cancel after on_update. Only the stage and the stamp are stored.
     const whole = await loadChildren(meta, { table, ...(existing as RowValues) })
     const updated = await changeStoredRow(stx, meta, whole, user, { submission_status: to },
-      { stamp: { updated_at: new Date(), updated_by: user }, step: action })
+      { stamp: { updated_at: new Date(), updated_by: user }, step: action }).catch((err) => {
+      // A submitted row is changed only by cancelling it, so a check that refuses the cancellation leaves it where
+      // nobody can move it. Say so, beside the check's own words.
+      if (action === 'cancel' && err instanceof AppError && err.type === 'ValidationError')
+        throw new AppError(err.type, `${err.message}. ${table} ${name} stays submitted until the check that refused this allows it`, err.fields)
+      throw err
+    })
     // The loaded row with what the step stored, not the raw one: internal columns never reach a caller.
     return [{ ...whole, ...only(updated, ['submission_status', 'updated_at', 'updated_by']) }]
   }))
@@ -2100,6 +2107,15 @@ async function renamedSourceColumn(tx: typeof sql, meta: TableMeta, row: RowValu
   return source
 }
 
+/** A renamed row as the after hooks and what follows the commit see it: its lines name the new id as their parent. */
+function underNewId(meta: TableMeta, row: RowValues, target: string): RowValues {
+  const shown = { ...row }
+  for (const column of meta.columns)
+    if (column.column_type === 'Sub-table' && Array.isArray(row[column.column_name]))
+      shown[column.column_name] = (row[column.column_name] as RowValues[]).map((line) => ({ ...line, parent: target }))
+  return shown
+}
+
 export function renameDoc(...args: Parameters<typeof renameDocImpl>) {
   return appOperation(() => renameDocImpl(...args))
 }
@@ -2132,8 +2148,8 @@ async function renameDocImpl(
   // afterCommitOf: what follows the rename's commit (row-write.ts, zone 3) waits for it.
   await afterCommitOf(() => sql.begin(async (tx) => {
     const tbl = await tableRelation(table)
-    await holdManagedSet(tx as unknown as typeof sql, null)
-    await runHooks('before_lock', { row: { [meta.row_key]: oldName }, meta, user, isNew: false, tx: tx as unknown as typeof sql })
+    // #693: the same holds, in the same order, as any save takes before it locks a row.
+    await holdBeforeRowLock(tx as unknown as typeof sql, meta, user, { [meta.row_key]: oldName }, false, true)
     const [existing] = await tx`
       select * from ${tx(tbl)} where ${tx(meta.row_key)} = ${oldName} for update`
     if (!existing) return refuseMissingRow(meta, oldName, user, 'write')
@@ -2156,7 +2172,7 @@ async function renameDocImpl(
     // after and the time are stored. Its lines and every link to it follow before the after hooks run, as the
     // engine's own sweep: the rows that link here are not saved one by one, so their Tables' checks do not run.
     const whole = await loadChildren(meta, { table, ...(existing as RowValues) })
-    await changeStoredRow(stx, meta, whole, user, { [meta.row_key]: target, ...source }, { stamp: { updated_at: new Date() }, alongside: async () => {
+    await changeStoredRow(stx, meta, whole, user, { [meta.row_key]: target, ...source }, { stamp: { updated_at: new Date() }, shown: (row) => underNewId(meta, row, target), alongside: async () => {
       // Re-point this row's own child rows to the new parent name.
       for (const f of meta.columns) {
         if (f.column_type !== 'Sub-table') continue

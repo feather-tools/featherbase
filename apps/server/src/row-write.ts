@@ -1,3 +1,4 @@
+import { isWorkedOutColumn } from 'shared'
 import { afterDocumentCommit, awaitsCommit } from './action-transaction'
 import { evaluateAssignmentRules } from './assignment-rules'
 import { runHooks, type HookContext } from './controllers'
@@ -9,6 +10,7 @@ import { isBound } from './sources/dispatch'
 import { tableRelation } from './table-engine'
 import { evaluateWebhooks } from './webhooks'
 import { notifyApproversOfNewRow } from './workflow'
+import { workedOutValues } from './worked-out-columns'
 
 // The row write pipeline (#1984; CLAUDE.md § Architecture invariants, 2): the one place that says in what order a
 // save's steps run, and the one place that stores the row. A path that changes a Table's row calls saveRow inside its
@@ -32,7 +34,10 @@ import { notifyApproversOfNewRow } from './workflow'
 //      on_cancel after on_update in zone 2. What follows their commit is their own: the Email Rules and webhooks of
 //      on_submit / on_cancel, then after_commit.
 //      A connected Table's save is followed by the Email Rules and the webhooks only, as before this zone moved here.
-//      A failure here is logged, not raised: the save has happened. There is no outbox yet, so what a crash
+//      Each is given the row with its Lookup and Count columns, worked out as the person who saved (#2001); what
+//      leaves the server is stripped of restricted columns by the step that sends it.
+//      A failure here is logged, not raised: the save has happened. Each step is caught on its own, the log names
+//      the Table, the row and the step, and the steps after it still run. There is no outbox yet, so what a crash
 //      interrupts is not sent later.
 //
 // A Table's Server Scripts run after the hooks of validate, before_save and after_save. A thrown error in zones 1 and 2
@@ -96,21 +101,36 @@ async function followCommit(ctx: HookContext, steps: SaveSteps, stored: Row): Pr
   const table = meta.name
   const seen = ctx.row
   const connected = isBound(meta)
+  const worked = connected ? [] : meta.columns.filter(isWorkedOutColumn)
   await afterDocumentCommit(async () => {
-    const row = steps.committed ? await steps.committed(stored) : { table, ...seen }
-    if (steps.step) {
-      await evaluateEmailRules(`on_${steps.step}`, table, row)
-      await evaluateWebhooks(`on_${steps.step}`, table, row)
-    } else {
-      if (isNew) await evaluateEmailRules('on_create', table, row)
-      await evaluateEmailRules('on_save', table, row, old)
-      if (isNew && !connected) {
-        await notifyApproversOfNewRow(table, row, user)
-        await evaluateAssignmentRules(table, row)
+    let row: Row = { table, ...seen }
+    let workedOut: Row = {}
+    // The row with its Lookups and Counts. Built for each step: an assignment rule writes its assignee into `row`.
+    const given = (): Row => (worked.length ? { ...row, ...workedOut } : row)
+    // Each step on its own: one that breaks is logged with what it was for, and the steps after it still run.
+    const step = async (name: string, run: () => Promise<unknown>) => {
+      try { await run() }
+      catch (error) {
+        console.error(`[row-write] ${table} ${String(row.row_id ?? stored[meta.row_key] ?? '')}: after the commit, ${name} failed. The row is saved, and the steps after this one still run.`, error)
       }
-      await evaluateWebhooks(isNew ? 'after_insert' : 'on_update', table, row)
     }
-    if (!connected) await runHooks('after_commit', { ...ctx, row, old, tx: sql })
+    if (steps.committed) await step('reading the row as saved', async () => { row = await steps.committed!(stored) })
+    if (worked.length) await step('working out its Lookup and Count columns', async () => { workedOut = await workedOutValues(meta, worked, row, user) })
+    if (steps.step) {
+      const event = `on_${steps.step}` as const
+      await step(`the Email Rules (${event})`, () => evaluateEmailRules(event, table, given()))
+      await step(`the webhooks (${event})`, () => evaluateWebhooks(event, table, given()))
+    } else {
+      if (isNew) await step('the Email Rules (on_create)', () => evaluateEmailRules('on_create', table, given()))
+      await step('the Email Rules (on_save)', () => evaluateEmailRules('on_save', table, given(), old))
+      if (isNew && !connected) {
+        await step('telling the approvers', () => notifyApproversOfNewRow(table, given(), user))
+        await step('the assignment rules', () => evaluateAssignmentRules(table, row))
+      }
+      const event = isNew ? 'after_insert' : 'on_update'
+      await step(`the webhooks (${event})`, () => evaluateWebhooks(event, table, given()))
+    }
+    if (!connected) await step('the after_commit hooks', () => runHooks('after_commit', { ...ctx, row: given(), old, tx: sql }))
   })
 }
 
@@ -135,6 +155,9 @@ export interface StoredRowStep {
   quiet?: string
   /** What is stored with the row, before the after hooks run: a rename's lines and links follow the row here. */
   alongside?: () => Promise<void>
+  /** The row as the after hooks and what follows the commit see it, when the step changed more than its own columns
+   *  show: a renamed row's lines name their new parent. */
+  shown?: (row: Row) => Row
 }
 
 /**
@@ -163,7 +186,8 @@ export async function changeStoredRow(tx: HookContext['tx'], meta: TableMeta, wh
     // stored row itself, which carries the columns that never leave the server.
     stored: async (updated) => {
       await step.alongside?.()
-      return { ...whole, ...only(updated, [...Object.keys(set), ...Object.keys(stamp)]) }
+      const row = { ...whole, ...only(updated, [...Object.keys(set), ...Object.keys(stamp)]) }
+      return step.shown ? step.shown(row) : row
     },
   })
 }

@@ -76,7 +76,7 @@ test('a write moved onto the pipeline has its file\'s allowance lowered, so the 
 
 // #2014: what follows a commit (Email Rules, webhooks, the after_commit hooks) is the pipeline's to run, so a caller
 // cannot forget it. The files that still run the after_commit hooks themselves: each count may only go down.
-const AFTER_COMMIT = /runHooks\('after_commit'/g
+const AFTER_COMMIT = /runHooks\(\s*['"`]after_commit['"`]/g
 const AFTER_COMMIT_OUTSIDE: Record<string, number> = {
   // Delete (left to #1966, which rewrites it).
   'apps/server/src/document.ts': 1,
