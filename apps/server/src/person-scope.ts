@@ -6,6 +6,7 @@ import { getDoc } from './document'
 import { getList } from './query'
 import { withAppIdentity } from './app-lifecycle'
 import { AppError } from './errors'
+import { deletedRows } from './kept-rows'
 import { getRoles, getRolesMany } from './permissions'
 import { sharedScopeReads, type SharedScopeReads } from './shared-scope-reads'
 
@@ -96,8 +97,12 @@ async function resolveTogether(people: string[], binding: ScopeProviderBinding):
   } catch { return people.map((person) => [person, new NoPersonScope('provider')]) }
   const reads = sharedScopeReads(people.length, async (table, args) => {
     await assertReadable(binding, table)
-    // #859: retiring a row never changes access, so scope sees retired rows.
-    return (await getList(table, { ...args, with_retired: true })).data as Record<string, unknown>[]
+    // #859: retiring a row never changes access, so scope sees retired rows. #1966: not one that somebody deleted while
+    // its Table still kept deleted rows: that row is gone to everyone, and must not start to count when the Table later
+    // comes to decide access.
+    const deleted = [...await deletedRows(table)]
+    const filters = deleted.length ? [...((args as { filters?: unknown[] }).filters ?? []), ['row_id', 'not in', deleted]] : (args as { filters?: unknown[] }).filters
+    return (await getList(table, { ...args, ...(filters ? { filters } : {}), with_retired: true } as typeof args)).data as Record<string, unknown>[]
   })
   return Promise.all(people.map(async (id): Promise<[string, PersonScope | NoPersonScope]> => {
     let answer: unknown
@@ -226,6 +231,7 @@ async function withScopeReads<T>(binding: ScopeProviderBinding, reads: SharedSco
       if (unchecked) throw new Error(`Scope provider read optional column ${table}.${unchecked} without checking it is there (documents.available)`)
       return reads.once(['get', table, rowId], async () => {
         await assertReadable(binding, table)
+        if ((await deletedRows(table)).has(rowId)) throw new AppError('NotFoundError', `${table} ${rowId} not found`)
         return getDoc(table, rowId)
       })
     }),

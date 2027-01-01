@@ -11,9 +11,20 @@ import { tableRelation } from './table-engine'
  *  it always did, and is refused while the row has a history. */
 export async function keepsRows(meta: TableMeta): Promise<boolean> {
   if (!keepsDeleted({ ...meta, keeps_deleted: undefined }) || meta.decides_scope) return false
-  for (const f of meta.columns) if (f.column_type === 'Sub-table' && (await getMeta(f.row_table!)).decides_scope) return false
+  // Read from the definitions themselves: a nested Table of an app that is off still says whether it decides scope.
+  const nested = meta.columns.flatMap((f) => (f.column_type === 'Sub-table' && f.row_table ? [f.row_table] : []))
+  if (nested.length && (await sql`select 1 from table_def where name in ${sql(nested)} and decides_scope limit 1`).length) return false
   const [read] = await sql`select 1 from installed_app where runtime_package and manifest->'scopeProvider'->'tables' @> to_jsonb(${meta.name}::text) limit 1`
   return !read
+}
+
+/** The rows of `table` that are out of use because somebody deleted them, whatever the Table is by now. A Table may come
+ *  to decide access after rows of it were deleted and kept: those rows are still deleted, and count for nothing. The
+ *  history says which way each row went out of use. */
+export async function deletedRows(table: string): Promise<Set<string>> {
+  const last = await sql`select distinct on (ref_name) ref_name, data->'retirement' as went from version
+    where ref_table = ${table} and data ? 'retirement' order by ref_name, created_at desc, row_id desc`
+  return new Set(last.filter((v) => v.went?.action === 'retired' && v.went?.as === 'deleted').map((v) => String(v.ref_name)))
 }
 
 /** Whether this row is a deleted one that its Table keeps: out of use to whatever would act on it unasked. */

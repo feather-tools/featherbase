@@ -419,7 +419,7 @@ describe('#859 delete permanently, Codex review round 11', () => {
 
 describe('#859 Codex review round 13', () => {
   // #1966: a plain Delete keeps the row; the refusal is of a row taken back as if it had never been.
-  test('a delete as if never, refused by a link to any Table, offers Retire too', async ({ admin }) => {
+  test('a delete as if never, refused by a link to any Table, names the way out too', async ({ admin }) => {
     const { bu } = await setup(admin)
     await admin.post(bu.url, { row_id: 'BU-L', bu_name: 'Linked' })
     const decision = await makeTable(admin, { name: 'Pg Mention', columns: [

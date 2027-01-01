@@ -195,6 +195,16 @@ describe('what the roster link holds back', () => {
     expect(formatRosterLink(await planRosterLink('stylehr'))).toContain('held 2 (duplicate_id 2)')
   })
 
+  // #1966: deleting the wrong one of the two is how HR puts it right.
+  test('deleting one of two rows that share a sign-in ID lets the other link', async ({ admin }) => {
+    await setUp(admin, [crewRow(1), crewRow(2, { crew_no: 'TT-1001' })])
+    await runRosterLink('stylehr')
+    const rows = await sql`select row_id from featherbase.crew_list where crew_no = 'TT-1001' order by row_id`
+    await admin.delete(`/api/table/${encodeURIComponent(TABLE)}/${encodeURIComponent(String(rows[1]!.row_id))}`)
+    await runRosterLink('stylehr')
+    expect(await sql`select row_id from featherbase.crew_list where login is not null`).toEqual([{ row_id: rows[0]!.row_id }])
+  })
+
   test('a row without a sign-in ID or a record number is held', async ({ admin }) => {
     await setUp(admin, [crewRow(1, { crew_no: '' }), crewRow(2, { hr_record: '' })])
     expect((await planRosterLink('stylehr'))?.rows.map((r) => r.reason).sort()).toEqual(['no_record_number', 'no_sign_in_id'])

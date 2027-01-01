@@ -17,7 +17,8 @@ import { displayValue, SENSITIVITY, type Sensitivity } from './identifiers'
 import { getMeta } from './meta'
 import { isPrivileged } from './permissions'
 import { readsRestricted } from './person-identifiers'
-import { scopedWhere } from './query'
+import { hideRetired, scopedWhere } from './query'
+import { keepsRows } from './kept-rows'
 import { machineKeys, searchedColumns } from './record-titles'
 
 /** Whether this viewer is a person who signs in, which is who may be told who anyone is: no automation, no step of the
@@ -77,7 +78,9 @@ async function personRecords(viewer: string) {
   const found = await Promise.all(named.map(async ({ name }) => {
     // The setting as it stands, a Metadata Override included; a Table whose app is off has none.
     const column = (await getMeta(String(name)).catch(() => null))?.person_column
-    const scoped = column ? await scopedWhere(String(name), viewer, []).catch(() => null) : null
+    // #1966: a code on a deleted record finds nobody.
+    const its = column ? await getMeta(String(name)).catch(() => null) : null
+    const scoped = column && its ? await scopedWhere(String(name), viewer, await keepsRows(its) ? hideRetired(its, []) : []).catch(() => null) : null
     if (!column || !scoped?.cols.has(column)) return []
     const { meta, table, where, cols, readExpression } = scoped
     const known = [...(machineKeys(meta.id_pattern) ? [] : [sql`${sql(meta.row_key)}::text`]), ...searchedColumns(meta, cols).map((c) => sql`${readExpression(c)}::text`)]

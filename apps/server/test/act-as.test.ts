@@ -240,7 +240,8 @@ describe('Act as: what stays closed', () => {
     expect(await sql`select acting, act_session from view_as_session`).toEqual([{ acting: false, act_session: null }])
     // The screens offer nothing, as before.
     // `keeps` says what a Delete of the row would do, whoever asks (#1966): a fact about its Table, not a way to act.
-    const { keeps: _keeps, ...mayDo } = await ravi.get<Record<string, boolean>>(`/api/table/${WORK}/meena-1:capabilities`)
+    const { keeps, ...mayDo } = await ravi.get<Record<string, boolean>>(`/api/table/${WORK}/meena-1:capabilities`)
+    expect(keeps).toBe(true)
     expect(new Set(Object.values(mayDo))).toEqual(new Set([false]))
     // A record's files open for the person viewed, and the one they may remove is not offered for removal (#1657).
     await grantRole(admin, { role: 'All', table: 'File', can_read: true, can_delete: true })

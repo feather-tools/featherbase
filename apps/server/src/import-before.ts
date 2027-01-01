@@ -1,6 +1,7 @@
 // #1759: whether a file about to be imported already put rows in the Table, for the person importing it. Answered from
 // the import records: a file is compared with the rows its own earlier import added, by their ids, never with the whole
 // Table, and for a limited time: it is only a question to ask first, so past the limit there is none.
+import { keepsRows } from './kept-rows'
 import { normalized } from './import-corrections'
 import { describeRun, importLog, isTheAddedRow, seenParts, touchedBy, type RunPart, type StoredRow } from './import-runs'
 import { rowsSeenBy } from './actions/collection-import'
@@ -46,8 +47,10 @@ async function ownRun(person: string, meta: TableMeta, run: string): Promise<Run
 async function addedRows(meta: TableMeta, parts: RunPart[], columns: string[] = []): Promise<StoredRow[]> {
   const added = new Map(touchedBy(parts).filter((t) => t.action === 'inserted').map((t) => [t.row_id, t]))
   if (!added.size) return []
+  // #1966: rows somebody deleted since are not still there.
+  const kept = await keepsRows(meta)
   const rows = await sql<StoredRow[]>`select ${sql(meta.row_key)} as key_of_row, ${sql([...new Set(['created_at', 'created_by', ...columns])])} from ${sql(await tableRelation(meta.name))}
-    where ${sql(meta.row_key)} = any(${[...added.keys()]})`
+    where ${sql(meta.row_key)} = any(${[...added.keys()]}) ${kept ? sql`and retired_at is null` : sql``}`
   return rows.filter((row) => isTheAddedRow(added.get(String(row.key_of_row))!, row))
 }
 

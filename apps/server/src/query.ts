@@ -33,10 +33,15 @@ interface ListArgs {
 
 // #859 (ADR 0019): the list reads leave retired rows out unless the request
 // asks for them, with `with_retired` or by filtering on retired_at itself.
-// Only the entry points apply it, never scopedWhere: a related filter, the
-// check that a comment's row is readable and scope providers still see
-// retired rows, so retiring a row never changes what anyone may reach.
+// Only the entry points apply it, never scopedWhere: the check that a comment's
+// row is readable and scope providers still see retired rows, so retiring a row
+// never changes what anyone may reach. #1966: a filter by rows that link here
+// ("has an order") counts the rows a list shows; a link to a retired row stands.
+/** #1966: asks scopedWhere for the lines of rows in use only. A line goes with its row: the lines of a deleted order are in
+ *  no list and no total, as when deleting the order removed them. */
+const PARENT_IN_USE = '\u0000parent in use'
 export function hideRetired(meta: TableMeta, filters: Filter[], withRetired = false): Filter[] {
+  if (!withRetired && meta.kind === 'sub_table' && Array.isArray(filters)) return [...filters, [PARENT_IN_USE, '=', true]]
   if (withRetired || !canRetire(meta) || !Array.isArray(filters)) return filters
   if (filters.some((f) => Array.isArray(f) && f[0] === 'retired_at')) return filters
   return [...filters, ['retired_at', '=', null]]
@@ -157,6 +162,8 @@ export async function scopedWhere(
 ) {
   if (!Array.isArray(callerFilters))
     throw new AppError('ValidationError', 'filters must be an array of [field, operator, value]')
+  const parentsInUse = callerFilters.some((f) => Array.isArray(f) && f[0] === PARENT_IN_USE)
+  if (parentsInUse) callerFilters = callerFilters.filter((f) => !(Array.isArray(f) && f[0] === PARENT_IN_USE))
   // #1021: a view reads as its base, and only as its base: every check
   // below names the base Table, and the view's filter is one more system
   // condition on top.
@@ -218,7 +225,7 @@ export async function scopedWhere(
   // branch scoped to what the caller may see of it — and a parent Table the
   // caller cannot read at all contributes no branch, hiding its children.
   if (meta.kind === 'sub_table')
-    extraConds.push((await parentScopeCond(meta.name, user)).frag)
+    extraConds.push((await parentScopeCond(meta.name, user, parentsInUse)).frag)
   // #342: likewise a comment or an edit is only as visible as its row.
   if (ROW_ATTACHED_TABLES.has(meta.name))
     extraConds.push((await attachedRowScopeCond(meta.name, user, callerFilters)).frag)
@@ -343,8 +350,9 @@ export async function scopedWhere(
     const spec = parseRelatedSpec(raw)
     // #1966: "has an order" counts the orders a list would show: a deleted one is not one. A link to a deleted row still
     // stands (the forward form), so that is found as before.
-    const targetMeta = spec.column && !spec.via ? await getMeta(spec.table).catch(() => null) : null
-    const target = await scopedWhere(spec.table, user, targetMeta && await keepsRows(targetMeta) ? hideRetired(targetMeta, spec.filters ?? []) : spec.filters ?? [], relatedDepth + 1, hopBudget)
+    // A view is asked as its base, which is what keeps the rows.
+    const targetMeta = spec.column && !spec.via ? await getMeta((await resolveView(spec.table)).table).catch(() => null) : null
+    const target = await scopedWhere(spec.table, user, targetMeta && (targetMeta.kind === 'sub_table' || await keepsRows(targetMeta)) ? hideRetired(targetMeta, spec.filters ?? []) : spec.filters ?? [], relatedDepth + 1, hopBudget)
 
     if (spec.via) {
       if (field !== ROW_KEY)
@@ -496,6 +504,8 @@ export async function scopedWhere(
 async function parentScopeCond(
   childTable: string,
   user: string,
+  /** #1966: only under rows that are in use, where the holding Table keeps its deleted rows. */
+  inUse = false,
 ): Promise<{ frag: ReturnType<typeof sql> }> {
   const holders = await sql`
     select distinct parent as holder from column_def
@@ -527,6 +537,7 @@ async function parentScopeCond(
       if (places) narrowed.push(places.frag)
     }
     const relation = await tableRelation(holder)
+    if (inUse && await keepsRows(holderMeta)) narrowed.push(sql`retired_at is null`)
     if (scope === 'own_rows') narrowed.push(ownRowsCondition(relation, user, await ownRowPeople(user, holder, 'read')))
     const scoped = narrowed.reduce((acc, c) => sql`${acc} and ${c}`, sql`true`)
     branches.push(

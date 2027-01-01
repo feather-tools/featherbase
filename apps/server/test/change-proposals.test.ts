@@ -111,6 +111,17 @@ describe('a proposal changes nothing until it is approved', () => {
     }
   })
 
+  // #1966, from review: a deleted row no longer exists to a change. Approving must not make it anew.
+  test('a change to a record that was deleted since is not applied, and none is asked for on a deleted one', async ({ admin, createUser }) => {
+    const { maker, manager } = await setUp(admin, createUser)
+    const proposal = await probe(maker, ask(manager.user))
+    await admin.delete('/api/table/Placement/P-1')
+    expect(await placement('P-1')).toMatchObject({ label: 'Sarees' })
+    expect(await probe(manager, { op: 'approve', id: proposal.row_id, decision: approval(manager.user) })).toMatchObject({ state: 'Needs fresh review', result_row: null })
+    expect(await sql`select 1 from featherbase.placement where row_id = 'P-2'`).toHaveLength(0)
+    await expect(probe(maker, ask(manager.user))).rejects.toThrow(/has been deleted/)
+  })
+
   test('#1689: a change applied, or undone, is told to the pages watching its Table and the proposals, once each', async ({ admin, createUser }) => {
     const { maker, manager } = await setUp(admin, createUser)
     let heard: unknown[] = []

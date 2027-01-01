@@ -102,12 +102,13 @@ export function rowOf(r: Record<string, unknown>, link: RosterLink): RosterRow {
   }
 }
 
-/** Every roster row carrying this ID, in any status: a shared ID is not
- *  guessed between, even when only one of its rows is current. */
+/** Every roster row in use carrying this ID, in any status: a shared ID is not
+ *  guessed between, even when only one of its rows is current. A deleted row shares nothing (#1966). */
 async function rowsWithId({ link, relation }: Roster, id: string): Promise<RosterRow[]> {
   const rows = await sql`
     select * from ${sql(relation)}
     where lower(trim(${sql(link.sign_in_id_column)})) = lower(trim(${id})) and trim(${sql(link.sign_in_id_column)}) <> ''
+      and retired_at is null
     limit 2`
   return rows.map((r) => rowOf(r, link))
 }

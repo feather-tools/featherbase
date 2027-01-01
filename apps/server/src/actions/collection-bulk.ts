@@ -11,6 +11,7 @@
 // transaction, so there every row is tried and the answer lists the rows that
 // failed, each with its reason.
 import { AppError } from '../errors'
+import { assertPermission } from '../permissions'
 import { deleteDoc, getDoc, saveDoc } from '../document'
 import { isDeletedRow } from '../kept-rows'
 import { ROW_KEY, getMeta } from '../meta'
@@ -62,9 +63,15 @@ async function editRow(table: string, name: string, values: Record<string, unkno
   await saveDoc(table, { ...values, [ROW_KEY]: name, updated_at }, user.row_id, 'update')
 }
 
-async function deleteRow(table: string, name: string, user: SessionUser, stamped: boolean) {
+async function deleteRow(table: string, name: string, user: SessionUser, stamped: boolean, passed: string[]) {
   // #1966: one of the picked rows is deleted already (Status: All): it is passed over, not a refusal of all the others.
-  if (await isDeletedRow(table, name)) return
+  // Only for someone who may read and delete it: nobody else learns that it is there, or that it is deleted.
+  if (await isDeletedRow(table, name)) {
+    await getDoc(table, name, user.row_id)
+    await assertPermission(user.row_id, table, 'delete')
+    passed.push(name)
+    return
+  }
   const stamp = stamped ? await stampOf(table, name, user) : null
   await deleteDoc(table, name, user.row_id, {
     expectUpdatedAt: stamp == null ? null : stamp instanceof Date ? stamp.toISOString() : String(stamp),
@@ -130,13 +137,15 @@ registerCollectionAction('bulk-edit', {
 registerCollectionAction('bulk-delete', {
   effect: 'write',
   description:
-    'Delete several rows ({ rows: [...] }); returns { deleted }. ' +
+    'Delete several rows ({ rows: [...] }); returns { deleted }, and { already_deleted } naming rows that were deleted before. ' +
     'All-or-nothing on a platform Table; on a connected Table every row is tried and failures are listed ({ deleted, failed }).',
   handler: async ({ table, args, user }) => {
     const rows = rowsOf(args)
     const meta = await getMeta(table)
     const stamped = isBound(meta) || Boolean(meta.owner_app)
-    const { done, failed } = await runBulk(table, rows, 'deleted', (name) => deleteRow(table, name, user, stamped))
-    return failed ? { deleted: done, failed } : { deleted: done }
+    const passed: string[] = []
+    const { done, failed } = await runBulk(table, rows, 'deleted', (name) => deleteRow(table, name, user, stamped, passed))
+    // `deleted` counts the rows this call deleted; `already_deleted` names the ones it found so.
+    return { deleted: done - passed.length, ...(failed ? { failed } : {}), ...(passed.length ? { already_deleted: passed } : {}) }
   },
 })

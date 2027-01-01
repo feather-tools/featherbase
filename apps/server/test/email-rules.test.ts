@@ -160,6 +160,24 @@ describe('EML-004 extended: on_create / on_save rules + templated recipient', ()
       .toEqual([{ subject: `${SAVE_DT} ${doc.row_id} — on_create`, body: '' }])
   })
 
+  // #1966: a Delete is not a save to a rule, and neither is bringing the row back.
+  test('a rule for a save hears neither a Delete nor the row coming back', async ({ admin }) => {
+    await setupSaveRules(admin)
+    await sql`insert into email_rule ${sql({
+      row_id: 'EmlSave Kept', created_by: 'Administrator', updated_by: 'Administrator',
+      ref_table: SAVE_DT, event: 'on_save', recipient: 'kept@x.com', subject: 'saved', enabled: true,
+    })}`
+    const doc = await saveDoc(SAVE_DT, { title: 'first' }, 'Administrator')
+    await saveDoc(SAVE_DT, { row_id: doc.row_id, updated_at: doc.updated_at, title: 'second' }, 'Administrator')
+    const heard = async () => (await sql`select 1 from email_queue where recipient = 'kept@x.com'`).length
+    const before = await heard()
+    expect(before).toBeGreaterThan(0)
+    const url = `/api/table/${encodeURIComponent(SAVE_DT)}/${encodeURIComponent(String(doc.row_id))}`
+    await admin.delete(url)
+    await admin.post(`${url}:reactivate`, {})
+    expect(await heard()).toBe(before)
+  })
+
   test('a condition with no value matches a field left empty', async ({ admin }) => {
     await setupSaveRules(admin)
     await sql`insert into email_rule ${sql({

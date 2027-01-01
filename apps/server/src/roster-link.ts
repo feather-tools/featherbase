@@ -172,10 +172,11 @@ async function loadFacts(ctx: Ctx, rows: RosterRow[]): Promise<Facts> {
   const { link, relation } = ctx.roster
   const names = [...new Set(rows.map((r) => r.sign_in_id.toLowerCase()).filter(Boolean))]
   const records = [...new Set(rows.map((r) => r.record).filter(Boolean))]
-  // A shared ID is not guessed between, in any status (as rowsWithId).
+  // A shared ID is not guessed between, in any status (as rowsWithId). #1966: a row somebody deleted shares nothing:
+  // deleting the wrong one of two is how the duplicate is put right.
   const dup = await sql`
     select lower(trim(${sql(link.sign_in_id_column)}::text)) as id from ${sql(relation)}
-    where lower(trim(${sql(link.sign_in_id_column)}::text)) = any(${names}) group by 1 having count(*) > 1`
+    where lower(trim(${sql(link.sign_in_id_column)}::text)) = any(${names}) and retired_at is null group by 1 having count(*) > 1`
   const links = await sql`
     select id, person_id, subject, sign_in_name, ended_at is not null as ended, ended_reason from sign_in_identity
     where method = ${ctx.method.key} and subject is not null

@@ -14,6 +14,7 @@ import { nameOfPerson } from './person-name'
 import { getDoc, retireDoc, saveDoc, saveSystemRow } from './document'
 import type { TellChanged } from './realtime'
 import { AppError } from './errors'
+import { isDeletedRow, keepsRows } from './kept-rows'
 import { recordActingRow } from './act-as'
 import { actingAs, actingMark } from './view-as-context'
 import { getMeta, type TableMeta } from './meta'
@@ -466,7 +467,8 @@ export function proposalsWriter(app: string, declaration: BaseTablesDeclaration 
     const proposed = Object.fromEntries(proposal.changes.filter(c => !proposal.target_row || c.proposed_value !== c.review_base_value).map(c => [c.column_name, c.proposed_value]))
     let current: ActionRow | null = null
     if (proposal.target_row) {
-      const [exists] = await sql`select 1 from ${sql(await tableRelation(meta.name))} where ${sql(meta.row_key)} = ${proposal.target_row}`
+      // #1966: a deleted row is one that no longer exists to a change: approving must not make it anew.
+      const [exists] = await sql`select 1 from ${sql(await tableRelation(meta.name))} where ${sql(meta.row_key)} = ${proposal.target_row} ${await keepsRows(meta) ? sql`and retired_at is null` : sql``}`
       if (!exists) return { stale: 'What this was about no longer exists.' }
       current = await getDoc(meta.name, proposal.target_row) as ActionRow
       const stale = proposal.changes.some(c => asText(current![c.column_name], typeOf(meta, c.column_name)) !== (c.review_base_value ?? null))
@@ -555,6 +557,7 @@ export function proposalsWriter(app: string, declaration: BaseTablesDeclaration 
       }
       let current: ActionRow | null = null
       if (target !== null) current = await getDoc(table, String(target)) as ActionRow
+      if (current && await isDeletedRow(table, String(target))) reject('That has been deleted. Restore it before asking for a change to it')
       const before = (column: string) => current ? asText(current[column], typeOf(meta, column)) : null
       if (current && !ends && entries.every(([column, value]) => before(column) === value)) reject('That is already the case')
       if (ends && current && (asText(current[declared.endsOn], 'Date') ?? '9999') < '9999') reject('That already has an end')

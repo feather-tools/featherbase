@@ -194,6 +194,20 @@ describe('being told', () => {
     expect(await seen(w.asha, w.racks)).toMatchObject([{ question: { overdue: false } }])
   })
 
+  // #1966: nobody is reminded of a question on a deleted record; once it is back, the reminder is still owed.
+  test('a question on a deleted record is not reminded of until the record is back', async ({ admin, createUser }) => {
+    const w = await conversationWorld(admin, createUser)
+    await ask(w.asha, w.racks, w.ravi, 'Which?', { needed_by: '2026-01-01' })
+    const url = `/api/table/${encodeURIComponent(w.racks.table)}/${encodeURIComponent(w.racks.row_id)}`
+    await admin.delete(url)
+    const { remindUnansweredQuestions } = await import('../src/conversation')
+    await remindUnansweredQuestions()
+    expect((await toldOf(w.ravi)).filter((s) => s.includes('waits'))).toEqual([])
+    await admin.post(`${url}:reactivate`, {})
+    await remindUnansweredQuestions()
+    expect((await toldOf(w.ravi)).filter((s) => s.includes('waits'))).toHaveLength(1)
+  })
+
   test('a reminder skips whoever can no longer open the record', async ({ admin, createUser }) => {
     const w = await conversationWorld(admin, createUser)
     await ask(w.asha, w.racks, w.ravi, 'Which?', { needed_by: '2026-01-01' })

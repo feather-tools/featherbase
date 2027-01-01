@@ -181,6 +181,23 @@ describe("the scope provider's read context", () => {
     expect(await sql`select 1 from featherbase.roster_extra where row_id = ${row.row_id}`).toHaveLength(0)
   })
 
+  // #1966, from review: a Table may come to decide access after rows of it were deleted and kept. Those rows are deleted
+  // still, and give nobody a place.
+  test('a row somebody deleted before its Table came to decide access gives no place', async ({ admin, createUser }) => {
+    const { user } = await setup(admin, createUser)
+    await position(admin, user.user!, 'North / Kids', 'N1', 'kids')
+    const binding = await findScopeProvider()
+    expect(await resolvePersonScope(user.user!, binding)).toHaveLength(1)
+    const id = `${user.user!}-North / Kids`
+    await sql`update placeroster.position set retired_at = now(), retired_by = 'Administrator' where row_id = ${id}`
+    // Retired, it still counts (#859) ...
+    expect(await resolvePersonScope(user.user!, binding)).toHaveLength(1)
+    // ... but not when its history says somebody deleted it.
+    await sql`insert into version (row_id, ref_table, ref_name, data) values ('ps-deleted', 'placeroster.position', ${id}, '{"retirement":{"action":"retired","as":"deleted"}}'::jsonb)`
+    // 'scope': the provider answered, with no place. ('provider' would mean its read had failed.)
+    await expect(resolvePersonScope(user.user!, binding)).rejects.toMatchObject({ reason: 'scope' })
+  })
+
   test.for([[false, 403], [true, 200]] as const)('reads a declared instance Table only when it is marked as deciding scope (marked: %s)', async ([marked, status], { admin, createUser }) => {
     const { user, roster } = await setup(admin, createUser)
     await admin.post('/api/table_def', { name: 'Roster Extra', decides_scope: marked, columns: [{ column_name: 'note', column_type: 'Data' }] })

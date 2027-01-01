@@ -1,3 +1,5 @@
+import { sql } from '../src/db'
+import { tableRelation } from '../src/table-engine'
 import { describe, expect } from 'vitest'
 import { test } from './pg-test'
 import type { TestClient } from 'feather-testing-postgres'
@@ -128,6 +130,15 @@ describe('#1289: Click To Narrow counts', () => {
     expect(subcategory).toEqual({ Churidar: 2, 'Half Saree': 1, Rava: 1, '∅': 3 })
     // Ethnic Wear reaches Women Ethnic Wear twice, and counts once.
     expect(category).toEqual({ 'Women Ethnic Wear': 2, Staples: 1, '∅': 3 })
+  })
+
+  // #1966: a deleted link row is no link, here as in the list the count stands for.
+  test('a deleted link row is not counted through', async ({ admin }) => {
+    await setup(admin)
+    const [rava] = await sql`select row_id from ${sql(await tableRelation(SECSUB))} where subcategory = 'Rava'`
+    await admin.delete(`/api/table/${encodeURIComponent(SECSUB)}/${encodeURIComponent(String(rava!.row_id))}`)
+    const [subcategory] = await narrow(admin, SECTION, [{ path: [{ from: SECSUB, column: 'section' }, { column: 'subcategory' }] }])
+    expect(subcategory).toEqual({ Churidar: 2, 'Half Saree': 1, '∅': 4 })
   })
 
   // Codex review: a fan-out reaching both a value and nothing is linked, as `not related` reads it.

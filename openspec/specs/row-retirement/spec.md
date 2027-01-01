@@ -108,7 +108,7 @@ whatever screen or tool they use.
 
 ### Requirement: Reactivating needs the right to edit
 
-Reactivating a row SHALL need the same right as editing it, or having been the one who retired it.
+Reactivating a row SHALL need the same right as editing it. Where a Delete keeps the row, whoever deleted it may also bring it back.
 
 #### Scenario: A reader who may not edit
 

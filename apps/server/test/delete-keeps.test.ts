@@ -213,11 +213,17 @@ describe('#1966 a deleted row is out of use to what acts unasked', () => {
     expect(await listed(admin, visit.listUrl({ fields: ['row_id'], filters: [['shop', 'related', { table: SHOP }]] }))).toEqual([made.row_id])
   })
 
-  test('several picked with one deleted already: that one is passed over and the rest are deleted', async ({ admin }) => {
+  test('several picked with one deleted already: that one is passed over and the rest are deleted', async ({ admin, createUser }) => {
     const { shop } = await shops(admin)
     await admin.delete(shop.rowUrl('Riverbend'))
-    expect(await admin.post(`${shop.url}:bulk-delete`, { rows: ['Lakeside', 'Riverbend'] })).toMatchObject({ deleted: 2 })
+    // It says what it deleted, and which it found deleted, so that an Undo brings back only its own.
+    expect(await admin.post(`${shop.url}:bulk-delete`, { rows: ['Lakeside', 'Riverbend'] })).toEqual({ deleted: 1, already_deleted: ['Riverbend'] })
     expect((await admin.get<Record<string, unknown>>(shop.rowUrl('Lakeside'))).retired_at).not.toBeNull()
+    // Someone with no right on the Table learns nothing from it.
+    const stranger = await createUser()
+    await expectRefused(stranger.post(`${shop.url}:bulk-delete`, { rows: ['Riverbend'] }), 403)
+    const reader = await createUserWithRole(admin, createUser, { role: 'Dk Bulk Reader', table: SHOP, can_read: true, can_delete: false })
+    await expectRefused(reader.post(`${shop.url}:bulk-delete`, { rows: ['Riverbend'] }), 403)
   })
 
   test('a submitted row is not offered a Delete that would be refused, by either name', async ({ admin }) => {
@@ -225,6 +231,39 @@ describe('#1966 a deleted row is out of use to what acts unasked', () => {
     const made = await admin.post<{ row_id: string }>(bill.url, { note: 'final' })
     await admin.post(`${bill.rowUrl(made.row_id)}:submit`, {})
     expect(await admin.get(`${bill.rowUrl(made.row_id)}:capabilities`)).toMatchObject({ keeps: true, delete: false, retire: false })
+  })
+
+  // From review, round three.
+  test('the lines of a deleted order are in no list and no total, and are back with it', async ({ admin }) => {
+    await admin.post('/api/table_def', { name: 'Dk Line', kind: 'sub_table', columns: [{ column_name: 'qty', column_type: 'Int' }] })
+    const order = await makeTable(admin, { name: 'Dk Order', id_pattern: 'prompt', columns: [{ column_name: 'lines', column_type: 'Sub-table', row_table: 'Dk Line' }] })
+    await admin.post(order.url, { row_id: 'O-1', lines: [{ qty: 5 }] })
+    await admin.post(order.url, { row_id: 'O-2', lines: [{ qty: 2 }] })
+    const lines = async (more = '') => (await admin.get<{ data: { qty: number }[] }>(`/api/table/Dk%20Line?fields=${encodeURIComponent('["qty"]')}${more}`)).data.map((r) => r.qty).sort()
+    await admin.delete(order.rowUrl('O-1'))
+    expect(await lines()).toEqual([2])
+    expect(await admin.get(`/api/table/Dk%20Line:aggregate?sum=qty`)).toMatchObject({ count: 1, sum: '2' })
+    expect(await lines('&with_retired=true')).toEqual([2, 5])
+    // The order itself still shows its lines, to whoever opens it.
+    expect((await admin.get<{ lines: unknown[] }>(order.rowUrl('O-1'))).lines).toHaveLength(1)
+    await restore(admin, order, 'O-1')
+    expect(await lines()).toEqual([2, 5])
+  })
+
+  test('"has a visit" asked through a view of the visits counts the same rows', async ({ admin }) => {
+    const { shop, visit } = await shops(admin)
+    await admin.post('/api/table_def', { name: 'Dk Visit View', kind: 'view', view_of: VISIT, view_filters: [['shop', '=', 'Lakeside']] })
+    const made = await admin.post<{ row_id: string }>(visit.url, { shop: 'Lakeside' })
+    await admin.delete(visit.rowUrl(made.row_id))
+    expect(await listed(admin, shop.listUrl({ fields: ['row_id'], filters: [['row_id', 'related', { table: 'Dk Visit View', column: 'shop' }]] }))).toEqual([])
+  })
+
+  test('a job is given the rows in use when it lists, and the row it asks for by its id', async ({ admin }) => {
+    const { shop } = await shops(admin)
+    await admin.delete(shop.rowUrl('Lakeside'))
+    const { everyRow } = await import('../src/app-jobs')
+    expect((await everyRow(SHOP, {})).map((r) => r.row_id)).toEqual(['Riverbend'])
+    expect((await everyRow(SHOP, { with_deleted: true })).map((r) => r.row_id).sort()).toEqual(['Lakeside', 'Riverbend'])
   })
 
   test('the Table\'s own layout says whether a Delete keeps its rows', async ({ admin }) => {

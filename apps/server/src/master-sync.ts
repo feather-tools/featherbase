@@ -292,7 +292,8 @@ async function applyRule(actor: string, copied: string, rule: MasterSyncRule): P
     linked.set(key, (linked.get(key) ?? new Set()).add(String(l.master_row)))
   }
   const sourceColumns = [...new Set(Object.values(rule.columns).map(c => c.source))]
-  const copiedRows = await sql`select row_id, ${sql(DELETED_AT_SOURCE)}, ${sql(sourceColumns)} from ${sql(await tableRelation(copiedMeta.name))} order by row_id`
+  // A copied row somebody deleted here is out of use here: its values are not carried on to the master.
+  const copiedRows = await sql`select row_id, ${sql(DELETED_AT_SOURCE)}, ${sql(sourceColumns)} from ${sql(await tableRelation(copiedMeta.name))} where true ${inUse(copiedMeta)} order by row_id`
   const snapshots = new Map((await sql`select source_key, master_row, source_values from featherbase.master_sync_snapshot where copied_table = ${copied}`)
     .map(s => [String(s.source_key), s as { master_row: string; source_values: Record<string, Value> }]))
   const masterRel = sql(await tableRelation(master.name))

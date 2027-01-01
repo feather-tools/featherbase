@@ -423,11 +423,11 @@ export async function remindUnansweredQuestions(): Promise<number> {
   return actionTransaction(async () => {
     const late = await sql`update comment set reminded_at = now()
       where row_id in (select row_id from comment where kind = 'Question' and ${overdue()} and reminded_at is null and retired_at is null for update skip locked)
-      returning ref_table, ref_name, created_by, asked_of`
+      returning row_id, ref_table, ref_name, created_by, asked_of`
     for (const question of late) {
       const record = recordOf(question)
-      // #1966: nobody is reminded of a question on a deleted record.
-      if (await isDeletedRow(record.table, record.row_id)) continue
+      // #1966: nobody is reminded of a question on a deleted record. It is still to be reminded of once the record is back.
+      if (await isDeletedRow(record.table, record.row_id)) { await sql`update comment set reminded_at = null where row_id = ${String(question.row_id)}`; continue }
       const [asker, asked] = [String(question.created_by), String(question.asked_of)]
       const names = await namesFor(asker, [asker], [asked])
       const told = new Map<string, string>()

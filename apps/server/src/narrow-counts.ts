@@ -4,7 +4,8 @@ import { appOperation } from './app-lifecycle'
 import { getMeta } from './meta'
 import { MAX_RELATED_DEPTH } from 'shared'
 import { hideRetired, readFiltered, scopedWhere, type Filter } from './query'
-import { linkBase, storedTable } from './views'
+import { linkBase, resolveView, storedTable } from './views'
+import { keepsRows } from './kept-rows'
 
 // #1289 option C, Click To Narrow: the counts beside every value of every list
 // in the panel, in one statement. A list is a path from the list's row to a
@@ -144,7 +145,9 @@ async function pathJoins(list: number, path: NarrowStep[], base: Scoped, user: s
     // A hop's derived table carries the column the next forward step reads.
     const carry = (hop: Scoped) => next && !('from' in next) ? (readable(hop, next.column), sql`, ${hop.readExpression(next.column)} as fb_next`) : sql``
     if ('from' in step) {
-      const hop = await scopedWhere(step.from, user, [])
+      // #1966: the rows a list of that Table shows, as the filter this count stands for asks (query.ts relatedCond).
+      const fromMeta = await getMeta((await resolveView(step.from)).table).catch(() => null)
+      const hop = await scopedWhere(step.from, user, fromMeta && (fromMeta.kind === 'sub_table' || await keepsRows(fromMeta)) ? hideRetired(fromMeta, []) : [])
       readable(hop, step.column)
       const back = hop.meta.columns.find((c) => c.column_name === step.column && c.column_type === 'Reference')
       if (!back || back.table_column || linkBase(back) !== at.meta.name)

@@ -65,7 +65,7 @@ A row removed outright SHALL be refused while it has comments, change history, a
 
 ### Requirement: A refused removal offers to retire the row instead
 
-When deleting one of the platform's own records, or removing a row outright, is refused because the row has comments, history, attachments or shares, or because another row links to it, the refusal SHALL offer to retire the row instead, wherever the Table allows retiring and the user may. A refused delete of a grant SHALL instead say to untick it among the Table's grants on its settings.
+When deleting one of the platform's own records, or removing a row outright, is refused because the row has comments, history, attachments or shares, or because another row links to it, the refusal SHALL offer to retire the row instead, wherever the Table allows retiring and the user may; where a Delete keeps the Table's rows, it SHALL say to delete the row instead. A refused delete of a grant SHALL instead say to untick it among the Table's grants on its settings.
 
 #### Scenario: A person with history
 

@@ -460,6 +460,11 @@ describe('UPS-R2: match resolution', () => {
     })
     expect(res.updated).toBe(0)
     expect(res.failed[0].message).toContain('matches 2 existing rows')
+    // #1966: deleting the wrong one of the two is how it is put right; the key then means the one in use.
+    const [, second] = await sql`select row_id from featherbase.upsert_target where trim(zone) = 'Echo' order by row_id`
+    await admin.delete(`/api/table/${encodeURIComponent(DT)}/${encodeURIComponent(String(second!.row_id))}`)
+    const again = await admin.post<{ updated: number; failed: unknown[] }>(PATH, { key_column: 'zone', rows: [{ zone: 'Echo', pop: 3 }] })
+    expect(again).toMatchObject({ updated: 1, failed: [] })
   })
 
   test('UPS-R2 property: every row resolves to exactly one action and the arithmetic closes', async ({

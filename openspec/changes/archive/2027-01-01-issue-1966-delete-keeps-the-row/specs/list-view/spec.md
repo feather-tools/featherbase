@@ -45,6 +45,15 @@ When the user picks "Apricots" and "Beans" on the app's page, chooses Delete row
 Then the app's page lists only "Cumin", with a total of 1
 ```
 
+### Requirement: Deleting many rows asks first
+
+Before deleting several selected rows that nothing could bring back at once, the list SHALL ask the user to confirm, naming how many. Backing out deletes nothing. Where a Delete keeps the rows and the page can offer Undo, they are deleted at once and Undo is offered instead.
+
+#### Scenario: The user backs out
+
+- **WHEN** the user selects three rows on a page that offers no Undo, chooses to delete them and then cancels
+- **THEN** all three rows stay and are still selected
+
 ### Requirement: An app's list shows its filters and Status as the Admin's does
 
 An app's list SHALL show every filter on it: in its box where a box shows it, otherwise as a chip the person can take off, with Clear All Filters and Add filter as in the Admin's list. A link column's box and Add filter's value SHALL pick a row the person may read. Where the Table keeps its deleted rows, it SHALL offer Status (Active, Deleted, All), remembered for the person as in the Admin, and mark a deleted row.

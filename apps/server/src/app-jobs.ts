@@ -267,7 +267,8 @@ function runAppJob(app: string, job: JobDeclaration, handler: RuntimeJobHandler,
         list: async (table: string, args?: unknown) => everyRow(await readableTable(table), args),
         get: async (table: string, rowId: string) => {
           if (typeof rowId !== 'string' || !rowId) throw new AppError('ValidationError', 'get needs a row id')
-          return (await everyRow(await readableTable(table), { filters: [['row_id', '=', rowId]], limit: 1 }))[0] ?? null
+          // A read by its id is not a list: a deleted row is still the row that was asked for.
+          return (await everyRow(await readableTable(table), { filters: [['row_id', '=', rowId]], limit: 1, with_deleted: true }))[0] ?? null
         },
       }),
       job: Object.freeze({ name: actor, run: ctx.job.row_id, trigger: ctx.job.trigger }),
@@ -354,7 +355,7 @@ const JOB_ROWS_MOST = 50_000
 
 /** #1428: a job's read of every row of one of its app's own Tables, as the
  *  storage holds it, so no row privacy applies; filters on its own columns. */
-async function everyRow(table: string, args: unknown): Promise<ActionRow[]> {
+export async function everyRow(table: string, args: unknown): Promise<ActionRow[]> {
   const { filters = [], limit = JOB_ROWS_DEFAULT, with_deleted: withDeleted = false } = (args ?? {}) as { filters?: unknown; limit?: unknown; with_deleted?: unknown }
   if (!Array.isArray(filters)) throw new AppError('ValidationError', 'A job list takes filters as [column, operator, value] lists')
   if (!Number.isInteger(limit) || (limit as number) < 1 || (limit as number) > JOB_ROWS_MOST)

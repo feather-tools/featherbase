@@ -1,3 +1,4 @@
+import { isDeletedRow } from './kept-rows'
 import { readOnce } from './permission-reads'
 import { randomBytes } from 'node:crypto'
 import { rowHref } from 'shared'
@@ -235,6 +236,8 @@ export async function applyWorkflowAction(
     // The read answers for a record that is not there, too.
     await getDoc(table, name, user)
     if (!held) throw new AppError('NotFoundError', `${table} ${name} not found`)
+    // #1966: nothing moves on a deleted record, and nobody is asked to approve one.
+    if (await isDeletedRow(table, name)) throw new AppError('ValidationError', `${table} ${name} is deleted. Restore it first`)
     // Transition rules evaluate stored state, not the caller's redacted view.
     const row = await runAsSystemActor('workflow-read', () => getDoc(table, name, 'workflow-read'))
     const from = currentState(wf, row)

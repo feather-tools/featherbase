@@ -1,3 +1,4 @@
+import { keepsRows } from '../kept-rows'
 import { randomUUID } from 'node:crypto'
 import { normalized, observeUnchangedRows, planImport, saveImportedRow } from '../import-corrections'
 import { getDoc } from '../document'
@@ -135,6 +136,12 @@ async function resolveRows(
         retired: r.retired === true,
       })
     }
+    // #1966: deleting the wrong one of two rows that share a key is how the duplicate is put right: with one row left in
+    // use, that is the row the key means.
+    for (const [k, all] of matches) {
+      const live = all.filter((m) => !m.retired)
+      if (all.length > 1 && live.length === 1) matches.set(k, live)
+    }
   }
   return rows.map((row) => {
     if (typeof row !== 'object' || row === null || Array.isArray(row))
@@ -224,6 +231,8 @@ async function countRowsThere(meta: TableMeta, rows: unknown[], columns: TableMe
   return withinTime(CHECK_TAKES, async (inTime) => {
     const relation = sql(await tableRelation(meta.name))
     const readable = await rowsListedFor(person, meta, seek.column)
+    // #1966: rows somebody deleted are not "already there".
+    const inUse = await keepsRows(meta) ? sql`and retired_at is null` : sql``
     const shares = (await sharesWith(person, meta)).map((r) => String(r.share_name))
     let there = 0
     for (const kind of kinds.values()) {
@@ -232,7 +241,7 @@ async function countRowsThere(meta: TableMeta, rows: unknown[], columns: TableMe
       const matching = (where: ReturnType<typeof sql>, found: ReturnType<typeof sql>) => sql`
         select distinct ${found} from jsonb_to_recordset(${sql.json(left.map(({ values }, n) => Object.fromEntries([['n', n], ...values.map((v, i) => [`v${i}`, v])])) as never)})
           as given(n int, ${sql.unsafe(sides.map((s, i) => `v${i} ${s.as}`).join(', '))})
-        join (select ${sql(meta.row_key)} as row_id, ${sql.unsafe(sides.map((s, i) => `${s.stored} as v${i}`).join(', '))} from ${relation} where ${where}) stored
+        join (select ${sql(meta.row_key)} as row_id, ${sql.unsafe(sides.map((s, i) => `${s.stored} as v${i}`).join(', '))} from ${relation} where (${where}) ${inUse}) stored
           on ${sql.unsafe(sides.map((_, i) => `stored.v${i} = given.v${i}`).join(' and '))}`
       const held = new Set<number>()
       if (readable) {

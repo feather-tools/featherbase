@@ -262,13 +262,11 @@ that was refused and why, not only that the values were invalid.
 
 ### Requirement: Deleting many rows asks first
 
-Before deleting several selected rows, the list SHALL ask the user to
-confirm, naming how many rows will be deleted. Backing out deletes nothing.
+Before deleting several selected rows that nothing could bring back at once, the list SHALL ask the user to confirm, naming how many. Backing out deletes nothing. Where a Delete keeps the rows and the page can offer Undo, they are deleted at once and Undo is offered instead.
 
 #### Scenario: The user backs out
 
-- **WHEN** the user selects three rows, chooses to delete them and then
-  cancels
+- **WHEN** the user selects three rows on a page that offers no Undo, chooses to delete them and then cancels
 - **THEN** all three rows stay and are still selected
 
 ### Requirement: The list says when it can't remember its arrangement

@@ -150,7 +150,7 @@ export function BulkBar({ table, scope, meta, selected, onSelect, nameOf, onChan
     setBusy(true)
     setSaid(null)
     try {
-      const result = await calls.post<{ changed?: number; deleted?: number; failed?: FailedRow[] }>(`/api/table/${at}:${action}`, { rows: ids, ...body })
+      const result = await calls.post<{ changed?: number; deleted?: number; failed?: FailedRow[]; already_deleted?: string[] }>(`/api/table/${at}:${action}`, { rows: ids, ...body })
       const failed = result.failed ?? []
       const kept = new Set(failed.map((f) => f.row_id))
       const read = () => Promise.all([onChanged?.({ deleted, ids: ids.filter((id) => !kept.has(id)) }), change(`list:${table}`)])
@@ -166,7 +166,9 @@ export function BulkBar({ table, scope, meta, selected, onSelect, nameOf, onChan
       })
       await new Promise<void>((resolve) => { drawn.current = resolve })
       await read()
-      const gone = ids.filter((id) => !kept.has(id))
+      // What this Delete deleted: not a row that was deleted before it, which Undo must leave as it was.
+      const before = new Set(result.already_deleted ?? [])
+      const gone = ids.filter((id) => !kept.has(id) && !before.has(id))
       if (deleted && keeps && gone.length) sayDeleted(table, gone.map(row), () => onChanged?.({ deleted: false, ids: gone }))
     } catch (error) {
       const refusal = refusedWhole(error, deleted, row)

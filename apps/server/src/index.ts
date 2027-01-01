@@ -25,7 +25,7 @@ import { actorNames } from './actor-names'
 import { ROW_KEY, fileColumns, getMeta, offersTags, resolveTableName } from './meta'
 import { tableStorageIdentity } from './table-engine'
 import { deleteDoc, getDoc, revokeGrant, rowCapabilities, saveDoc, writableCells } from './document'
-import { keepsRows } from './kept-rows'
+import { isDeletedRow, keepsRows } from './kept-rows'
 import { columnsReadOnRecords, rowForCaller } from './row-readers'
 import { countDocs, getList, groupCount } from './query'
 import { hasMandatoryRowAccess, mandatoryReferencesWhere } from './mandatory-access'
@@ -1874,7 +1874,8 @@ app.get('/api/workflow/:table/:name', async (c) => {
   return c.json({
     workflow: wf.row_id,
     state,
-    actions: availableActions(wf, state, roles, doc).map((t) => ({ action: t.action, next_state: t.next_state })),
+    // #1966: a deleted record is offered no step.
+    actions: (await isDeletedRow(table, c.req.param('name')) ? [] : availableActions(wf, state, roles, doc)).map((t) => ({ action: t.action, next_state: t.next_state })),
   })
 })
 

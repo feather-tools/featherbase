@@ -350,3 +350,20 @@ describe('a workflow action that has nothing to act on', () => {
     await expectRefused(admin.post(`/api/table/${encodeURIComponent(DT)}/no-such-row:apply_workflow_action`, { action: 'Submit' }), 404)
   })
 })
+
+// #1966: a deleted record is out of use: it is offered no step, and none is taken on it.
+describe('#1966 a deleted record and its workflow', () => {
+  test('it is offered no step and takes none, until it is back', async ({ admin }) => {
+    await setup(admin)
+    await makeFlow(admin)
+    await makeDoc(admin)
+    const row = `/api/table/${encodeURIComponent(DT)}/wf-srv-1`
+    const offered = async () => (await admin.get<{ actions: { action: string }[] }>(`/api/workflow/${encodeURIComponent(DT)}/wf-srv-1`)).actions.map((a) => a.action)
+    expect(await offered()).toEqual(['Submit'])
+    await admin.delete(row)
+    expect(await offered()).toEqual([])
+    await expectApiError(admin.post(`${row}:apply_workflow_action`, { action: 'Submit' }), { status: 417, message: expect.stringContaining('is deleted') })
+    await admin.post(`${row}:reactivate`, {})
+    expect(await offered()).toEqual(['Submit'])
+  })
+})
