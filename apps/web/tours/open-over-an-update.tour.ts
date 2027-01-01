@@ -244,7 +244,15 @@ tour('Nila keeps working while the site is updated', async ({ story, request, co
           await Promise.all([asked.then((dialog) => dialog.dismiss()), button.click()])
         } else {
           await button.click()
-          await page.getByRole('dialog', { name: 'Load the page again?' }).getByRole('button', { name: 'Stay' }).click()
+          const question = page.getByRole('alertdialog', { name: 'Load the page again?' }), stay = question.getByRole('button', { name: 'Stay' })
+          // It holds the keyboard: Tab goes round its two answers and never to the page behind.
+          await expect(stay).toBeFocused()
+          await page.keyboard.press('Tab')
+          await expect(question.getByRole('button', { name: 'Load Again' })).toBeFocused()
+          await page.keyboard.press('Tab')
+          await expect(stay).toBeFocused()
+          await page.keyboard.press('Escape')
+          await expect(question).toHaveCount(0)
         }
         expect(await madeOf(page)).toBe(was)
         await page.close()
