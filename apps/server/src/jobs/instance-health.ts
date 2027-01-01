@@ -8,7 +8,8 @@ import { HEALTH_CHECK_JOB, observeHealth } from '../instance-health'
 registerJob(HEALTH_CHECK_JOB, async (_payload, ctx) => {
   const { checks, recorded } = await observeHealth()
   const failing = checks.filter((c) => !c.ok).length
-  ctx.setResult(
+  // #1978: a pass that found nothing changed says nothing, and leaves no record; Instance Health shows the state.
+  if (recorded) ctx.setResult(
     `${failing ? `${failing} of ${checks.length} checks fail` : `all ${checks.length} checks pass`}; ${recorded} ${recorded === 1 ? 'change' : 'changes'} recorded`,
   )
 })

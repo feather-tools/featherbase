@@ -4,7 +4,7 @@
 
 ## 2. Records
 
-- [ ] 2.1 Migration 0240: `quiet_runs` and `runs_at` on Scheduled Job, `heartbeat_at` on Background Job, the indexes, the changed cadences and times
+- [ ] 2.1 Migration 0241: `quiet_runs` and `runs_at` on Scheduled Job, `heartbeat_at` and `due_at` on Background Job, the indexes, the changed cadences and times
 - [ ] 2.2 An empty scheduled run writes no Job Execution and no Request Log row; the counter
 - [ ] 2.3 A schedule's queue row is reused
 - [ ] 2.4 The clean-up: time limits, old empty runs, portions; part of the daily purge

@@ -225,11 +225,12 @@ describe('background-and-scheduled-jobs: a daily job runs at its time of day', (
     await step('a site in the Asia/Kolkata time zone', inKolkata)
     await step('a System Manager sets the daily stock count to run at 21:30', async () => {
       await stockCount()
-      const row = await admin.get<Record<string, unknown>>(`/api/table/Scheduled%20Job/${COUNT}`)
-      await admin.post('/api/save_row', { table: 'Scheduled Job', row: { ...row, runs_at: '21:30' } })
-      // The run that switching it on queued has happened; what waits now is the next day's.
+      // The run that switching it on queued has happened; it waits for 6:00 tomorrow when the time is changed.
       await makeQueuedJobsDue()
       expect(await runOneJob()).toBe(true)
+      expect((await nextRun()).map((n) => n.at)).toEqual(['06:00'])
+      const row = await admin.get<Record<string, unknown>>(`/api/table/Scheduled%20Job/${COUNT}`)
+      await admin.post('/api/save_row', { table: 'Scheduled Job', row: { ...row, runs_at: '21:30' } })
     })
     await step('its next run is at 9:30 in the evening, Kolkata time', async () => {
       const next = await nextRun()
@@ -353,13 +354,15 @@ describe("a schedule's one entry", () => {
     expect((await queue()).map((q) => q.trigger).sort()).toEqual(['manual', 'schedule'])
   })
 
-  test('a daily job moved to a later time still runs at the old time today; moved earlier, it is pulled forward', async () => {
+  test('on an update, a daily job moved to a later time still runs at the old time today; moved earlier, it is pulled forward', async () => {
     registerJob('stock_count', async () => {})
     await sql`insert into scheduled_job ${sql({ row_id: 'stock_count', method: 'stock_count', cadence: 'daily', enabled: true, problem_alert_queued: false })}`
     await syncScheduledJobs('stock_count')
     const waitsIn = async () => Number((await sql`select extract(epoch from run_at - clock_timestamp()) / 3600 as h from background_job where method = 'stock_count'`)[0]!.h)
     const at = async (hoursFromNow: number) => (await sql`select to_char(clock_timestamp() at time zone 'UTC' + make_interval(hours => ${hoursFromNow}), 'HH24:MI') as t`)[0]!.t as string
-    // Waiting for a time two hours off; its time of day is then set five hours off: later, so this run stays.
+    // An update moves a site's daily jobs to the morning (not a person's change of one job's time, which takes
+    // effect at once: the scenario above). Waiting for a time two hours off; its time of day becomes five hours off:
+    // later, so this run stays.
     await sql`update background_job set run_at = clock_timestamp() + interval '2 hours' where method = 'stock_count'`
     await sql`update scheduled_job set runs_at = ${await at(5)} where method = 'stock_count'`
     await syncScheduledJobs('stock_count')
@@ -413,5 +416,36 @@ describe('the stored copy of a dataset no installed app declares', () => {
     await snapshot('made_up_shop.old_stock', 1)
     expect(await removeUndeclaredDatasets()).toEqual([])
     expect(await kept()).toEqual(['made_up_shop.old_stock'])
+  })
+})
+
+describe('what the platform ships', () => {
+  test('the people jobs run in order each morning, then the clean-up; the SLA check every 15 minutes, the roster link daily', async () => {
+    const rows = await sql`select method, cadence, runs_at from scheduled_job
+      where method in ('link_roster', 'disable_leavers', 'refresh_leaver_sign_in', 'sync_org_chart_roles', 'sync_motherduck_accounts', 'purge_request_log', 'check_sla')
+      order by runs_at nulls last, method`
+    expect(rows.map((r) => [r.method, r.cadence, r.runs_at])).toEqual([
+      ['link_roster', 'daily', '06:00'],
+      ['disable_leavers', 'daily', '06:01'],
+      ['refresh_leaver_sign_in', 'daily', '06:02'],
+      ['sync_org_chart_roles', 'daily', '06:03'],
+      ['sync_motherduck_accounts', 'daily', '06:04'],
+      ['purge_request_log', 'daily', '06:05'],
+      ['check_sla', 'every 15 minutes', null],
+    ])
+  })
+
+  test('the hourly reminders with nobody to remind leave no record', async () => {
+    const { loadJobs } = await import('../../src/jobs')
+    await loadJobs()
+    await sql`update scheduled_job set enabled = (method in ('remind_questions', 'remind_access_requests'))`
+    await syncScheduledJobs()
+    await makeQueuedJobsDue()
+    while (await runOneJob()) { /* both */ }
+    expect(await sql`select method from job_execution`).toEqual([])
+    expect(await sql`select method, last_outcome, quiet_runs from scheduled_job where enabled order by method`).toEqual([
+      { method: 'remind_access_requests', last_outcome: 'success', quiet_runs: 1 },
+      { method: 'remind_questions', last_outcome: 'success', quiet_runs: 1 },
+    ])
   })
 })

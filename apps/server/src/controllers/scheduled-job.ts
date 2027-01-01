@@ -44,8 +44,10 @@ const controller: TableController = {
     // The queue must reflect the COMMITTED row: syncing inside the save
     // transaction would let a concurrent worker tick read the old cadence
     // back in, and a rolled-back save would have already re-timed the queue.
-    after_commit: async ({ row }) => {
-      await syncScheduledJobs(String(row.method))
+    after_commit: async ({ row, old }) => {
+      // #1978: a person who changes a daily job's time means the next run: the waiting entry moves to it.
+      const retimed = Boolean(old) && (old!.runs_at ?? null) !== (row.runs_at ?? null)
+      await syncScheduledJobs(String(row.method), { retimed })
     },
     // A copied-table refresh's row id IS its handler's method and its
     // linkage key: a rename would cascade the linkage away from the method

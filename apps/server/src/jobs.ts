@@ -466,7 +466,9 @@ async function afterFinalFailure(claimed: postgres.Row, final: boolean, trigger:
   if (!final) return
   const administered = await scheduledJob(claimed.method as string)
   if (!administered) return
-  if (trigger === 'schedule' && administered.enabled) await queueNext(claimed, await nextOccurrence(claimed, administered))
+  // `wanted`, not `enabled`: a server that has not this job's app loaded (the old one of an update, recovering a
+  // lost run) must not let the schedule end.
+  if (trigger === 'schedule' && administered.wanted) await queueNext(claimed, await nextOccurrence(claimed, administered))
   await alertProblem(problem)
 }
 
@@ -483,19 +485,22 @@ async function recoverLostRunsSometimes(): Promise<void> {
  *  recorded as one; out of tries, the job fails like any other, and a schedule carries on. Answers how many it found. */
 export async function recoverLostRuns(): Promise<number> {
   const lost = await sql`
-    update background_job set attempts = coalesce(attempts, 0) + 1, error = ${LOST_RUN_ERROR}, heartbeat_at = null, updated_at = now(),
-      job_status = case when coalesce(attempts, 0) + 1 >= coalesce(max_attempts, 1) then 'failed' else 'queued' end,
-      due_at = coalesce(due_at, run_at), run_at = clock_timestamp()
-    where row_id in (
-      select row_id from background_job
+    with lost as (
+      select row_id, updated_at as claimed_at, coalesce(heartbeat_at, updated_at) as last_seen from background_job
       where job_status = 'running' and coalesce(heartbeat_at, updated_at) < clock_timestamp() - ${LOST_AFTER_SECONDS} * interval '1 second'
       for update skip locked)
-    returning *`
+    update background_job b set attempts = coalesce(b.attempts, 0) + 1, error = ${LOST_RUN_ERROR}, heartbeat_at = null, updated_at = now(),
+      job_status = case when coalesce(b.attempts, 0) + 1 >= coalesce(b.max_attempts, 1) then 'failed' else 'queued' end,
+      due_at = coalesce(b.due_at, b.run_at), run_at = clock_timestamp()
+    from lost where b.row_id = lost.row_id
+    returning b.*, lost.claimed_at, lost.last_seen`
   for (const row of lost) {
     const trigger: JobTrigger = (row.trigger as JobTrigger | null) ?? (row.repeat_every != null ? 'schedule' : 'demand')
-    const startedAt = new Date((row.due_at ?? new Date()) as string | Date)
+    // It started when it was claimed, and was last known to be alive at its last stamp.
+    const startedAt = new Date(row.claimed_at as string | Date)
+    const durationMs = Math.max(0, new Date(row.last_seen as string | Date).getTime() - startedAt.getTime())
     await logExecution({ job: row.row_id as string, method: row.method as string, attempt: Number(row.attempts), outcome: 'error',
-      startedAt, durationMs: Math.max(0, Date.now() - startedAt.getTime()), error: LOST_RUN_ERROR })
+      startedAt, durationMs, error: LOST_RUN_ERROR })
     await afterFinalFailure(row, row.job_status === 'failed', trigger,
       { job: row.row_id as string, method: row.method as string, outcome: 'failed', message: LOST_RUN_ERROR, attempts: Number(row.attempts), at: startedAt })
   }
@@ -513,7 +518,7 @@ export async function recoverLostRuns(): Promise<number> {
 // new interval from now — shortening "daily" to "hourly" fires within the
 // hour; lengthening never fires early. Idempotent: calling it twice stacks
 // nothing (the duplicate-recurrence bug the old boot guards existed for).
-export async function syncScheduledJobs(method?: string): Promise<void> {
+export async function syncScheduledJobs(method?: string, opts: { retimed?: boolean } = {}): Promise<void> {
   const rows = method
     ? await sql`select ${scheduleColumns()} from scheduled_job s where s.method = ${method}`
     : await sql`select ${scheduleColumns()} from scheduled_job s`
@@ -526,7 +531,7 @@ export async function syncScheduledJobs(method?: string): Promise<void> {
     const every = cadenceSeconds(String(row.cadence))
     const daily = row.cadence === 'daily' ? await nextDailyRun((row.runs_at as string | null) ?? null) : null
     const live = await sql`
-      select row_id, job_status, repeat_every, run_at from background_job
+      select row_id, job_status, repeat_every, run_at, attempts from background_job
       where method = ${name} and job_status in ('queued', 'running')
         -- The schedule's own entry. A run someone asked for beside it is not a duplicate of it (#1978).
         and (trigger = 'schedule' or (trigger is null and repeat_every is not null))
@@ -545,11 +550,14 @@ export async function syncScheduledJobs(method?: string): Promise<void> {
     if (keep.job_status !== 'queued') continue
     const waitsFor = new Date(keep.run_at as string).getTime()
     if (daily) {
-      // #1978: a daily job waits for its time of day. Its entry is only ever moved
-      // earlier: a run that is due now (one just switched on, or late), a retry
-      // that waits, or a run later today at the old time still happens, and the
-      // one after it is at the new time. So no change of time skips a day.
-      if (waitsFor > daily.getTime())
+      // #1978: a daily job waits for its time of day. On its own (a boot, an
+      // update, a cadence made daily) its entry is only ever moved earlier: a run
+      // that is due now, or later today at the old time, still happens, and the
+      // one after it is at the new time, so no update skips a day. When a person
+      // has just set the time (`retimed`), the wait moves to it either way. A
+      // retry that waits, and a run that is due, are never moved.
+      const waitingFresh = waitsFor > Date.now() && Number(keep.attempts ?? 0) === 0
+      if (waitsFor > daily.getTime() || (opts.retimed && waitingFresh && waitsFor !== daily.getTime()))
         await sql`
           update background_job set repeat_every = ${every}, run_at = ${daily}, updated_at = now()
           where row_id = ${String(keep.row_id)}`
