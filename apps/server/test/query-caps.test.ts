@@ -38,7 +38,7 @@ describe('a Table whose rows name a person and a store, as someone who may read 
       return () => patchDoc<{ minutes: number }>(clerk, row, { minutes, updated_at })
     }
     await (await save(100))()
-    expect((await atMostQueries(26, await save(101))).minutes).toBe(101)
+    expect((await atMostQueries(28, await save(101))).minutes).toBe(101)
   }, LONG)
 })
 

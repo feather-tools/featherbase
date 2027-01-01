@@ -5,6 +5,9 @@
 // ends the moment the request itself may have changed a right: from then on everything is asked again, every time, until
 // the request is over. Not only once more, because the change may still be rolled back, or not yet be seen by a read on
 // another connection, and an answer kept from in between would be wrong later.
+//
+// Nor does an answer outlive a wait. A call that waits for a lock asks again once it has it, since someone else may have
+// taken a right away meanwhile: a save judges its caller before and after it locks the row.
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { tracingChannel } from 'node:diagnostics_channel'
 import { isOurs, type PublishedQuery } from './query-count'
@@ -31,8 +34,8 @@ export async function rememberingRights<T>(work: () => Promise<T>): Promise<T> {
   finally { own.holds = false }
 }
 
-/** For a check made again on purpose, after a wait in which someone else may have taken a right away: what was answered
- *  before it is dropped, and the request remembers from here. */
+/** For work that checks again on purpose without a lock of its own in between (a lock is noticed below): what was
+ *  answered before is dropped, and the request remembers from here. */
 export function askRightsAgain(): void {
   request.getStore()?.answers.clear()
 }
@@ -57,20 +60,36 @@ const CHANGES_ROWS_AT_MOST = /^(?:\s|--.*\n|\/\*[\s\S]*?\*\/)*(?:select|with|ins
 const WRITES_A_RIGHT = new RegExp(
   `\\b(?:insert\\s+into|update|delete\\s+from|merge\\s+into)\\s+(?:only\\s+)?(?:"?\\w+"?\\.)?"?(?:${RIGHTS_TABLES.join('|')})"?(?![\\w"])`, 'i')
 
-/** Whether a statement may change what someone may do. One of a kind not known here (a change of a Table's shape, a
- *  function called) may. */
+const COMMENTS = /--.*|\/\*[\s\S]*?\*\//g
+
+/** Whether a statement may change what someone may do. One of a kind not known here (a change of a Table's shape) may.
+ *  Read with its comments and without: one may stand between `into` and the Table, and `--` may stand in a text. */
 export function mayChangeRights(statement: string): boolean {
-  return !CHANGES_ROWS_AT_MOST.test(statement) || WRITES_A_RIGHT.test(statement)
+  return !CHANGES_ROWS_AT_MOST.test(statement) || WRITES_A_RIGHT.test(statement) || WRITES_A_RIGHT.test(statement.replace(COMMENTS, ' '))
 }
+
+const LOCKS = /\bfor\s+(?:no\s+key\s+update|update|key\s+share|share)\b|\bpg_advisory_(?:xact_)?lock|^\s*lock\b/i
+
+/** Whether a statement takes a lock, and so may wait for whoever holds it. */
+export function mayWaitForLock(statement: string): boolean {
+  return LOCKS.test(statement)
+}
+
+const waiting = new WeakMap<object, Remembered>()
 
 tracingChannel<PublishedQuery, PublishedQuery>('postgres:query').subscribe({
   start(published) {
-    let own = request.getStore()
-    if (!own || !isOurs(published) || !mayChangeRights(published.query ?? '')) return
-    for (; own; own = own.outer) own.holds = false
+    const own = request.getStore()
+    if (!own || !isOurs(published)) return
+    const statement = published.query ?? ''
+    if (mayChangeRights(statement)) for (let call: Remembered | undefined = own; call; call = call.outer) call.holds = false
+    else if (mayWaitForLock(statement)) waiting.set(published, own)
+  },
+  // When the lock is given, and before whoever asked for it goes on: also what was asked during the wait is dropped.
+  asyncEnd(published) {
+    for (let call = waiting.get(published); call; call = call.outer) call.answers.clear()
   },
   end() {},
   asyncStart() {},
-  asyncEnd() {},
   error() {},
 })
