@@ -40,6 +40,8 @@ export interface ConversationComment {
   agent?: { token_label: string }
   /** Changed since by the other hand: an agent, or a person where an agent wrote it. */
   edited?: { agent: { token_label: string } } | { by_hand: true }
+  /** When its words, or what it is, were last changed (#1936): said beside it. The words it had are in the record's history. */
+  edited_at?: string
   kind: CommentKind
   /** The comment whose thread this is in; threads are one level deep. */
   reply_to: string | null

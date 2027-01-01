@@ -7,7 +7,7 @@ import { expectRefused, grantRole, patchDoc } from './fixtures'
 import { sql } from '../src/db'
 import { onEvent } from '../src/realtime'
 import { invalidateSources } from '../src/sources/registry'
-import { answer, ask, close, closeUnanswered, collected, conversationWorld, follow, loseAccess, one, passOn, say, seen, toldOf, waiting, yesterday } from './conversation-world'
+import { activity, answer, ask, close, closeUnanswered, collected, conversationWorld, follow, loseAccess, one, passOn, say, seen, toldOf, waiting, yesterday } from './conversation-world'
 import type { TestClient } from 'feather-testing-postgres'
 
 // #1654: what holds a question together when a comment is written or edited directly, not through a screen.
@@ -390,4 +390,53 @@ test('the person asked and the asker hear that a question moved, whoever moved i
   // Dev takes the answer back, so the question waits for Ravi again.
   expect(await heard(async () => { expect((await w.dev.fetch(`/api/table/Comment/${given}`, { method: 'DELETE' })).ok).toBe(true) })).toEqual(both)
   expect(await waiting(w.ravi)).toBe(1)
+})
+
+// #1936, after an independent check: nothing about a comment changes unseen (owner, 01-Jan-2027).
+describe('a comment changed or deleted leaves a mark', () => {
+  const lines = async (who: Parameters<typeof activity>[0], record: Parameters<typeof activity>[1]) =>
+    (await activity(who, record)).versions.flatMap((v) => { const { comment } = v.data as { comment?: Record<string, unknown> }; return comment ? [{ by: (v as { created_by?: string }).created_by, ...comment }] : [] })
+
+  test('an edited comment says when, and the record’s history keeps the words it had', async ({ admin, createUser }) => {
+    const w = await conversationWorld(admin, createUser)
+    const decision = await say(w.asha, w.racks, 'Cheaper racks from A', { kind: 'Decision' })
+    expect((await one(w.ravi, w.racks, 'Cheaper racks from A') as { edited_at?: string }).edited_at).toBeUndefined()
+    await edit(w.asha, decision, { content: 'Dearer racks from B' })
+    const now = await one(w.ravi, w.racks, 'Dearer racks from B') as { edited_at?: string }
+    expect(Number.isFinite(Date.parse(String(now.edited_at)))).toBe(true)
+    expect(await lines(w.ravi, w.racks)).toEqual([{ by: w.asha.user, action: 'edited', id: decision, kind: 'Decision', was: 'Cheaper racks from A', now: 'Dearer racks from B' }])
+    // What it is, changed without its words, is said too.
+    await edit(w.asha, decision, { kind: 'Note' })
+    expect((await lines(w.ravi, w.racks)).at(-1)).toEqual({ by: w.asha.user, action: 'edited', id: decision, kind: 'Note', was_kind: 'Decision' })
+  })
+
+  test('a deleted comment leaves a line in the record’s history, without its words', async ({ admin, createUser }) => {
+    const w = await conversationWorld(admin, createUser)
+    const note = await say(w.asha, w.racks, 'The supplier rang about the racks', { kind: 'Note' })
+    await w.asha.delete(`/api/table/Comment/${note}`)
+    const all = await activity(w.ravi, w.racks)
+    expect(await lines(w.ravi, w.racks)).toEqual([{ by: w.asha.user, action: 'deleted', kind: 'Note' }])
+    expect(JSON.stringify(all)).not.toContain('supplier rang')
+  })
+
+  test('a question taken back tells the person asked, and their notice of it goes: deleted, made a note, or asked of another', async ({ admin, createUser }) => {
+    const w = await conversationWorld(admin, createUser)
+    const gone = 'Asha Rao no longer needs an answer from you.'
+    const deleted = await ask(w.asha, w.racks, w.ravi, 'Which racks?')
+    expect(await toldOf(w.ravi)).toEqual(['Asha Rao has a question for you'])
+    await w.asha.delete(`/api/table/Comment/${deleted}`)
+    expect(await toldOf(w.ravi)).toEqual([gone])
+    const noted = await ask(w.asha, w.lakeside, w.dev, 'Which shelf?')
+    await edit(w.asha, noted, { kind: 'Note', asked_of: null, needed_by: null })
+    expect(await toldOf(w.dev)).toEqual([gone])
+    const moved = await ask(w.asha, w.lakeside, w.dev, 'Which aisle?')
+    await edit(w.asha, moved, { asked_of: w.ravi.user })
+    expect(await toldOf(w.dev)).toEqual([gone, gone])
+    expect(await toldOf(w.ravi)).toEqual(['Asha Rao has a question for you', gone])
+    // One they have read already stays read, and they are still told.
+    const read = await ask(w.asha, w.racks, w.dev, 'Which bay?')
+    await sql`update notification_log set read = true where for_user = ${w.dev.user!} and subject like '%has a question for you'`
+    await w.asha.delete(`/api/table/Comment/${read}`)
+    expect(await toldOf(w.dev)).toEqual(['Asha Rao has a question for you', gone, gone, gone])
+  })
 })

@@ -109,6 +109,18 @@ When Priya chooses Arun, a System Manager, to act as
 Then it is refused, and Priya stays herself
 ```
 
+### Requirement: A tester changes only the comments they wrote while acting
+
+While acting as a person, a tester SHALL change and delete only the comments they wrote in that session. What the person wrote themselves, questions and plain comments alike, SHALL keep its words and stay, and the screen SHALL not offer otherwise.
+
+#### Scenario: The person's own comment stays as they wrote it
+
+```gherkin
+Given Meena commented "Counted on Monday" on a shelf count, and Priya is acting as Meena
+When Priya tries to change the comment to "Counted on Tuesday", and then to delete it
+Then both are refused, and the comment still says "Counted on Monday"
+```
+
 ### Requirement: Acting ends when the grant goes
 Acting SHALL end like viewing does, and also as soon as the tester's grant is taken away: the next thing they do is not done as the person.
 

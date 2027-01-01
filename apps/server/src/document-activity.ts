@@ -215,6 +215,8 @@ export async function documentActivity(table: string, name: string, user: string
         ...(data?.undo ? { undo: data.undo } : {}),
         // #859: who retired or reactivated the row, and why.
         ...(data?.retirement ? { retirement: data.retirement } : {}),
+        // #1936: a comment on it was edited, with the words it had, or deleted. Whoever opens the row reads its comments.
+        ...((data as { comment?: unknown } | null)?.comment ? { comment: (data as { comment?: unknown }).comment } : {}),
         ...(data?.sharing ? { sharing: { ...data.sharing, person_name: sharedNames.get(data.sharing.person) ?? 'Unknown person' } } : {}),
         // Whoever opens the row sees its tags, and so who added and removed them.
         ...(data?.tag ? { tag: data.tag } : {}),

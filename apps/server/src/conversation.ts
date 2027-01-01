@@ -5,7 +5,7 @@
 import { randomBytes } from 'node:crypto'
 import { actingNames } from './acting-note'
 import { actionTransaction, afterDocumentCommit } from './action-transaction'
-import type { AgentMark } from './agent-context'
+import { agentMark, type AgentMark } from './agent-context'
 import { actorNames, namesFor } from './actor-names'
 import { withAppIdentity } from './app-lifecycle'
 import type { HookContext } from './controllers'
@@ -18,7 +18,7 @@ import { findPeople, offered, openablePeople, personLines, type FoundPerson } fr
 import { assertPermission, hasPermission } from './permissions'
 import { publishDocEvent, publishUserEvent } from './realtime'
 import { readsRow } from './runtime-mail'
-import { NOT_WHILE_ACTING, actingAs, viewingAs } from './view-as-context'
+import { NOT_WHILE_ACTING, actingAs, actingMark, viewingAs } from './view-as-context'
 import { storedTable } from './views'
 
 type Row = Record<string, unknown>
@@ -35,6 +35,37 @@ const notWhileActing = () => { if (actingAs()) throw new AppError('PermissionErr
 /** Today, as the reminders count days. */
 const today = () => sql`(now() at time zone 'Asia/Kolkata')::date`
 const overdue = () => sql`(question_state = 'Open' and needed_by < ${today()})`
+
+/** Acting as someone, a tester changes and takes back what they wrote while acting, and nothing the person wrote
+ *  themselves: that would put words in their mouth, or take theirs away, with nothing on the screen to say so. */
+async function notThePersonsOwn(comment: unknown, tx: Db) {
+  const as = actingAs()
+  if (!as) return
+  const [made] = await tx`select 1 from act_as_change where session = ${as.session} and ref_table = 'Comment' and ref_name = ${String(comment)} and kind = 'created' limit 1`
+  if (!made) throw new AppError('PermissionError', NOT_WHILE_ACTING)
+}
+
+/** One line in the record's own history about a comment on it: that it was edited, with the words it had, or deleted,
+ *  without them. Nothing about a comment changes unseen (owner, 01-Jan-2027). */
+async function noteOnRecord(comment: Row, by: string, note: Record<string, unknown>, tx: Db) {
+  const record = recordOf(comment)
+  await tx`insert into version ${tx({
+    row_id: randomBytes(5).toString('hex'), created_by: by, updated_by: by, submission_status: 'draft', position: 0, ref_table: record.table, ref_name: record.row_id,
+    data: { changed: [], comment: note, ...(agentMark() ? { agent: agentMark() } : {}), ...(actingMark() ? { acting: actingMark() } : {}) } as unknown as string,
+  })}`
+  await afterDocumentCommit(async () => { publishDocEvent(record.table, record.row_id, 'updated') })
+}
+const kindOf = (comment: Row) => (given(comment.kind) ? String(comment.kind) : 'Comment')
+
+/** A question nobody has answered is taken back: the person asked hears of it, and a notice of it they have not read goes. */
+async function takenBack(question: Row, by: string, tx: Db) {
+  if (question.kind !== 'Question' || question.question_state !== 'Open' || !given(question.asked_of)) return
+  const record = recordOf(question), asked = String(question.asked_of)
+  await tx`delete from notification_log where for_user = ${asked} and created_by = ${by} and ref_table = ${record.table} and ref_name = ${record.row_id}
+    and read = false and subject like '% has a question for you'`
+  if (await readsRow(asked, record.table, record.row_id))
+    await tell(new Map([[asked, `${await writerName(by, tx)} no longer needs an answer from you.`]]), record, by, tx)
+}
 
 export const mayComment = (user: string) => orWhenRefused(async () => { await assertPermission(user, 'Comment', 'create'); return true }, () => false)
 
@@ -126,6 +157,7 @@ export const untouched = async (ids: string[], tx: Db = sql): Promise<Set<string
  *  for and by when, as long as nobody has answered it or passed it on; the rest is settled when it is written. */
 export async function checkEditedComment({ row, old, user, tx }: HookContext): Promise<void> {
   const was = old!
+  await notThePersonsOwn(was.row_id, tx)
   const settled = differs(row, was, ['reply_to', 'reply_as', 'question_state'])
   if (settled) throw wrong('This can\'t be changed once the comment is written', settled)
   const mine = String(was.created_by) === user
@@ -155,8 +187,15 @@ export async function checkEditedComment({ row, old, user, tx }: HookContext): P
 
 /** Once an edit is written: whoever a question is for now is told, as with a new one, and it leaves the list it was in. */
 export async function settleEditedComment({ row, old, user, tx }: HookContext): Promise<void> {
-  if (!old || !differs(row, old, ['kind', 'asked_of', 'needed_by'])) return
+  if (!old) return
+  // Out of the conversation: checkDeletedComment has said so.
+  if (row.retired_at && !old.retired_at) return
+  const words = row.content !== old.content, kinds = kindOf(row) !== kindOf(old)
+  if (words || kinds) await noteOnRecord(row, user, { action: 'edited', id: String(row.row_id), kind: kindOf(row),
+    ...(words ? { was: old.content, now: row.content } : {}), ...(kinds ? { was_kind: kindOf(old) } : {}) }, tx)
+  if (!differs(row, old, ['kind', 'asked_of', 'needed_by'])) return
   const [before, now] = [plain(old.asked_of), plain(row.asked_of)]
+  if (before && before !== now) await takenBack(old, user, tx)
   // Asked another way, it is reminded of again. The Table's own columns do not have this one, so a save leaves it.
   await tx`update comment set reminded_at = null where row_id = ${String(row.row_id)}`
   if (now && now !== before) await tell(new Map([[now, `${await writerName(user, tx)} has a question for you`]]), recordOf(row), user, tx)
@@ -167,8 +206,11 @@ export async function settleEditedComment({ row, old, user, tx }: HookContext): 
 export async function checkDeletedComment({ row, user, tx }: HookContext): Promise<void> {
   const [replies] = await tx`select count(*)::int as n from comment where reply_to = ${String(row.row_id)}`
   if (replies!.n > 0) throw wrong(`This comment can't be deleted: it has ${replies!.n} ${replies!.n === 1 ? 'reply' : 'replies'}`)
+  await notThePersonsOwn(row.row_id, tx)
+  await noteOnRecord(row, user, { action: 'deleted', kind: kindOf(row) }, tx)
   if (row.kind === 'Question') {
     notWhileActing()
+    await takenBack(row, user, tx)
     await questionMoved([row.asked_of], user)
   }
   if (row.reply_as !== 'Answer') return
@@ -369,10 +411,10 @@ const sameHand = (a: AgentMark | null | undefined, b: AgentMark | null | undefin
  *  edited. Read from each comment's own history, which the server alone writes and marks as it does any change
  *  (document.ts, #1083 D8), so nobody can set or clear it. */
 async function writtenVia(comments: string[]) {
-  const entries = comments.length ? await sql<{ ref_name: string; created: boolean; changed: [string, unknown, unknown][] | null; agent: AgentMark | null }[]>`
-    select ref_name, coalesce(data->>'created' = 'true', false) as created, data->'changed' as changed, data->'agent' as agent from version
+  const entries = comments.length ? await sql<{ ref_name: string; created: boolean; changed: [string, unknown, unknown][] | null; agent: AgentMark | null; at: Date }[]>`
+    select ref_name, coalesce(data->>'created' = 'true', false) as created, data->'changed' as changed, data->'agent' as agent, created_at as at from version
     where ref_table = 'Comment' and ref_name = any(${comments}) order by created_at` : []
-  const found = new Map<string, { agent?: AgentMark; edited?: { agent: AgentMark } | { by_hand: true } }>()
+  const found = new Map<string, { agent?: AgentMark; edited?: { agent: AgentMark } | { by_hand: true }; edited_at?: Date }>()
   for (const { ref_name, agent } of entries.filter((entry) => entry.created)) if (agent) found.set(ref_name, { agent })
   /** Each comment's words as its writer last left them. */
   const left = new Map<string, unknown>()
@@ -387,6 +429,9 @@ async function writtenVia(comments: string[]) {
     else if (sameHand(agent, agentWrote)) left.set(ref_name, to)
     else found.set(ref_name, { ...wrote, edited: agent ? { agent } : { by_hand: true } })
   }
+  // When its words, or what it is, last changed: said beside it, whoever changed it.
+  for (const { ref_name, changed, at } of entries.filter((entry) => !entry.created))
+    if (changed?.some(([column]) => column === 'content' || column === 'kind')) found.set(ref_name, { ...found.get(ref_name), edited_at: at })
   return found
 }
 
@@ -404,7 +449,7 @@ export async function shapeComments(rows: readonly Row[], user: string) {
   const names = await namesFor(user, [...rows.map((row) => row.created_by), ...passes.map((pass) => pass.from_person)],
     [...mentioned.values(), ...rows.map((row) => row.asked_of), ...passes.map((pass) => pass.to_person)])
   // #1469: who really wrote one made by a tester acting as its author.
-  const acted = rows.length ? await sql`select ref_name, tester, person from act_as_change where ref_table = 'Comment' and kind = 'created' and ref_name in ${sql(rows.map((row) => String(row.row_id)))}` : []
+  const acted = rows.length ? await sql`select ref_name, tester, person, session from act_as_change where ref_table = 'Comment' and kind = 'created' and ref_name in ${sql(rows.map((row) => String(row.row_id)))}` : []
   const actedNames = await actorNames(acted.flatMap((mark) => [mark.tester, mark.person]))
   const nameOf = (id: string) => actedNames.get(id) ?? 'Unknown person'
   const acting = new Map(acted.map((mark) => [String(mark.ref_name), { tester: String(mark.tester), tester_name: nameOf(String(mark.tester)), person: String(mark.person), person_name: nameOf(String(mark.person)) }]))
@@ -416,8 +461,11 @@ export async function shapeComments(rows: readonly Row[], user: string) {
   const editor = await orWhenRefused(async () => { await assertPermission(user, 'Comment', 'write'); return true }, () => false)
   const remover = await orWhenRefused(async () => { await assertPermission(user, 'Comment', 'delete'); return true }, () => false)
   const waiting = await untouched(questions)
+  // While acting: only what was written in this acting session is the tester's to change or take back.
+  const madeHere = new Set(acted.filter((mark) => mark.session === actingAs()?.session).map((mark) => String(mark.ref_name)))
   const may = (row: Row) => {
-    const mine = String(row.created_by) === user, ownName = row.kind !== 'Question' || !actingAs()
+    const theirs = !actingAs() || madeHere.has(String(row.row_id))
+    const mine = String(row.created_by) === user && theirs, ownName = row.kind !== 'Question' || !actingAs()
     const is = (state: string) => row.kind === 'Question' && row.question_state === state && !actingAs()
     return [
       // `answer` says that this person's reply is the answer, which nobody gives in another's name.

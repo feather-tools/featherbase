@@ -613,7 +613,7 @@ Then it is refused because Ravi has answered, and the question and its answer st
 
 ### Requirement: Delete one's own comment
 
-Whoever may write comments SHALL delete their own, replies too, from its menu, after being asked once, with nothing more to grant. Nobody deletes another's without a grant for that. One with replies stays and says why, and so does the answer to a question marked as answered. One edited before goes with the history of its edits.
+Whoever may write comments SHALL delete their own, replies too, from its menu, after being asked once, with nothing more to grant. Nobody deletes another's without a grant for that. One with replies stays and says why, and so does the answer to a question marked as answered.
 
 #### Scenario: Asha takes her comment back
 
@@ -629,4 +629,32 @@ Then nobody sees "Wrong order" on "Racks"
 Given Asha, who may only read and write comments, commented "Wrong order" on the order "Racks"
 When Ravi reads "Racks"
 Then he is not offered to delete or edit "Wrong order"
+```
+
+### Requirement: A comment changed or deleted leaves a mark
+
+Nothing about a comment SHALL change unseen. One whose words or kind were changed SHALL say beside it that it was edited, and when. The record's history SHALL say who edited it, with the words it had, and who deleted one, without its words. A question taken back before anybody answered, by deleting it, making it something else or asking another person, SHALL tell the person who was asked, and a notice of it they have not read SHALL go.
+
+#### Scenario: A decision is reworded
+
+```gherkin
+Given Asha decided "Cheaper racks from A" on the order "Racks"
+When she edits it to "Dearer racks from B"
+Then the decision says it was edited, and the history of "Racks" says Asha edited a decision that said "Cheaper racks from A"
+```
+
+#### Scenario: A note is deleted
+
+```gherkin
+Given Asha noted "The supplier rang" on the order "Racks"
+When she deletes the note
+Then the history of "Racks" says Asha deleted a note, and "The supplier rang" is nowhere on "Racks"
+```
+
+#### Scenario: A question is taken back
+
+```gherkin
+Given Asha asked Ravi "Which supplier?" on the order "Racks"
+When she deletes the question
+Then Ravi is told that Asha no longer needs an answer from him, and no notice says she has a question for him
 ```

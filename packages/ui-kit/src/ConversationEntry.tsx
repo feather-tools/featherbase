@@ -115,6 +115,7 @@ function Head({ comment, people, timed = false, className }: { comment: Conversa
       {/* Only the person it is with may pass it on, so for them it waits. */}
       {question && <Standing question={question} mine={comment.may.includes('pass_on')} asker={comment.may.includes('close') ? undefined : firstName(comment.author_name)} />}
       {!timed && <span className="text-xs">· <When at={comment.created_at} withDay /></span>}
+      {comment.edited_at && <span className="text-xs text-ink-subtle" data-testid="comment-edited" title={`Edited ${fmtInstant(new Date(comment.edited_at))}. The words it had are in the history.`}>· edited {fmtShortDay(new Date(comment.edited_at))}, {fmtTimeOfDay(new Date(comment.edited_at))}</span>}
     </div>
   )
 }

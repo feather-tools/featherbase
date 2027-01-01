@@ -708,3 +708,11 @@ test('while only viewing as someone, whatever changes something explains itself,
   expect(screen.queryByRole('textbox', { name: /Your/ })).toBeNull()
   for (const call of [props.onComment, props.onReply, props.onPassOn, props.onFollow, props.onEdit]) expect(call).not.toHaveBeenCalled()
 })
+
+// #1936: an edit is said beside the comment (owner, 01-Jan-2027).
+test('a comment whose words were changed says so, with when; one never changed says nothing', () => {
+  draw({ comments: [said('C-1', KAVITHA, 'Dearer racks from B', { kind: 'Decision', edited_at: '2026-12-22T11:05:00' }), said('C-2', KAVITHA, 'As first written')] })
+  const edited = screen.getAllByTestId('comment-edited')
+  expect(edited).toHaveLength(1)
+  expect(edited[0]).toHaveTextContent(/edited 22-Dec(-2026)?, 11:05 am/)
+})
