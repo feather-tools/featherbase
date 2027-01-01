@@ -6,6 +6,10 @@ import { getMeta } from './meta'
 import { createAssignment } from './assign'
 import { evalCondition } from './server-scripts'
 import { directWriteRestriction } from './security-tables'
+import { AppError, errorMessage } from './errors'
+import { loadChildren } from './document'
+import { changeStoredRow } from './row-write'
+import { afterCommitOf } from './action-transaction'
 
 // Assignment Rules: metadata-driven auto-assignment. A rule names a Table,
 // an optional boolean condition over the new row, and a pool of users;
@@ -64,16 +68,25 @@ export async function evaluateAssignmentRules(
       const meta = await getMeta(table)
       if (!meta.columns.some((f) => f.column_name === field)) continue
       const relation = await tableRelation(table)
-      const stamped = await sql.begin(async (tx) => {
+      const stamped = await afterCommitOf(() => sql.begin(async (tx) => {
         const stx = tx as unknown as typeof sql
         // #465 D5: never a field the instance settings file sets, judged
         // under the settings lock held to commit (#493).
         await holdManagedSet(stx, table)
         if ((await managedFieldsOf(table, String(row.row_id), stx)).includes(field)) return false
-        await stx`
-          update ${stx(relation)} set ${stx(field)} = ${next}
-          where ${stx(meta.row_key)} = ${String(row.row_id)}`
+        const [held] = await stx`select * from ${stx(relation)} where ${stx(meta.row_key)} = ${String(row.row_id)} for update`
+        if (!held) return false
+        // #1984: through the whole trigger chain, as any save: the Table's hooks and scripts see the row with its
+        // assignee. Only that column is stored, and the row keeps its stamp: its maker was answered with it, and
+        // their next save echoes it.
+        await changeStoredRow(stx, meta, await loadChildren(meta, { table, ...held }), 'Administrator', { [field]: next })
         return true
+      })).catch((err) => {
+        // A check that refuses the assignee leaves the column empty; the row is still assigned. Raised, it would
+        // take with it the webhooks and after-commit hooks of the new row, which run after this.
+        if (!(err instanceof AppError)) throw err
+        console.warn(`[assignment-rules] ${String(rule.row_id)} could not record ${next} in ${table} ${String(row.row_id)}: ${errorMessage(err)}`)
+        return false
       })
       if (stamped) row[field] = next
     }

@@ -31,7 +31,6 @@ const STILL_OUTSIDE: Record<string, number> = {
   'apps/server/src/any-table-link.ts': 1,
   // An app's removal takes its rows away.
   'apps/server/src/app-removal.ts': 2,
-  'apps/server/src/assignment-rules.ts': 1,
   'apps/server/src/document-activity.ts': 4,
   // Lines of a Sub-table (3), saveSystemRow (1: on purpose, #432: nothing a person configures may rewrite the record),
   // submit and cancel (1), delete (2), rename (3).
