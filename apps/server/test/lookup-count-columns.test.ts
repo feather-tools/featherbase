@@ -39,6 +39,7 @@ const TASK_COLUMNS: ColumnSpec[] = [
   { column_name: 'hours', column_type: 'Int' },
   { column_name: 'due', column_type: 'Date' },
   { column_name: 'billable', column_type: 'Check' },
+  { column_name: 'rate', column_type: 'Float' },
 ]
 
 /** Acme (Kochi) has Harbour Bridge, with three tasks, two of them open; Zenith (Chennai) has Metro Depot, with none;
@@ -359,8 +360,14 @@ describe('a Lookup or a Count must name what exists', () => {
     await refused(admin, PROJECT.name, filtered(['status', 'in', 'Open']), 'in takes a list of values')
     await refused(admin, PROJECT.name, filtered(['hours', 'in', [1, 'two']]), 'hours of Lk Task is a whole number, which "two" is not')
     await refused(admin, PROJECT.name, filtered(['updated_at', '>', 'lately']), 'updated_at of Lk Task is a date and time, which "lately" is not')
+    // What the database would refuse is refused here, in words: a day the month does not have, words after the time,
+    // the year 0000, a number too long to hold.
+    for (const when of ['2026-02-30', '2026-02-30 10:00', '2026-03-31 (x)', '2026-03-31 25:00', '2026-03-31T10:00:00+99'])
+      await refused(admin, PROJECT.name, filtered(['updated_at', '>', when]), `updated_at of Lk Task is a date and time, which "${when}" is not`)
+    await refused(admin, PROJECT.name, filtered(['due', '>', '0000-01-01']), 'due of Lk Task is a date (2026-03-31), which "0000-01-01" is not')
+    await refused(admin, PROJECT.name, filtered(['rate', '>', `1${'0'.repeat(400)}`]), 'rate of Lk Task is a number, which')
     const stored = (await admin.get<{ columns: Row[] }>(PROJECT.metaUrl)).columns
-    await admin.put(PROJECT.defUrl, { columns: [...stored, { column_name: 'long_tasks', ...filtered(['hours', '>', '3'], ['due', '>=', '2026-01-01'], ['billable', '=', true], ['status', 'in', ['Open', 'Done']], ['title', 'is not blank', null]) }] })
+    await admin.put(PROJECT.defUrl, { columns: [...stored, { column_name: 'long_tasks', ...filtered(['hours', '>', '3'], ['rate', '<', '99.5'], ['updated_at', '>', '2026-03-31'], ['created_at', '>', '2026-03-31 10:00'], ['updated_at', '>', '2026-03-31T10:00:00.123Z'], ['updated_at', '>', '2026-03-31 10:00:00+05:30'], ['due', '>=', '2026-01-01'], ['billable', '=', true], ['status', 'in', ['Open', 'Done']], ['title', 'is not blank', null]) }] })
     await admin.post(TASK.url, { row_id: 'T-9', title: 'Piling', project: 'P-1', status: 'Open', hours: 8, due: '2026-04-01', billable: true })
     expect(await project(admin)).toMatchObject({ long_tasks: 1 })
   })
@@ -371,6 +378,12 @@ describe('a Lookup or a Count must name what exists', () => {
     invalidateMeta()
     expect(await project(admin)).toMatchObject({ tasks: 3, open_tasks: null })
     expect(of(await list(admin), 'open_tasks')).toEqual([null, null, null])
+    // Nothing the database would refuse reaches it.
+    for (const misfit of [['updated_at', '>', '2026-02-30 10:00'], ['created_at', '<', '2026-03-31 (x)'], ['due', '>', '0000-01-01'], ['rate', '>', `1${'0'.repeat(400)}`], ['hours', '>', 1e300]]) {
+      await sql`update column_def set count_filters = ${sql.json([misfit])} where parent = ${PROJECT.name} and column_name = 'open_tasks'`
+      invalidateMeta()
+      expect(of(await list(admin), 'open_tasks'), JSON.stringify(misfit)).toEqual([null, null, null])
+    }
   })
 
   test('only a Lookup or a Count carries their properties, and neither takes a default, a required or a unique mark', async ({ admin }) => {
