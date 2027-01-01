@@ -22,7 +22,10 @@ const meta: Meta<typeof AppScreen> = {
 export default meta
 type Story = StoryObj<typeof meta>
 
-const ROW_ONE_LINE = 44 // px: a row of one line of text, with its padding
+// px: a row of one line, at each height the Rows choice offers (#1348, packages/ui-kit/src/TableLook.tsx).
+const COMFORTABLE_ROW = 44
+const COMPACT_ROW = 32
+const HEADER_ROW = 36
 
 /** Waits until the list has drawn its three rows. */
 async function listShown(canvasElement: HTMLElement) {
@@ -38,12 +41,9 @@ export const EveryRowIsOneLine: Story = {
   name: 'Every row and the header are one line',
   play: async ({ canvasElement }) => {
     await listShown(canvasElement)
-    const heights = rowHeights(canvasElement)
-    await expect(Math.max(...heights)).toBeLessThan(ROW_ONE_LINE)
-    // The last row alone has no line under it.
-    await expect(Math.max(...heights) - Math.min(...heights)).toBeLessThanOrEqual(1)
-    const header = canvasElement.querySelector('[data-testid="list-table-scroll"] thead tr')!
-    await expect(header.getBoundingClientRect().height).toBeLessThan(ROW_ONE_LINE)
+    await expect(rowHeights(canvasElement)).toEqual([COMFORTABLE_ROW, COMFORTABLE_ROW, COMFORTABLE_ROW])
+    const header = canvasElement.querySelector('[data-testid="list-rows"]')!.closest('table')!.querySelector('thead tr')!
+    await expect(header.getBoundingClientRect().height).toBe(HEADER_ROW)
   },
 }
 
