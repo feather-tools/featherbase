@@ -2,7 +2,7 @@
 // the person's, marked with the tester: "<person> · by <tester>, acting as" wherever a row says
 // who created or changed it (ActingBy). A session's changes are listed, each row a link, and can
 // be undone together (ActSessionChanges), from the bar, at Exit and from the session's Access Log rows.
-import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
+import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { ApiError, api } from '../lib/api'
 import { PrincipalLink, usePrincipalNameState } from '../lib/people'
@@ -202,8 +202,9 @@ export function ActSessionChanges({ session: given, heading, onUndone, onBusy, u
   const [busy, setBusy] = useState(false)
   const [result, setResult] = useState<Undone | null>(null)
   const [error, setError] = useState<string | null>(null)
-  const waiting = busy || (!found.data && !found.isError) || (undoNow && !result && !error)
-  useEffect(() => onBusy?.(waiting), [waiting, onBusy])
+  // Not while the page behind is read again after an Undo: its result is already shown.
+  const waiting = (busy && !result) || (!found.data && !found.isError) || (undoNow && !result && !error)
+  useLayoutEffect(() => onBusy?.(waiting), [waiting, onBusy])
   async function undo() {
     setBusy(true)
     setError(null)
