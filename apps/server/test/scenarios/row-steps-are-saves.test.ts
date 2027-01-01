@@ -70,7 +70,10 @@ describe('submitting and cancelling run the Table\'s checks (#2014)', () => {
     await act(admin, EXPENSE, expense, 'submit')
     registerController({ table: EXPENSE, hooks: { validate: ({ row }) => { if (row.submission_status === 'cancelled') throw new AppError('ValidationError', 'The app keeps this expense') } } })
     try {
-      await expect(act(admin, EXPENSE, expense, 'cancel')).rejects.toMatchObject({ message: expect.stringContaining('The app keeps this expense') })
+      const refused = act(admin, EXPENSE, expense, 'cancel')
+      await expect(refused).rejects.toMatchObject({ message: expect.stringContaining('The app keeps this expense') })
+      // A submitted row is changed only by cancelling it, so the person is told what the refusal leaves them with.
+      await expect(refused).rejects.toMatchObject({ message: expect.stringContaining('stays submitted until the check that refused this allows it') })
     } finally { clearControllers(EXPENSE) }
     expect(await stageOf(expense)).toBe('submitted')
   })

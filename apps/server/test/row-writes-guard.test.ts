@@ -82,12 +82,29 @@ const AFTER_COMMIT_OUTSIDE: Record<string, number> = {
   'apps/server/src/document.ts': 1,
 }
 
-test('no file but the pipeline runs the after_commit hooks, beyond the ones still to move', () => {
+/** How many times each file's text matches, for the files that match at all. */
+function countIn(files: string[], pattern: RegExp): Record<string, number> {
   const found: Record<string, number> = {}
-  for (const file of [...sources(), ...Object.keys(AFTER_COMMIT_OUTSIDE)]) {
+  for (const file of files) {
     let n = 0
-    try { n = readFileSync(join(ROOT, file), 'utf8').match(AFTER_COMMIT)?.length ?? 0 } catch { /* the file is gone */ }
+    try { n = readFileSync(join(ROOT, file), 'utf8').match(pattern)?.length ?? 0 } catch { /* the file is gone */ }
     if (n) found[file] = n
   }
-  expect(found).toEqual(AFTER_COMMIT_OUTSIDE)
+  return found
+}
+
+test('no file but the pipeline runs the after_commit hooks, beyond the ones still to move', () => {
+  expect(countIn([...sources(), ...Object.keys(AFTER_COMMIT_OUTSIDE)], AFTER_COMMIT)).toEqual(AFTER_COMMIT_OUTSIDE)
+})
+
+test('the count sees a call however its event is quoted', () => {
+  const calls = ["runHooks('after_commit', ctx)", 'runHooks("after_commit", ctx)', 'runHooks(`after_commit`, ctx)', "runHooks(\n  'after_commit', ctx)"]
+  for (const call of calls) expect(call.match(AFTER_COMMIT), call).toHaveLength(1)
+  expect("runHooks('after_save', ctx)".match(AFTER_COMMIT)).toBeNull()
+})
+
+// #693, #2014: the locks a write takes before it locks a row are taken in one order, by holdBeforeRowLock
+// (src/row-lock-order.ts). A path that runs the before_lock hooks by hand skips the hold that comes before them.
+test('only holdBeforeRowLock runs the before_lock hooks', () => {
+  expect(countIn(sources(), /runHooks\(\s*['"`]before_lock['"`]/g)).toEqual({ 'apps/server/src/row-lock-order.ts': 1 })
 })
