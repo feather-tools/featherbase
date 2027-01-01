@@ -13,7 +13,7 @@ select gen_random_uuid()::text, 'Request Log', f.position + c.after, c.column_na
   true, false, true, 'basic', 'Table', 'columns', false, c.description
 from featherbase.column_def f, (values
   (1, 'queries', 'Queries', 'How many times the call asked the database. A call that makes many is asking for rows one by one.'),
-  (2, 'database_ms', 'Database (ms)', 'How much of the time the call took was spent waiting for the database.')
+  (2, 'database_ms', 'Database Time', 'How much of the time the call took was spent waiting for the database.')
 ) as c(after, column_name, label, description)
 where f.parent = 'Request Log' and f.column_name = 'duration_ms'
   and not exists (select 1 from featherbase.column_def d where d.parent = 'Request Log' and d.column_name = c.column_name);
