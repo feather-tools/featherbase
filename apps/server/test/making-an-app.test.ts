@@ -105,7 +105,7 @@ describe('starting an app', () => {
     })
   }, 90_000)
 
-  scenario('An agent opens a new repository', async (_ctx, step) => {
+  scenario('An agent opens a new repository', async ({}, step) => {
     let client!: Client
     await step("a folder for a client's apps", () => { client = clientFolder() })
     await step('the developer makes an app called "workshop"', () => client.made('make:app', 'workshop'))
@@ -140,7 +140,8 @@ describe('adding to an app', () => {
       await install(admin, client)
       const person = await createUser({ roles: ['Workshop User'] })
       const { row_id } = await person.post<{ row_id: string | number }>(REPAIR.url, { title: 'Chain off' })
-      const send = (path: string, body: unknown) => person.post<{ result: unknown }>(path, body)
+      const send = async (path: string, body: unknown) => (await person.fetch(path, { method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Featherbase-App-Version': 'workshop@0.1.0' }, body: JSON.stringify(body) })).json()
       expect(await send('/api/app_actions/workshop/finish', { idempotencyKey: 'once', payload: { row: row_id } })).toMatchObject({ result: { row: row_id } })
       expect(await send('/api/app_reads/workshop/open_repairs', { payload: {} })).toMatchObject({ result: { rows: [{ row_id, title: 'Chain off' }] } })
     })
@@ -151,7 +152,7 @@ describe('adding to an app', () => {
     })
   }, 90_000)
 
-  scenario('A name already taken', async (_ctx, step) => {
+  scenario('A name already taken', async ({}, step) => {
     const client = clientFolder()
     let before: Record<string, string> = {}
     let again!: Awaited<ReturnType<Client['run']>>
@@ -196,11 +197,13 @@ describe('an app in use', () => {
       const target = { name: 'workshop', version: '0.1.1' }
       const { planId } = await admin.post<{ planId: string }>('/api/preview_app_upgrade', target)
       await admin.post('/api/upgrade_app', { ...target, planId })
-      expect(await admin.get(REPAIR.rowUrl(kept))).toMatchObject({ title: 'Chain off', priority: null, due: null })
+      await admin.post('/api/activate_app_upgrade', target)
+      const after = await admin.fetch(REPAIR.rowUrl(kept), { headers: { 'X-Featherbase-App-Version': 'workshop@0.1.1' } })
+      expect(await after.json()).toMatchObject({ title: 'Chain off', priority: null, due: null })
     })
   }, 90_000)
 
-  scenario('A column added to an app that is new', async (_ctx, step) => {
+  scenario('A column added to an app that is new', async ({}, step) => {
     const client = clientFolder()
     await step('the app "workshop", not yet on the main branch', () => client.made(...REPAIRS))
     await step('the developer adds a column "priority" to repairs', () => client.made('make:column', 'repair', 'priority:Int'))
@@ -226,7 +229,7 @@ describe('asking whether an app is ready', () => {
     return client
   }
 
-  scenario('Nothing left to do', async (_ctx, step) => {
+  scenario('Nothing left to do', async ({}, step) => {
     let client!: Client
     let answer!: Awaited<ReturnType<Client['run']>>
     await step('the app "workshop" at version 0.1.0 on the main branch', async () => { client = await onMain() })
@@ -237,7 +240,7 @@ describe('asking whether an app is ready', () => {
     })
   }, 30_000)
 
-  scenario('A change without its version', async (_ctx, step) => {
+  scenario('A change without its version', async ({}, step) => {
     let client!: Client
     await step('the app "workshop" at version 0.1.0 on the main branch', async () => { client = await onMain() })
     await step('the developer changes the title in its declaration by hand and asks whether the app is ready', () => {
