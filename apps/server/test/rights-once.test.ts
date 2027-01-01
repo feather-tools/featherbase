@@ -2,17 +2,20 @@
 // earlier request's, or what the request read before it changed a right itself.
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { tracingChannel } from 'node:diagnostics_channel'
+import postgres from 'postgres'
 import { describe, expect } from 'vitest'
 import type { TestClient } from 'feather-testing-postgres'
 import { test } from './pg-test'
+import { committedTest } from './pg-test-shared'
 import { QueryCount, countingQueries } from '../src/query-count'
 import { createUserWithRole, expectRefused, grantRole, makePerson, makeTable, patchDoc } from './fixtures'
+import { config } from '../src/config'
 import { sql, withTransaction } from '../src/db'
 import { clearControllers, registerController } from '../src/controllers'
 import { saveDoc } from '../src/document'
 import { tableAccessPolicy } from '../src/mandatory-access'
 import { getRoles, getScopeMap, hasPermission } from '../src/permissions'
-import { RIGHTS_TABLES, askRightsAgain, mayChangeRights, rememberingRights, rightsOnce } from '../src/rights-once'
+import { RIGHTS_TABLES, askRightsAgain, mayChangeRights, mayWaitForLock, rememberingRights, rightsOnce } from '../src/rights-once'
 import { runViewingAs } from '../src/view-as-context'
 
 const ROLES = /join featherbase\.has_role h on h\.parent/
@@ -209,7 +212,7 @@ describe('access taken away while a call waits for a lock', () => {
     ['a retirement', ROW, post('retire', { reason: 'Not needed' })],
     ['a rename', ROW, post('rename', { new_name: 'slip-2' })],
     ['a workflow action', ROW, post('apply_workflow_action', { action: 'Send' })],
-    ['a share', /pg_advisory_xact_lock/, (clerk, _row, _at, other) => clerk.post('/api/shares', { table: 'Ro Slip', row_id: 'slip-1', person: other, may: 'view' })],
+    ['a share', /pg_advisory_xact_lock\(hashtextextended/, (clerk, _row, _at, other) => clerk.post('/api/shares', { table: 'Ro Slip', row_id: 'slip-1', person: other, may: 'view' })],
   ])('%s is refused', async ([what, lock, call], { admin, createUser }) => {
     const slips = await makeTable(admin, { name: 'Ro Slip', title_column: 'title', id_pattern: 'prompt', is_submittable: what === 'a submit', columns: ['title'] })
     const clerk = await createUserWithRole(admin, createUser, { role: 'Ro Clerk', table: slips.name,
@@ -223,10 +226,42 @@ describe('access taken away while a call waits for a lock', () => {
     await losingRolesAt(lock, clerk.user!, () => expectRefused(call(clerk, `${slips.url}/slip-1`, updated_at, other), 403))
     expect((await admin.get<{ data: { title: string }[] }>(`${slips.url}?fields=${encodeURIComponent('["row_id","title"]')}`)).data).toMatchObject([{ row_id: 'slip-1', title: 'First' }])
   })
+
+  // The others imitate the wait on one connection. Here a second one holds the row, and the save really waits for it.
+  committedTest('a save that waits for a row held by another connection is refused', async ({ admin, createUser }) => {
+    const slips = await makeTable(admin, { name: 'Ro Slip', title_column: 'title', id_pattern: 'prompt', columns: ['title'] })
+    const clerk = await createUserWithRole(admin, createUser, { role: 'Ro Clerk', table: slips.name, can_read: true, can_write: true })
+    const { updated_at } = await admin.post<{ updated_at: string }>('/api/save_row', { table: slips.name, row: { row_id: 'slip-1', title: 'First' } })
+    const holder = postgres(config.databaseUrl, { max: 1, onnotice: () => {} })
+    const watcher = postgres(config.databaseUrl, { max: 1, onnotice: () => {} })
+    const saveWaits = async () => {
+      for (let n = 0; n < 500; n++) {
+        const [{ waiting }] = await watcher`select count(*)::int as waiting from pg_stat_activity
+          where datname = current_database() and wait_event_type = 'Lock' and query ilike '%ro_slip%for update%'`
+        if (waiting > 0) return
+        await new Promise((resolve) => setTimeout(resolve, 20))
+      }
+      throw new Error('the save never waited for the row')
+    }
+    try {
+      let saved: Promise<unknown> | undefined
+      await holder.begin(async (tx) => {
+        await tx`select 1 from featherbase.ro_slip where row_id = 'slip-1' for update`
+        saved = patchDoc(clerk, `${slips.url}/slip-1`, { title: 'Changed', updated_at }).then(() => 200, (e: { status?: number }) => e.status)
+        await saveWaits()
+        await tx`delete from featherbase.has_role where parent = ${clerk.user!}`
+      })
+      expect(await saved).toBe(403)
+      expect(await sql`select title from featherbase.ro_slip where row_id = 'slip-1'`).toMatchObject([{ title: 'First' }])
+    } finally {
+      await holder.end({ timeout: 5 })
+      await watcher.end({ timeout: 5 })
+    }
+  }, 120_000)
 })
 
-// An import can run for minutes, and takes no lock for a row it adds.
-test('a role taken away partway through an import refuses the rows after it', async ({ admin, createUser }) => {
+// Its hooks may change what was read, so the roles are asked again for each row.
+test('a role taken away partway through an import into a Table with a controller refuses the rows after it', async ({ admin, createUser }) => {
   const table = await makeTable(admin, { name: 'Ro Bulk', columns: ['title'] })
   const clerk = await createUserWithRole(admin, createUser, { role: 'Ro Clerk', table: table.name, can_read: true, can_create: true })
   const asSomeoneElse = AsyncLocalStorage.snapshot()
@@ -236,6 +271,40 @@ test('a role taken away partway through an import refuses the rows after it', as
   try {
     await expectRefused(clerk.post(`${table.url}:import`, { rows: [1, 2, 3, 4].map((n) => ({ title: `Row ${n}` })) }), 403)
   } finally { clearControllers(table.name) }
+})
+
+// #1042: nothing an import into a Table someone made runs can change a right, so the whole run goes by what was read first.
+test('an import into a Table without a controller reads the roles once, and a role taken away partway counts on the next call', async ({ admin, createUser }) => {
+  const table = await makeTable(admin, { name: 'Ro Bulk', columns: ['title'] })
+  const clerk = await createUserWithRole(admin, createUser, { role: 'Ro Clerk', table: table.name, can_read: true, can_create: true })
+  const importRows = () => clerk.post<{ inserted: number }>(`${table.url}:import`, { rows: [1, 2, 3, 4].map((n) => ({ title: `Row ${n}` })) })
+  const read = await rightsReadBy(() => losingRolesAt(/^\s*insert into "?featherbase"?\."?ro_bulk"?/i, clerk.user!,
+    async () => { expect((await importRows()).inserted).toBe(4) }))
+  expect(read.roles).toBe(1)
+  await expectRefused(importRows(), 403)
+})
+
+// What is remembered is dropped only after a statement known to take a lock, so each way of taking one is named here.
+describe('a statement that may wait for a lock', () => {
+  test.each([
+    ['select * from x for update', true],
+    ['select * from x for no key update', true],
+    ['select * from x for share', true],
+    ['select * from x for key share', true],
+    ['select * from x join y on true for update of x', true],
+    ['select * from x for update skip locked', true],
+    ['select * from x for update nowait', true],
+    ['SELECT * FROM x FOR UPDATE', true],
+    ['select * from x\n  for\n  no key\n  update', true],
+    ['select pg_advisory_lock(1)', true],
+    ['select pg_advisory_lock_shared(1)', true],
+    ['select pg_advisory_xact_lock(1)', true],
+    ['select pg_advisory_xact_lock_shared(1)', true],
+    ['\n  lock table x in share mode', true],
+    ['select pg_try_advisory_lock(1)', false],
+    ['select pg_try_advisory_xact_lock(1)', false],
+    ['select * from x', false],
+  ])('%s: %s', (statement, may) => { expect(mayWaitForLock(statement)).toBe(may) })
 })
 
 // A right remembered past a change of it is a right someone should not have, so the change must be noticed however it
