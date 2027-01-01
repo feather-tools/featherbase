@@ -12,7 +12,14 @@ import type { TableMeta } from './meta'
 const remembered = new AsyncLocalStorage<Map<string, Promise<unknown>>>()
 
 export function withStablePermissionReads<T>(work: () => Promise<T>): Promise<T> {
-  return remembered.run(new Map(), work)
+  // #1970: a pass started inside another (an app's gate, asked about each person waiting, inside the read that lists
+  // them) shares what the outer one remembers: it is part of that pass, and a Table's facts were asked again for each.
+  return remembered.getStore() ? work() : remembered.run(new Map(), work)
+}
+
+/** Whether a pass is remembering its reads here. */
+export function remembering(): boolean {
+  return remembered.getStore() !== undefined
 }
 
 export function readOnce<T>(key: string, read: () => Promise<T>): Promise<T> {
