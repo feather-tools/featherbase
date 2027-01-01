@@ -410,6 +410,27 @@ describe('a comment changed or deleted leaves a mark', () => {
     expect((await lines(w.ravi, w.racks)).at(-1)).toEqual({ by: w.asha.user, action: 'edited', id: decision, kind: 'Note', was_kind: 'Decision' })
   })
 
+  test('one edited and then deleted takes the words it had out of the history too', async ({ admin, createUser }) => {
+    const w = await conversationWorld(admin, createUser)
+    const decision = await say(w.asha, w.racks, 'Pay half in advance', { kind: 'Decision' })
+    await edit(w.asha, decision, { content: 'Pay a third in advance' })
+    await w.asha.delete(`/api/table/Comment/${decision}`)
+    // The lines stay: that it was edited, and that it was deleted. Neither wording does, for a person or an assistant.
+    expect(await lines(w.ravi, w.racks)).toEqual([{ by: w.asha.user, action: 'edited', id: decision, kind: 'Decision' }, { by: w.asha.user, action: 'deleted', kind: 'Decision' }])
+    expect(JSON.stringify(await activity(w.ravi, w.racks))).not.toMatch(/half in advance|third in advance/)
+    expect(JSON.stringify(await sql`select data from version where ref_table = ${w.racks.table} and ref_name = ${w.racks.row_id}`)).not.toMatch(/half in advance|third in advance/)
+  })
+
+  test('what is said of its comments does not hold a record back from being deleted', async ({ admin, createUser }) => {
+    const w = await conversationWorld(admin, createUser)
+    const note = await say(w.asha, w.racks, 'Wrong order')
+    await edit(w.asha, note, { content: 'Wrong order, sorry' })
+    await w.asha.delete(`/api/table/Comment/${note}`)
+    // As before there were such lines: with its comment gone, the record is deleted like one nobody commented on.
+    await admin.delete(`/api/table/${encodeURIComponent(w.racks.table)}/${w.racks.row_id}`)
+    expect(await sql`select count(*)::int as n from version where ref_table = ${w.racks.table} and ref_name = ${w.racks.row_id}`).toEqual([{ n: 0 }])
+  })
+
   test('a deleted comment leaves a line in the record’s history, without its words', async ({ admin, createUser }) => {
     const w = await conversationWorld(admin, createUser)
     const note = await say(w.asha, w.racks, 'The supplier rang about the racks', { kind: 'Note' })
@@ -433,6 +454,13 @@ describe('a comment changed or deleted leaves a mark', () => {
     await edit(w.asha, moved, { asked_of: w.ravi.user })
     expect(await toldOf(w.dev)).toEqual([gone, gone])
     expect(await toldOf(w.ravi)).toEqual(['Asha Rao has a question for you', gone])
+    // Two questions of one person on one record: taking one back leaves the notice of the other.
+    const kept = await ask(w.asha, w.racks, w.ravi, 'Which colour?')
+    const taken = await ask(w.asha, w.racks, w.ravi, 'Which height?')
+    const before = (await toldOf(w.ravi)).filter((subject) => subject.endsWith('has a question for you')).length
+    await w.asha.delete(`/api/table/Comment/${taken}`)
+    expect((await toldOf(w.ravi)).filter((subject) => subject.endsWith('has a question for you'))).toHaveLength(before - 1)
+    expect((await sql`select question_state from comment where row_id = ${kept}`)[0]).toMatchObject({ question_state: 'Open' })
     // One they have read already stays read, and they are still told.
     const read = await ask(w.asha, w.racks, w.dev, 'Which bay?')
     await sql`update notification_log set read = true where for_user = ${w.dev.user!} and subject like '%has a question for you'`

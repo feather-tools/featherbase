@@ -134,10 +134,11 @@ export function besideWords(data: RecordVersion['data'], people: ConversationPeo
 }
 
 /** "edited a decision", "changed a note into a question", "deleted a comment". */
-function commentWords({ action, kind, was_kind, was }: NonNullable<NonNullable<RecordVersion['data']>['comment']>): string {
+function commentWords({ action, kind, was_kind }: NonNullable<NonNullable<RecordVersion['data']>['comment']>): string {
   const a = (of: string) => `a ${of.toLowerCase()}`
   if (action === 'deleted') return `deleted ${a(kind)}`
-  return was_kind && was === undefined ? `changed ${a(was_kind)} into ${a(kind)}` : `edited ${a(kind)}`
+  // What it became says more than that it was edited; the words it had are under the line either way.
+  return was_kind ? `changed ${a(was_kind)} into ${a(kind)}` : `edited ${a(kind)}`
 }
 
 /** What was done, where the rows don't say it all, and what goes under it. */

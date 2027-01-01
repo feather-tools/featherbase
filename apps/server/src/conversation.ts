@@ -61,8 +61,14 @@ const kindOf = (comment: Row) => (given(comment.kind) ? String(comment.kind) : '
 async function takenBack(question: Row, by: string, tx: Db) {
   if (question.kind !== 'Question' || question.question_state !== 'Open' || !given(question.asked_of)) return
   const record = recordOf(question), asked = String(question.asked_of)
-  await tx`delete from notification_log where for_user = ${asked} and created_by = ${by} and ref_table = ${record.table} and ref_name = ${record.row_id}
-    and read = false and subject like '% has a question for you'`
+  // The notice has no word of which question it was for. With no other question of theirs waiting here, every such
+  // notice is this one's. Otherwise only the one written when this question was, so that another's is never taken.
+  const [others] = await tx`select count(*)::int as n from comment where row_id <> ${String(question.row_id)} and kind = 'Question' and question_state = 'Open'
+    and created_by = ${String(question.created_by)} and asked_of = ${asked} and ref_table = ${record.table} and ref_name = ${record.row_id} and retired_at is null`
+  const theirs = tx`for_user = ${asked} and created_by = ${by} and ref_table = ${record.table} and ref_name = ${record.row_id} and read = false and subject like '% has a question for you'`
+  if (others!.n === 0) await tx`delete from notification_log where ${theirs}`
+  else await tx`delete from notification_log where row_id = (select row_id from notification_log where ${theirs}
+    and abs(extract(epoch from created_at - ${question.created_at as Date}::timestamptz)) < 5 order by abs(extract(epoch from created_at - ${question.created_at as Date}::timestamptz)) limit 1)`
   if (await readsRow(asked, record.table, record.row_id))
     await tell(new Map([[asked, `${await writerName(by, tx)} no longer needs an answer from you.`]]), record, by, tx)
 }
@@ -207,6 +213,9 @@ export async function checkDeletedComment({ row, user, tx }: HookContext): Promi
   const [replies] = await tx`select count(*)::int as n from comment where reply_to = ${String(row.row_id)}`
   if (replies!.n > 0) throw wrong(`This comment can't be deleted: it has ${replies!.n} ${replies!.n === 1 ? 'reply' : 'replies'}`)
   await notThePersonsOwn(row.row_id, tx)
+  // Its words go with it, also the ones an earlier edit put in the record's history: that it was edited stays.
+  const record = recordOf(row)
+  await tx`update version set data = data #- '{comment,was}' #- '{comment,now}' where ref_table = ${record.table} and ref_name = ${record.row_id} and data->'comment'->>'id' = ${String(row.row_id)}`
   await noteOnRecord(row, user, { action: 'deleted', kind: kindOf(row) }, tx)
   if (row.kind === 'Question') {
     notWhileActing()
