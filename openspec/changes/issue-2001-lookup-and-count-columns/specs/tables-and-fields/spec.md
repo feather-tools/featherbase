@@ -4,7 +4,7 @@
 
 ### Requirement: A column can show a value from the linked row
 
-A builder MAY add a column that shows a value from the row a link column points at, such as the client's city on a project. It SHALL always show the linked row's value as it is now, SHALL be empty while the link is empty, and SHALL NOT be something anyone types into.
+A builder MAY add a column that shows a value from the row a link column points at, such as the client's city on a project. It SHALL always show the linked row's value as it is now, SHALL be empty while the link is empty, and SHALL NOT be something anyone types into. A list and a form SHALL draw it as they draw the column it shows: a date as a date, a choice as a choice, a link as a link.
 
 #### Scenario: The project shows its client's city
 
@@ -71,7 +71,7 @@ Then the list shows "Ring Road", then "Harbour Bridge"
 
 ### Requirement: A shown value or a count must name what exists
 
-A column that shows a linked row's value SHALL name a link column of its own table and a column of the table that link points at. A column that counts rows SHALL name a table and a link column of it that points back. Saving a table with one that does not SHALL be refused, saying what is wrong, and so SHALL checking an app's files.
+A column that shows a linked row's value SHALL name a link column of its own table and a column of the table that link points at. A column that counts rows SHALL name a table and a link column of it that points back. Saving a table with one that does not SHALL be refused, saying what is wrong, and so SHALL checking an app's files. When a column or table one of them names is renamed, it SHALL keep showing what it showed.
 
 #### Scenario: A city column through a column that is not a link
 
