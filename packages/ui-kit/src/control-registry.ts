@@ -100,13 +100,13 @@ export interface ControlSet {
 export interface ControlRegistry {
   has: (type: string) => boolean
   /** The type's controls; plain text for a type nobody registered. */
-  of: (type: string) => ControlSet
+  of: (type: string) => Readonly<ControlSet>
   /** A registry with these over this one's, which stays as it is. A type keeps whatever its entry leaves out. */
   extend: (layer: Record<string, Partial<ControlSet>>) => ControlRegistry
 }
 
 /** A registry of these sets; `plain` draws any other type, and what a new type leaves out. */
-export function controlRegistry(sets: ReadonlyMap<string, ControlSet>, plain: ControlSet): ControlRegistry {
+export function controlRegistry(sets: ReadonlyMap<string, Readonly<ControlSet>>, plain: Readonly<ControlSet>): ControlRegistry {
   const of = (type: string) => sets.get(type) ?? plain
   return {
     has: (type) => sets.has(type),

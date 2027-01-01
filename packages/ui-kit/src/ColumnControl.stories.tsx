@@ -57,6 +57,9 @@ const Visit = ({ controls }: { controls?: ControlRegistry }) =>
  * <ColumnControl table="visits.visit" column={column} value={value} onChange={setValue} controls={controls} />
  * ```
  *
+ * Only `edit` takes effect from a page's layer today: `ColumnControl` reads nothing else of it, and `ColumnField`,
+ * `TableForm` and `TableList` take no layer.
+ *
  * What an entry leaves out stays as it was, and so does every other type. The layer is the page's own: the Admin and
  * other apps go on drawing what they did. Make it once, outside your component, or the control is drawn anew and loses
  * the person's place at every key. A control spreads `inputProps` on its box, which carry its id, what describes it and

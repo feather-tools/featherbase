@@ -18,7 +18,7 @@ export interface ColumnControlProps extends Omit<EditControlProps, 'inputProps' 
   className?: string
   /** The page's own words for the platform's: a choice's label and the column's name. */
   translate?: (text: string) => string
-  /** The page's own layer over the kit's controls (`columnControls.extend`). */
+  /** The page's own layer over the kit's controls (`columnControls.extend`). Only its `edit` takes effect here today. */
   controls?: ControlRegistry
 }
 
