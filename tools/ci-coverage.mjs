@@ -27,7 +27,7 @@ export function plan(base, runId) {
   const shard = n => {
     const database = db(`server_${n}`)
     return { name: `shard ${n}/3`, database, env: env(database), args: ['vitest', 'run', '--coverage', ...ZEROED,
-      `--shard=${n}/3`, `--coverage.reportsDirectory=coverage/shard-${n}`,
+      `--shard=${n}/3`, '--maxWorkers=1', `--coverage.reportsDirectory=coverage/shard-${n}`,
       '--reporter=dot', '--reporter=blob', `--outputFile.blob=.vitest-reports/blob-${n}.json`] }
   }
   const preflight = db('server_preflight')

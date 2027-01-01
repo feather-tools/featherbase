@@ -1,29 +1,30 @@
 import { defineConfig } from 'vitest/config'
 import react from '@vitejs/plugin-react'
 import { clientSuite } from '../../tools/client-suite.mjs'
+import { testWorkers } from '../../tools/test-workers.mjs'
 
 const componentTests = defineConfig({
   plugins: [react(), clientSuite(import.meta.dirname)],
   test: {
     environment: 'jsdom',
-    setupFiles: ['./test/setup.ts'],
+    setupFiles: ['../server/test/worker-database-env.ts', './test/setup.ts'],
     // A client's own tests that need this suite's harness live with the client
     // (client-apps/<client>/platform-suite/web) and leave with it (#1570).
     include: ['test/**/*.test.{ts,tsx}', 'src/**/*.test.{ts,tsx}', '../../client-apps/*/platform-suite/web/**/*.test.{ts,tsx}'],
-    // Component tests import the server in-process and share one Postgres
-    // database. Each TEST is transaction-isolated (feather-testing-postgres
-    // sandbox), but parallel FILES would contend on shared row locks (naming
-    // series counters), so files run sequentially like the server suite.
-    fileParallelism: false,
-    testTimeout: 15000,
-    // Component tests drive the server in-process against the same database,
-    // so they share the same background-job queue and need the same clean
-    // slate. Reuses the server suite's setup rather than duplicating it.
+    // Component tests import the server in-process, on a Postgres database of
+    // their worker's own, as the server suite's do (#1981,
+    // ../server/test/worker-databases.ts). `--maxWorkers` changes how many run.
+    maxWorkers: testWorkers(),
+    // The mock Google sign-in is opt-in; the login tests draw and use it.
+    env: { ALLOW_MOCK_OAUTH: '1' },
+    // Files side by side make each test slower than it is alone; CI's lanes allow the same.
+    testTimeout: 30_000,
+    hookTimeout: 30_000,
     // Vite resolves that file's bare imports from THIS root, not from where
     // the file lives, and pnpm's isolated layout will not hand us `postgres`
     // transitively through the `server` dependency — hence the direct
     // devDependency on `postgres` here.
-    globalSetup: ['../server/test/global-setup.ts'],
+    globalSetup: ['../server/test/worker-databases-setup.ts'],
     server: {
       deps: {
         // feather-testing-postgres ships raw TypeScript (`main: src/index.ts`,

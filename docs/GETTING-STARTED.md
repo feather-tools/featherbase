@@ -569,7 +569,7 @@ pnpm apps:prepare
 pnpm test
 ```
 
-Tests normally use their own `featherbase_test` database, not development data.
+Tests use databases of their own, which the run makes and drops, not development data.
 See [TESTING.md](TESTING.md) for the individual suites and spec scenarios.
 
 ### Connect an agent
