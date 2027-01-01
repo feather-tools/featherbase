@@ -7,7 +7,8 @@
 # tools/ci-lanes.mjs: three lanes per runner, each on its own database), the
 # committed-write proofs, the client apps' tests (`app-tests`), the browser
 # smoke test and the tours: what must always work, as a person does it (they were
-# nightly only from #1599 until #1656). No coverage.
+# nightly only from #1599 until #1656). Every Storybook story too (`stories`,
+# #1995). No coverage.
 #
 # Nightly (`schedule`, or a manual run with `nightly`): everything, as the
 # suites ran before #1599: the validations and guards, coverage and its floors
@@ -630,8 +631,28 @@ jobs:
           DATABASE_URL="${DATABASE_URL%/*}/featherbase_ci3_actions_commit_e2e" CHANGE_PROPOSAL_COMMIT_PROOF=1 pnpm --filter server test test/change-proposals-commit.test.ts
           DATABASE_URL="${DATABASE_URL%/*}/featherbase_ci_first_sign_in_commit_e2e" FIRST_SIGN_IN_COMMIT_PROOF=1 pnpm --filter server test test/first-sign-in-link-commit.test.ts
 
+  # Every Storybook story in a real browser (#1995): the kit's components, and the
+  # Admin screens that replay recorded answers. No server and no database, so it
+  # is over well before the suites. It runs on every change, not nightly: a change
+  # to a screen must meet the story that describes it before it lands.
+  stories:
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.ci == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '26.13.0'
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter web exec playwright install --with-deps chromium
+      - run: pnpm --filter web test:stories
+
   unit:
-    needs: [changes, checks, server-lanes, component-lanes, commit-proofs, app-tests, unit-server, unit-web, coverage-server, coverage-merged]
+    needs: [changes, checks, server-lanes, component-lanes, commit-proofs, app-tests, stories, unit-server, unit-web, coverage-server, coverage-merged]
     if: ${{ always() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -642,6 +663,7 @@ jobs:
           # Each value is result/wanted: a skip passes only when not wanted.
           CHECKS: ${{ needs.checks.result }}/${{ needs.changes.outputs.ci }}
           APP_TESTS: ${{ needs.app-tests.result }}/${{ needs.changes.outputs.ci }}
+          STORIES: ${{ needs.stories.result }}/${{ needs.changes.outputs.ci }}
           SERVER_LANES: ${{ needs.server-lanes.result }}/${{ needs.changes.outputs.ci == 'true' && needs.changes.outputs.nightly != 'true' }}
           COMPONENT_LANES: ${{ needs.component-lanes.result }}/${{ needs.changes.outputs.ci == 'true' && needs.changes.outputs.nightly != 'true' }}
           COMMIT_PROOFS: ${{ needs.commit-proofs.result }}/${{ needs.changes.outputs.ci }}
@@ -652,7 +674,7 @@ jobs:
         run: |
           [ "$CHANGES" = success ] || { echo "changes: $CHANGES"; exit 1; }
           status=0
-          for name in CHECKS APP_TESTS SERVER_LANES COMPONENT_LANES COMMIT_PROOFS UNIT_SERVER UNIT_WEB COVERAGE_SERVER COVERAGE_MERGED; do
+          for name in CHECKS APP_TESTS STORIES SERVER_LANES COMPONENT_LANES COMMIT_PROOFS UNIT_SERVER UNIT_WEB COVERAGE_SERVER COVERAGE_MERGED; do
             value=${!name}; result=${value%%/*}; wanted=${value#*/}
             echo "$name: $result (wanted: $wanted)"
             if [ "$result" = success ] || { [ "$result" = skipped ] && [ "$wanted" = false ]; }; then continue; fi

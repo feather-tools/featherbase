@@ -3,7 +3,7 @@ import react from '@vitejs/plugin-react'
 import { clientSuite } from '../../tools/client-suite.mjs'
 import { testWorkers } from '../../tools/test-workers.mjs'
 
-export default defineConfig({
+const componentTests = defineConfig({
   plugins: [react(), clientSuite(import.meta.dirname)],
   test: {
     environment: 'jsdom',
@@ -83,3 +83,7 @@ export default defineConfig({
     dedupe: ['react', 'react-dom', '@tanstack/react-query', '@tanstack/react-router'],
   },
 })
+
+// Storybook runs stories itself, from its test panel and for agents (`storybook tools test run`, #1986). It sets this
+// variable and can only load a file with this name. The stories' own config is imported only then.
+export default process.env.VITEST_STORYBOOK === 'true' ? (await import('./vitest.storybook.config.ts')).default : componentTests

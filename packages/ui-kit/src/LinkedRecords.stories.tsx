@@ -44,18 +44,20 @@ function OnAPage({ visits = 3 }: { visits?: number }) {
 /** LinkedRecords: what one record points to and what points to it, on any app's page. Name the Table and the record. */
 const meta = {
   title: 'Shop floor/LinkedRecords',
-  component: OnAPage,
+  component: LinkedRecords,
   tags: ['autodocs'],
   parameters: { layout: 'padded' },
-} satisfies Meta<typeof OnAPage>
+  render: () => <OnAPage />,
+} satisfies Meta<typeof LinkedRecords>
 export default meta
-type Story = StoryObj<typeof meta>
+// Each story draws it on a page with a made-up platform.
+type Story = StoryObj
 
 export const AFewVisits: Story = {}
-export const NothingLinked: Story = { args: { visits: 0 } }
+export const NothingLinked: Story = { render: () => <OnAPage visits={0} /> }
 /** The rest of a long group opens in place. */
 export const ManyVisits: Story = {
-  args: { visits: 14 },
+  render: () => <OnAPage visits={14} />,
   play: async ({ canvasElement }) => {
     const page = within(canvasElement)
     await userEvent.click(await page.findByRole('button', { name: 'Show all 14' }))
