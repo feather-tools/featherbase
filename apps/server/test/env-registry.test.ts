@@ -78,6 +78,13 @@ describe('required variables', () => {
     expect(checkVariables({ environment: 'production' }).refusals).toEqual([expect.stringMatching(/^DATABASE_URL is not set on a "production" server/)])
   })
 
+  it('a blank DATABASE_URL, as .env.example ships it, is none: the local default is used', async () => {
+    vi.stubEnv('DATABASE_URL', '')
+    vi.resetModules()
+    const { config: started } = await import('../src/config')
+    expect(new URL(started.databaseUrl).pathname).toBe('/featherbase_test')
+  })
+
   it('reads at call time: a variable set after import is seen', () => {
     production({ INSTANCE_ADDRESSES: '' })
     expect(checkVariables({ environment: 'production' }).refusals.join()).toMatch(/INSTANCE_ADDRESSES/)
