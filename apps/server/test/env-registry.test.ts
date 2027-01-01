@@ -85,6 +85,16 @@ describe('required variables', () => {
     expect(new URL(started.databaseUrl).pathname).toBe('/featherbase_test')
   })
 
+  it('the pool has twenty connections unless told, and a size it could not work with is refused', async () => {
+    const started = async (size: string) => {
+      vi.stubEnv('DATABASE_POOL_SIZE', size)
+      vi.resetModules()
+      return (await import('../src/config')).config.databasePoolSize
+    }
+    expect([await started(''), await started('8')]).toEqual([20, 8])
+    for (const size of ['7', '8.5', 'many']) await expect(started(size)).rejects.toThrow('DATABASE_POOL_SIZE must be a whole number, 8 or more')
+  })
+
   it('reads at call time: a variable set after import is seen', () => {
     production({ INSTANCE_ADDRESSES: '' })
     expect(checkVariables({ environment: 'production' }).refusals.join()).toMatch(/INSTANCE_ADDRESSES/)

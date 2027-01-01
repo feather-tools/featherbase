@@ -28,6 +28,13 @@ function addressesFrom(raw: string | undefined): InstanceAddress[] | null {
   return parsed.list
 }
 
+/** Eight at least: fewer leave no two saves, or no read, open at once. */
+function poolSize(given: string | undefined): number {
+  const size = Number(given?.trim() || 20)
+  if (!Number.isInteger(size) || size < 8) throw new Error(`DATABASE_POOL_SIZE must be a whole number, 8 or more, not "${given}"`)
+  return size
+}
+
 export const config = {
   port: Number(readVariable('PORT') ?? 8000),
   environment,
@@ -35,6 +42,8 @@ export const config = {
     // `||`: .env.example ships the line blank, and a blank name would reach whatever database is called after the login.
     readVariable('DATABASE_URL')?.trim() ||
     `postgres://postgres:postgres@127.0.0.1:5432/${defaultDatabase}`,
+  /** The most connections for the server's work (db.ts); half as many again for each kind of lock. */
+  databasePoolSize: poolSize(readVariable('DATABASE_POOL_SIZE')),
   // API-008: origins allowed to call the API cross-origin (the Admin dev
   // server by default; comma-separated WEB_ORIGINS overrides).
   allowedOrigins: (

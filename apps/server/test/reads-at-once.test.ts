@@ -2,6 +2,7 @@
 // saves arriving together always find a connection for their own questions. An app's read is a transaction too: more than
 // five open reads waited for each other, and one opening of an app's page starts more than five.
 // Fixture: a copy of test-apps/fixtures/bar-proof with a read that stays open until the test lets it go.
+import './server-pool-size'
 import { afterEach, expect, vi } from 'vitest'
 import { resolve } from 'node:path'
 import { appendFile, cp, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
