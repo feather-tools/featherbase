@@ -25,7 +25,9 @@ archive. … Every button should be just called 'Delete'." So on a person's own 
 Delete is this retirement: it is never refused for what the row has gathered, no reason is asked, and the
 screens say Delete, Deleted and Restore. The rule this ADR began from (a row with history cannot be deleted)
 now holds only for a row removed outright, which is what an Undo of adding one asks for (`as_if_never`). The
-platform's own records keep Retire and Reactivate, and their own ends.
+platform's own records keep Retire and Reactivate, and their own ends. So does a Table whose rows, or nested
+rows, decide who reaches what (`decides_scope`): retiring never changes access, so a Delete that only retired
+such a row would say "deleted" and end nothing. There a Delete removes the row, as before.
 
 ## Consequences
 

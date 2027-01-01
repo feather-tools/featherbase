@@ -801,6 +801,8 @@ test('a delete whose answer never came is said, and the list is read again to sh
   post.mockImplementation(async () => { throw new Error('Failed to fetch') })
   const before = rowReads(get)
   await userEvent.click(screen.getByTestId('bulk-delete'))
+  // This page has no toasts to offer Undo in, so the bar asks first.
+  await userEvent.click(await screen.findByTestId('bulk-delete-confirm'))
   expect(await screen.findByTestId('bulk-error')).toHaveTextContent('Bulk delete failed')
   await waitFor(() => expect(rowReads(get)).toBeGreaterThan(before))
 })
@@ -842,6 +844,8 @@ test('nothing more is asked about the rows a delete is done with', async () => {
   const asked = () => get.mock.calls.filter(([path]) => path.endsWith(':capabilities')).length
   const askedBefore = asked()
   await userEvent.click(screen.getByTestId('bulk-delete'))
+  // This page has no toasts to offer Undo in, so the bar asks first.
+  await userEvent.click(await screen.findByTestId('bulk-delete-confirm'))
   await waitFor(() => expect(rowReads(get)).toBeGreaterThan(before))
   await waitFor(() => expect(screen.queryByTestId('bulk-bar')).not.toBeInTheDocument())
   expect(asked()).toBe(askedBefore)

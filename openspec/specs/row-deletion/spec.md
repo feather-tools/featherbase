@@ -58,11 +58,25 @@ row.
 - **WHEN** a user tries to delete the one row of a settings table
 - **THEN** the deletion is refused, naming the table
 
+### Requirement: A row that decides who reaches what is removed, not kept
+
+A row kept after a Delete still counts for what it says, so on a Table whose rows, or nested rows, decide who reaches what, a Delete SHALL remove the row as before: the access it gave ends, or the delete is refused while the row has a history. The screen SHALL ask first there, and SHALL NOT offer to undo it.
+
+#### Scenario: A roster entry is deleted
+
+- **WHEN** a System Manager deletes the roster entry that gives Dev the store "North"
+- **THEN** the entry is gone, not kept, and Dev no longer reaches "North"
+
+#### Scenario: A sheet with roster lines
+
+- **WHEN** someone who may delete sheets, but may not write what decides access, deletes a sheet holding roster lines
+- **THEN** it is refused, and the sheet and its lines stay as they were
+
 ### Requirement: A System Manager can delete a row permanently
 
 A System Manager SHALL be able to delete a row permanently even when it has comments, history,
-attachments or shares; those go with it. A reason and a typed confirmation are required. Anyone
-else keeps the rule that such a row cannot be deleted.
+attachments or shares; those go with it. A reason and a typed confirmation are required. For
+anyone else a Delete keeps such a row, and nothing of it is removed.
 
 #### Scenario: A setup mistake removed
 
@@ -73,7 +87,7 @@ else keeps the rule that such a row cannot be deleted.
 #### Scenario: An editor still cannot
 
 - **WHEN** a user who may delete Business Units, but is not a System Manager, deletes "Test BU"
-- **THEN** it is refused as before, and Retire is offered instead
+- **THEN** "Test BU" is deleted and kept with its history, and can be restored; it is not removed
 
 ### Requirement: Rows that depend on it are shown first
 

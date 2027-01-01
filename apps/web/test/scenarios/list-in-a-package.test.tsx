@@ -112,7 +112,7 @@ scenario("An app's list shows its retired items under Status Retired", async ({ 
     await waitFor(() => expect(names(list)!.sort()).toEqual(['Apricots', 'Beans']), LONG)
   })
   await step('under the Status "Deleted" it lists only "Cumin", marked Deleted', async () => {
-    // #1966: the screen's word is Deleted, for the choice and for the mark; the spec's step still says Retired.
+    // #1966: the screen's word is Deleted, for the choice and for the mark.
     await userEvent.click(within(within(list).getByRole('group', { name: 'Status' })).getByRole('button', { name: 'Deleted' }))
     await waitFor(() => expect(names(list)).toEqual(['Cumin']), LONG)
     expect(within(within(list).getByTestId('list-rows')).getByTestId('retired-badge')).toHaveTextContent(/^Deleted$/)

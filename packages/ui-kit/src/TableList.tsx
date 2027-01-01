@@ -18,7 +18,7 @@
 // A list made to a page's own shape opens the way the page says, for everyone: what a person last chose on the
 // Admin's list of the same Table neither shapes it nor is changed by it.
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { LIST_STATUSES, canRetire, choiceLabel, parseFilters, rowDisplayTitle, UNSEEN_ROW, type ListFilter as Filter, type ListPiece, type ListStatus, type TableViewSettings } from 'shared'
+import { LIST_STATUSES, canRetire, choiceLabel, keepsDeleted, parseFilters, rowDisplayTitle, UNSEEN_ROW, type ListFilter as Filter, type ListPiece, type ListStatus, type TableViewSettings } from 'shared'
 import { BulkBar, SelectAllRows, SelectRow, useRowSelection } from './BulkBar'
 import { Button } from './Button'
 import { panelClasses } from './Card'
@@ -407,7 +407,7 @@ function OneTableList({ table, name, fresh, shape }: { table: string; name: stri
             <div className="flex flex-col gap-0.5">
               <span className="text-xs text-ink-subtle" aria-hidden>Status</span>
               <Segmented label="Status" value={status}
-                options={[{ value: 'active', label: 'Active' }, { value: 'retired', label: 'Deleted' }, { value: 'all', label: 'All' }]}
+                options={[{ value: 'active', label: 'Active' }, { value: 'retired', label: keepsDeleted(meta.data) ? 'Deleted' : 'Retired' }, { value: 'all', label: 'All' }]}
                 onChange={showStatus} />
             </div>
           )}
@@ -478,7 +478,7 @@ function OneTableList({ table, name, fresh, shape }: { table: string; name: stri
                       {i === 0
                         ? <>
                             <RecordLink table={table} rowId={String(row.row_id)} name={nameOf(row)} canOpen="ask" />
-                            {row.retired_at != null && <RetiredBadge className="-my-1 ml-2 shrink-0 align-middle" />}
+                            {row.retired_at != null && <RetiredBadge word={keepsDeleted(meta.data) ? 'Deleted' : 'Retired'} className="-my-1 ml-2 shrink-0 align-middle" />}
                           </>
                         : cellOf(column, row)}
                     </OneLine>

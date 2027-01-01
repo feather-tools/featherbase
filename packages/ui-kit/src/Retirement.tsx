@@ -56,10 +56,11 @@ export function useReactivate(table: string, row: string): () => Promise<void> {
   return () => send('reactivate', {})
 }
 
-export function RetiredBadge({ className }: { className?: string }) {
+/** `word`: Deleted on a Table that keeps its deleted rows, which is most; Retired on the platform's own records. */
+export function RetiredBadge({ className, word = 'Deleted' }: { className?: string; word?: 'Deleted' | 'Retired' }) {
   // A border as well as the tint: on the form's own grey header the tint alone
   // all but vanished (verifier, #859).
-  return <StatusPill tone="missing" className={`border border-ink-subtle ${className ?? ''}`}><span data-testid="retired-badge">Deleted</span></StatusPill>
+  return <StatusPill tone="missing" className={`border border-ink-subtle ${className ?? ''}`}><span data-testid="retired-badge">{word}</span></StatusPill>
 }
 
 /** Who retired the record: named to anyone who may read the record (#1224), a link where this person may open them, and
@@ -99,11 +100,11 @@ function RetiredBy({ table, row, id, at }: { table: string; row: string; id: str
 
 /** "Deleted <when> by <who>", with the reason if one was given, under a deleted record's heading; nothing for a record in use. `record`: the
  *  record as the page holds it. */
-export function RetiredNotice({ table, row, record, className = 'mb-3' }: { table: string; row: string; record: RetiredRecord; className?: string }) {
+export function RetiredNotice({ table, row, record, className = 'mb-3', word = 'Deleted' }: { table: string; row: string; record: RetiredRecord; className?: string; word?: 'Deleted' | 'Retired' }) {
   if (record.retired_at == null) return null
   return (
     <p className={`${className} text-sm wrap-anywhere text-ink-muted`} data-testid="retired-notice">
-      Deleted {fmtInstant(String(record.retired_at))} by{' '}
+      {word} {fmtInstant(String(record.retired_at))} by{' '}
       {record.retired_by
         ? <RetiredBy key={String(record.retired_by)} table={table} row={row} id={String(record.retired_by)} at={`${String(record.retired_at)} ${String(record.updated_at)}`} />
         : <span className="font-medium text-ink">someone</span>}
@@ -124,8 +125,13 @@ export function useDeletedNotice() {
     action: {
       label: 'Undo',
       async run() {
-        try { for (const { id } of rows) await calls.post(`${recordPath(table, id)}:reactivate`, {}) }
-        finally {
+        // Each is tried: one that somebody else brought back meanwhile is back all the same, and does not stop the rest.
+        let left = 0, why: unknown
+        try {
+          for (const { id } of rows) await calls.post(`${recordPath(table, id)}:reactivate`, {}).catch((err: unknown) => { if (!/is not deleted|is not retired/.test((err as Error)?.message ?? '')) { left++; why = err } })
+          // One record: the platform's own words. Several: how many are still deleted, and where to find them.
+          if (left) throw rows.length === 1 ? why : new Error(`${fmtCount(left)} of ${fmtCount(rows.length)} could not be restored. They are under Status: Deleted.`)
+        } finally {
           await changed(tableRecordsPath(table), `list:${table}`, STARS_TOPIC, ...rows.flatMap(({ id }) => [recordPath(table, id), rowCapabilitiesPath(table, id)]))
           await tellPage(after)
         }
@@ -153,11 +159,13 @@ export function RecordRetirement(props: RecordRetirementProps) {
 
 function OneRetirement({ table, row, name, onChange }: RecordRetirementProps) {
   const record = usePlatformRead<RetiredRecord>(recordPath(table, row), { topics: [tableRecordsPath(table)] })
-  const may = usePlatformRead<{ retire?: boolean; reactivate?: boolean }>(rowCapabilitiesPath(table, row))
+  const may = usePlatformRead<{ retire?: boolean; reactivate?: boolean; keeps?: boolean }>(rowCapabilitiesPath(table, row))
   const reactivate = useReactivate(table, row)
   const calls = usePlatform()
   const changed = usePlatformChange()
   const sayDeleted = useDeletedNotice()
+  // The server says whether a Delete here keeps the record. Until it has, and for most Tables, it does.
+  const keeps = may.data?.keeps !== false
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
@@ -168,12 +176,14 @@ function OneRetirement({ table, row, name, onChange }: RecordRetirementProps) {
     const stamp = record.data?.updated_at
     try {
       // An app's own record is deleted as it was read.
-      await calls.delete(`${recordPath(table, row)}${stamp == null ? '' : `?updated_at=${enc(String(stamp))}`}`)
-      sayDeleted(table, [{ id: row, name }], onChange)
+      // One of the platform's own records is retired, as ever: a Delete there would remove it for good.
+      if (keeps) await calls.delete(`${recordPath(table, row)}${stamp == null ? '' : `?updated_at=${enc(String(stamp))}`}`)
+      else await calls.post(`${recordPath(table, row)}:retire`, {})
+      if (keeps) sayDeleted(table, [{ id: row, name }], onChange)
       await read()
       await tellPage(onChange)
     } catch (err) {
-      setError(words(err, 'Delete failed'))
+      setError(words(err, keeps ? 'Delete failed' : 'Retire failed'))
       // Someone else may have changed it first: shown as it is now. The page's own records did not change.
       await read()
     }
@@ -187,23 +197,24 @@ function OneRetirement({ table, row, name, onChange }: RecordRetirementProps) {
       await reactivate()
       await tellPage(onChange)
     } catch (err) {
-      setError(words(err, 'Restore failed'))
+      setError(words(err, keeps ? 'Restore failed' : 'Reactivate failed'))
     }
     setBusy(false)
   }
 
   if (!record.data) return record.error ? <p role="alert" className="text-sm text-negative">Whether this is deleted could not be read.</p> : null
   const retired = record.data.retired_at != null
+  const said = keeps ? 'Deleted' : 'Retired'
   const mayRetire = !retired && may.data?.retire === true
   const mayReactivate = retired && may.data?.reactivate === true
   if (!retired && !mayRetire && !error) return null
   return (
     <div className="flex flex-wrap items-center gap-2" data-testid="record-retirement">
-      {retired && <RetiredBadge />}
-      <RetiredNotice table={table} row={row} record={record.data} className="min-w-0" />
+      {retired && <RetiredBadge word={said} />}
+      <RetiredNotice table={table} row={row} record={record.data} className="min-w-0" word={said} />
       <Writes>
-        {mayRetire && <button type="button" onClick={() => void remove()} disabled={busy} className={buttonClasses({ variant: 'danger', className: 'disabled:opacity-40' })} data-testid="record-retire">Delete</button>}
-        {mayReactivate && <button type="button" onClick={() => void putBack()} disabled={busy} className={buttonClasses({ className: 'disabled:opacity-40' })} data-testid="record-reactivate">Restore</button>}
+        {mayRetire && <button type="button" onClick={() => void remove()} disabled={busy} className={buttonClasses({ variant: 'danger', className: 'disabled:opacity-40' })} data-testid="record-retire">{keeps ? 'Delete' : 'Retire'}</button>}
+        {mayReactivate && <button type="button" onClick={() => void putBack()} disabled={busy} className={buttonClasses({ className: 'disabled:opacity-40' })} data-testid="record-reactivate">{keeps ? 'Restore' : 'Reactivate'}</button>}
       </Writes>
       {error && <p role="alert" className="text-sm text-negative" data-testid="record-retirement-error">{error}</p>}
     </div>

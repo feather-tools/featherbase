@@ -12,6 +12,7 @@ import { usePlatform, usePlatformChange } from './platform'
 import { usePlatformReads } from './platform-reads'
 import { RecordLink } from './RecordLink'
 import { useDeletedNotice } from './Retirement'
+import { useToastIfAny } from './Toast'
 import { failureMessage } from './refusal'
 import { isRowsReadOnly, type RowsWritableMeta } from './rows-read-only'
 import { rowCapabilitiesPath } from './Tags'
@@ -94,12 +95,15 @@ export function BulkBar({ table, scope, meta, selected, onSelect, nameOf, onChan
   const change = usePlatformChange()
   const at = encodeURIComponent(table)
   const readOnly = isRowsReadOnly(meta)
-  // #1966: rows that are kept and come back are deleted without a question, and Undo is offered.
-  const keeps = keepsDeleted({ ...meta, name: meta.name ?? table })
   const sayDeleted = useDeletedNotice()
+  const toasts = useToastIfAny() !== null
   // A mixed selection still reaches the server, which decides on each row; nothing is offered that no picked row allows.
   const access = usePlatformReads<RowCapabilities>(readOnly ? [] : [...selected].map((id) => rowCapabilitiesPath(table, id)), [`list:${table}`])
   const canDelete = access.some((a) => a.data?.delete)
+  // #1966: rows that are kept and come back. The server says so of each picked row; until it has, the Table's kind does.
+  const keeps = access.length > 0 && access.every((a) => a.data?.keeps ?? keepsDeleted({ ...meta, name: meta.name ?? table }))
+  // Without a question only where Undo can be offered: a page with no toasts asks first, as it says what will happen.
+  const atOnce = keeps && toasts
   const canEdit = access.some((a) => a.data?.write)
   const [field, setField] = useState('')
   const [value, setValue] = useState('')
@@ -216,7 +220,7 @@ export function BulkBar({ table, scope, meta, selected, onSelect, nameOf, onChan
               Delete {fmtCount(selected.size)} row{selected.size === 1 ? '' : 's'}?
             </h2>
             <p className="mb-3 text-sm text-ink-muted">
-              The selected rows will be permanently deleted. This cannot be undone.
+              {keeps ? 'They leave the list, and stay under Status: Deleted, where each can be restored.' : 'The selected rows will be permanently deleted. This cannot be undone.'}
             </p>
             <div className="flex justify-end gap-2">
               <button autoFocus type="button" onClick={() => setConfirming(false)} disabled={busy} className={buttonClasses()} data-testid="bulk-delete-cancel">
@@ -233,7 +237,7 @@ export function BulkBar({ table, scope, meta, selected, onSelect, nameOf, onChan
       <div className="mb-3 flex flex-wrap items-center gap-3 rounded-control bg-action-tint px-3 py-2 text-sm" data-testid="bulk-bar">
         <span className="font-medium text-ink" data-testid="bulk-count">{fmtCount(selected.size)} selected</span>
         {canDelete && (
-          <button type="button" ref={deleteButton} onClick={() => (keeps ? void send('bulk-delete', {}) : setConfirming(true))} disabled={busy} className={buttonClasses({ variant: 'danger' })} data-testid="bulk-delete">
+          <button type="button" ref={deleteButton} onClick={() => (atOnce ? void send('bulk-delete', {}) : setConfirming(true))} disabled={busy} className={buttonClasses({ variant: 'danger' })} data-testid="bulk-delete">
             Delete rows
           </button>
         )}

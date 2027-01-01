@@ -2,7 +2,7 @@ import { ActingMarksContext, useActingMarks } from './ActAs'
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { useQuery, useQueryClient, keepPreviousData } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
-import { rowDisplayTitle, type ListLayout, type ListStatus, LIST_STATUSES, PERSON_STAMPS } from 'shared'
+import { keepsDeleted, rowDisplayTitle, type ListLayout, type ListStatus, LIST_STATUSES, PERSON_STAMPS } from 'shared'
 import { ApiError, api, getToken, listResource } from '../lib/api'
 import { useNavigation } from '../lib/navigation'
 import { TreeOfAll } from './RelationTree'
@@ -568,6 +568,8 @@ export function ListView({
       // The Recent chips ask again, so a deleted row leaves them at once.
       void queryClient.invalidateQueries({ queryKey: ['recent-strip-rows', table] })
     }
+    // Brought back by Undo: their names are read again, so links and the places to go back to have them at once.
+    else void queryClient.invalidateQueries({ queryKey: ['row-title', table] })
     await queryClient.invalidateQueries({ queryKey: ['list', table] })
   }
   const rowTitle = (row: Record<string, unknown>) => meta.data ? rowDisplayTitle(meta.data, row, String(row.row_id)) : String(row.row_id)
@@ -686,7 +688,7 @@ export function ListView({
           <div className="flex flex-col gap-0.5">
             <span className="text-xs text-ink-subtle" aria-hidden>Status</span>
             <Segmented label="Status" value={status}
-              options={[{ value: 'active', label: 'Active' }, { value: 'retired', label: 'Deleted' }, { value: 'all', label: 'All' }]}
+              options={[{ value: 'active', label: 'Active' }, { value: 'retired', label: keepsDeleted(meta.data) ? 'Deleted' : 'Retired' }, { value: 'all', label: 'All' }]}
               onChange={(value) => {
                 // Not before this person's saved settings are here (#1282 A4), which then decide it.
                 if (!settingsLoaded) return

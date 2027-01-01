@@ -208,7 +208,10 @@ export function LinkTickList({ table, record, group, plan, onOpen, gridHref, hea
     // Where the app keeps a taken-away row, unticking marks it, so its history stays.
     if (removedColumn) return mark(row, true)
     const stamp = row.updated_at == null ? '' : `?updated_at=${encodeURIComponent(String(row.updated_at))}`
-    return api.delete(`/api/table/${encodeURIComponent(connection.table)}/${encodeURIComponent(String(row.row_id))}${stamp}`)
+    // #1966: a link just unticked is taken away outright, so that ticking it again makes it anew and no deleted links pile
+    // up. One that has a history by now is kept, as any deleted row is.
+    const at = `/api/table/${encodeURIComponent(connection.table)}/${encodeURIComponent(String(row.row_id))}`
+    return api.delete(`${at}${stamp ? `${stamp}&` : '?'}as_if_never=1`).catch(() => api.delete(`${at}${stamp}`))
   })
   const add = (choice: Choice, values: Row) => change(() => {
     // Ticking a choice taken away earlier gives its row back, rather than a second row for the same link.

@@ -137,7 +137,7 @@ Before an import runs, its preview SHALL say how many of the rows it matches are
 ### Requirement: Retiring never changes who may see what
 
 Retiring a row SHALL NOT change which rows anyone may read or edit, including the rows linked to
-it.
+it. That is why a Delete does not retire a row that decides who reaches what: it removes it.
 
 #### Scenario: Orders of a retired plant
 

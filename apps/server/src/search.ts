@@ -205,8 +205,7 @@ async function searchOne(t: Record<string, unknown>, user: string, { exact, pref
   // client last loaded. When one refuses, search skips that Table instead
   // of failing for everyone; assertAppAvailable stays the one judge.
   // #1966: a deleted row is found by nobody's search, as it is in no list. The platform's own retired records still are.
-  const its = await getMeta(t.name as string)
-  const scoped = await scopedWhere(t.name as string, user, keepsDeleted(its) ? hideRetired(its, []) : []).catch((error: unknown) => {
+  const scoped = await getMeta(t.name as string).then((its) => scopedWhere(t.name as string, user, keepsDeleted(its) ? hideRetired(its, []) : [])).catch((error: unknown) => {
     if (t.owner_app != null && error instanceof AppError &&
         (error.type === 'PermissionError' || error.type === 'ConflictError')) return null
     throw error

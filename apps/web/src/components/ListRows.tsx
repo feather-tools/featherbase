@@ -1,7 +1,7 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link, useNavigate } from '@tanstack/react-router'
-import { choiceLabel, type RecordFact } from 'shared'
+import { choiceLabel, keepsDeleted, type RecordFact } from 'shared'
 import { api } from '../lib/api'
 import { LinkedTitle, RowLink } from '../lib/row-name'
 import { UNSEEN_ROW } from 'shared'
@@ -212,6 +212,8 @@ export function ListCell({
   // #910: a link opens the linked row in the drill pane, over this list.
   const navigation = useNavigation()
   const nav = navigation?.step.screen === 'list' && navigation.step.table === table ? navigation : null
+  // #1966: a row out of use reads Deleted on a Table that keeps its deleted rows, Retired on the platform's own.
+  const tableMeta = useMeta(table)
   const navigate = useNavigate()
   // #881: a link to a row of any Table reads as a link to the row's own Table.
   const anyTable = shownCol.table_column ? row[shownCol.table_column] : undefined
@@ -253,7 +255,7 @@ export function ListCell({
             : cell(row[col.column_name], col.column_type, settings)
         )}
       </Link>
-      {row.retired_at != null && <RetiredBadge className="-my-1 ml-2 shrink-0 align-middle" />}
+      {row.retired_at != null && <RetiredBadge word={keepsDeleted(tableMeta.data) ? 'Deleted' : 'Retired'} className="-my-1 ml-2 shrink-0 align-middle" />}
       </>
     )
   if (isTickColumn(col)) return <TickCell row={row} column={col} />

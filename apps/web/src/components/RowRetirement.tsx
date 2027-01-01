@@ -24,8 +24,8 @@ function useRefreshAfterRetirement(table: string, name: string) {
 }
 
 /** "Deleted <when> by <who>", under a deleted row's heading. */
-export function RetiredNotice({ row, table }: { row: Record<string, unknown>; table: string }) {
-  return <KitRetiredNotice table={table} row={String(row.row_id ?? '')} record={row} />
+export function RetiredNotice({ row, table, word }: { row: Record<string, unknown>; table: string; word?: 'Deleted' | 'Retired' }) {
+  return <KitRetiredNotice table={table} row={String(row.row_id ?? '')} record={row} word={word} />
 }
 
 /** Says that rows were deleted and offers Undo, which refreshes the Admin's reads once they are back (#1966). */

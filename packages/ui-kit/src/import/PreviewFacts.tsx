@@ -54,7 +54,7 @@ export function ImportPreviewFacts({ report }: { report: ImportFacts }) {
       </p>
       {(report.retired ?? 0) > 0 && (
         <p data-testid="iw-preview-retired">
-          {fmtCount(report.retired ?? 0)} matched {report.retired === 1 ? 'row is' : 'rows are'} retired and {report.retired === 1 ? 'stays' : 'stay'} retired
+          {fmtCount(report.retired ?? 0)} matched {report.retired === 1 ? 'row is' : 'rows are'} deleted and {report.retired === 1 ? 'stays' : 'stay'} deleted: {report.retired === 1 ? 'it is' : 'they are'} updated, and {report.retired === 1 ? 'does' : 'do'} not come back into the list
         </p>
       )}
       {(report.fields_unseen ?? 0) > 0 && (

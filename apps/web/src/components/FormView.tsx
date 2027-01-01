@@ -335,8 +335,9 @@ export function FormView({
   }
 
   const m = meta.data!
-  // #1966: this Table keeps what is deleted from it, so Delete asks nothing and Undo brings the row back.
-  const keeps = keepsDeleted(m)
+  // #1966: a Delete of this row keeps it, so it asks nothing and Undo brings the row back. The server says whether:
+  // a row that decides who reaches what is removed, as ever. Until it has answered, the Table's own kind is the guess.
+  const keeps = access.data?.keeps ?? keepsDeleted(m)
   // #1267: a saved Person's page is laid out in two columns of its own.
   const personPage = !isNew && table === 'Person'
 
@@ -774,7 +775,7 @@ export function FormView({
               {status === 'submitted' ? 'Submitted' : status === 'cancelled' ? 'Cancelled' : 'Draft'}
             </span>
           )}
-          {!isNew && baseline.retired_at != null && <RetiredBadge />}
+          {!isNew && baseline.retired_at != null && <RetiredBadge word={keeps ? 'Deleted' : 'Retired'} />}
           {!isNew && <ActionDisclosure label="Record actions" open={recordActionsOpen} onOpenChange={setRecordActionsOpen}>
           <div role="group" aria-label="Record" className={MENU_GROUP_CLASSES}>
           {!isNew && (
@@ -1065,7 +1066,7 @@ export function FormView({
           }}
         />
       )}
-      {!isNew && <RetiredNotice row={baseline} table={table} />}
+      {!isNew && <RetiredNotice row={baseline} table={table} word={keeps ? 'Deleted' : 'Retired'} />}
       {banner && (banner !== 'Saved' || isNew) && (
         <p
           className={`mb-3 text-sm ${banner === 'Saved' || banner === 'Done' ? 'text-positive' : 'text-negative'}`}

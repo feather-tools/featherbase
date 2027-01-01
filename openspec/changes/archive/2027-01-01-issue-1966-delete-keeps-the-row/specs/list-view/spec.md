@@ -41,7 +41,7 @@ And both items stay on the shelf "Top"
 
 ```gherkin
 Given the items "Apricots", "Beans" and "Cumin", which the user may delete
-When the user picks "Apricots" and "Beans" on the app's page and chooses Delete rows
+When the user picks "Apricots" and "Beans" on the app's page, chooses Delete rows and confirms
 Then the app's page lists only "Cumin", with a total of 1
 ```
 

@@ -164,7 +164,7 @@ And both items stay on the shelf "Top"
 
 ```gherkin
 Given the items "Apricots", "Beans" and "Cumin", which the user may delete
-When the user picks "Apricots" and "Beans" on the app's page and chooses Delete rows
+When the user picks "Apricots" and "Beans" on the app's page, chooses Delete rows and confirms
 Then the app's page lists only "Cumin", with a total of 1
 ```
 
@@ -745,8 +745,8 @@ And another colleague's own sort is unchanged
 
 ### Requirement: Showing retired rows and grouping are remembered
 
-On a Table whose rows can be retired, the list SHALL offer Status: Active, Retired or All, Active by default (#1623). The Status chosen and a board's grouping SHALL be remembered for that person on that Table. Under Retired or All, each retired row
-SHALL be marked Retired (#1282 A4).
+On a Table whose rows can be retired, the list SHALL offer Status: Active, Deleted or All, Active by default (#1623); on the platform's own records the word is Retired. The Status chosen and a board's grouping SHALL be remembered for that person on that Table. Under Deleted or All, each such row
+SHALL be marked with that word (#1282 A4).
 
 #### Scenario: Retired rows still show next time
 
