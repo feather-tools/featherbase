@@ -9,7 +9,7 @@ flowchart LR
   Delete["Delete a record"] --> ConfirmDialog
   Dialog --> D["ui/dialog (shadcn Dialog)"]
   ConfirmDialog --> A["ui/alert-dialog (shadcn Alert Dialog)"]
-  D --> W["ui/window: where it is drawn, its cover, Escape"]
+  D --> W["ui/window: where it is drawn, its cover"]
   A --> W
 ```
 
@@ -27,7 +27,7 @@ On the first field; without one, on the first button. A field that opens a list 
 
 ### 3. Escape stops at the window
 
-A record pane closes on Escape too, and hears the key first where the window is drawn inside it. The window's cover takes the key and does not pass it on. An open list inside the window closes before the window does.
+A record pane closes on Escape too, and hears the key first where the window is drawn inside it. The window takes the key and does not pass it on (Base UI does this for a key pressed inside it). An open list inside the window closes before the window does.
 
 ### 4. A menu keeps the focus on its button
 
