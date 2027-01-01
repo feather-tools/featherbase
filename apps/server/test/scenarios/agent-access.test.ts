@@ -682,4 +682,24 @@ describe('agent-access', () => {
       for (const name of ['remove_column', 'run_import', 'undo_import']) expect(tools[name]).toMatchObject({ readOnlyHint: false, destructiveHint: true })
     })
   })
+
+  scenario('What a removed city would leave behind', async ({ admin, createUser }, step) => {
+    let agent!: Agent
+    let told!: { rows: number; uses: { name: string; how: string }[] }
+    await step('the user may build Tables', async () => {
+      await setUp(admin)
+      ;({ agent } = await builderAgent(createUser))
+    })
+    await step('the shared view "Chennai customers" filters "Customer" by city', () =>
+      admin.post('/api/saved_views', { table: 'Customer', label: 'Chennai customers', filters: [['city', '=', 'Chennai']], shared: true }))
+    await step('the agent asks what removing the city column would affect', async () => {
+      told = await agent.ok('remove_column', { table: 'Customer', column: 'city', dry_run: true })
+    })
+    await step('the agent is told "Chennai customers" filters by it, and how many customers have a city', () =>
+      expect(told).toMatchObject({ rows: 3, uses: [{ name: 'Chennai customers', how: 'filters by it' }] }))
+    await step('"Customer" still has its city column', async () => {
+      const { columns } = await admin.get<{ columns: { column_name: string }[] }>(CUSTOMER.metaUrl)
+      expect(columns.map((c) => c.column_name)).toContain('city')
+    })
+  })
 })

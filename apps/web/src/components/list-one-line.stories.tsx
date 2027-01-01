@@ -1,6 +1,7 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { useState } from 'react'
 import { expect, userEvent, waitFor, within } from 'storybook/test'
+import { Indicator, RowDensityContext, cellClasses, tagClasses } from '@featherbase/ui-kit'
 import { MoreColumnsHint, OneLine, useMoreToTheRight } from './list-one-line'
 
 const NOTE = 'The site sits beside the old canal road, past the second bus stop after Attakulangara junction; the gate is on the left.'
@@ -44,6 +45,38 @@ export const Fits: Story = {
 
 export const Narrower: Story = { name: 'A narrower maximum', args: { className: 'max-w-40' } }
 
+/** The same row in words only, with a coloured chip, and with a plain tag, at each height a list offers. */
+export const ChipsKeepTheRowHeight: Story = {
+  name: 'A chip or a tag is whole, and its row is as tall as a row of words',
+  render: () => (
+    <div className="flex flex-col gap-4">
+      {(['comfortable', 'compact'] as const).map((density) => (
+        <RowDensityContext.Provider key={density} value={density}>
+          <table className="border-separate border-spacing-0">
+            <tbody data-testid={density}>
+              {[<>Kochi</>, <Indicator value="Open" label="Open" />, <span className={tagClasses()}>Email</span>].map((value, i) => (
+                <tr key={i}><td className={cellClasses({ density })}>Row {i + 1}</td><td className={cellClasses({ density })}><OneLine>{value}</OneLine></td></tr>
+              ))}
+            </tbody>
+          </table>
+        </RowDensityContext.Provider>
+      ))}
+    </div>
+  ),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    for (const [density, height] of [['comfortable', 44], ['compact', 32]] as const) {
+      const rows = [...canvas.getByTestId(density).querySelectorAll('tr')]
+      await expect({ density, heights: rows.map((r) => r.getBoundingClientRect().height) }).toEqual({ density, heights: [height, height, height] })
+      // OneLine clips what passes its edge, so a chip must lie inside it.
+      for (const chip of canvas.getByTestId(density).querySelectorAll('.truncate > span')) {
+        const [inside, clip] = [chip.getBoundingClientRect(), chip.parentElement!.getBoundingClientRect()]
+        await expect({ density, chip: chip.textContent, whole: inside.top >= clip.top && inside.bottom <= clip.bottom }).toEqual({ density, chip: chip.textContent, whole: true })
+      }
+    }
+  },
+}
+
 const STORES = ['1501 Attakulangara', '1515 Kattakada', '1622 Thampanoor']
 const COLUMNS = ['Store', 'Area', 'Area Manager', 'Opened on', 'Floor area', 'GST number', 'Phone', 'Address', 'Generator', 'Last audit']
 
@@ -72,7 +105,9 @@ export const MoreToTheRight: Story = {
     const scroll = canvas.getByTestId('wide-scroll')
     await userEvent.click(await canvas.findByRole('button', { name: 'Show more columns' }))
     await waitFor(() => expect(scroll.scrollLeft).toBeGreaterThan(0))
-    scroll.scrollLeft = scroll.scrollWidth
-    await waitFor(() => expect(canvas.queryByTestId('list-more-columns')).toBeNull())
+    await waitFor(() => {
+      scroll.scrollLeft = scroll.scrollWidth // again each time: the arrow's own smooth scroll may still be running
+      return expect(canvas.queryByTestId('list-more-columns')).toBeNull()
+    })
   },
 }

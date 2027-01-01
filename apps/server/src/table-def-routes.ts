@@ -1,6 +1,7 @@
 import { Hono } from 'hono'
 import { AppError } from './errors'
 import { getMeta, resolveTableName } from './meta'
+import { whatUsesColumn } from './column-uses'
 import { createTable, deleteTable, setIdPattern, updateTable } from './table-engine'
 import { renameColumn, renameTable } from './table-rename'
 import { deleteBatchTables, getBatch, listBatches } from './import-batches'
@@ -60,6 +61,11 @@ tableDefRoutes.get('/api/table_def/:name/rules', async (c) => {
   await assertPermission(who(c), table, 'read')
   return c.json({ table, rules: await packageRulesOn(table) })
 })
+
+// #2010: what uses a column, before it is renamed, changed or removed. Anyone who reads the Table and the column may
+// ask; what they may not open is not named.
+tableDefRoutes.get('/api/table_def/:name/columns/:column/uses', async (c) =>
+  c.json(await whatUsesColumn(c.req.param('name'), c.req.param('column'), who(c))))
 
 // #206 (issue #197): the file-imports that have run, each rolled up from its
 // Import Log parts — which Tables it created, which it added to, and what

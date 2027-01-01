@@ -97,6 +97,8 @@ export function headCellClasses({ kind, first = false, last = false, className }
 /**
  * A body cell, sitting on the top edge, so a cell that wraps keeps its first line level with its row.
  * Put `group` on its row: hover and the selected row (aria-selected) tint the whole row.
+ * A chip, a pill or a tag alone in a Comfortable cell is taller than a line of words; it reaches into the cell's padding,
+ * so its row stays 44px. (A cell of one clipped line does the same by itself: OneLine.)
  */
 export function cellClasses({ kind, density = 'comfortable', first = false, last = false, className }: {
   kind?: ColumnKind; density?: RowDensity; first?: boolean; last?: boolean; className?: string
@@ -105,7 +107,7 @@ export function cellClasses({ kind, density = 'comfortable', first = false, last
     cx(
       'px-3 align-top',
       columnAlignClasses(kind),
-      density === 'compact' ? 'h-8 py-1.5 text-[13px] group-even:bg-subtle' : 'h-11 py-3 text-sm',
+      density === 'compact' ? 'h-8 py-1.5 text-[13px] group-even:bg-subtle' : 'h-11 py-3 text-sm [&>span.inline-flex.whitespace-nowrap:only-child]:-my-1',
       'group-hover:bg-hover group-aria-selected:bg-hover',
       first && 'rounded-l-lg',
       last && 'rounded-r-lg',

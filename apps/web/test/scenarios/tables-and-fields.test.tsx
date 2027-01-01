@@ -631,4 +631,78 @@ describe('tables-and-fields', () => {
       await onScreen().within(`${byTestId('table-renamed')} a`, (link) => link.assertExactText('Open Plant'))
     })
   }, 40_000)
+
+  // ---- What uses a column (#2010) ----
+
+  const openColumn = async (as: TestClient, column: string) => {
+    await renderApp(`${tableHref('Customer')}/settings`, as)
+    await userEvent.click(await screen.findByTestId(`column-open-${column}`, {}, WAIT))
+  }
+  const customers = async (admin: TestClient) => {
+    await admin.post('/api/table_def', { name: 'Customer', module: 'Custom', columns: ['customer_name', 'city', 'nickname'].map((column_name) => ({ column_name, column_type: 'Data' })) })
+    for (const city of ['Chennai', 'Madurai', null]) await admin.post('/api/save_row', { table: 'Customer', row: { customer_name: `In ${city}`, city } })
+  }
+  const chennaiView = (admin: TestClient) =>
+    admin.post('/api/saved_views', { table: 'Customer', label: 'Chennai customers', filters: [['city', '=', 'Chennai']], shared: true })
+
+  scenario('A city that a view and a rule depend on', async ({ admin }, step) => {
+    let view = ''
+    await step('"Customer" has a "city" column, filled in on two of its three rows', () => customers(admin))
+    await step('the shared view "Chennai customers" filters by city', async () => { view = ((await chennaiView(admin)) as { row_id: string }).row_id })
+    await step('an email rule is sent when the city becomes "Chennai"', () => admin.post('/api/save_row', { table: 'Email Rule', row: {
+      row_id: 'Chennai news', ref_table: 'Customer', event: 'on_save', condition_field: 'city', condition_value: 'Chennai', recipient: 'a@example.test', enabled: true,
+    } }))
+    await step("the user opens the city column in the table's settings", () => openColumn(admin, 'city'))
+    await step('the user sees that 2 rows hold a city', async () =>
+      expect(await screen.findByTestId('column-uses-rows', {}, WAIT)).toHaveTextContent('2 rows hold a value'))
+    await step('the view and the email rule are listed, each a link that opens it', () => {
+      const uses = within(screen.getByTestId('column-uses'))
+      expect(uses.getByRole('link', { name: 'Chennai customers' })).toHaveAttribute('href', rowHref('Saved View', view))
+      expect(uses.getByRole('link', { name: 'Chennai news' })).toHaveAttribute('href', rowHref('Email Rule', 'Chennai news'))
+    })
+  })
+
+  scenario('A column nothing uses', async ({ admin }, step) => {
+    await step('"Customer" has a "nickname" column that nothing uses and no row fills in', () => customers(admin))
+    await step("the user opens the nickname column in the table's settings", () => openColumn(admin, 'nickname'))
+    await step('the user is told nothing was found that uses it', async () => {
+      expect(await screen.findByTestId('column-uses', {}, WAIT)).toHaveTextContent('Nothing found that uses it.')
+      expect(screen.getByTestId('column-uses-rows')).toHaveTextContent('No row holds a value')
+    })
+    await step("the user is told an app's own code may still read it", () =>
+      expect(screen.getByTestId('column-uses')).toHaveTextContent("an app's own pages, actions and jobs"))
+  })
+
+  scenario('Removing a city a view filters by', async ({ admin }, step) => {
+    const dialog = () => screen.getByTestId('remove-column-dialog')
+    await step('the shared view "Chennai customers" filters by city', async () => { await customers(admin); await chennaiView(admin) })
+    await step('the user starts to remove the city column', async () => {
+      await openColumn(admin, 'city')
+      await userEvent.click(await screen.findByTestId('remove-column', {}, WAIT))
+    })
+    await step('the question lists "Chennai customers"', async () =>
+      expect(await within(dialog()).findByRole('link', { name: 'Chennai customers' }, WAIT)).toBeVisible())
+    await step('the user can still remove the column', async () => {
+      await userEvent.click(within(dialog()).getByTestId('remove-column-confirm'))
+      await waitFor(() => expect(screen.queryByTestId('column-open-city')).toBeNull(), WAIT)
+    })
+  })
+
+  scenario('Removing a city another column needs', async ({ admin }, step) => {
+    const groups = () => within(screen.getByTestId('remove-column-dialog')).findAllByTestId('column-uses-group', {}, WAIT)
+    await step('the "street" column of "Customer" needs the city filled in first', () =>
+      admin.post('/api/table_def', { name: 'Customer', module: 'Custom', columns: [{ column_name: 'city', column_type: 'Data' }, { column_name: 'street', label: 'Street', column_type: 'Data', needs_column: 'city' }] }))
+    await step('the shared view "Chennai customers" filters by city', () => chennaiView(admin))
+    await step('the user starts to remove the city column', async () => {
+      await openColumn(admin, 'city')
+      await userEvent.click(await screen.findByTestId('remove-column', {}, WAIT))
+    })
+    await step('the question says first that the street column stops the removal', async () => {
+      const [first] = await groups()
+      expect(first).toHaveAccessibleName('Stops the Removal')
+      expect(within(first!).getByRole('link', { name: 'Street' })).toBeVisible()
+    })
+    await step('"Chennai customers" is listed after it', async () =>
+      expect(within((await groups())[1]!).getByRole('link', { name: 'Chennai customers' })).toBeVisible())
+  })
 })
