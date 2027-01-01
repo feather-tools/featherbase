@@ -34,8 +34,8 @@ const STILL_OUTSIDE: Record<string, number> = {
   'apps/server/src/assignment-rules.ts': 1,
   'apps/server/src/document-activity.ts': 4,
   // Lines of a Sub-table (3), saveSystemRow (1: on purpose, #432: nothing a person configures may rewrite the record),
-  // the three saves (3), submit and cancel (1), delete (2), rename (3).
-  'apps/server/src/document.ts': 13,
+  // submit and cancel (1), delete (2), rename (3).
+  'apps/server/src/document.ts': 10,
   'apps/server/src/jobs/sla-escalation.ts': 1,
   'apps/server/src/purge.ts': 3,
   // A row handed over to another person.
