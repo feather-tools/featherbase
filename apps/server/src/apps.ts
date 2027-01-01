@@ -210,10 +210,8 @@ function wireHooks(manifest: AppManifest, claimed?: Set<string>): void {
   // handler someone else registered (refused when its files loaded).
   for (const ev of manifest.scheduler_events ?? []) {
     if (claimed && !claimed.has(ev.method)) continue
-    // #1978: such a handler has no way to say whether it did anything, so every run of it is recorded.
-    const handler: JobHandler = async (payload, ctx) => { ctx.didWork(); await ev.handler(payload, ctx) }
-    if (!manifest.runtime_package) registerJob(ev.method, handler)
-    else if ([null, manifest.name].includes(jobRegistrant(ev.method))) registerJob(ev.method, handler, manifest.name)
+    if (!manifest.runtime_package) registerJob(ev.method, ev.handler)
+    else if ([null, manifest.name].includes(jobRegistrant(ev.method))) registerJob(ev.method, ev.handler, manifest.name)
   }
 }
 
