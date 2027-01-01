@@ -7,7 +7,7 @@ import { AppError } from './errors'
 import { activeApps } from './app-lifecycle'
 import { isActingSystemActor } from './system-actor'
 import { admittedHolding } from './mandatory-access'
-import { readOnce } from './permission-reads'
+import { readOnce, remembering } from './permission-reads'
 import { permissionRefusal } from './refusals'
 import { NOBODYS_ROW, ownsRow, type StoredRow } from './own-rows'
 
@@ -43,6 +43,17 @@ export async function getRolesMany(principals: string[]): Promise<Map<string, st
   }
   for (const principal of asked) roles.set(principal, rolesFrom(rowsOf.get(principal) ?? []))
   return roles
+}
+
+/** #1970: many principals' roles read in one round trip and remembered for the pass in hand (permission-reads.ts), so
+ *  that asking about each of them afterwards (getRoles) sends nothing. Outside such a pass it does nothing: each is
+ *  asked when needed. */
+export async function rememberRolesOf(principals: string[]): Promise<void> {
+  const asked = [...new Set(principals)].filter((principal) => principal !== 'Guest' && !isActingSystemActor(principal))
+  if (!remembering() || asked.length < 2) return
+  const rows = await heldRoleRows(asked)
+  for (const principal of asked)
+    void readOnce(JSON.stringify(['roles', principal]), async () => rows.filter((row) => String(row.principal) === principal))
 }
 
 /** #1328: the roles `principal` holds itself (and everyone's roles), never one held only through an App Role
