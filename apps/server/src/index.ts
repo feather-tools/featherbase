@@ -2391,6 +2391,8 @@ app.delete('/api/table/:table/:name', async (c) => {
   // essential for csv-folder rows, whose identity is positional.
   await deleteDoc(table, name, user.row_id, {
     expectUpdatedAt: c.req.query('updated_at') ?? null,
+    // #1966: an Undo of adding a row asks for it to be gone as if it had never been.
+    asIfNever: c.req.query('as_if_never') === '1',
   })
   publishDocEvent(table, name, 'deleted')
   return c.json({ ok: true })

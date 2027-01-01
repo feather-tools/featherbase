@@ -18,6 +18,7 @@ import { rowLabel } from './row-titles'
 import { allowedTables, anyTableLinkHolder, linkableTable, repointAnyTableLinks } from './any-table-link'
 import { EVERYONE_ROLES_FIELD, checkEveryoneRoles, parseEveryoneRoles } from './everyone-roles'
 import { fileColumns, ROW_KEY, defaultValueFor, getMeta, offersTags, physicalRowKey, type TableMeta } from './meta'
+import { keepsDeleted } from 'shared'
 import { RESERVED_COLUMNS, canRetire, seriesKey, storedRelation, tableName, tableRelation } from './table-engine'
 import { runHooks, type HookContext } from './controllers'
 import { gridRows } from './grid-rows'
@@ -1797,9 +1798,15 @@ async function assertChildRowsWritable(tx: typeof sql, meta: TableMeta, name: st
 
 // DOC-006: a row referenced by Reference columns anywhere cannot be deleted.
 /** `trusted`: the platform's own removal (an app's uninstall takes its fixtures away), told plainly that a row has gone. */
-type DeleteOptions = { expectUpdatedAt?: string | null; trusted?: boolean }
+/** `asIfNever`: the row is to be gone as if it had never been (an Undo of adding it, an import taken back, an app's
+ *  fixtures removed), which only a row nobody has worked on allows. Without it, a Table that keeps what is deleted keeps
+ *  this row (#1966). */
+type DeleteOptions = { expectUpdatedAt?: string | null; trusted?: boolean; asIfNever?: boolean }
 export function deleteDoc(table: string, name: string, user = 'Administrator', opts: DeleteOptions = {}) {
-  return appOperation(() => deleteDocImpl(table, name, user, opts))
+  return appOperation(async () => {
+    if (!opts.asIfNever && !opts.trusted && keepsDeleted(await getMeta(table))) { noteTarget(table, name); await setRetirement(table, name, user, { reason: '', deleting: opts }); return }
+    return deleteDocImpl(table, name, user, opts)
+  })
 }
 // #1034: unticking a grant under Who Can Use It ends it even when the grant has history.
 // Clearing the old flag was an update, which history never blocked, and access
@@ -2019,7 +2026,8 @@ async function setRetirement(
   table: string,
   name: string,
   user: string,
-  retire: { reason: unknown } | null,
+  retire: { reason: unknown; /** Through Delete: no reason is asked, a submitted row is cancelled first, and what an app
+    *  rules about deleting its rows still holds. */ deleting?: DeleteOptions } | null,
   // #1191: the platform's own trusted path, as saveDoc's: an undo retires what it added, whoever undoes it.
   opts: { skipPermissions?: boolean } = {},
 ): Promise<RowValues> {
@@ -2031,8 +2039,6 @@ async function setRetirement(
   let reason: string | null = null
   if (retire) {
     reason = typeof retire.reason === 'string' ? retire.reason.trim() : ''
-    if (!reason)
-      throw new AppError('ValidationError', 'A reason is required to retire a row', { retired_reason: 'Required' })
     if (reason.length > MAX_RETIRED_REASON)
       throw new AppError('ValidationError', `A reason is at most ${MAX_RETIRED_REASON} characters`, { retired_reason: 'Too long' })
   }
@@ -2052,7 +2058,18 @@ async function setRetirement(
     if (!existing) throw new AppError('NotFoundError', `${table} ${name} not found`)
     previous = existing as RowValues
     if (!opts.skipPermissions) await assertMandatoryAccess(user, meta, existing as RowValues)
-    if (!sharedWrite && !opts.skipPermissions) {
+    if (retire?.deleting) {
+      if (existing.submission_status === 'submitted')
+        throw new AppError('ValidationError', `${await rowLabel(user, table, name)} is submitted and cannot be deleted (cancel it first)`)
+      // An app's row is deleted as it was read, as before: a newer version is not put away unseen.
+      const read = retire.deleting.expectUpdatedAt
+      if (meta.owner_app && (!read || !Number.isFinite(Date.parse(read)) || new Date(existing.updated_at as string).getTime() !== Date.parse(read)))
+        throw new AppError('ConflictError', `${table} ${name} has been modified after you loaded it; supply its current updated_at`)
+      await runHooks('on_trash', { row: existing as RowValues, meta, user, isNew: false, tx: stx })
+    }
+    // #1966: whoever deleted it may bring it back, as an Undo does, whatever they may edit.
+    const ownDelete = !retire && existing.retired_at != null && existing.retired_by === user
+    if (!sharedWrite && !ownDelete && !opts.skipPermissions) {
       await assertDocPermission(user, table, retire ? 'delete' : 'write', existing)
       await assertUserPermissions(user, meta, existing as RowValues)
     }
@@ -2083,9 +2100,9 @@ export async function writeRetirement(tx: typeof sql, meta: TableMeta, existing:
   const name = String(existing[meta.row_key])
   const tbl = await tableRelation(table)
   if (retire && existing.retired_at != null)
-    throw new AppError('ValidationError', `${table} ${name} is already retired`)
+    throw new AppError('ValidationError', `${table} ${name} is already deleted`)
   if (!retire && existing.retired_at == null)
-    throw new AppError('ValidationError', `${table} ${name} is not retired`)
+    throw new AppError('ValidationError', `${table} ${name} is not deleted`)
   // The database's clock, as for history (#432).
   const [{ at }] = await tx<{ at: Date }[]>`select clock_timestamp() as at`
   // The whole update trigger chain (CLAUDE.md invariant 2): the pre-save
@@ -2095,7 +2112,7 @@ export async function writeRetirement(tx: typeof sql, meta: TableMeta, existing:
   // Hooks see the whole document, its lines included, as on any save.
   const whole = await loadChildren(meta, { table: meta.name, ...(existing as RowValues) })
   const pre: HookContext = {
-    row: { ...whole, retired_at: retire ? at : null, retired_by: retire ? user : null, retired_reason: reason },
+    row: { ...whole, retired_at: retire ? at : null, retired_by: retire ? user : null, retired_reason: reason || null },
     old: whole, meta, user, isNew: false, tx, ...(undo ? { undo } : {}),
   }
   await runHooks('before_validate', pre)
@@ -2105,7 +2122,7 @@ export async function writeRetirement(tx: typeof sql, meta: TableMeta, existing:
   await runDocEventScripts('before_save', meta.name, pre.row, tx)
   const [updated] = await tx`
     update ${tx(tbl)} set retired_at = ${retire ? at : null}, retired_by = ${retire ? user : null},
-      retired_reason = ${reason}, updated_at = ${at}, updated_by = ${user}
+      retired_reason = ${reason || null}, updated_at = ${at}, updated_by = ${user}
     where ${tx(meta.row_key)} = ${name} returning *`
   await tx`insert into version ${tx({
     [ROW_KEY]: hashRowId(),

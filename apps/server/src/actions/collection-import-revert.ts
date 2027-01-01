@@ -170,6 +170,8 @@ registerCollectionAction('import-revert', {
     // A row made later under an added row's id is not the import's to delete.
     const current = new Map(stored)
     for (const t of recorded) if (t.action === 'inserted' && !isTheAddedRow(t, stored.get(t.row_id))) current.delete(t.row_id)
+    // #1966: a row somebody has deleted since is gone to this undo too. It stays where deleted rows are kept.
+    for (const [id, row] of stored) if ((row as { retired_at?: unknown }).retired_at != null) current.delete(id)
     const plan = planRevert(recorded, current, override, meta.track_changes, await putBack(table, runId, recorded.flatMap((t) => (t.version ? [t.row_id] : []))))
 
     // Before-values for every restore, in one read. Without them (a version
@@ -244,7 +246,7 @@ registerCollectionAction('import-revert', {
     for (const d of plan.deletes) {
       try {
         await deleteDoc(table, d.touched.row_id, user.row_id, {
-          expectUpdatedAt: d.current.updated_at.toISOString(),
+          expectUpdatedAt: d.current.updated_at.toISOString(), asIfNever: true,
         })
         deleted++
       } catch (err) {
