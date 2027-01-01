@@ -62,6 +62,15 @@ describe('while the site switches over', () => {
     expect(await site(admin)).toMatchObject({ updating: false, apps: [`tickets@${running}`] })
   })
 
+  test('another app, the search bar and the linked records go on meanwhile', async ({ admin }) => {
+    await admin.post('/api/install_app', { name: 'tickets' })
+    const { row_id } = await admin.post<{ row_id: string }>('/api/save_row', { table: 'Person', row: { full_name: 'Nila Rao', email: 'nila@people.example.test' } })
+    await install('99.0.0')
+    for (const path of ['/api/command_destinations', '/api/app_catalog', '/api/table_counts', '/api/search?q=Nila', `/api/table/Person/${row_id}:connections`, '/api/people/pick?q=Nila'])
+      expect((await admin.fetch(path)).status, path).toBe(200)
+    expect((await admin.fetch('/api/save_row', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ table: 'Person', row: { full_name: 'Ravi Nair', email: 'ravi@people.example.test' } }) })).status).toBe(201)
+  })
+
   test("an app's record whose app is being updated has a name not known yet, never one the person may not see", async ({ admin }) => {
     await admin.post('/api/install_app', { name: 'tickets' })
     const running = `tickets@${await versionInstalled()}`

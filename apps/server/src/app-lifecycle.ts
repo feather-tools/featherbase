@@ -220,6 +220,8 @@ export async function ruleAppRuns(app: string): Promise<boolean> {
   try {
     return (await switchedOn(app, true)) !== undefined
   } catch (error) {
+    // Being updated (#1960): the rules this server has go on running until the new one is up.
+    if (error instanceof AppUpdatingError) return activeApps.has(app)
     if (error instanceof AppNotRunningError || !(error instanceof AppError) || error.type !== 'PermissionError') throw error
     return false
   }

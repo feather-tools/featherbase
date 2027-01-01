@@ -192,9 +192,9 @@ export function callerDocuments(app: string, allowed: string[], user: string, li
     list: (table, args = {}) => operation(async () => {
       await metaFor(table)
       if (args.filters?.some(([, operator]) => operator === 'related' || operator === 'not related')) reject('Action lists do not support cross-table related filters')
-      // What the caller may not read of a linked Table reads as nothing.
+      // What the caller may not read of a linked Table reads as nothing, and so does one whose app is being updated.
       if (readOnly(table)) return getList(table, args, user).then(r => r.data, (error: unknown) =>
-        error instanceof AppError && error.type === 'PermissionError' ? [] : Promise.reject(error))
+        error instanceof AppError && ['PermissionError', 'SiteUpdatingError'].includes(error.type) ? [] : Promise.reject(error))
       return (await getList(table, args, user)).data
     }),
     // #1196: a count as the caller, scoped as list is. A linked Table the
@@ -205,7 +205,7 @@ export function callerDocuments(app: string, allowed: string[], user: string, li
       if (filters.some(([, operator]) => operator === 'related' || operator === 'not related')) reject('Action counts do not support cross-table related filters')
       if (!readOnly(table)) { await metaFor(table); return countDocs(table, filters, user) }
       const uncountable = (error: unknown) =>
-        error instanceof AppError && ['PermissionError', 'ValidationError', 'NotFoundError'].includes(error.type) ? null : Promise.reject(error)
+        error instanceof AppError && ['PermissionError', 'SiteUpdatingError', 'ValidationError', 'NotFoundError'].includes(error.type) ? null : Promise.reject(error)
       return metaFor(table).then(() => countDocs(table, filters, user)).catch(uncountable)
     }),
     create: (table, values) => operation(() => save(table, values, true)),
