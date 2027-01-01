@@ -224,12 +224,19 @@ it for the server and the web suite:
   It writes nothing to the database named, and refuses to start when that one is stamped as another environment's. The login must be allowed to create databases and to connect
   to the one named `postgres`.
 - **How many:** half the cores, at most 6 (`tools/test-workers.mjs`); `pnpm --filter server test --maxWorkers=1` runs one
-  file at a time. Each worker may hold some 20 connections, and a Postgres allows 100.
+  file at a time.
+- **Connections:** they all share one Postgres, which allows 100 unless told otherwise. A worker's server opens at most 16
+  (`DATABASE_POOL_SIZE=8`, and as many again that only hold locks) and mostly holds two to five. The two files about a
+  server's own twenty connections import `./server-pool-size` and take turns, in every run on that Postgres.
+- **Two full runs at once** need as much again, and so does anything else on that Postgres (each open dev server holds a
+  few). Give them `--maxWorkers=3` each, or raise `max_connections` in `postgresql.conf` to 200 and restart Postgres.
+  Short of connections, tests fail with "too many clients" or a time limit, in files that pass alone.
 - **A file runs after others on the same database, and which ones changes from run to run.** Each file finds the job
   queue, the request log, the visit trail and the settings locks empty; anything else a file commits it must clean up.
 - **The server is still shared.** A role belongs to the whole Postgres, so name one you create at random; a question to
   `pg_locks` or `pg_stat_activity` names `current_database()`. So are the checkout's folders: write to a folder from
-  `mkdtemp`, and listen on port 0.
+  `mkdtemp`, remove only the one you made, and listen on port 0. Uploads go to a folder of the worker's own
+  (`FILE_STORAGE_DIR`).
 
 Two kinds of run stay on the one database `DATABASE_URL` names, one file at a time: the opt-in committed-write proofs
 below, and an app's own platform tests (`packages/app-test-kit`). `apps/server/test/global-setup.ts` migrates it and empties
