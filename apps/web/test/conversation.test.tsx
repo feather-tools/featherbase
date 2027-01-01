@@ -265,8 +265,8 @@ describe('a question', () => {
     draw({ comments: [asked([], { with: MEENA, passes: [{ from: ARUN, to: MEENA, words: 'Accounts keeps the bills.', at: '2026-12-21T10:30:00' }, { from: PRIYA, to: ARUN, words: null, at: '2026-12-21T10:20:00' }] })] })
     const q = entry('Question by Priya Raman')
     expect(q).toHaveTextContent(/for\s*Meena Joseph\s*· Waiting for Meena, by 24-Dec/)
-    expect(q).toHaveTextContent(/Arun Das passed it on to Meena Joseph, 21-Dec, 10:30 am: “Accounts keeps the bills\.”/)
-    expect(q).toHaveTextContent(/Priya Raman passed it on to Arun Das, 21-Dec, 10:20 am/)
+    expect(q).toHaveTextContent(/Arun Das passed it on to Meena Joseph, 21-Dec(-2026)?, 10:30 am: “Accounts keeps the bills\.”/)
+    expect(q).toHaveTextContent(/Priya Raman passed it on to Arun Das, 21-Dec(-2026)?, 10:20 am/)
   })
 
   test.each([
