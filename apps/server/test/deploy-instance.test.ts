@@ -506,7 +506,7 @@ describe('a live server working while the deploy runs (#943)', () => {
       clearTimeout(timer)
       stop = true
       // A hung run leaves the runner waiting forever; end it so the file finishes.
-      await sql`select pg_terminate_backend(pid) from pg_stat_activity where application_name = 'live-job-runner-943'`
+      await sql`select pg_terminate_backend(pid) from pg_stat_activity where application_name = 'live-job-runner-943' and datname = current_database()`
       await running.catch(() => {})
       await runner.end({ timeout: 1 })
       await sql`update scheduled_job set enabled = ${before.enabled} where row_id = 'check_sla'`
