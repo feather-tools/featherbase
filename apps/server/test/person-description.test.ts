@@ -5,7 +5,8 @@ import { expect } from 'vitest'
 import { test } from './pg-test'
 import { makePerson } from './fixtures'
 import { connectAgent, issueToken } from './agent-driver'
-import { sql } from '../src/db'
+import { sql, withTransaction } from '../src/db'
+import { applyMigrationFile } from '../src/migrate'
 
 type Row = Record<string, unknown> & { row_id: string; updated_at: string }
 const LINE = 'Brother of the managing director; based in the Kochi office'
@@ -36,4 +37,15 @@ test('a note about a Person is a comment on their record, from the screen or thr
   expect(comments.map((c) => c.content)).toEqual(['Visits the Kochi office on Fridays'])
   const activity = await admin.get<{ comments: { content: string }[] }>(`/api/activity/Person/${ravi}`)
   expect(activity.comments.map((c) => c.content)).toEqual(['Visits the Kochi office on Fridays'])
+})
+
+test('the migration run again keeps what people wrote, and moves no field a second time', async () => {
+  const ravi = await makePerson({ full_name: 'Ravi Kumar', email: 'ravi@example.test', description: LINE })
+  const order = () => sql`select column_name, position from column_def where parent = 'Person' order by position`
+  const before = await order()
+  expect(before.map((c) => c.column_name).slice(3, 6)).toEqual(['full_name', 'display_name', 'description'])
+  await sql`delete from migration where name = '0240_person_description.sql'`
+  await withTransaction(() => applyMigrationFile('0240_person_description.sql'))
+  expect(await order()).toEqual(before)
+  expect(await sql`select description from person where row_id = ${ravi}`).toEqual([{ description: LINE }])
 })
