@@ -21,7 +21,7 @@ import { ViewAsBanner, ViewAsButton } from './ViewAs'
 import { RecordLink, TabBar, buttonClasses, iconButtonClasses, labelClasses, menuItemClasses, touchRowClasses, useMediaQuery, raisedClasses , useTopLayer } from '@featherbase/ui-kit'
 import { CircleHelp, List, Menu, Monitor, Moon, Sun, type LucideIcon } from '@featherbase/ui-kit'
 import { COMMAND_SHORTCUT, SIDEBAR_DRAWER_QUERY, SIDEBAR_SHORTCUT, listenForSidebarKeys, offerPickerSlot, usePickerSlot, useSidebar, useSidebarSlots } from '../lib/sidebar-collapsed'
-import { APP_ICON } from '../lib/app-icons'
+import { iconFor } from '../lib/app-icons'
 import { useCurrentPageTitle } from '../lib/page-title'
 import { CommandField, CommandPalette } from './CommandPalette'
 import { NotificationBell, SidebarSavedViews } from './SidebarDefaults'
@@ -241,7 +241,7 @@ export function TopBar({
   const phoneTabs = isPhone && caps && name && tabs.length > 0 && (
     <TabBar
       label={name}
-      tabs={tabs.map((tab) => ({ label: tab.label, icon: APP_ICON[tab.icon] ?? List, href: tab.href, current: tab.href === open }))}
+      tabs={tabs.map((tab) => ({ label: tab.label, icon: iconFor(tab.icon), href: tab.href, current: tab.href === open }))}
     />
   )
 

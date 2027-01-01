@@ -6,7 +6,7 @@ import { fetchAppCatalog } from '../lib/app-catalog'
 import { getSessionUser } from '../lib/api'
 import { onHistoryWrite } from '../lib/bar-address'
 import { rememberRows, rememberedRows } from '../lib/frame-memory'
-import { SIDEBAR_ICON } from '../lib/app-icons'
+import { iconFor } from '../lib/app-icons'
 import { useAppVisits } from '../lib/app-visits'
 import { SidebarSections, type ShownItem, type ShownSection } from './SidebarSections'
 
@@ -68,7 +68,7 @@ export function shownAppSections(declared: readonly SidebarSection[], rows: Side
   const show = (item: SidebarItem): ShownItem => ({
     label: item.label,
     address: item.address,
-    icon: SIDEBAR_ICON[item.icon] ?? List,
+    icon: iconFor(item.icon),
     ...(item.count !== undefined && { count: item.count }),
     ...(item.initials && { initials: true }),
     ...(item.id && { id: item.id }),
@@ -79,7 +79,7 @@ export function shownAppSections(declared: readonly SidebarSection[], rows: Side
     id: section.id,
     first: i === 0,
     ...(section.title && { title: section.title }),
-    ...(section.icon && { fold: SIDEBAR_ICON[section.icon] ?? List }),
+    ...(section.icon && { fold: iconFor(section.icon) }),
     items: section.items.map(show),
   }))
 }
