@@ -105,7 +105,9 @@ export const MoreToTheRight: Story = {
     const scroll = canvas.getByTestId('wide-scroll')
     await userEvent.click(await canvas.findByRole('button', { name: 'Show more columns' }))
     await waitFor(() => expect(scroll.scrollLeft).toBeGreaterThan(0))
-    scroll.scrollLeft = scroll.scrollWidth
-    await waitFor(() => expect(canvas.queryByTestId('list-more-columns')).toBeNull())
+    await waitFor(() => {
+      scroll.scrollLeft = scroll.scrollWidth // again each time: the arrow's own smooth scroll may still be running
+      return expect(canvas.queryByTestId('list-more-columns')).toBeNull()
+    })
   },
 }
