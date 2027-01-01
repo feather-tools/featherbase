@@ -105,7 +105,7 @@ describe('Act as: Undo', () => {
     expect(versions.at(-1)).toMatchObject({ author_name: 'Priya Tester', data: { undo: { session } } })
     // The row the session made is retired, and keeps its history: made while acting, then retired by the tester as herself.
     const made = await sql`select data from version where ref_table = ${WORK} and ref_name = 'made' order by created_at`
-    expect(made.map((v) => [Boolean(v.data.acting), v.data.retirement ?? null])).toEqual([[true, null], [false, { action: 'retired', reason: `Undone: Act as session ${session}` }]])
+    expect(made.map((v) => [Boolean(v.data.acting), v.data.retirement ?? null])).toEqual([[true, null], [false, { action: 'retired', reason: `Undone: Act as session ${session}`, as: 'deleted' }]])
     const listed = await priya.get<Session>(`/api/view_as/sessions/${session}`)
     expect(listed).toMatchObject({ undone_by_name: 'Priya Tester' })
     expect(listed.undone_at).not.toBeNull()

@@ -48,7 +48,7 @@ describe('#1966 Delete keeps the row', () => {
     expect(await listed(admin, shop.url)).toEqual(['Lakeside', 'Riverbend'])
     const activity = await admin.get<{ versions: { created_by: string; data: { retirement?: unknown } }[] }>(`/api/activity/${encodeURIComponent(SHOP)}/Lakeside`)
     expect(activity.versions.flatMap((v) => (v.data.retirement ? [[v.created_by, v.data.retirement]] : []))).toEqual([
-      ['Administrator', { action: 'retired', reason: '' }], ['Administrator', { action: 'reactivated' }],
+      ['Administrator', { action: 'retired', reason: '', as: 'deleted' }], ['Administrator', { action: 'reactivated', as: 'restored' }],
     ])
   })
 

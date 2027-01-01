@@ -2135,7 +2135,8 @@ export async function writeRetirement(tx: typeof sql, meta: TableMeta, existing:
     ref_table: meta.name,
     ref_name: name,
     // #1806: retired or brought back by an agent through /mcp says so, as its other changes do (#1083 D8).
-    data: { changed: [], retirement: retire ? { action: 'retired', reason } : { action: 'reactivated' }, ...(agentMark() ? { agent: agentMark() } : {}), ...(actingMark() ? { acting: actingMark() } : {}) } as unknown as string,
+    data: { changed: [], // #1966: on a Table that keeps its deleted rows, people read these as deleted and restored.
+    retirement: { ...(retire ? { action: 'retired', reason } : { action: 'reactivated' }), ...(keepsDeleted(meta) ? { as: retire ? 'deleted' : 'restored' } : {}) }, ...(agentMark() ? { agent: agentMark() } : {}), ...(actingMark() ? { acting: actingMark() } : {}) } as unknown as string,
   })}`
   const ctx: HookContext = { row: { ...whole, ...(updated as RowValues) }, old: whole, meta, user, isNew: false, tx, ...(undo ? { undo } : {}) }
   await runHooks('after_save', ctx)

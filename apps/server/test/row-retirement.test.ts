@@ -73,8 +73,9 @@ describe('#859 retire and reactivate a row', () => {
     const activity = await admin.get<{ versions: { created_by: string; data: { retirement?: unknown } }[] }>(
       `/api/activity/${encodeURIComponent(PLANT)}/${encodeURIComponent('Sample plant')}`)
     expect(activity.versions.map((v) => v.data.retirement)).toEqual([
-      { action: 'retired', reason: 'Not a real location' },
-      { action: 'reactivated' },
+      // #1966: on a person's own Table these read as deleted and restored.
+      { action: 'retired', reason: 'Not a real location', as: 'deleted' },
+      { action: 'reactivated', as: 'restored' },
     ])
   })
 
