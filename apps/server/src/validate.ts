@@ -88,7 +88,7 @@ function problem(error: unknown): string {
 const git = (folder: string, ...args: string[]) => execFileSync('git', ['-C', folder, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim()
 /** The commit a change is measured from: where the branch left `since`, so
  *  what others added there meanwhile is not read as removed here. */
-function baseCommit(folder: string, since: string): string | null {
+export function baseCommit(folder: string, since: string): string | null {
   try {
     const commit = git(folder, 'rev-parse', '--verify', '--quiet', `${since}^{commit}`)
     try { return git(folder, 'merge-base', commit, 'HEAD') } catch { return commit }
@@ -108,7 +108,7 @@ function earlierManifest(json: unknown): Record<string, any> | undefined {
   try { return parseManifest(declared) } catch { return declared as Record<string, any> }
 }
 /** A JSON file of `folder` as it was at `commit`; undefined when it was not there. */
-function before(folder: string, commit: string, file: string): unknown {
+export function before(folder: string, commit: string, file: string): unknown {
   try { return JSON.parse(git(folder, 'show', `${commit}:./${file}`)) } catch { return undefined }
 }
 

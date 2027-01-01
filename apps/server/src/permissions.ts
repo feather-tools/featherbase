@@ -133,6 +133,8 @@ export type PermAction =
   | 'cancel'
   | 'amend'
   | 'read_identifiers'
+  // #1952: folding one person's record into another. On Person only.
+  | 'merge'
 
 // PERM-007: an own-rows grant applies only to the user's own rows (own-rows.ts).
 // 'all' = unconditional grant, 'own_rows' = their own rows only, 'none' = denied.
@@ -328,7 +330,7 @@ export async function tableAccessFor(
     join table_def d on d.name = p.ref_table and d.kind = 'table'
     where p.parent_permission is null and p.requires_permission is null and p.role in ${sql(roles)}
       -- Reading identifiers says nothing about using a Table: it opens no Admin.
-      and p.operation <> 'read_identifiers'`
+      and p.operation not in ('read_identifiers', 'merge')`
   // A switched-off app's grants count for nothing, and nor does any grant on its Tables, which refuse.
   const on = (app: unknown) => app == null || activeApps.has(String(app))
   const active = rows.filter((r) => on(r.owner_app) && on(r.table_app))

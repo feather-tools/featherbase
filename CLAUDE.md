@@ -280,6 +280,13 @@ backlog is excluded unless the owner opts it in.
   design guards) counts, per file, the record links still built by hand: the
   row route and `rowHref(`. Each count may only go down, and a new file must use
   RecordLink. When you convert a file, lower its count in the same commit.
+- **Look in the kit before building a control** (#1986). Storybook tells an agent what exists, when to use it and its props,
+  with nothing running: `pnpm --filter web exec storybook tools docs list`, then `... docs show --id <id>`. A component
+  with no story isn't listed, so also look in `packages/ui-kit/src/index.ts` before you decide the kit lacks it. In an
+  example, a name the kit doesn't export is the story's own page: open the story file for the real use. After changing a kit
+  component, run its stories: `... storybook tools test run --stories '[{"storyId":"<id>"}]'`. The same tools are the MCP
+  server `storybook` (`.mcp.json`) while `pnpm --filter web storybook` runs. A second worktree sets its own
+  `STORYBOOK_PORT`, for Storybook and for the agent. These tools cover built screens; a prototype uses the look kit, below.
 - **A screen takes its controls from `@featherbase/ui-kit`** (#1990): buttons, fields, text boxes, choices, windows,
   menus and tabs. One drawn by hand misses every later fix to the kit's. What the kit lacks is added to the kit, not to
   the screen, and a stock shadcn part (a `components/ui` folder, Base UI, Radix) is never imported by a screen.
