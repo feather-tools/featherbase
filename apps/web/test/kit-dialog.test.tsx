@@ -137,8 +137,7 @@ test.each([
   const cover = screen.getByTestId('ask').parentElement!
   const user = userEvent.setup()
   await user.pointer([{ keys: '[MouseLeft>]', target: screen.getByText('Words to select') }, { target: cover }, { keys: '[/MouseLeft]', target: cover }])
-  // jsdom sends no click for such a press; a browser sends one to what holds both ends, the cover.
-  fireEvent.click(cover, { detail: 1 })
+  // As in a browser, the click of such a press lands on what holds both ends of it: the cover.
   expect(close).not.toHaveBeenCalled()
   await user.click(cover)
   expect(close).toHaveBeenCalledTimes(1)

@@ -29,9 +29,13 @@ function AlertDialogContent({
    *  take it as the safe answer. */
   onOutsidePress?: () => void
 }) {
+  // Where the press began: text selected from inside the window to outside it ends in a click on the cover too.
+  const fromInside = React.useRef(false)
   return (
     <WindowPortal>
-      <WindowCover onClick={(e) => { if (e.target === e.currentTarget) onOutsidePress?.() }}>
+      <WindowCover
+        onPointerDown={(e) => { fromInside.current = e.target !== e.currentTarget }}
+        onClick={(e) => { if (e.target === e.currentTarget && !fromInside.current) onOutsidePress?.(); fromInside.current = false }}>
         <AlertDialogPrimitive.Popup
           data-slot="alert-dialog-content"
           className={cn(raisedClasses('w-full max-w-lg p-4 outline-none'), className)}

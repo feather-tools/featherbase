@@ -1,0 +1,148 @@
+import type { Meta, StoryObj } from '@storybook/react-vite'
+import { useEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
+import { expect, userEvent, waitFor, within } from 'storybook/test'
+import { Button } from './Button'
+import { Dialog, type DialogProps } from './Dialog'
+import { Field, TextInput } from './Field'
+
+type Args = Partial<DialogProps>
+
+/** A page with a button that opens the window; what came of it is said beside it. */
+function Opens(args: Args) {
+  const [open, setOpen] = useState(false)
+  const [said, setSaid] = useState('Not opened yet')
+  const close = (words: string) => { setOpen(false); setSaid(words) }
+  return (
+    <div className="flex flex-col items-start gap-3 p-4">
+      <TextInput aria-label="A field on the page behind" defaultValue="The page behind" />
+      <Button onClick={() => setOpen(true)}>Rename the shelf</Button>
+      <p className="text-sm text-ink-muted" data-testid="said">{said}</p>
+      <Dialog title="Rename Shelf 1" body="Its rows, history and links move to the new name." testId="window"
+        actions={<><Button onClick={() => close('Left as it was')}>Cancel</Button><Button variant="primary" type="submit">Rename</Button></>}
+        {...args} open={open} onClose={() => close('Left as it was')} onSubmit={() => close('Renamed')}>
+        {args.children ?? <Field label="New name"><TextInput defaultValue="Shelf 1" /></Field>}
+      </Dialog>
+    </div>
+  )
+}
+
+/**
+ * Dialog: a window over the page with content and actions, such as a field and the button that sends it. It holds the
+ * keyboard while it is open, Escape and a click outside leave it, and the focus goes back to where it was. For a
+ * question with two answers use ConfirmDialog; never build a window by hand. On shadcn/ui (#2017).
+ */
+const meta = {
+  title: 'Shop floor/Dialog',
+  component: Opens,
+  tags: ['autodocs'],
+  parameters: { layout: 'fullscreen' },
+} satisfies Meta<typeof Opens>
+export default meta
+type Story = StoryObj<typeof meta>
+
+const opener = (root: HTMLElement) => within(root).getByRole('button', { name: 'Rename the shelf' })
+const opened = (root: HTMLElement) => within(root).findByRole('dialog', { name: 'Rename Shelf 1' })
+const gone = (root: HTMLElement) => waitFor(() => expect(within(root).queryByRole('dialog')).toBeNull())
+/** The real Tab key, where this story runs as a test (ConfirmDialog.stories.tsx says why). */
+const realKeys = () => import('vitest/browser').then((browser) => browser.userEvent, () => null)
+
+/** Open, with the focus on its field. */
+export const Open: Story = {
+  play: async ({ canvasElement }) => {
+    await userEvent.click(opener(canvasElement))
+    const window = await opened(canvasElement)
+    await expect(window).toHaveAccessibleDescription('Its rows, history and links move to the new name.')
+    await waitFor(() => expect(within(window).getByLabelText('New name')).toHaveFocus())
+  },
+}
+
+/** Refused: the window stays open and says why. */
+export const Refused: Story = {
+  args: { problem: 'Shelf 2 is already the name of another shelf.' },
+  play: async ({ canvasElement }) => {
+    await userEvent.click(opener(canvasElement))
+    await expect(within(await opened(canvasElement)).getByRole('alert')).toHaveTextContent('Shelf 2 is already the name of another shelf.')
+  },
+}
+
+/** More than the page is tall: the window stays on the page and scrolls inside itself. */
+export const TallerThanThePage: Story = {
+  args: { children: <ul className="mb-3 text-sm">{Array.from({ length: 80 }, (_, i) => <li key={i}>Row {i + 1}</li>)}</ul> },
+  play: async ({ canvasElement }) => {
+    await userEvent.click(opener(canvasElement))
+    const box = (await opened(canvasElement)).getBoundingClientRect()
+    await expect(box.top).toBeGreaterThanOrEqual(0)
+    await expect(box.bottom).toBeLessThanOrEqual(window.innerHeight)
+  },
+}
+
+/** Items 1 to 5 of #2017: Tab and Shift+Tab stay inside, Escape leaves it wherever the focus is, a click outside does
+ *  too, and the focus goes back to the button that opened it. */
+export const HoldsTheKeyboard: Story = {
+  play: async ({ canvasElement }) => {
+    const go = opener(canvasElement)
+    await userEvent.click(go)
+    const window = await opened(canvasElement)
+    await waitFor(() => expect(within(window).getByLabelText('New name')).toHaveFocus())
+    const keys = await realKeys() ?? userEvent
+    for (const key of ['{Tab}', '{Tab}', '{Tab}', '{Tab}', '{Shift>}{Tab}{/Shift}', '{Shift>}{Tab}{/Shift}', '{Shift>}{Tab}{/Shift}', '{Shift>}{Tab}{/Shift}']) {
+      await keys.keyboard(key)
+      await expect(window.contains(document.activeElement), `${key} stays inside`).toBe(true)
+    }
+    ;(document.activeElement as HTMLElement).blur()
+    await keys.keyboard('{Escape}')
+    await gone(canvasElement)
+    await expect(within(canvasElement).getByTestId('said')).toHaveTextContent('Left as it was')
+    await waitFor(() => expect(go).toHaveFocus())
+    await userEvent.click(go)
+    await userEvent.click((await opened(canvasElement)).parentElement!)
+    await gone(canvasElement)
+    await waitFor(() => expect(go).toHaveFocus())
+    await userEvent.click(go)
+    await userEvent.type(within(await opened(canvasElement)).getByLabelText('New name'), '{Enter}')
+    await expect(within(canvasElement).getByTestId('said')).toHaveTextContent('Renamed')
+  },
+}
+
+/** The page inside a shadow root, as the top bar and an open record are. */
+function InShadow(args: Args) {
+  const host = useRef<HTMLDivElement>(null)
+  const [root, setRoot] = useState<HTMLElement | null>(null)
+  useEffect(() => {
+    const shadow = host.current!.shadowRoot ?? host.current!.attachShadow({ mode: 'open' })
+    const style = document.createElement('style')
+    style.textContent = [...document.styleSheets].flatMap((sheet) => { try { return [...sheet.cssRules].map((rule) => rule.cssText) } catch { return [] } }).join('\n')
+    const inside = document.createElement('div')
+    inside.className = 'font-sans text-ink'
+    shadow.replaceChildren(style, inside)
+    setRoot(inside)
+  }, [])
+  return <div ref={host} data-testid="shadow-host">{root && createPortal(<Opens {...args} />, root)}</div>
+}
+
+/** Inside a shadow root it keeps the platform's look, the keyboard, its first field and its way back. */
+export const InsideAShadowRoot: Story = {
+  render: (args) => <InShadow {...args} />,
+  play: async ({ canvasElement }) => {
+    const shadow = await waitFor(() => {
+      const found = within(canvasElement).getByTestId('shadow-host').shadowRoot?.querySelector<HTMLElement>('div')
+      if (!found?.querySelector('button')) throw new Error('the page inside the shadow root is not drawn yet')
+      return found
+    })
+    const root = shadow.getRootNode() as ShadowRoot
+    const go = opener(shadow)
+    await userEvent.click(go)
+    const window = await opened(shadow)
+    await expect(getComputedStyle(window).borderTopLeftRadius).toBe('14px')
+    await waitFor(() => expect(root.activeElement).toBe(within(window).getByLabelText('New name')))
+    const keys = await realKeys()
+    for (const key of keys ? ['{Tab}', '{Tab}', '{Tab}', '{Tab}', '{Shift>}{Tab}{/Shift}'] : []) {
+      await keys!.keyboard(key)
+      await expect(window.contains(root.activeElement), `${key} stays inside`).toBe(true)
+    }
+    await userEvent.click(window.parentElement!)
+    await gone(shadow)
+    await waitFor(() => expect(root.activeElement).toBe(go))
+  },
+}
