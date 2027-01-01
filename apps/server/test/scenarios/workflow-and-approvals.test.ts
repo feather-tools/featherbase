@@ -1,7 +1,9 @@
 // #1984: a workflow action is a save like any other, so the Table's own checks run on it.
 import { describe, expect, vi } from 'vitest'
+import { actionTransaction } from '../../src/action-transaction'
 import { sql } from '../../src/db'
 import { clearControllers, registerController, type HookContext } from '../../src/controllers'
+import { applyWorkflowAction } from '../../src/workflow'
 import { expectApiError } from '../fixtures'
 import { test } from '../pg-test'
 import { scenarioFor } from '../scenario'
@@ -91,5 +93,28 @@ describe('a workflow action runs the Table\'s checks (#1984)', () => {
     const before = await queued()
     await approve(admin, claim)
     expect(await queued()).toBe(before + 1)
+  })
+
+  // #2014: the pipeline owns what follows a commit, so it waits for the commit that counts.
+  test('what follows an action taken inside another action waits for the outer commit, and is dropped with it', async ({ admin }) => {
+    const claim = await pendingClaim(admin, 200)
+    await admin.post('/api/save_row', { table: 'Webhook', row: { webhook_table: CLAIM, webhook_event: 'on_update', request_url: 'http://127.0.0.1:9/hook', webhook_secret: 's', enabled: true } })
+    const queued = async () => (await sql`select 1 from background_job where method = 'deliver_webhook'`).length
+    const before = await queued()
+    const committed: string[] = []
+    registerController({ table: CLAIM, hooks: { after_commit: ({ row }) => { committed.push(String(row.workflow_state)) } } })
+    try {
+      await expect(actionTransaction(async () => {
+        await applyWorkflowAction(CLAIM, claim, 'Approve', admin.user)
+        expect(committed).toEqual([])
+        throw new Error('a later step of the outer action fails')
+      })).rejects.toThrow('a later step of the outer action fails')
+      expect(committed).toEqual([])
+      expect(await queued()).toBe(before)
+      expect(await stateOf(claim)).toBe('Pending')
+      await actionTransaction(() => applyWorkflowAction(CLAIM, claim, 'Approve', admin.user))
+      expect(committed).toEqual(['Approved'])
+      expect(await queued()).toBe(before + 1)
+    } finally { clearControllers(CLAIM) }
   })
 })

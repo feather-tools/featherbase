@@ -73,3 +73,21 @@ test('a write moved onto the pipeline has its file\'s allowance lowered, so the 
   }
   expect(stale).toEqual([])
 })
+
+// #2014: what follows a commit (Email Rules, webhooks, the after_commit hooks) is the pipeline's to run, so a caller
+// cannot forget it. The files that still run the after_commit hooks themselves: each count may only go down.
+const AFTER_COMMIT = /runHooks\('after_commit'/g
+const AFTER_COMMIT_OUTSIDE: Record<string, number> = {
+  // Delete (left to #1966, which rewrites it).
+  'apps/server/src/document.ts': 1,
+}
+
+test('no file but the pipeline runs the after_commit hooks, beyond the ones still to move', () => {
+  const found: Record<string, number> = {}
+  for (const file of [...sources(), ...Object.keys(AFTER_COMMIT_OUTSIDE)]) {
+    let n = 0
+    try { n = readFileSync(join(ROOT, file), 'utf8').match(AFTER_COMMIT)?.length ?? 0 } catch { /* the file is gone */ }
+    if (n) found[file] = n
+  }
+  expect(found).toEqual(AFTER_COMMIT_OUTSIDE)
+})
