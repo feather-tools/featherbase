@@ -14,6 +14,10 @@ An email rule SHALL email its recipient whenever its chosen event happens to
 a row and, if the rule names a condition, only when the row currently matches
 it — not on every later save while it keeps matching.
 
+The row a rule reads, and the row another system is sent, SHALL carry its
+Lookup and Count columns, worked out as the person who made the change reads
+them, whatever kind of change it was.
+
 #### Scenario: Notify on a matching submit
 
 - **WHEN** a rule emails a manager whenever a High-priority request is
