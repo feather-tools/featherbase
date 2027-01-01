@@ -77,7 +77,7 @@ const UNFINISHED: Record<string, { box: string; fill: (page: Page) => Promise<un
   'a tick': { box: '<input id="own" type="checkbox">', fill: (page) => page.locator('#own').check() },
   'a choice from a list': { box: '<select id="own"><option>North</option><option>South</option></select>', fill: (page) => page.locator('#own').selectOption('South') },
   // The browser asks here, as the page told it to in the way pages used to.
-  'a form that says so itself': { box: '<button id="own">Write</button>', guard: true, fill: async (page) => { await page.locator('#own').click(); await page.evaluate(() => { window.onbeforeunload = () => 'You have unsaved changes' }) } },
+  'a form that says so itself': { box: '<button id="own">Write</button>', guard: true, fill: async (page) => { await page.locator('#own').click(); await page.evaluate(() => { window.addEventListener('beforeunload', (event) => { event.returnValue = 'You have unsaved changes' }) }) } },
 }
 
 let stopFirst: () => Promise<void>
@@ -247,7 +247,6 @@ tour('Nila keeps working while the site is updated', async ({ story, request, co
           await page.getByRole('dialog', { name: 'Load the page again?' }).getByRole('button', { name: 'Stay' }).click()
         }
         expect(await madeOf(page)).toBe(was)
-        await page.evaluate(() => { window.onbeforeunload = null })
         await page.close()
       })
     await s.step('With nothing begun, the next page of the app is the new version', async () => {
