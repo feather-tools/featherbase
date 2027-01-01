@@ -409,6 +409,21 @@ describe('#1105 /mcp: shaping a Table (D1, D2)', () => {
     expect((await shopRows(admin)).map((r) => r.city)).toEqual(['Chennai', 'Chennai'])
   })
 
+  test('with dry_run, a rename, a change and a removal say what uses the column and change nothing (#2010)', async ({ admin }) => {
+    await shops(admin)
+    await admin.post('/api/saved_views', { table: 'Mcp Shop', label: 'In Chennai', filters: [['city', '=', 'Chennai']] })
+    const agent = await connectAgent(await issueToken(admin))
+    const before = await agent.ok('describe_table', { table: 'Mcp Shop' })
+    const asked = { table: 'Mcp Shop', column: 'city', dry_run: true }
+    for (const [tool, change] of [['rename_column', { to: 'town' }], ['change_column', { label: 'Town' }], ['remove_column', {}]] as const)
+      expect(await agent.ok(tool, { ...asked, ...change })).toMatchObject({
+        column: 'city', rows: 2, more: false, not_known: expect.stringContaining('Code'), uses: [{ kind: 'Saved view', name: 'In Chennai', after_rename: 'keeps' }],
+      })
+    expect(await agent.ok('describe_table', { table: 'Mcp Shop' })).toEqual(before)
+    const unknown = await agent.call('remove_column', { ...asked, column: 'region' })
+    expect(unknown.isError).toBe(true)
+  })
+
   test('remove_column names a column the Table does not have, in the route\'s words', async ({ admin }) => {
     await shops(admin)
     const agent = await connectAgent(await issueToken(admin))
