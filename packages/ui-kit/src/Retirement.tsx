@@ -12,7 +12,7 @@ import { RecordLink } from './RecordLink'
 import { STARS_TOPIC } from './RecordStar'
 import { StatusPill } from './StatusPill'
 import { rowCapabilitiesPath } from './Tags'
-import { useToast } from './Toast'
+import { useToastIfAny } from './Toast'
 import { usePlatform, usePlatformChange, usePlatformRead } from './platform'
 
 const enc = encodeURIComponent
@@ -115,10 +115,11 @@ export function RetiredNotice({ table, row, record, className = 'mb-3' }: { tabl
 /** Says that records were deleted, and offers Undo, which brings them back (#1966). For any screen that deletes:
  *  the Admin's form and lists, and an app's page. `after`: the screen's own refresh once they are back. */
 export function useDeletedNotice() {
-  const toast = useToast()
+  // A page without toasts says nothing: the record is under Deleted in its list, with Restore.
+  const toast = useToastIfAny()
   const calls = usePlatform()
   const changed = usePlatformChange()
-  return (table: string, rows: { id: string; name: string }[], after?: () => unknown) => toast({
+  return (table: string, rows: { id: string; name: string }[], after?: () => unknown) => toast?.({
     message: <span data-testid="deleted-notice">{rows.length === 1 ? `“${rows[0]!.name}” deleted` : `${fmtCount(rows.length)} records deleted`}</span>,
     action: {
       label: 'Undo',

@@ -124,6 +124,11 @@ function ToastCard({ toast, dismiss, show }: { toast: ToastItem; dismiss: (id: n
   )
 }
 
+/** The toast of the page, or none on a page without one: for a part that must say something after it has left the page. */
+export function useToastIfAny(): Show | null {
+  return useContext(ToastContext)
+}
+
 export function useToast(): Show {
   const show = useContext(ToastContext)
   if (!show) throw new Error('useToast needs a <ToastProvider> above it')
