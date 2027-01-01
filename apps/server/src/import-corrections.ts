@@ -163,7 +163,7 @@ export async function observeUnchangedRows(meta: TableMeta, inputs: { row_id: st
   // below can never be newer than a value it did not see.
   const stored = new Map((await sql`select * from ${sql(await tableRelation(meta.name))} where ${sql(meta.row_key)} = any(${ids}) order by ${sql(meta.row_key)} for update`).map(r => [String(r[meta.row_key]), r]))
   const conflicted = new Set((await sql`select distinct ref_name from featherbase.import_conflict where ref_table = ${meta.name} and ref_name = any(${ids}) and closed is not true`).map(c => String(c.ref_name)))
-  const columns = meta.columns.filter(c => !['Section Break', 'Column Break', 'Sub-table'].includes(c.column_type))
+  const columns = meta.columns.filter(c => !['Section Break', 'Column Break', 'Sub-table', 'Lookup', 'Count'].includes(c.column_type))
   // The database's wall clock, as saveImportedRow stamps its observations: now()
   // is this transaction's start, older than rows it has just saved.
   const [{ at }] = await sql`select clock_timestamp()::text as at`

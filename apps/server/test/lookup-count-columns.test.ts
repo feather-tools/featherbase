@@ -63,6 +63,8 @@ const list = async (as: TestClient, fields = FIELDS, more: Record<string, unknow
   (await as.get<{ data: Row[] }>(PROJECT.listUrl({ fields, order_by: 'row_id asc', ...more }))).data
 const project = (as: TestClient, id = 'P-1') => as.get<Row>(PROJECT.rowUrl(id))
 const of = (rows: Row[], column: string) => rows.map((row) => row[column])
+/** A change to a row as its form sends it: with the stamp of the row as loaded. The reply is the row as saved. */
+const change = async (as: TestClient, url: string, values: Row) => patchDoc<Row>(as, url, { ...values, updated_at: (await as.get<Row>(url)).updated_at })
 
 /** A person with these roles, each a plain read of one Table unless the grant says more. */
 async function reader(admin: TestClient, createUser: CreateUser, grants: Record<string, Record<string, unknown>>): Promise<Who> {
@@ -89,9 +91,10 @@ describe('a Lookup and a Count, read by someone who may read everything', () => 
 
   test('the value is the linked row\'s as it is now, and a save that sends one changes nothing', async ({ admin }) => {
     await office(admin)
-    await patchDoc(admin, CLIENT.rowUrl('Acme'), { city: 'Thrissur' })
+    await change(admin, CLIENT.rowUrl('Acme'), { city: 'Thrissur' })
     expect((await project(admin)).client_city).toBe('Thrissur')
-    await patchDoc(admin, PROJECT.rowUrl('P-1'), { title: 'Harbour Bridge II', client_city: 'Madurai', tasks: 99 })
+    const saved = await change(admin, PROJECT.rowUrl('P-1'), { title: 'Harbour Bridge II', client_city: 'Madurai', tasks: 99 })
+    expect(saved).toMatchObject({ title: 'Harbour Bridge II', client_city: 'Thrissur', tasks: 3 })
     expect(await project(admin)).toMatchObject({ title: 'Harbour Bridge II', client_city: 'Thrissur', tasks: 3 })
     expect((await admin.get<Row>(CLIENT.rowUrl('Acme'))).city).toBe('Thrissur')
   })
@@ -125,6 +128,51 @@ describe('a Lookup and a Count, read by someone who may read everything', () => 
     await admin.post(`${TASK.rowUrl('T-3')}:retire`, { reason: 'Not needed' })
     await admin.post(`${CLIENT.rowUrl('Acme')}:retire`, { reason: 'Closed' })
     expect(await project(admin)).toMatchObject({ tasks: 2, open_tasks: 2, client_city: 'Kochi' })
+  })
+})
+
+describe('how a Table describes a Lookup and a Count to whoever draws it', () => {
+  const described = async (as: TestClient, table = PROJECT) =>
+    Object.fromEntries((await as.get<{ columns: Row[] }>(table.metaUrl)).columns.map((column) => [column.column_name as string, column]))
+
+  test('a Lookup as the column it shows, a Count as a whole number, both read-only and marked as worked out', async ({ admin }) => {
+    await office(admin, { client: [{ column_name: 'city', column_type: 'Choice', choices: 'Kochi\nChennai' }] })
+    const columns = await described(admin)
+    expect(columns.client_city).toMatchObject({ column_type: 'Choice', choices: 'Kochi\nChennai', read_only: true, worked_out: 'Lookup', lookup_reference: 'client', lookup_column: 'city' })
+    expect(columns.client_limit).toMatchObject({ column_type: 'Currency', read_only: true, worked_out: 'Lookup' })
+    expect(columns.client_since).toMatchObject({ column_type: 'Date', worked_out: 'Lookup' })
+    expect(columns.tasks).toMatchObject({ column_type: 'Int', read_only: true, worked_out: 'Count', count_table: TASK.name })
+    expect(columns.client).not.toHaveProperty('worked_out')
+    const task = await described(admin, TASK)
+    expect(task.parent_title).toMatchObject({ column_type: 'Data', worked_out: 'Lookup' })
+  })
+
+  test('a Lookup of a Reference is described as a Reference to the same Table', async ({ admin }) => {
+    await office(admin)
+    const stored = Object.values(await described(admin, TASK))
+    await admin.put(TASK.defUrl, { columns: [...stored, { column_name: 'project_client', column_type: 'Lookup', lookup_reference: 'project', lookup_column: 'client' }] })
+    expect((await described(admin, TASK)).project_client).toMatchObject({ column_type: 'Reference', reference_table: CLIENT.name, worked_out: 'Lookup' })
+    expect((await admin.get<Row>(TASK.rowUrl('T-1'))).project_client).toBe('Acme')
+  })
+
+  test('to someone who may not read the linked Table, or the column, it is plain text: nothing of that Table is told', async ({ admin, createUser }) => {
+    await office(admin, { client: [{ column_name: 'city', column_type: 'Choice', choices: 'Kochi\nChennai' }] })
+    const coordinator = await reader(admin, createUser, { [PROJECT.name]: {} })
+    expect((await described(coordinator)).client_city).toMatchObject({ column_type: 'Data', choices: null, worked_out: 'Lookup' })
+    const clientReader = await reader(admin, createUser, { [PROJECT.name]: {}, [CLIENT.name]: {} })
+    expect((await described(clientReader)).client_city).toMatchObject({ column_type: 'Choice', choices: 'Kochi\nChennai' })
+    expect((await described(clientReader)).client_limit).toMatchObject({ column_type: 'Data', worked_out: 'Lookup' })
+  })
+
+  test('a Table\'s settings send its columns back as described, and each stays what it was', async ({ admin }) => {
+    await office(admin)
+    const columns = Object.values(await described(admin))
+    await admin.put(PROJECT.defUrl, { columns: columns.map((column) => (column.column_name === 'title' ? { ...column, label: 'Project' } : column)) })
+    const after = await described(admin)
+    expect(after.title.label).toBe('Project')
+    expect(after.client_city).toMatchObject({ worked_out: 'Lookup', column_type: 'Data', lookup_column: 'city' })
+    expect(after.tasks).toMatchObject({ worked_out: 'Count', column_type: 'Int' })
+    expect(await project(admin)).toMatchObject({ client_city: 'Kochi', tasks: 3 })
   })
 })
 

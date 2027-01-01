@@ -34,6 +34,7 @@ const task = (as: TestClient, project: string, status = 'Open') => as.post(TASK.
 const projects = async (as: TestClient, fields: string[], more: Row = {}) =>
   (await as.get<{ data: Row[] }>(PROJECT.listUrl({ fields: ['row_id', ...fields], order_by: 'row_id asc', ...more }))).data
 const shown = (rows: Row[], id: string) => rows.find((row) => row.row_id === id)!
+const change = async (as: TestClient, url: string, values: Row) => patchDoc(as, url, { ...values, updated_at: (await as.get<Row>(url)).updated_at })
 
 describe('tables-and-fields: a column worked out from another table', () => {
   scenario("The project shows its client's city", async ({ admin }, step) => {
@@ -45,17 +46,17 @@ describe('tables-and-fields: a column worked out from another table', () => {
       await project(admin, 'Ring Road')
     })
     await step("projects have a column that shows their client's city", async () =>
-      expect((await admin.get<{ columns: Row[] }>(PROJECT.metaUrl)).columns.find((c) => c.column_name === 'client_city')).toMatchObject({ column_type: 'Lookup' }))
+      expect((await admin.get<{ columns: Row[] }>(PROJECT.metaUrl)).columns.find((c) => c.column_name === 'client_city')).toMatchObject({ worked_out: 'Lookup', read_only: true }))
     await step('the user opens the list of projects', async () => { rows = await projects(admin, ['client_city']) })
     await step('"Harbour Bridge" shows the city "Kochi"', () => expect(shown(rows, 'Harbour Bridge').client_city).toBe('Kochi'))
     await step('once Acme\'s city is changed to "Chennai", "Harbour Bridge" shows "Chennai"', async () => {
-      await patchDoc(admin, CLIENT.rowUrl('Acme'), { city: 'Chennai' })
+      await change(admin, CLIENT.rowUrl('Acme'), { city: 'Chennai' })
       rows = await projects(admin, ['client_city'])
       expect(shown(rows, 'Harbour Bridge').client_city).toBe('Chennai')
     })
     await step('a project with no client shows no city', () => expect(shown(rows, 'Ring Road').client_city).toBeNull())
     await step('a save that sends a city for "Harbour Bridge" leaves it showing "Chennai"', async () => {
-      await patchDoc(admin, PROJECT.rowUrl('Harbour Bridge'), { client_city: 'Madurai' })
+      await change(admin, PROJECT.rowUrl('Harbour Bridge'), { client_city: 'Madurai' })
       expect((await admin.get<Row>(PROJECT.rowUrl('Harbour Bridge'))).client_city).toBe('Chennai')
     })
   })
@@ -69,7 +70,7 @@ describe('tables-and-fields: a column worked out from another table', () => {
       for (const status of ['Open', 'Open', 'Done']) await task(admin, 'Harbour Bridge', status)
     })
     await step('projects have a column that counts their tasks and one that counts their open tasks', async () =>
-      expect((await admin.get<{ columns: Row[] }>(PROJECT.metaUrl)).columns.filter((c) => c.column_type === 'Count')).toHaveLength(2))
+      expect((await admin.get<{ columns: Row[] }>(PROJECT.metaUrl)).columns.filter((c) => c.worked_out === 'Count')).toHaveLength(2))
     await step('the user opens the project "Harbour Bridge"', async () => { row = await admin.get<Row>(PROJECT.rowUrl('Harbour Bridge')) })
     await step('it shows 3 tasks and 2 open tasks', () => expect(row).toMatchObject({ tasks: 3, open_tasks: 2 }))
     await step('a project with no tasks shows 0 of each', async () =>

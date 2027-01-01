@@ -21,6 +21,7 @@ import { copyTarget } from './read-only-copy'
 import { errorMessage } from './errors'
 import { TEST_FILE, packageImportProblems, sourceFiles } from './package-imports'
 import { browserWrites } from './browser-writes'
+import { workedOutProblems } from './worked-out-columns'
 
 type Declaration = Awaited<ReturnType<typeof readPackageDeclaration>>
 type Manifest = Declaration['manifest']
@@ -324,6 +325,13 @@ export async function validate(options: ValidateOptions): Promise<ValidateReport
     }
     if (elsewhere.length) listed.push({ where, message: `uses ${and(elsewhere)}: Tables of an app that is not here` })
     if (plain.length) listed.push({ where, message: `uses ${and(plain)}: declared by no app here (the platform's own, or made on the instance)` })
+    // #2001: a Lookup or a Count that names a column of another app's Table. Its own app's were judged when it was read.
+    for (const table of manifest.tables)
+      for (const [column, message] of Object.entries(workedOutProblems(table, (other) => {
+        const declared = every.flatMap((m) => m.tables).find((t) => t.name === other)
+        const owner = appOf(other)
+        return declared ?? (owner && tablesByApp.has(owner) ? 'missing' : 'unknown')
+      }))) errors.push({ where, message: `${table.name}.${column}: ${message}` })
     const unknown = manifest.permissions.map((grant) => grant.role).filter((role) => !roles.has(role))
     if (unknown.length) listed.push({ where, message: `grants to ${and(unknown)}: ${new Set(unknown).size === 1 ? 'a role' : 'roles'} no app here declares` })
   }

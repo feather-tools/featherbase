@@ -15,7 +15,7 @@ import { sameStoredValue } from './permissions'
 type Column = { column_name: string; column_type: string; label?: string | null; reqd?: boolean | null; needs_column?: string | null }
 type Row = Record<string, unknown>
 
-const NO_VALUE = new Set(['Sub-table', 'Section Break', 'Column Break'])
+const NO_VALUE = new Set(['Sub-table', 'Section Break', 'Column Break', 'Lookup', 'Count'])
 const labelOf = (c: Column) => c.label || prettifyLabel(c.column_name)
 
 /** What is wrong with the needed columns of a Table's columns, by the column that names one. */

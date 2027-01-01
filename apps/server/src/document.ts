@@ -2,7 +2,7 @@ import { rowInPlaces } from './place-scope'
 import { readOnce, withStablePermissionReads } from './permission-reads'
 import { randomBytes } from 'node:crypto'
 import { opaqueId } from './opaque-id'
-import { DEFAULT_ID_PATTERN, MOTHERDUCK_ACCOUNT, type MotherDuckAccountEntry, idFromColumn, namingColumn, tableSchemaToZod, zodFieldErrors, type RowCapabilities } from 'shared'
+import { DEFAULT_ID_PATTERN, MOTHERDUCK_ACCOUNT, WORKED_OUT_COLUMN_TYPES, type MotherDuckAccountEntry, idFromColumn, isWorkedOutColumn, namingColumn, tableSchemaToZod, zodFieldErrors, type RowCapabilities } from 'shared'
 import { assertMandatoryAccess, hasMandatoryRowAccess, needsMandatoryRowRead } from './mandatory-access'
 import { sql } from './db'
 import { AppError, orWhenRefused } from './errors'
@@ -32,6 +32,7 @@ import { SENSITIVE_COLUMNS } from './sensitive-columns'
 import { NOBODYS_ROW, type StoredRow } from './own-rows'
 import { heldFiles, maySeeFile, openFilePaths, rememberFileColumns } from './file-columns'
 import { FULL_READER, ROW_ATTACHED_TABLES, SENSITIVE_HISTORY_TABLES, childColumns, readerFor, restrictRow, seesEveryColumn } from './row-readers'
+import { workedOutValues } from './worked-out-columns'
 import { assertRowsWritable } from './system-written'
 import { assertNotView, linkTargetNames, rowsInView } from './views'
 import { scopedWhere } from './query'
@@ -123,7 +124,8 @@ function validateValues(
 
 type RowValues = Record<string, unknown>
 
-const NO_COLUMN_TYPES = new Set(['Sub-table', 'Section Break', 'Column Break'])
+// #2001: a Lookup or a Count is worked out when a row is read; no save writes one.
+const NO_COLUMN_TYPES = new Set<string>(['Sub-table', 'Section Break', 'Column Break', ...WORKED_OUT_COLUMN_TYPES])
 
 function hashRowId(): string {
   return randomBytes(5).toString('hex')
@@ -2447,6 +2449,8 @@ async function getDocImpl(
   // and on its sub-table rows alike (#341).
   const reader = shared ? FULL_READER : await readerFor(user, table, 'read', row)
   const readable = await restrictRow(meta, await loadChildren(meta, { table, ...(row as RowValues) }), reader)
+  // #2001: the Lookups and Counts this reader may read on the Table, each worked out with their own rights on the other.
+  Object.assign(readable, await workedOutValues(meta, meta.columns.filter((c) => isWorkedOutColumn(c) && includesColumn(reader.columns, c)), readable, user))
   const outside = await linksOutsideViews(meta, readable)
   return outside.length ? { ...readable, links_outside_view: outside } : readable
 }

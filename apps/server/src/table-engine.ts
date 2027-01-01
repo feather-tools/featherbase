@@ -1,11 +1,11 @@
 import { z } from 'zod'
 import { isSensitiveColumn } from './sensitive-columns'
-import { DEFAULT_ID_PATTERN, namingColumn, prettifyLabel, tableSlug } from 'shared'
+import { DEFAULT_ID_PATTERN, isWorkedOutColumn, namingColumn, prettifyLabel, tableSlug } from 'shared'
 import { inAppTransaction, sql, type TxSql } from './db'
 import { AppError } from './errors'
 import { assertNotSystemWritten } from './system-written'
 import { DELETED_AT_SOURCE } from './sources/table-copy'
-import { COLUMN_TYPE_VALUES, ROW_KEY, type TableMeta, getMeta, invalidateMeta } from './meta'
+import { COLUMN_TYPE_VALUES, ROW_KEY, type ColumnDef, type TableMeta, getMeta, invalidateMeta } from './meta'
 import { accessPolicySchema, policyColumns } from './access-policy'
 import { logAccess } from './audit'
 import { deleteStored } from './storage'
@@ -16,6 +16,7 @@ import { canRetire, readingPresentationSchema } from 'shared'
 import { allowedTables, anyTableLinkColumns, linkableTable } from './any-table-link'
 import { filterColumns, normaliseViewFilters, rowsInView, viewsOf } from './views'
 import { neededColumnProblems } from './needs-column'
+import { assertWorkedOutColumnsExist, workedOutProblems } from './worked-out-columns'
 
 export { tableName }
 
@@ -68,6 +69,9 @@ const PG_TYPES: Record<string, string | null> = {
   JSON: 'jsonb',
   'Section Break': null,
   'Column Break': null,
+  // #2001: worked out when a row is read (worked-out-columns.ts).
+  Lookup: null,
+  Count: null,
 }
 
 // #651: the column type changes that keep every value. Each maps the target
@@ -165,6 +169,13 @@ export const columnSchema = z.object({
   default_value: optionalString,
   // needs-column: another column of this Table that must be filled before this one holds a value.
   needs_column: optionalString,
+  // #2001: a Lookup shows a column of the row a Reference column of this Table points at; a Count is how many rows of
+  // a Table point here through a Reference column of it, those matching the filters when it has any.
+  lookup_reference: optionalString,
+  lookup_column: optionalString,
+  count_table: optionalString,
+  count_reference: optionalString,
+  count_filters: z.array(z.tuple([z.string(), z.string(), z.unknown()])).nullish().transform((v) => v ?? undefined).optional(),
   read_only: z.boolean().nullish().transform((v) => v ?? undefined).optional(),
   hidden: z.boolean().nullish().transform((v) => v ?? undefined).optional(),
   in_list_view: z.boolean().nullish().transform((v) => v ?? undefined).optional(),
@@ -301,6 +312,22 @@ export async function setIdPattern(name: string, pattern: string): Promise<Table
   return getMeta(name)
 }
 
+/** #2001: a Lookup's or a Count's own properties, as stored (0244). */
+function workedOutRow(tx: { json: (value: never) => unknown }, f: TableDef['columns'][number]): Record<string, unknown> {
+  return {
+    lookup_reference: f.lookup_reference ?? null,
+    lookup_column: f.lookup_column ?? null,
+    count_table: f.count_table ?? null,
+    count_reference: f.count_reference ?? null,
+    count_filters: f.count_filters?.length ? tx.json(f.count_filters as never) : null,
+  }
+}
+/** Whether a column's Lookup or Count is what is stored for it already. */
+function sameWorkedOut(f: TableDef['columns'][number], stored?: ColumnDef): boolean {
+  return Boolean(stored) && f.column_type === stored!.column_type
+    && JSON.stringify(workedOutRow({ json: (value) => value }, f)) === JSON.stringify(workedOutRow({ json: (value) => value }, stored as never))
+}
+
 function targetOf(f: TableDef['columns'][number]): string | undefined {
   if (f.column_type === 'Reference') return f.reference_table ?? f.table_column
   if (f.column_type === 'Sub-table') return f.row_table
@@ -334,7 +361,7 @@ function validateDef(def: TableDef) {
   if (def.search_columns?.length) {
     // A column named like a stored secret is never searched, whatever it holds.
     const bad = def.search_columns.find((name) => isSensitiveColumn(name) || !def.columns.some((c) =>
-      c.column_name === name && !['Section Break', 'Column Break', 'Sub-table'].includes(c.column_type)))
+      c.column_name === name && !['Section Break', 'Column Break', 'Sub-table'].includes(c.column_type) && !isWorkedOutColumn(c)))
     if (bad) errs.search_columns = `${bad} is not a column of this Table that search can match`
   }
   if (def.person_column && !def.columns.some((c) => c.column_name === def.person_column && c.column_type === 'Reference' && c.reference_table === 'Person'))
@@ -348,7 +375,7 @@ function validateDef(def: TableDef) {
   }
   const reading = def.reading_presentation
   if (reading) {
-    const columns = new Set(def.columns.filter(f => !['Section Break', 'Column Break', 'Sub-table'].includes(f.column_type)).map(f => f.column_name))
+    const columns = new Set(def.columns.filter(f => !['Section Break', 'Column Break', 'Sub-table'].includes(f.column_type) && !isWorkedOutColumn(f)).map(f => f.column_name))
     columns.add('created_at')
     columns.add('updated_at')
     for (const name of [reading.title, ...reading.headers, reading.body, reading.attachment_names].filter((name): name is string => Boolean(name)))
@@ -369,6 +396,8 @@ function validateDef(def: TableDef) {
         errs[f.column_name] = 'Sub-table columns are not supported on source-bound Tables'
   }
   Object.assign(errs, neededColumnProblems(def.columns))
+  // #2001: what a Lookup or a Count names in this Table; what it names in another is checked against the database.
+  Object.assign(errs, workedOutProblems(def, () => 'unknown'))
   const seen = new Set<string>()
   for (const f of def.columns) {
     if (RESERVED_COLUMNS.includes(f.column_name))
@@ -581,7 +610,7 @@ export async function updateTable(
   const def = parsed.data
   def.kind ??= existing.kind
   if (def.title_column && def.title_column !== existing.title_column && def.title_column !== ROW_KEY &&
-      !def.columns.some((c) => c.column_name === def.title_column && !['Sub-table', 'Section Break', 'Column Break'].includes(c.column_type)))
+      !def.columns.some((c) => c.column_name === def.title_column && !['Sub-table', 'Section Break', 'Column Break'].includes(c.column_type) && !isWorkedOutColumn(c)))
     throw new AppError('ValidationError', `${name} has no column ${def.title_column} to name its rows`, { title_column: 'No such column' })
   if (existing.access_policy && def.access_policy && JSON.stringify(def.access_policy) !== JSON.stringify(accessPolicySchema.parse(existing.access_policy)))
     throw new AppError('PermissionError', 'An existing mandatory access policy cannot be changed through the schema editor')
@@ -656,6 +685,8 @@ export async function updateTable(
     def,
     def.columns.filter((f) => before.get(f.column_name)?.reference_table !== f.reference_table),
   )
+  // #2001: likewise only the Lookups and Counts this update adds or changes are judged against other Tables.
+  await assertWorkedOutColumnsExist(def, def.columns.filter((f) => !sameWorkedOut(f, before.get(f.column_name))))
   // #1021: a link moved onto a view keeps every value only if each is a row
   // of it. A link moved back to the base always does.
   if (existing.kind !== 'settings' && !existing.data_source)
@@ -742,7 +773,8 @@ export async function updateTable(
         reqd: f.reqd ?? false,
         unique: f.unique ?? false,
         default_value: f.default_value ?? null,
-        read_only: f.read_only ?? false,
+        // #2001: a Lookup or a Count is never typed into.
+        read_only: isWorkedOutColumn(f) || (f.read_only ?? false),
         hidden: f.hidden ?? false,
         in_list_view: f.in_list_view ?? false,
         tier: f.tier ?? 'basic',
@@ -753,6 +785,8 @@ export async function updateTable(
       // needs-column (0226): written when set or when clearing one, so a Table made by an earlier migration
       // never names the column before it exists.
       if (f.needs_column || old?.needs_column != null) row.needs_column = f.needs_column ?? null
+      // #2001 (0244): likewise written only when the column has them, or had.
+      if (isWorkedOutColumn(f) || (old && isWorkedOutColumn(old))) Object.assign(row, workedOutRow(tx, f))
       // Likewise a description (0121): kept when the update leaves it out,
       // unless the caller names the column to clear it (#663).
       if (f.description !== undefined) row.description = f.description
@@ -1090,6 +1124,7 @@ export async function createTable(
   }
 
   await assertLinkTargetsExist(def, def.columns, opts.alongside)
+  await assertWorkedOutColumnsExist(def, def.columns, opts.alongside)
 
   // Sub-table columns must point at an existing sub_table-kind Table.
   for (const f of def.columns) {
@@ -1167,13 +1202,15 @@ export async function createTable(
         reqd: f.reqd ?? false,
         unique: f.unique ?? false,
         default_value: f.default_value ?? null,
-        read_only: f.read_only ?? false,
+        // #2001: a Lookup or a Count is never typed into.
+        read_only: isWorkedOutColumn(f) || (f.read_only ?? false),
         hidden: f.hidden ?? false,
         in_list_view: f.in_list_view ?? false,
         tier: f.tier ?? 'basic',
       }
       if (f.source_column != null) columnRow.source_column = f.source_column
       if (f.needs_column) columnRow.needs_column = f.needs_column
+      if (isWorkedOutColumn(f)) Object.assign(columnRow, workedOutRow(tx, f))
       if (f.description != null) columnRow.description = f.description
       if (f.public_files) columnRow.public_files = true
       await tx`insert into column_def ${tx(columnRow as Record<string, never>)}`

@@ -9,6 +9,7 @@ import { assertPermission, assertSystemManager } from './permissions'
 import { packageRulesOn } from './package-rules'
 import { ensureHomePageForTable } from './home-pages'
 import { who, type Env } from './route-context'
+import { asDefined } from './worked-out-columns'
 
 export const tableDefRoutes = new Hono<Env>()
 
@@ -133,6 +134,8 @@ tableDefRoutes.put('/api/table_def/:name', async (c) => {
   const stored = await getMeta(await resolveTableName(c.req.param('name')))
   rejectPublicFiles(body, new Map(stored.columns.map((column) => [column.column_name, Boolean(column.public_files)])))
   const { drop_columns, remove_columns, ...def } = body
+  // #2001: the Table's description gives a Lookup or a Count as it is drawn; a change sends it back as it is stored.
+  if (Array.isArray(def.columns)) def.columns = def.columns.map((column) => (column && typeof column === 'object' ? asDefined(column as Record<string, unknown>) : column))
   if (remove_columns !== undefined && !(Array.isArray(remove_columns) && remove_columns.every((c) => typeof c === 'string')))
     throw new AppError('ValidationError', 'remove_columns must be a list of column names')
   return c.json(await updateTable(c.req.param('name'), def, { drop_columns, remove_columns }))

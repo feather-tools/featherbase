@@ -36,7 +36,7 @@ export function validateScopedTables(app: string, tables: readonly { name: strin
     for (const column of [...declaration.keys, ...Object.values(declaration.filters)]) {
       const found = table.columns.find((c) => c.column_name === column)
       const mapped = Object.values(declaration.filters).includes(column)
-      if (!found || (mapped ? !FILTERABLE.has(found.column_type) : ['Sub-table', 'Section Break', 'Column Break'].includes(found.column_type)))
+      if (!found || (mapped ? !FILTERABLE.has(found.column_type) : ['Sub-table', 'Section Break', 'Column Break', 'Lookup', 'Count'].includes(found.column_type)))
         throw new Error(`The scoped Table ${declaration.table} cannot be filtered on ${column}: it is not one of its plain columns`)
     }
   }

@@ -102,7 +102,7 @@ export function validateOperationFacts(operation: AppOperationDeclaration, table
     for (const declaration of source?.facts ?? []) {
       const table = declared(declaration.table)
       for (const column of table ? declaration.columns : [])
-        if (!table!.columns.some(c => c.column_name === column && !['Sub-table', 'Section Break', 'Column Break'].includes(c.column_type))) throw new Error('Authorization fact column is missing or unsupported')
+        if (!table!.columns.some(c => c.column_name === column && !['Sub-table', 'Section Break', 'Column Break', 'Lookup', 'Count'].includes(c.column_type))) throw new Error('Authorization fact column is missing or unsupported')
     }
   }
 }
@@ -192,7 +192,7 @@ async function withFacts<T>(declarations: AppFactDeclaration[], fn: (facts: AppS
       if (!declaration || typeof rowId !== 'string' || !rowId) refuseAppAccess('facts')
       const meta = await getMeta(table)
       if (!localTable(meta) || declaration.columns.some(column => !meta.columns.some(c => c.column_name === column
-        && !['Sub-table', 'Section Break', 'Column Break'].includes(c.column_type)))) refuseAppAccess('facts')
+        && !['Sub-table', 'Section Break', 'Column Break', 'Lookup', 'Count'].includes(c.column_type)))) refuseAppAccess('facts')
       const [row] = await sql`select ${sql([...new Set([meta.row_key, ...declaration.columns])])}
         from ${sql(await tableRelation(table))} where ${sql(meta.row_key)} = ${rowId} for update`
       if (!row) refuseAppAccess()

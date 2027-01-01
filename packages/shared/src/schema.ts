@@ -26,7 +26,39 @@ export interface ColumnDef {
   label?: string | null
 }
 
-const NO_VALUE_TYPES = new Set(['Sub-table', 'Section Break', 'Column Break'])
+/** #2001: the column types worked out from another Table each time a row is read. A Lookup shows a value of the row a
+ *  Reference points at; a Count, how many rows of a Table point here. Nothing is stored for either, and nobody types one. */
+export const WORKED_OUT_COLUMN_TYPES = ['Lookup', 'Count'] as const
+export type WorkedOutKind = (typeof WORKED_OUT_COLUMN_TYPES)[number]
+
+/** A column as either end names it. A Table's definition gives a Lookup or a Count as its `column_type`. A Table's
+ *  description, which screens and agents draw from, gives one as the column it shows (a Lookup of a date is a date, a
+ *  Count a whole number), read-only, with `worked_out` saying which it is. */
+interface MaybeWorkedOut {
+  column_type: string
+  worked_out?: string | null
+  lookup_reference?: string | null
+  lookup_column?: string | null
+  count_table?: string | null
+  count_reference?: string | null
+  count_filters?: unknown
+}
+export function workedOutKind(column: MaybeWorkedOut): WorkedOutKind | null {
+  const kind = column.worked_out ?? column.column_type
+  return (WORKED_OUT_COLUMN_TYPES as readonly string[]).includes(kind) ? (kind as WorkedOutKind) : null
+}
+export const isWorkedOutColumn = (column: MaybeWorkedOut): boolean => workedOutKind(column) !== null
+
+/** What a Lookup or a Count is worked out from, in words, for whoever asks what a Table holds; null for any other column. */
+export function workedOutFrom(column: MaybeWorkedOut): string | null {
+  const kind = workedOutKind(column)
+  if (kind === 'Lookup') return `${column.lookup_column} of the row ${column.lookup_reference} points at`
+  if (kind === 'Count')
+    return `how many ${column.count_table} rows point here through ${column.count_reference}${Array.isArray(column.count_filters) && column.count_filters.length ? `, where ${JSON.stringify(column.count_filters)}` : ''}`
+  return null
+}
+
+const NO_VALUE_TYPES = new Set(['Sub-table', 'Section Break', 'Column Break', ...WORKED_OUT_COLUMN_TYPES])
 
 // A row arrives as JSON, so a function is never a value: it is a built-in
 // that a column named after an Object.prototype key (constructor) inherited

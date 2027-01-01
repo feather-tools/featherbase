@@ -488,7 +488,7 @@ export function proposalsWriter(app: string, declaration: BaseTablesDeclaration 
     Object.assign(proposed, Object.fromEntries(instead))
     const copied: ActionRow = {}
     if (current) for (const column of meta.columns) {
-      if (['Sub-table', 'Section Break', 'Column Break'].includes(column.column_type) || column.column_name === meta.row_key) continue
+      if (['Sub-table', 'Section Break', 'Column Break', 'Lookup', 'Count'].includes(column.column_type) || column.column_name === meta.row_key) continue
       copied[column.column_name] = current[column.column_name]
     }
     // A read-only column is copied as it stands: only the platform's trusted path can set one.

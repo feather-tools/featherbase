@@ -7,7 +7,7 @@ import { ROW_KEY, getMeta, type TableMeta } from '../meta'
 import { hasPermission, includesColumn, permittedColumns } from '../permissions'
 import { NOT_WHILE_ACTING, actingAs } from '../view-as-context'
 
-const NEVER_IMPORTED = new Set(['Section Break', 'Column Break', 'Sub-table'])
+const NEVER_IMPORTED = new Set(['Section Break', 'Column Break', 'Sub-table', 'Lookup', 'Count'])
 
 /** Why nobody can import into this Table, whoever asks. */
 function closedToImports(meta: TableMeta): string | null {
