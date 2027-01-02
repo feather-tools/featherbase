@@ -2,6 +2,7 @@
 // being edited are compared with it; a save sends the record's stamp, so it cannot overwrite a change made meanwhile.
 //
 //   const form = useRecordForm<Task>({ table: 'shop.task', row })
+//   <form {...useScriptFillGuard()}>                       // around the fields: a password filler makes no edit (#1474)
 //   <SaveNotice form={form} />                             // someone else changed it; a refusal not about one field
 //   <Field label="Quantity" error={form.errors.quantity}><TextInput … onChange={(e) => form.set('quantity', …)} /></Field>
 //   <button onClick={() => void form.save()} disabled={!form.dirty || form.saving}>Save</button>
@@ -9,7 +10,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { buttonClasses } from './Button'
 import { UnsavedDialog } from './LeaveWarning'
-import { usePlatform, usePlatformChange, usePlatformRead } from './platform'
+import { reloadPage, usePlatform, usePlatformChange, usePlatformRead } from './platform'
 
 type Row = Record<string, unknown>
 
@@ -29,6 +30,8 @@ export interface RecordForm<T extends Row = Row> {
   errors: Partial<Record<keyof T & string, string>>
   /** A refusal of the last save that is about no one field. */
   refusal: string | null
+  /** It was refused because the site was updated since this page was loaded (#1960): only loading it again helps. */
+  fromBeforeAnUpdate: boolean
   /** Someone else changed the record since the form showed it, or a save was refused for it. */
   changedElsewhere: boolean
   /** The record could not be read. */
@@ -79,6 +82,7 @@ export function useRecordForm<T extends Row = Row>({ table, row, follow = false 
   const [savedAt, setSavedAt] = useState<Date | null>(null)
   const [errors, setErrors] = useState<Partial<Record<keyof T & string, string>>>({})
   const [refusal, setRefusal] = useState<string | null>(null)
+  const [fromBeforeAnUpdate, setFromBeforeAnUpdate] = useState(false)
   const [refusedStale, setRefusedStale] = useState(false)
   // A form moved to another row starts afresh: nothing of the last row is shown or saved under this one.
   const [shownPath, setShownPath] = useState(path)
@@ -127,9 +131,10 @@ export function useRecordForm<T extends Row = Row>({ table, row, follow = false 
       void changed(path)
       return true
     } catch (e) {
-      const { status, fields, message } = (e ?? {}) as { status?: number; fields?: Record<string, string>; message?: string }
+      const { status, type, fields, message } = (e ?? {}) as { status?: number; type?: string; fields?: Record<string, string>; message?: string }
       // Refused over someone else's change: what was typed stays, the notice says why, and their version is read, for
       // when the edits are dropped.
+      setFromBeforeAnUpdate(type === 'SiteUpdatedError')
       if (status === 409 && message?.includes(STALE)) {
         setRefusedStale(true)
         void changed(path)
@@ -148,7 +153,7 @@ export function useRecordForm<T extends Row = Row>({ table, row, follow = false 
       setValues((held) => ({ ...(held ?? {}), [field]: value }) as T)
       setErrors((held) => { if (!(field in held)) return held; const rest = { ...held }; delete rest[field]; return rest })
     },
-    dirty, saving, savedAt, errors, refusal, changedElsewhere,
+    dirty, saving, savedAt, errors, refusal, fromBeforeAnUpdate, changedElsewhere,
     error: read.error,
     save,
     undo: () => { if (record) show(record) },
@@ -195,6 +200,12 @@ export function ChangedElsewhere({ open, unsaved, onRefresh, t = (text) => text 
 export function SaveNotice({ form }: { form: RecordForm<any> }) {
   if (form.changedElsewhere) return <ChangedElsewhere open unsaved={form.dirty} onRefresh={form.refresh} />
   if (form.refusal)
-    return <div role="alert" data-testid="save-refusal" className="mb-3 rounded-control bg-negative-tint px-3 py-2 text-sm text-ink">{form.refusal}</div>
+    return (
+      <div role="alert" data-testid="save-refusal" className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-control bg-negative-tint px-3 py-2 text-sm text-ink">
+        <span>{form.refusal}</span>
+        {/* The browser asks before the page goes: the form holds what was typed. */}
+        {form.fromBeforeAnUpdate && <button type="button" className={buttonClasses()} onClick={reloadPage}>Load Again</button>}
+      </div>
+    )
   return null
 }

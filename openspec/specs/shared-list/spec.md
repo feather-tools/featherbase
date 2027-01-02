@@ -192,7 +192,7 @@ Then three Jobs are picked
 ### Requirement: Cards can be picked and sorted like the table
 
 Cards SHALL offer what the table's headings do: on a page that acts on several rows a box on each card, with the same
-range and the same bar, and a menu with the same columns to sort by. The sort SHALL be the same choice in both.
+range and the same bar. The sort SHALL be the same choice in both.
 
 #### Scenario: Pick and sort the Jobs as cards
 
@@ -286,4 +286,50 @@ Given Asha left the page of Jobs as a table
 When she opens a link to it as a board
 Then it shows the board
 And without the link the page still opens as a table for her
+```
+
+### Requirement: Sort from the top of the list
+
+A list SHALL have a Sort button beside its grouping in every layout, for each column that sorts, and for when a record was created and last changed where its rows say so, shown as a column or not. The menu SHALL say which way round in words, and SHALL offer the list's own order again. Groups SHALL stay, each sorted inside. It SHALL be the same choice as a click on a heading, and kept for the person as that is. A list with no column that sorts keeps its own order.
+
+#### Scenario: Asha finds the Job she added last
+
+```gherkin
+Given Jobs added in the order "One", "Two" and "Three", in a list that shows no date
+When Asha sorts the list by "Created"
+Then "Three" is first, and the list is sorted the same the next time
+```
+
+### Requirement: The box that adds says so
+
+The box at the top of a list that adds to it SHALL look like adding, not searching, and while the user types it SHALL say what Enter does, and offer to search the list for the words instead. Where the page or the Table has further fields it SHALL offer a few of them; one the row cannot do without SHALL be asked for. A list that only names its Table SHALL have the box for whoever may add a row, where the Table numbers its rows itself, unless the page leaves it out.
+
+#### Scenario: Asha adds an item and sees where it landed
+
+```gherkin
+Given a list of Items that a page only names the Table of
+When Asha types "Tamarind" in the box at its top
+Then a line under it says that Enter adds the Item "Tamarind", and the next that it can search instead
+When she presses Enter
+Then "Tamarind" is in the list, marked as just added, and open beside it
+```
+
+#### Scenario: Asha adds an item with its shelf
+
+```gherkin
+Given Asha has typed "Tamarind" in the box at the top of a list of Items
+When she opens more details, chooses the shelf "Top" and adds it
+Then the Item "Tamarind" is on the shelf "Top"
+```
+
+### Requirement: What was just added is easy to find
+
+A row the user just added from the top of a list SHALL be scrolled to and stand out, in every layout, until they go on to another. Where the list opens its records beside it, it SHALL open there, unless something in the open record is written and not saved. The keyboard SHALL stay in the box, ready for the next one. A row somebody else adds SHALL NOT be marked.
+
+#### Scenario: Two items one after another
+
+```gherkin
+Given Asha has added "Tamarind" from the top of a list of Items
+When she goes on to type and add "Jaggery"
+Then "Jaggery" stands out and is open, and "Tamarind" no longer stands out
 ```

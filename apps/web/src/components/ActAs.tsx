@@ -2,14 +2,14 @@
 // the person's, marked with the tester: "<person> · by <tester>, acting as" wherever a row says
 // who created or changed it (ActingBy). A session's changes are listed, each row a link, and can
 // be undone together (ActSessionChanges), from the bar, at Exit and from the session's Access Log rows.
-import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
+import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { ApiError, api } from '../lib/api'
 import { PrincipalLink, usePrincipalNameState } from '../lib/people'
 import { useCapabilities } from '../lib/session'
 import { useChangeFormat } from '../lib/change-format'
 import { ACCOUNT_ACT_AS_SESSIONS_PATH } from 'shared'
-import { ActingBy as SharedActingBy, Notice, RecordLink, TOP_LAYER_COVER, buttonClasses, cardClasses, fmtCount, fmtInstant, useTopLayerCover } from '@featherbase/ui-kit'
+import { ActingBy as SharedActingBy, Button, Dialog, Notice, RecordLink, buttonClasses, cardClasses, fmtCount, fmtInstant } from '@featherbase/ui-kit'
 
 /** Who really made a change that reads as someone else's. Names come with it where the server sends them. */
 export interface ActingMark {
@@ -185,10 +185,13 @@ export const UNDO_LIMITS = 'Undo puts each row back as it was before the session
  * One Act as session: every row it changed, in order, each a link with what changed; and Undo,
  * for the tester of the session or a System Manager.
  */
-export function ActSessionChanges({ session: given, heading, onUndone, undoNow = false }: {
+export function ActSessionChanges({ session: given, heading, onUndone, onBusy, undoNow = false }: {
   session: string
   heading?: ReactNode
   onUndone?: () => void
+  /** Told while there is no result to see yet, the changes still being read or Undo running: a window around it stays
+   *  open meanwhile. */
+  onBusy?: (busy: boolean) => void
   /** Undo as soon as it is shown: the tester chose Undo all at Exit, having read what Undo cannot take back. */
   undoNow?: boolean
 }) {
@@ -199,6 +202,9 @@ export function ActSessionChanges({ session: given, heading, onUndone, undoNow =
   const [busy, setBusy] = useState(false)
   const [result, setResult] = useState<Undone | null>(null)
   const [error, setError] = useState<string | null>(null)
+  // Not while the page behind is read again after an Undo: its result is already shown.
+  const waiting = (busy && !result) || (!found.data && !found.isError) || (undoNow && !result && !error)
+  useLayoutEffect(() => onBusy?.(waiting), [waiting, onBusy])
   async function undo() {
     setBusy(true)
     setError(null)
@@ -256,22 +262,21 @@ export function AccessLogSession({ values }: { values: Record<string, unknown> }
 export function ExitActAs({ session, changes, people, onExit, onClose }: { session: string; changes: number; people: string; onExit: () => void; onClose: () => void }) {
   const [step, setStep] = useState<'ask' | 'show' | 'undo'>('ask')
   const [undone, setUndone] = useState(false)
-  // Over everything, from wherever it is drawn: on an app's page, inside the bar's shadow root.
-  const cover = useRef<HTMLDivElement>(null)
-  useTopLayerCover(cover)
+  const [busy, setBusy] = useState(false)
+  // Keeping them loses nothing, so the focus starts on it.
+  const keep = useRef<HTMLButtonElement>(null)
+  // The window has the focus from here on, not "Keep them": a second Enter must not exit before the result is seen.
+  const next = (to: 'show' | 'undo') => { setBusy(true); setStep(to) }
   return (
-    <div ref={cover} className={`${TOP_LAYER_COVER} z-50 flex items-center justify-center bg-scrim/40 p-4 text-ink`} data-testid="exit-act-as-overlay" onClick={onClose} onKeyDown={(e) => e.key === 'Escape' && onClose()}>
-      <div role="dialog" aria-modal="true" aria-labelledby="exit-act-as-title" className={cardClasses('w-full max-w-xl p-4')} data-testid="exit-act-as" onClick={(e) => e.stopPropagation()}>
-        <h2 id="exit-act-as-title" className="mb-2 text-base font-semibold text-ink">You made {countOf(changes)} as {people}</h2>
-        {step === 'ask'
-          ? <p className="mb-3 text-sm text-ink-muted" data-testid="exit-act-as-limits">{UNDO_LIMITS}</p>
-          : <ActSessionChanges session={session} heading={<></>} undoNow={step === 'undo'} onUndone={() => setUndone(true)} />}
-        <div className="mt-3 flex flex-wrap justify-end gap-2">
-          {step === 'ask' && <button type="button" onClick={() => setStep('show')} className={buttonClasses()} data-testid="exit-show">Show them</button>}
-          {step === 'ask' && <button type="button" onClick={() => setStep('undo')} className={buttonClasses()} data-testid="exit-undo">Undo all</button>}
-          <button type="button" autoFocus onClick={onExit} className={buttonClasses({ variant: 'primary' })} data-testid="exit-keep">{undone ? 'Exit' : 'Keep them'}</button>
-        </div>
-      </div>
-    </div>
+    <Dialog open testId="exit-act-as" className="max-w-xl" startOn={keep} busy={busy} onClose={onClose}
+      title={`You made ${countOf(changes)} as ${people}`}
+      body={step === 'ask' && <span data-testid="exit-act-as-limits">{UNDO_LIMITS}</span>}
+      actions={<>
+        {step === 'ask' && <Button onClick={() => next('show')} data-testid="exit-show">Show them</Button>}
+        {step === 'ask' && <Button onClick={() => next('undo')} data-testid="exit-undo">Undo all</Button>}
+        <Button ref={keep} variant="primary" disabled={busy} onClick={onExit} data-testid="exit-keep">{undone ? 'Exit' : 'Keep them'}</Button>
+      </>}>
+      {step !== 'ask' && <ActSessionChanges session={session} heading={<></>} undoNow={step === 'undo'} onBusy={setBusy} onUndone={() => setUndone(true)} />}
+    </Dialog>
   )
 }

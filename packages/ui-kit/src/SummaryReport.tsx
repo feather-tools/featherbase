@@ -27,7 +27,7 @@ type Row = Record<string, unknown>
 export interface SummaryChoice { columns: string[] | null; groupBy: string; filters: Filter[] }
 
 // #330: the server's totals over every matching row (GET :summary).
-interface Totals { count: number; sums: Record<string, string>; groups: { value: string | null; count: number; sums: Record<string, string> }[] }
+interface Totals { count: number; sums: Record<string, string | null>; groups: { value: string | null; count: number; sums: Record<string, string | null> }[] }
 interface Group { key: string; list: Row[]; count: number; sums: Record<string, number> }
 
 // The list path returns at most this many rows a page.
@@ -126,7 +126,8 @@ export function SummaryReport({
   // Rounded to the stored scale (Currency keeps 9 places), so float noise never shows.
   const sum = (list: Row[], col: string) => Number(list.reduce((acc, r) => acc + (Number(r[col]) || 0), 0).toFixed(9))
   const sumsOf = (list: Row[]) => Object.fromEntries(numeric.map((c) => [c, sum(list, c)]))
-  const numbersOf = (sums: Record<string, string>) => Object.fromEntries(numeric.map((c) => [c, Number(sums[c] ?? 0)]))
+  // #2001: the server gives no total (null) for a Count this person may not work out; it stays empty, never 0.
+  const numbersOf = (sums: Record<string, string | null>) => Object.fromEntries(numeric.map((c) => [c, sums[c] === null ? NaN : Number(sums[c] ?? 0)]))
   const grandOf = (list: Row[]) => (totals ? { count: totals.count, sums: numbersOf(totals.sums) } : { count: list.length, sums: sumsOf(list) })
 
   // What the table shows: each group with its rows on this page and its count and sums — the server's, over every
@@ -233,7 +234,7 @@ export function SummaryReport({
       return v == null || v === '' ? '' : typeof v === 'boolean' ? String(v) : text(String(v), columnOf(c), row)
     })]
     const totalled = (of: { count: number; sums: Record<string, number> }, name: string) =>
-      [`${name} (${fmtCount(of.count)})`, ...columns.map((c) => (numeric.includes(c) ? of.sums[c] : ''))]
+      [`${name} (${fmtCount(of.count)})`, ...columns.map((c) => (numeric.includes(c) && !Number.isNaN(of.sums[c]) ? of.sums[c] : ''))]
     return [
       ['Name', ...columns.map(label)],
       ...(groupBy ? all.flatMap((g) => [totalled(g, text(g.key, columnOf(groupBy), { [groupBy]: g.key })), ...g.list.map(member)]) : list.map(member)),
@@ -243,7 +244,7 @@ export function SummaryReport({
   const file_ = useReportExport(file ?? `${table}-report`, cells, { table })
 
   const kindOf = (c: string) => kindOfColumnType(columnOf(c)?.column_type)
-  const fmt = (v: number) => (totalsPending ? '…' : Number.isInteger(v) ? fmtCount(v) : fmtNumber(v, 2))
+  const fmt = (v: number) => (totalsPending ? '…' : Number.isNaN(v) ? '' : Number.isInteger(v) ? fmtCount(v) : fmtNumber(v, 2))
   const bodyRow = (row: Row) => (
     <tr key={String(row.row_id)} className="border-t border-border" data-testid="report-row">
       <td className="px-3 py-1.5"><RecordLink table={table} rowId={String(row.row_id)} name={String(row.row_id)} /></td>

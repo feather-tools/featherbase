@@ -2,12 +2,13 @@
 // row that makes one. #1665: the UI kit's, so the Admin's list and the list an app's page places show and add
 // filters the same way, Linked to… and its chains (#1276) included. The Admin adds, through the props, its own way of
 // naming a record a filter names.
-import { Fragment, useState, type ReactNode } from 'react'
-import { choiceLabel, filterTags, NOT_A_LOGIN, UNSEEN_ROW, type ListFilter as Filter } from 'shared'
+import { useState, type ComponentType, type ReactNode } from 'react'
+import { choiceLabel, filterTags, UNSEEN_ROW, type ListFilter as Filter } from 'shared'
 import { buttonClasses } from './Button'
 import { formatValue, type DisplaySettings } from './display-values'
-import { statusHue } from './Chip'
-import { inputClasses, Select } from './Field'
+import { WordsFilter, columnControls } from './column-controls'
+import type { FilterBoxProps } from './control-registry'
+import { Select } from './Field'
 import { FilterChip } from './FilterChip'
 import { NO_COLUMN_TYPES, type ListColumnDef, type ListTableMeta } from './list-columns'
 import { LinkedFilterBuilder, LinkedFilterWords, useLinkOptions } from './LinkedFilter'
@@ -180,17 +181,10 @@ const OPS = ['=', '!=', 'like', '>', '<', '>=', '<='] as const
 const LINKED = '__linked_to'
 const NOT_LINKED = '__not_linked_to'
 
-// A value's box in the Add filter row suits its column, where the condition can use it (#1019).
-const NUMBER_TYPES = new Set(['Int', 'Float', 'Currency', 'Percent'])
-function filterBoxKind(col: ListColumnDef | undefined, op: string, linkBox: boolean) {
-  const exact = op === '=' || op === '!='
-  if (!col || op === 'like') return 'text'
-  if (exact && col.column_type === 'Reference' && col.reference_table && linkBox) return 'link'
-  if (exact && col.column_type === 'Choice') return 'choice'
-  if (col.column_type === 'Date') return 'date'
-  if (col.column_type === 'Datetime') return 'datetime-local'
-  if (NUMBER_TYPES.has(col.column_type)) return 'number'
-  return 'text'
+// A value's box in the Add filter row suits its column, where the condition can use it (#1019). The Row ID and `like`
+// take words; for the rest, the registry says (#1988).
+function filterBox(column: ListColumnDef | undefined, op: string, linkBox?: LinkFilterBox): ComponentType<FilterBoxProps> {
+  return !column || op === 'like' ? WordsFilter : columnControls.of(column.column_type).filter({ column, op, linkBox })
 }
 
 /** Add filter: a column, a condition and a value, then Add. */
@@ -218,7 +212,7 @@ export function AddFilterRow({ meta, filters, onChange, onLinkedAdded, chips = t
   const [op, setOp] = useState<string>('=')
   const [value, setValue] = useState('')
   const column = meta.columns.find((c) => c.column_name === field)
-  const kind = filterBoxKind(column, op, Boolean(linkBox))
+  const ValueBox = filterBox(column, op, linkBox)
   const following = field === LINKED || field === NOT_LINKED
 
   const ops: readonly string[] = meta.data_source ? OPS : [...OPS, ...BLANK_OPS]
@@ -256,7 +250,7 @@ export function AddFilterRow({ meta, filters, onChange, onLinkedAdded, chips = t
         <Select
           value={op}
           onChange={(e) => {
-            if (filterBoxKind(column, e.target.value, Boolean(linkBox)) !== kind) setValue('')
+            if (filterBox(column, e.target.value, linkBox) !== ValueBox) setValue('')
             setOp(e.target.value)
           }}
           aria-label="Filter condition"
@@ -269,35 +263,7 @@ export function AddFilterRow({ meta, filters, onChange, onLinkedAdded, chips = t
             </option>
           ))}
         </Select>
-        {isBlankOp(op) ? null : kind === 'link' ? (
-          <Fragment key={field}>
-            {linkBox!({ field: column!, value, onChange: (v) => setValue(String(v ?? '')), className: inputClasses('max-w-[10rem]'), testId: 'filter-value' })}
-          </Fragment>
-        ) : kind === 'choice' ? (
-          <Select
-            value={value}
-            onChange={(e) => setValue(e.target.value)}
-            aria-label="Filter value"
-            data-testid="filter-value"
-            className="max-w-[20rem]"
-          >
-            <option value="">Choose a value</option>
-            {(column!.choices ?? '').split('\n').filter(Boolean).map((raw) => (
-              <option key={raw} value={raw} data-dot={statusHue(raw) ?? undefined}>{choiceLabel(raw, column!.choice_labels, t)}</option>
-            ))}
-          </Select>
-        ) : <input
-          type={kind}
-          step={kind === 'number' ? 'any' : undefined}
-          value={value}
-          onChange={(e) => setValue(e.target.value)}
-          onKeyDown={(e) => e.key === 'Enter' && add()}
-          placeholder="Value"
-          aria-label="Filter value"
-          data-testid="filter-value"
-          className={inputClasses('max-w-[10rem]')}
-          {...NOT_A_LOGIN}
-        />}
+        {!isBlankOp(op) && <ValueBox column={column} value={value} onChange={setValue} onEnter={add} linkBox={linkBox} translate={t} />}
         <button
           onClick={add}
           data-testid="filter-add"

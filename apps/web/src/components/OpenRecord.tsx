@@ -8,6 +8,7 @@ import {
   buttonClasses, isRowsReadOnly, isSourceReadOnly, touchLinkClasses, useRecordForm, type RecordForm, type ResolvedPanePlace,
 } from '@featherbase/ui-kit'
 import { invalidatePrincipalName, isOpaqueId } from '../lib/people'
+import { LoadAgain } from './LoadAgain'
 import { isPaneField, PaneFields } from './RowPane'
 import { useOpenInTheAdmin } from './go-to'
 import { useRecordPagesHere } from './OpenInApp'
@@ -39,8 +40,10 @@ export default function OpenRecord({ shown, app, place, onBack, onClose, onFill,
   const pages = useRecordPagesHere()
   // Not theirs to read, or not there: the same words, so neither says which. A read that failed for any other reason
   // leaves what is already shown, and a comment half written under it, where they are.
-  const errors = [form.error, meta.error].filter(Boolean) as { status?: number }[]
-  const refused = errors.some((e) => e.status === 403 || e.status === 404) || (name.state === 'unreadable' && !form.record)
+  const errors = [form.error, meta.error].filter(Boolean) as { status?: number; type?: string }[]
+  // #1960: the record's app was updated since this page was loaded: that says nothing of what the person may see.
+  const updated = errors.some((e) => e.type === 'SiteUpdatedError')
+  const refused = !updated && errors.some((e) => e.status === 403 || e.status === 404) || (!updated && name.state === 'unreadable' && !form.record)
   const unreadable = refused || (errors.length > 0 && !(form.record && meta.data))
   const ready = !unreadable && meta.data && form.record
   useNamesFollow(table, row, form.record?.updated_at)
@@ -52,7 +55,11 @@ export default function OpenRecord({ shown, app, place, onBack, onClose, onFill,
         title={unreadable ? 'Not Available' : name.state === 'loading' ? '…' : rowNameText(name)}
         back={previous ? { label: <PreviousName {...previous} full={full} />, onBack } : full ? { label: `Back To ${app}`, onBack } : undefined}
         actions={!full && ready ? <button type="button" onClick={onFill} className={buttonClasses({ variant: 'quiet' })}>Full Page</button> : undefined}>
-        {unreadable ? <p className="text-sm text-ink-muted">{refused ? "You can't see this record, or it is no longer there." : "This record didn't load. Load the page again to try once more."}</p>
+        {unreadable && updated ? <>
+            <p className="text-sm text-ink-muted">The site was just updated. Load the page again to see this record.</p>
+            <LoadAgain />
+          </>
+          : unreadable ? <p className="text-sm text-ink-muted">{refused ? "You can't see this record, or it is no longer there." : "This record didn't load. Load the page again to try once more."}</p>
           : !ready ? <p className="text-sm text-ink-subtle">Loading…</p>
           : <div className="flex w-full max-w-4xl flex-col gap-5">
             <Fields meta={meta.data!} form={form} row={row} editing={editing || form.dirty} setEditing={setEditing} />
@@ -113,7 +120,7 @@ function Fields({ meta, form, row, editing, setEditing }: {
   return (
     <PaneSection title="Edit">
       <SaveNotice form={form} />
-      <form className="flex flex-col gap-4" onSubmit={(event) => { event.preventDefault(); void save() }}>
+      <form data-nothing-lost="" className="flex flex-col gap-4" onSubmit={(event) => { event.preventDefault(); void save() }}>
         {columns.map((c) => (
           <ColumnField key={c.column_name} table={meta.name} column={c.column_name} row={row}
             value={form.values[c.column_name]} onChange={(value) => form.set(c.column_name, value)} error={form.errors[c.column_name]} />

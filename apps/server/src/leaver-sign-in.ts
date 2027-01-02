@@ -11,12 +11,25 @@
 //      and not marked inactive (owner-directors are), whom the job never disables.
 import { createHash } from 'node:crypto'
 import { sql, withTransaction } from './db'
+import { enqueue } from './jobs'
 import { LEAVER_CHECK_JOB, planLeaverCheck, type Leaver, type LeaverPlan } from './leaver-check'
 import { describePeople, peopleDescriberState } from './person-standing'
 import { EXPECTS_COLUMN, REDIRECT_KINDS, domainAllowed, listSignInMethods, methodUsable, workingLinkIds } from './identities'
 import { errorMessage } from './errors'
 
 export const LEAVER_SIGN_IN_JOB = 'refresh_leaver_sign_in'
+
+/** Have the report rebuilt after a job changed someone (#1978), unless a rebuild already waits to run within ten
+ *  minutes: the morning's own, which follows the roster link and the leaver check, or one another job just asked for. */
+export async function queueLeaverSignInRefresh(): Promise<boolean> {
+  const [waiting] = await sql`
+    select 1 from background_job
+    where method = ${LEAVER_SIGN_IN_JOB} and job_status = 'queued' and coalesce(run_at, clock_timestamp()) < clock_timestamp() + interval '10 minutes'
+    limit 1`
+  if (waiting) return false
+  await enqueue(LEAVER_SIGN_IN_JOB, {}, { maxAttempts: 1 })
+  return true
+}
 /** The people app is asked about this many people at a time. */
 const BATCH = 200
 

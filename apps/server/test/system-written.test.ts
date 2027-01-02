@@ -37,6 +37,7 @@ const SYSTEM_WRITTEN = [
   'Access Request',
   'Activity Log',
   'App Role From Org Chart',
+  'App View',
   'Background Job',
   'Change Proposal',
   'Change Proposal Approver',
@@ -47,7 +48,7 @@ const SYSTEM_WRITTEN = [
   'Email Sink',
   'Import Conflict',
   'Import Log',
-  'Import Source',
+  'Import Source', 'Introduction',
   'Job Execution',
   'Leaver Sign In',
   'Notification Log',
@@ -281,7 +282,7 @@ describe('#432: every write entry point is covered', () => {
 
   // Every exported function of the document engine is either a reader, the
   // trusted internal writer, or a public writer that refuses audit tables.
-  const READERS = ['assertUserPermissions', 'checkLinksForUpdate', 'checkRowForInsert', 'duplicateValueFields', 'getDoc', 'rowCapabilities', 'validateRowForUpdate', 'writableCells']
+  const READERS = ['assertUserPermissions', 'checkLinksForUpdate', 'checkRowForInsert', 'duplicateValueFields', 'getDoc', 'loadChildren', 'rowCapabilities', 'validateRowForUpdate', 'writableCells']
   const TRUSTED = ['saveSystemRow']
   // #1034: names no Table, so it has no way to an audit table.
   const PERMISSION_ONLY = ['revokeGrant']
@@ -339,6 +340,10 @@ describe('#432: every write entry point is covered', () => {
     'POST /api/table_def': 'creates a new table; cannot claim the flag',
     'POST /api/login': 'internal writer: records the sign-in',
     'POST /api/login/delegated': 'internal writer: records the sign-in',
+    // #1213
+    'POST /api/first_sign_in/staff': 'internal writer: records the sign-in and its link',
+    'POST /api/first_sign_in/not_staff': 'internal writer: records the sign-in and what was said',
+    'POST /api/my_details/corrections': 'internal writer: raises a ticket through the Tickets app\'s own action',
     'POST /api/signup': 'creates a person',
     'POST /api/logout': 'internal writer: records the sign-out',
     'POST /api/accounts': 'internal writer: the browser\'s accounts; a newly seen one is logged beside the others (#1255)',
@@ -353,7 +358,8 @@ describe('#432: every write entry point is covered', () => {
     'POST /api/people/:id/password_invite': 'password invite (#1257): an internal invite row and its email',
     'POST /api/oauth/session': 'sign-in',
     'POST /api/open_admin': 'sign-in: mints a hand-off to the Admin address (#489)',
-    'POST /api/events': 'internal writer: the caller\'s own usage events',
+    'POST /api/app_views': "writes only App View, as the signed-in person (#1891)",
+  'POST /api/events': 'internal writer: the caller\'s own usage events',
     'POST /api/request_trail': 'internal writer: the caller\'s own clicks, as their page reports them (#1468)',
     'POST /api/view_as/start': 'internal writer: the tester\'s own View as state and its Access Log row (#1222)',
     'POST /api/copy_load': 'internal writer: queues one load job of a read-only copy for a System Manager or its load roles; the copy itself is written only by that job (#1418)',
@@ -393,6 +399,7 @@ describe('#432: every write entry point is covered', () => {
     'DELETE /api/agent-connections/:id': 'credentials',
     'POST /api/service_accounts': 'service accounts',
     'POST /api/instance-settings/apply': 'saveDoc on the managed settings Tables (#465), none system-written',
+    'POST /api/motherduck_accounts/:id/decide': 'saves one MotherDuck Account, guarded, for System Managers, with why in its history (#1922)',
     'POST /api/motherduck_accounts/sync': 'queues the MotherDuck sync job (#1396); the job writes MotherDuck Account and resolves tickets through the Tickets app\'s actions',
     'POST /api/leaver_sign_in/refresh': 'queues the rebuild job (#1271); the job writes Leaver Sign In, which is system-written',
     'POST /api/instance-settings/variables': 'read-only: the variable report for the environment comparison (#465 D10); POST only to carry the key in the body',
@@ -423,6 +430,7 @@ describe('#432: every write entry point is covered', () => {
     'POST /api/run_script_report': 'read',
     'POST /api/server_script/:method': 'server scripts write through the guarded save',
     'POST /api/pages/:name/problem': 'internal writer: keeps the last script error of a page on that page, from a person who may change it (#1410)',
+    'POST /api/page_crash': 'writes no row: a line in the server\'s own log, without the page\'s data (#1960)',
     'PUT /api/user_settings/:table': 'personal preference',
     'POST /api/user_settings/:table/reset': 'personal preference: clears the caller\'s own view choices (#1282 A4)',
     'PUT /api/app_choices/:app/:name': 'personal preference: the caller\'s own choice in an app (#1673)',

@@ -1,4 +1,5 @@
-import { CUT_OFF_ANSWER, type SignInMethodKind } from 'shared'
+import { CUT_OFF_ANSWER, inAdmin, type SignInMethodKind } from 'shared'
+import { hasShownAdmin } from './admin-shown'
 import { setViewedPerson, viewedPerson } from './viewing-as'
 import { followDevice } from '@featherbase/ui-kit/theme'
 import { forgetPlatformReads, forgetUnsentWords, platformCallsForThisPage, platformCallsOf } from '@featherbase/ui-kit'
@@ -17,10 +18,15 @@ let runtimeSnapshot: { token: string; versions: Promise<string[]> } | undefined
 // expired bearer must not insert a protected request in front of them.
 const PUBLIC_API_PATHS = new Set([
   '/api/login', '/api/login/delegated', '/api/signup', '/api/logout', '/api/oauth/session',
+  '/api/first_sign_in', '/api/first_sign_in/staff', '/api/first_sign_in/not_staff',
+  '/api/first_sign_in/people', '/api/first_sign_in/companies',
   '/api/reset_password_request', '/api/reset_password', '/api/brand', '/api/ping',
   // #1255: the browser's accounts read only the browser's own cookies.
   '/api/accounts', '/api/accounts/switch', '/api/accounts/remove', '/api/accounts/sign_out', '/api/accounts/sign_out_all',
 ])
+
+/** The apps' versions this page's calls name, once it has read them (#1960). */
+export const pinnedAppVersions = async (): Promise<string[]> => await runtimeSnapshot?.versions.catch(() => []) ?? []
 
 export interface SessionUser {
   row_id: string
@@ -155,9 +161,11 @@ export async function send(path: string, init: RequestInit = {}): Promise<Respon
     }
     // Already on the login screen there is nothing to redirect to — a hard
     // reload here just destroys in-flight state (a stale query 401ing during
-    // the logout transition, #101 review).
-    if (!path.endsWith('/api/login') && !path.endsWith('/api/login/delegated') && window.location.pathname !== '/featherbase/login') {
-      const next = `${window.location.pathname}${window.location.search}${window.location.hash}`
+    // the logout transition, #101 review). Nor on the page a first sign-in is asked on (#1213): it says what was refused.
+    if (!path.endsWith('/api/login') && !path.endsWith('/api/login/delegated') && !path.startsWith('/api/first_sign_in') && window.location.pathname !== '/featherbase/login') {
+      const here = `${window.location.pathname}${window.location.search}${window.location.hash}`
+      // #1954: someone at work in the Admin comes back to it; an address that never showed is still from outside.
+      const next = hasShownAdmin() ? inAdmin(here) : here
       // A session that existed and was refused has ended (a disabled account,
       // an upgrade that re-keyed every account): the sign-in page says so,
       // whichever of the page's requests is refused last.
@@ -268,6 +276,26 @@ export async function login(usr: string, pwd: string): Promise<SignedIn> {
  *  `delegated_password`, e.g. StyleHR) named by its key. Same session shape. */
 export async function loginDelegated(usr: string, pwd: string, method: string): Promise<SignedIn> {
   return rememberLogin(await api.post<LoginResponse>('/api/login/delegated', { usr, pwd, method }))
+}
+
+/** #1213: answers whether someone new is on the staff list: signed in with the staff service, or not on it. */
+export const firstSignIn = {
+  read: () => api.get<{ email: string | null; services: { key: string; label: string }[] }>('/api/first_sign_in'),
+  staff: async (usr: string, pwd: string, method: string) => rememberLogin(await api.post<LoginResponse>('/api/first_sign_in/staff', { usr, pwd, method })),
+  notStaff: async (said: Introduction) => rememberLogin(await api.post<LoginResponse>('/api/first_sign_in/not_staff', said)),
+  /** Who here has a name that begins so (three letters at least), and companies already written on somebody (two). */
+  people: async (q: string) => (await api.get<{ people: Colleague[] }>(`/api/first_sign_in/people?q=${encodeURIComponent(q)}`)).people,
+  companies: async (q: string) => (await api.get<{ companies: string[] }>(`/api/first_sign_in/companies?q=${encodeURIComponent(q)}`)).companies,
+}
+export interface Colleague { id: string; name: string; does: string }
+/** What someone new says of themselves. */
+export interface Introduction { they_are: 'Consultant' | 'Vendor' | 'New Joiner'; what_they_do: string; company?: string; place?: string; told?: string[] }
+
+/** What is known of the person signed in, and sending what is not right as a ticket. */
+export interface MyDetail { name: string; label: string; value: string; correctable: boolean }
+export const myDetails = {
+  read: () => api.get<{ details: MyDetail[]; correctable: boolean }>('/api/my_details'),
+  correct: (changes: Record<string, string>) => api.post<{ ticket: string }>('/api/my_details/corrections', { changes }),
 }
 
 /** Direct sign-up (person-identities): a username and a password, when the

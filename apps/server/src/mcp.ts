@@ -3,13 +3,14 @@
 // gets seven generic tools; each call is served by the existing HTTP API,
 // in-process, with that same token (D3), so permissions, Data Scope,
 // sensitive columns, the trigger chain, realtime and the rate budget apply
-// unchanged. Stateless Streamable HTTP: a fresh server per request (D1).
+// unchanged. A fresh server per request, and no session (D1), which is also how the protocol works since its
+// revision 2026-07-28. The revisions before it are answered at the same address (#1927).
 import type { Context } from 'hono'
 import * as z from 'zod'
-import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
-import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js'
+import { createMcpHandler, isLegacyRequest, McpServer, WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/server'
 import { resolveAccessTokenCaller, type AccessTokenCaller } from './auth'
 import { runAsAgent } from './agent-context'
+import { buildInfo, platformVersion } from './build-info'
 import { mcpChallenge } from './agent-auth-routes'
 import { config } from './config'
 import { AppError } from './errors'
@@ -17,12 +18,18 @@ import { getMeta } from './meta'
 import { LIST_OPERATORS } from './query'
 import { registerTableTools } from './mcp-table-tools'
 import { registerPageTools } from './mcp-page-tools'
+import { registerAppTools } from './mcp-app-tools'
+import { registerRecordTools } from './mcp-record-tools'
 import { ADDS, ALTERS, LAYOUT_TYPES, NESTED, READS, describeColumn, tablePath, type Api, type ColumnMeta, type Json, type RegisterTool } from './mcp-common'
 
 /** The app whose /api routes serve the tools (index.ts passes itself). */
 export interface ApiApp {
   request(input: string, init: RequestInit): Response | Promise<Response>
 }
+
+/** #1927: how long an agent's app may keep the list of tools before it asks again: a day (owner, 30-Dec-2026). The list
+ *  changes only when the site is updated; whoever wants an update's new tools sooner connects again. */
+export const TOOLS_KEPT_MS = 24 * 60 * 60_000
 
 /** D7: an agent's page, smaller than the HTTP API's 500 so one never floods its context. */
 export const MCP_PAGE_DEFAULT = 20
@@ -72,10 +79,21 @@ const rowPath = (table: string, id: string) => `${tablePath(table)}/${encodeURIC
 const readableColumns = (meta: TableMetaReply) =>
   meta.columns.filter((column) => meta.readable_columns.includes(column.column_name) && !LAYOUT_TYPES.has(column.column_type))
 
+/** What an agent's app tells it when it connects, before any tool is read. */
+const INSTRUCTIONS = 'Featherbase holds Tables of rows, and apps that people work in. When you are asked for something an app does '
+  + '(raise a ticket, assign it, close it), call list_app_actions first and use the app\'s own action: the app\'s rules and its screen follow it, '
+  + 'and a plain change to the same row is often refused. Use the row tools for Tables no app has actions for. '
+  + 'You act as your person, with their rights and no more: a refusal is the answer they would get on the screen.'
+
 function buildServer(api: Api, tokenId: string): McpServer {
-  const server = new McpServer({ name: 'featherbase', version: '1.0.0' })
+  const server = new McpServer({ name: 'featherbase', title: 'Featherbase', version: platformVersion() ?? 'unknown' }, {
+    instructions: INSTRUCTIONS,
+    // It says when to ask again instead of telling: no stream is kept open to tell on.
+    capabilities: { tools: { listChanged: false } },
+    cacheHints: { 'tools/list': { ttlMs: TOOLS_KEPT_MS, cacheScope: 'private' }, 'server/discover': { ttlMs: TOOLS_KEPT_MS, cacheScope: 'private' } },
+  })
   const tool: RegisterTool = (name, description, inputSchema, annotations, run) => {
-    server.registerTool(name, { description, inputSchema, annotations }, (async (args: Parameters<typeof run>[0]) => {
+    server.registerTool(name, { description, inputSchema: z.object(inputSchema), annotations }, (async (args: Parameters<typeof run>[0]) => {
       try {
         return reply(await run(args))
       } catch (error) {
@@ -87,6 +105,10 @@ function buildServer(api: Api, tokenId: string): McpServer {
   }
 
   const meta = (table: string) => api('GET', `${tablePath(table)}:meta`) as Promise<TableMetaReply>
+
+  tool('about_this_site',
+    'Which version of Featherbase this site runs, and since when. The version starts with the date of the code.', {}, READS,
+    async () => ({ version: platformVersion() ?? 'unknown', running_since: buildInfo().startedAt, environment: config.environment }))
 
   tool('list_tables', 'The Tables you can read, with each one\'s label and description. Start here.', {}, READS, async () => {
     const { tables } = (await api('GET', '/api/navigable_tables')) as { tables: string[] }
@@ -108,7 +130,12 @@ function buildServer(api: Api, tokenId: string): McpServer {
         const nested = column.column_type === NESTED && column.row_table ? readableColumns(await meta(column.row_table)).map(describeColumn) : undefined
         columns.push({ ...describeColumn(column), ...(nested ? { columns: nested } : {}) })
       }
-      return { table: described.name, label: described.label || described.name, description: described.description, columns }
+      // #1806: an agent that starts from the Table finds the app whose actions change its rows, before a plain change is refused.
+      const { apps } = (await api('GET', '/api/app_operations')) as { apps: { app: string; title: string; tables: string[] }[] }
+      const through = apps.find((offered) => offered.tables.includes(described.name))
+      return { table: described.name, label: described.label || described.name, description: described.description,
+        ...(through ? { changed_through: { app: through.app, how: `${through.title} has actions of its own for what people do here, such as adding a row or giving it to someone: look there first, with list_app_actions and app "${through.app}"` } } : {}),
+        columns }
     })
 
   tool('query_rows',
@@ -146,19 +173,22 @@ function buildServer(api: Api, tokenId: string): McpServer {
     ({ table, id }) => api('GET', rowPath(table, id)))
 
   tool('create_row',
-    'Add a row. The Table\'s checks and automations run as when its person saves it in Featherbase. Returns the saved row.',
+    'Add a row. The Table\'s checks and automations run as when its person saves it in Featherbase. '
+    + 'Where describe_table says an app changes the rows, use the app\'s action (list_app_actions). Returns the saved row.',
     { table: tableArg, values: valuesArg }, ADDS,
     ({ table, values }) => api('POST', tablePath(table), values))
 
   tool('update_row',
     'Change a row: only the columns named in values change. A nested-row list sent replaces the whole list. '
     + 'Pass the row\'s updated_at as you last read it: the change is refused if someone changed the row since, '
-    + 'so read it again and decide. Returns the saved row, with its new updated_at.',
+    + 'so read it again and decide. Where describe_table says an app changes the rows, use the app\'s action (list_app_actions). '
+    + 'Returns the saved row, with its new updated_at.',
     { table: tableArg, id: idArg, values: valuesArg, updated_at: versionArg }, ALTERS,
     ({ table, id, values, updated_at }) => api('PATCH', rowPath(table, id), { ...values, updated_at }))
 
   tool('delete_row',
-    'Delete a row, under the same rules as deleting it in Featherbase. Pass the row\'s updated_at as you last read it; '
+    'Delete a row for good, under the same rules as deleting it in Featherbase. To take a row out of use and keep it and its history, retire it instead '
+    + '(run_table_action, action "retire"): that can be undone. Pass the row\'s updated_at as you last read it; '
     + 'where Featherbase keeps a version check for the row, the delete is refused if someone changed it since.',
     { table: tableArg, id: idArg, updated_at: versionArg }, ALTERS,
     async ({ table, id, updated_at }) => {
@@ -168,6 +198,8 @@ function buildServer(api: Api, tokenId: string): McpServer {
 
   registerTableTools(tool, api, tokenId)
   registerPageTools(tool, api)
+  registerAppTools(tool, api)
+  registerRecordTools(tool, api)
   return server
 }
 
@@ -186,6 +218,10 @@ export function mcpHandler(app: ApiApp) {
     })
     const mark = { token_id: caller.token.id, token_label: caller.token.label }
     const api = async (method: string, path: string, body?: Json): Promise<Json> => {
+      // #1806: a tool reaches the route it was written for and no other. A Table, row or app named "." or ".."
+      // would otherwise be folded away when the address is read, and walk the request to a different route
+      // (a tag's removal to a Table's, say). Nothing is sent.
+      if (new URL(path, 'http://localhost').pathname !== path.split('?')[0]) throw new AppError('ValidationError', '"." and ".." name nothing here')
       const res = await runAsAgent(mark, () => app.request(path, {
         method,
         headers: { authorization: authorization!, 'content-type': 'application/json' },
@@ -195,11 +231,16 @@ export function mcpHandler(app: ApiApp) {
       if (!res.ok) throw new Refusal(json.error as Envelope)
       return json
     }
+    const request = c.req.raw
+    if (!(await isLegacyRequest(request)))
+      return createMcpHandler(() => buildServer(api, caller.token.id), { legacy: 'reject', responseMode: 'json', maxSubscriptions: 0 }).fetch(request)
+    // The revisions before 2026-07-28. The handler above would serve these too, but as a stream of one event;
+    // they are answered in plain JSON, as they always were here.
     const server = buildServer(api, caller.token.id)
     const transport = new WebStandardStreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true })
     await server.connect(transport)
     try {
-      return await transport.handleRequest(c.req.raw)
+      return await transport.handleRequest(request)
     } finally {
       await server.close()
     }

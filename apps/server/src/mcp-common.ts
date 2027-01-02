@@ -2,6 +2,8 @@
 // way a tool is registered, the three annotations a tool can carry, and how a
 // column reads to an agent.
 import type * as z from 'zod'
+import { workedOutFrom } from 'shared'
+import { AppError } from './errors'
 
 export type Json = Record<string, unknown>
 
@@ -38,9 +40,20 @@ export interface ColumnMeta {
   reference_table: string | null
   row_table: string | null
   description?: string | null
+  lookup_reference?: string | null
+  lookup_column?: string | null
+  count_table?: string | null
+  count_reference?: string | null
+  count_filters?: [string, string, unknown][] | null
+  worked_out?: string | null
 }
 
-export const tablePath = (table: string) => `/api/table/${encodeURIComponent(table)}`
+/** The address of a Table. The server reads `Table:action` as running that action, so a name with a colon would let a
+ *  row tool run an action its own tool withholds (purge, an import nobody checked). */
+export const tablePath = (table: string) => {
+  if (table.includes(':')) throw new AppError('ValidationError', 'A Table\'s name has no colon. Actions have their own tools: list_table_actions names them')
+  return `/api/table/${encodeURIComponent(table)}`
+}
 
 export function describeColumn(column: ColumnMeta) {
   return {
@@ -52,5 +65,7 @@ export function describeColumn(column: ColumnMeta) {
     ...(column.description ? { description: column.description } : {}),
     ...(column.choices ? { choices: column.choices.split('\n').filter(Boolean) } : {}),
     ...(column.reference_table ? { links_to: column.reference_table } : {}),
+    // #2001: a Lookup or a Count is read, never written: what it is worked out from says what it shows.
+    ...(workedOutFrom(column) ? { read_only: true, worked_out: column.worked_out ?? column.column_type, worked_out_from: workedOutFrom(column) } : {}),
   }
 }

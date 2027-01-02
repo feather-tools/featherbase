@@ -68,7 +68,7 @@ export function ChangePasswordModal({ onClose }: { onClose: () => void }) {
             </button>
           </div>
         ) : (
-          <form className="space-y-4" data-testid="change-password-form" onSubmit={onSubmit}>
+          <form data-nothing-lost="" className="space-y-4" data-testid="change-password-form" onSubmit={onSubmit}>
             <div>
               <label className={labelClasses()} htmlFor="account-new-password">
                 New password

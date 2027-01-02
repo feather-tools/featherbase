@@ -6,7 +6,7 @@
  *   node tools/pack-app-packages.mjs <output folder>
  *
  *   <output>/featherbase-ui-kit.tgz   @featherbase/ui-kit   the UI kit's types, its tokens (theme.css) and its formatters
- *   <output>/featherbase-sdk.tgz      @featherbase/sdk      the SDK's types, and the Vite preset
+ *   <output>/featherbase-sdk.tgz      @featherbase/sdk      the SDK's types, the Vite preset, and the guide for agents
  *   <output>/featherbase-app-test-kit.tgz @featherbase/app-test-kit the real server for an app's platform tests,
  *                                     and the kit's and the SDK's source for its component tests
  *   <output>/tickets.tgz                  tickets                   Tickets' contract for other apps
@@ -31,7 +31,7 @@
  * carries it inside (bundleDependencies) and lists what it needs.
  */
 import { execFileSync } from 'node:child_process'
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -62,7 +62,7 @@ export const APP_PACKAGES = [
   },
   {
     folder: 'packages/sdk', tarball: 'featherbase-sdk.tgz',
-    types: { exports: { '.': { types: './src/index.d.ts' }, './vite': { types: './vite.d.mts', default: './vite.mjs' } }, ships: ['vite.mjs', 'vite.d.mts'] },
+    types: { exports: { '.': { types: './src/index.d.ts' }, './vite': { types: './vite.d.mts', default: './vite.mjs' } }, ships: ['vite.mjs', 'vite.d.mts', 'agent/SKILL.md'] },
   },
   // The test kit also carries the kit's and the SDK's source, under platform/: a client's component tests
   // run the real thing, with no platform checkout (#1675, vitest.mjs platformModules).
@@ -304,7 +304,8 @@ export function pack(output) {
       const [{ filename }] = JSON.parse(execFileSync('npm', ['pack', '--json', '--ignore-scripts', '--pack-destination', staging], {
         cwd: stage, encoding: 'utf8', env: npmEnvironment(), shell: process.platform === 'win32',
       }))
-      renameSync(path.join(staging, filename), path.join(output, tarball))
+      // Copied, not renamed: the temp folder may be on another filesystem, often tmpfs (#1884). The staging folder goes below.
+      copyFileSync(path.join(staging, filename), path.join(output, tarball))
       packed.push({ name: pkg.name, tarball })
     }
   } finally {

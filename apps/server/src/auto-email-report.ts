@@ -161,7 +161,9 @@ export async function runDueAutoEmailReports(now = new Date()): Promise<string[]
   const failed: string[] = []
   for (const r of rows) {
     const gap = CADENCE_MS[r.frequency] ?? CADENCE_MS.Daily
-    const due = !r.last_sent || now.getTime() - new Date(r.last_sent).getTime() >= gap
+    // #1978: an hour's slack. The pass runs at a set time of day and stamps last_sent a moment after it starts, so
+    // tomorrow's pass comes a moment under a day later; without the slack a daily report went out every other day.
+    const due = !r.last_sent || now.getTime() - new Date(r.last_sent).getTime() >= gap - 60 * 60 * 1000
     if (!due) continue
     // One schedule that cannot be sent (its owner gone, a column they cannot
     // see) does not hold back the others; the pass then fails, naming it.

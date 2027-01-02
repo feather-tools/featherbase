@@ -11,7 +11,7 @@ import { PLATFORM_ROLES, getRoles, hasPermission } from './permissions'
 import { tableAccessPolicy } from './mandatory-access'
 import { AppError, errorMessage } from './errors'
 import { NOT_WHILE_ACTING, actingAs } from './view-as-context'
-import { appOperation, provisionApp, withAppIdentity } from './app-lifecycle'
+import { activeApps, appOperation, provisionApp, withAppIdentity } from './app-lifecycle'
 import { WHY_DEFAULT_LABEL, WHY_LABEL, APP_ACCENTS, APP_TAB_ICONS, SIDEBAR_ICONS, SIDEBAR_LABEL_MAX, isSidebarAddress, namesDefaultPiece, sidebarSectionsUnder, APP_TAB_LABEL_MAX, APP_TAB_PATH, RESERVED_APP_ROOTS, appHref, appTabLinks, type SidebarSection, type AppScopeProvider, type AppScopeResolver, type AppProductAuthorizer, type AppOperationDeclaration, type RuntimeActionHandler, type RuntimeReadHandler, type RuntimeJobHandler } from 'shared'
 import { callerDocuments, callerRoles, executeRuntimeAction, executeRuntimeRead, type DeclaredOperations, linkedTables } from './runtime-actions'
 import { approvalTypesDeclaration, baseTablesDeclaration, baseTablesReader } from './change-proposals'
@@ -33,6 +33,7 @@ import { getMeta, invalidateMeta } from './meta'
 import { migrationSchema, migrationLedger, recordWritten, recordsStep, packageVersion, validateMigrations, canonical, checksum, compareVersions, applyMigrations, countLosses, describeLoss, refuse, replayForward, sameDeclaration, declaredTableSchema, type DeclaredTable, type Loss, type Operation } from './runtime-migrations'
 import { syncDeclaredRows } from './app-reference-rows'
 import { neededColumnProblems } from './needs-column'
+import { workedOutProblems } from './worked-out-columns'
 import { afterCommitOf, discardingEffects } from './action-transaction'
 
 // Public v1 hook contract is structural: apps never import core classes.
@@ -445,6 +446,19 @@ async function assertOnlyScopeProvider(pkg: RuntimePackage) {
     `Only one enabled app may provide people's scope; ${others.map(r => String(r.name)).join(', ')} already does`)
 }
 
+/** #1960: this server still runs a version of `app` from before the installed one: a release put the new version in
+ *  place, and the server that runs it has not started yet. */
+export function runsBefore(app: string, installedVersion: string): boolean {
+  const running = packages.get(app)?.version
+  return running !== undefined && compareVersions(running, installedVersion) < 0
+}
+
+/** #1960: the apps whose new version is in place and not running here yet, an upgrade under way included. */
+export async function appsUpdating(): Promise<string[]> {
+  const rows = await sql`select name, package_version, activation_pending from installed_app where runtime_package and enabled and package_version is not null`
+  return rows.filter((r) => r.activation_pending || (activeApps.has(r.name) && runsBefore(r.name, r.package_version))).map((r) => String(r.name))
+}
+
 /** #1454: whether an app's files are loaded and serving now (its Tables' place scope can be read). */
 export function isAppLoaded(app: string): boolean {
   return packages.has(app)
@@ -540,6 +554,13 @@ export function checkDeclaration(manifest: z.infer<typeof manifestSchema>) {
   for (const table of manifest.tables) {
     const [problem] = Object.values(neededColumnProblems(table.columns))
     if (problem) throw new Error(`${table.name}: ${problem}`)
+  }
+  // #2001: a Lookup or a Count names columns that are there, in the app's own Tables. Another app's Tables are
+  // known only to `featherbase validate`, which reads every app, and to the install, which reads the database.
+  for (const table of manifest.tables) {
+    const [problem] = Object.entries(workedOutProblems(table, (name) =>
+      manifest.tables.find((t) => t.name === name) ?? (name.startsWith(`${manifest.name}.`) ? 'missing' : 'unknown')))
+    if (problem) throw new Error(`${table.name}.${problem[0]}: ${problem[1]}`)
   }
   // #1453: the app that says who has a place cannot also take a role from having one (it would keep itself in)
   if (manifest.orgChartRoles?.length && provider) throw new Error("The app that provides people's scope cannot declare orgChartRoles")
@@ -923,6 +944,45 @@ export function runPublicPackageRead(app: string, read: string, input: unknown, 
   // #1340: a record describer or preview answers only through /api/records, which checks and scrubs it.
   if (isRecordsRead(app, read)) throw new AppError('PermissionError', "This read answers only through Featherbase's record pages")
   return runPackageRead(app, read, input, user, discovery)
+}
+
+/** One of an app's operations as its app describes it; `description: null` where the app says nothing. */
+export interface OfferedOperation { name: string; description: string | null; input?: Record<string, string>; destructive?: true }
+export interface OfferedApp { app: string; title: string; summary?: string; /** Its own Tables that its actions work on and the caller may read. */ tables: string[]; actions: OfferedOperation[]; reads: OfferedOperation[] }
+
+/**
+ * #1806: GET /api/app_operations. The apps `user` may use, and in each the actions and reads their roles allow,
+ * as the app describes them. An app is listed on the terms its operations run under (app-access.ts): switched on
+ * and running here, its entry Table readable, its own gate passed. An operation kept to certain roles is listed
+ * only for someone who holds one. A read that answers only through the record pages is not one a person runs, so
+ * it is left out. Nothing here is a grant: running an operation is checked again, by the same rules.
+ */
+export async function appOperationsFor(user: string): Promise<OfferedApp[]> {
+  const roles = await getRoles(user)
+  const offered: OfferedApp[] = []
+  for (const item of await listInstalledApps()) {
+    const pkg = packages.get(item.name)
+    if (!item.active || !pkg || !(await hasPermission(user, pkg.entryTable, 'read')) || !(await passesGate(pkg, user))) continue
+    const describe = (kind: 'action' | 'read', operations: Map<string, DeclaredAppOperation> | undefined, handlers: { has(name: string): boolean } | undefined) =>
+      [...(operations ?? [])].flatMap(([name, { declaration }]): OfferedOperation[] => {
+        const policy = declaration.policy
+        if (!handlers?.has(name)) return []
+        if (policy.kind !== 'table' && !(kind === 'action' ? policy.actionRoles : policy.readRoles).some(role => roles.includes(role))) return []
+        if (kind === 'read' && (pkg.manifest.people?.sections === name || isRecordsRead(pkg.name, name))) return []
+        // While acting as someone, only the actions the app opens to acting run (runPackageAction).
+        if (kind === 'action' && actingAs() && !pkg.manifest.actAsActions?.includes(name)) return []
+        return [{ name, description: declaration.description ?? null,
+          ...(declaration.input && { input: declaration.input }), ...(declaration.destructive && { destructive: true as const }) }]
+      })
+    const actions = describe('action', pkg.actions?.operations, pkg.actions?.handlers)
+    const reads = describe('read', pkg.reads?.operations, pkg.reads?.handlers)
+    if (!(actions.length + reads.length)) continue
+    const tables: string[] = []
+    if (actions.length) for (const { name } of pkg.manifest.tables)
+      if (pkg.actions?.tables.includes(name) && await hasPermission(user, name, 'read')) tables.push(name)
+    offered.push({ app: pkg.name, title: pkg.title, ...(pkg.manifest.summary && { summary: pkg.manifest.summary }), tables, actions, reads })
+  }
+  return offered
 }
 
 export function declaredPackageActions() {
@@ -1387,10 +1447,21 @@ async function opensApp(item: { active: boolean; ownPages?: boolean }, pkg: Runt
   return item.active && !!item.ownPages && !!pkg.clientRoot && await hasPermission(user, pkg.entryTable, 'read') && await passesGate(pkg, user)
 }
 
+/** The installed apps as `listInstalledApps` gives them: a caller asking about many people lists them once (#1970). */
+export type InstalledApps = Awaited<ReturnType<typeof listInstalledApps>>
+
+/** Whether `user` may open the app named `app`, as the app switcher would list it (`opensApp`), asking about no other
+ *  app (#1938): to no one while it is not installed, disabled or not loaded here. */
+export async function canOpenApp(user: string, app: string, installed?: InstalledApps): Promise<boolean> {
+  const item = (installed ?? await listInstalledApps()).find(({ name }) => name === app)
+  const pkg = packages.get(app)
+  return !!item && !!pkg && opensApp(item, pkg, user)
+}
+
 /** #1282: the names of the apps `user` may open, as the app switcher lists them. */
-export async function appsUserMayOpen(user: string): Promise<Set<string>> {
+export async function appsUserMayOpen(user: string, installed?: InstalledApps): Promise<Set<string>> {
   const names = new Set<string>()
-  for (const item of await listInstalledApps()) {
+  for (const item of installed ?? await listInstalledApps()) {
     const pkg = packages.get(item.name)
     if (pkg && await opensApp(item, pkg, user)) names.add(pkg.name)
   }

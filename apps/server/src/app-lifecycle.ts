@@ -1,19 +1,29 @@
 import { AsyncLocalStorage } from 'node:async_hooks'
 import postgres from 'postgres'
 import { config } from './config'
-import { ignoreNotice, sql } from './db'
+import { ignoreNotice, LOCK_CONNECTIONS, slowWaits, sql } from './db'
 import { AppError } from './errors'
 
 // A separate pool holds the operation-length lock: document work needs its
 // ordinary pool after COMMIT for assignment rules and after_commit hooks.
 // Taking both connections from one pool can deadlock under saturation.
 const locks = postgres(config.databaseUrl, {
-  max: 10, onnotice: ignoreNotice, prepare: false,
+  max: LOCK_CONNECTIONS, onnotice: ignoreNotice, prepare: false,
   // CLI migrations also use document operations; released lock connections
   // must not keep those short-lived processes alive after their main pool ends.
   idle_timeout: 1,
 })
-const scope = new AsyncLocalStorage<{ exclusive: boolean; provisioning?: string }>()
+interface LifecycleScope {
+  exclusive: boolean
+  provisioning?: string
+  /** #1970: each app's installation as first read under this operation's shared lock; gone once the lock is. */
+  installations?: Map<string, Promise<InstallationRow | undefined>>
+}
+type InstallationRow = Record<'enabled' | 'activation_pending' | 'package_version' | 'migration_ledger', unknown>
+const scope = new AsyncLocalStorage<LifecycleScope>()
+/** Requests waiting for the app lock now, and the line that says a slow wait for it. */
+let waiting = 0
+const sayLockWait = slowWaits('a request', 'the app lock')
 /** #1211: an agent's call through /mcp speaks each app's installed version,
  *  read at the check itself (under the lifecycle lock), never a snapshot. */
 const INSTALLED = Symbol('installed application versions')
@@ -74,11 +84,39 @@ export async function appOperation<T>(fn: () => Promise<T>, exclusive = false): 
       throw new AppError('ConflictError', 'An app lifecycle change cannot run inside a data operation')
     return fn()
   }
+  // #1974: in a flood this is where requests wait: for one of the lock's ten connections, or behind an install.
+  const since = performance.now()
+  let waits = true
+  waiting++
+  const arrived = () => { if (waits) { waits = false; waiting-- } }
   return locks.begin(async (tx) => {
-    if (exclusive) await tx`select pg_advisory_xact_lock(296, 1)`
-    else await tx`select pg_advisory_xact_lock_shared(296, 1)`
-    return scope.run({ exclusive }, fn)
-  }) as Promise<T>
+    try {
+      if (exclusive) await tx`select pg_advisory_xact_lock(296, 1)`
+      else await tx`select pg_advisory_xact_lock_shared(296, 1)`
+    } finally { arrived() }
+    sayLockWait(performance.now() - since, waiting)
+    // Only the exclusive lock changes an installation, so under the shared one each is read once (#1970).
+    const held: LifecycleScope = exclusive ? { exclusive } : { exclusive, installations: new Map() }
+    // Work that outlives the operation (a streamed answer) no longer holds the lock: it asks again.
+    try { return await scope.run(held, fn) }
+    finally { held.installations = undefined }
+  }).finally(arrived) as Promise<T>
+}
+
+/** `owner`'s installation: read once for an operation under the shared lifecycle lock, since nothing can install,
+ *  upgrade, switch off or remove an app while that lock is held; read each time anywhere else. */
+function installation(owner: string): Promise<InstallationRow | undefined> {
+  const read = async () => (await sql`select enabled, activation_pending, package_version, migration_ledger from installed_app where name = ${owner}`)[0] as InstallationRow | undefined
+  const known = scope.getStore()?.installations
+  if (!known) return read()
+  let row = known.get(owner)
+  if (!row) {
+    row = read()
+    known.set(owner, row)
+    // A failed read is not kept: the next caller asks again.
+    row.catch(() => known.delete(owner))
+  }
+  return row
 }
 
 /** #625 (E5): the installed version and artifact an app is serving now. An
@@ -95,11 +133,11 @@ export async function servingIdentity(app: string): Promise<string> {
  *  the check passes, so nothing is written for an app changed meanwhile. */
 export function assertStillServing(app: string, identity: string, then: () => Promise<void>): Promise<void> {
   return appOperation(async () => {
-    const [installed] = await sql`select enabled, activation_pending from installed_app where name = ${app}`
-    if (!installed?.enabled || installed.activation_pending || !activeApps.has(app))
+    const [installed] = await sql`select enabled, activation_pending, package_version from installed_app where name = ${app}`
+    if (installed?.enabled && (installed.activation_pending || (await import('./runtime-packages')).runsBefore(app, String(installed.package_version)))) throw new AppUpdatingError()
+    if (!installed?.enabled || !activeApps.has(app))
       throw new AppError('PermissionError', `App ${app} is disabled or unavailable`)
-    if (await servingIdentity(app) !== identity)
-      throw new AppError('ConflictError', `App ${app} was upgraded while this read ran. Reload its current client and retry`)
+    if (await servingIdentity(app) !== identity) throw siteUpdated()
     await then()
   })
 }
@@ -172,6 +210,18 @@ export class AppUnavailableError extends AppError {
  *  its plain reason, never as a bare "Application access refused". */
 export class AppNotRunningError extends AppUnavailableError {}
 
+/** #1960: an app whose new version is in place, and this server does not run it yet: between a release's database step
+ *  and the new server, or in the middle of an upgrade. It is back in a moment, so nothing says it is switched off. */
+export class AppUpdatingError extends AppUnavailableError {
+  constructor() {
+    super('The site is being updated. It will be back in a moment.')
+    this.type = 'SiteUpdatingError'
+  }
+}
+
+/** #1960: refused because the page was opened before an update; only a page loaded again can go on. */
+const siteUpdated = () => new AppError('SiteUpdatedError', 'The site was just updated. Load the page again to go on.')
+
 /** #1764: `work` on one of several apps' Tables, or `instead` where that Table's app is switched off or can't run
  *  here: an unavailable app stops only itself. Every other failure is thrown on. Not for work that changes or removes
  *  what the app's rows may point at: that must refuse. */
@@ -187,16 +237,16 @@ export async function orWhenAppUnavailable<T, R>(work: () => Promise<T>, instead
 /** The installed app `owner`, refused unless it is switched on, activated and running here. With
  *  `uninstalledOk`, an owner with no installation passes: there is nothing to switch off. */
 async function switchedOn(owner: string, uninstalledOk = false) {
-  const [installed] = await sql`select enabled, activation_pending, package_version, migration_ledger from installed_app where name = ${owner}`
+  const installed = await installation(owner)
   if (!installed && uninstalledOk) return undefined
-  if (!installed?.enabled || installed.activation_pending)
-    throw new AppUnavailableError(`App ${owner} is disabled or unavailable`)
+  if (!installed?.enabled) throw new AppUnavailableError(`App ${owner} is disabled or unavailable`)
+  if (installed.activation_pending) throw new AppUpdatingError()
   // #912: installed or enabled by another process while this one ran: start
   // it now, or say plainly why it cannot run here (not an access refusal).
   if (!activeApps.has(owner)) {
     const apps = await import('./apps')
     if (!(await apps.activateInstalledApp(owner))) throw new AppNotRunningError(await apps.whyAppNotRunning(owner))
-  }
+  } else if ((await import('./runtime-packages')).runsBefore(owner, String(installed.package_version))) throw new AppUpdatingError()
   return installed
 }
 
@@ -208,6 +258,8 @@ export async function ruleAppRuns(app: string): Promise<boolean> {
   try {
     return (await switchedOn(app, true)) !== undefined
   } catch (error) {
+    // Being updated (#1960): the rules this server has go on running until the new one is up.
+    if (error instanceof AppUpdatingError) return activeApps.has(app)
     if (error instanceof AppNotRunningError || !(error instanceof AppError) || error.type !== 'PermissionError') throw error
     return false
   }
@@ -250,9 +302,7 @@ export async function assertAppAvailable(name: string, exactClientIdentity = fal
   const supplied = snapshot
   // The declared boundary requires an exact HTTP identity even on first install.
   // Trusted in-process calls have no HTTP client snapshot; legacy CRUD is unchanged.
-  if (exactClientIdentity && supplied !== undefined && supplied.get(owner) !== `${owner}@${installed.package_version}`)
-    throw new AppError('PermissionError', 'Application access refused')
-  if (supplied !== undefined && (installed.migration_ledger as unknown[]).length > 0 &&
-      supplied.get(owner) !== `${owner}@${installed.package_version}`)
-    throw new AppError('ConflictError', `App ${owner} was upgraded. Reload its current client and retry with the installed application version`)
+  if (supplied === undefined || supplied.get(owner) === `${owner}@${installed.package_version}`) return
+  if (exactClientIdentity && !supplied.has(owner)) throw new AppError('PermissionError', 'Application access refused')
+  if (exactClientIdentity || (installed.migration_ledger as unknown[]).length > 0) throw siteUpdated()
 }

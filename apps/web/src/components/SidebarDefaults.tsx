@@ -1,8 +1,8 @@
 import { useEffect } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { tableHref } from 'shared'
+import { appOfPlace, inAdmin, tableHref } from 'shared'
 import { Route } from 'lucide-react'
-import { Bell, Bookmark, Clock, RecordLink, SAVED_VIEWS_TOPIC, onPlatformChange, touchRowClasses } from '@featherbase/ui-kit'
+import { Bell, Bookmark, ChevronDown, ChevronRight, Clock, RecordLink, SAVED_VIEWS_TOPIC, onPlatformChange, touchRowClasses } from '@featherbase/ui-kit'
 import { GROUP_TONE, RailFold, RailMenuItem, SIDEBAR_HEADING, TableTile, useSidebarRail } from './SidebarRail'
 import { RecentSub } from './RecentSub'
 import { useSidebarWalkLabels } from './NavPathBar'
@@ -61,8 +61,9 @@ export function NotificationBell() {
 /** #1253 (style A): a one-line sidebar item: its tile, its name, its detail on the right. */
 const SIDEBAR_LINE = 'flex w-full items-center gap-2 rounded-md px-2 py-1 text-left text-sm'
 
-/** Recently opened holds at most this many items, Frequent included. */
+/** Recently Opened holds at most this many items, and Frequent this many more. */
 const SIDEBAR_RECENT_CAP = 5
+const SIDEBAR_FREQUENT_CAP = 2
 
 /** #1288: Recently Opened holds recent pages and records, and the person's remembered walks. */
 type SidebarRecentItem =
@@ -71,48 +72,57 @@ type SidebarRecentItem =
 
 /** #101 Phase 2: the sidebar's zero-keystroke recall — Recently Opened, then
  *  Frequent — from the same per-user buffer the command bar reads. Destinations
- *  only (searches stay in the command bar, where they can be re-run). */
-export function SidebarRecall() {
+ *  only (searches stay in the command bar, where they can be re-run). `here`: the app whose sidebar this is. `only`: the
+ *  one app whose places are shown (#1906); unsaid, those of every app. */
+export function SidebarRecall({ here, only }: { here: string; only?: string }) {
   const user = getSessionUser()
   const go = useGoTo()
   const rail = useSidebarRail()
   const mayOffer = useOfferedHistory(user?.row_id)
   const historyReady = mayOffer !== null
   // #898: the command bar and the sidebar offer only rows that still exist.
-  const remembered = historyReady && user ? [...recentActions(user.row_id, 20), ...frequentActions(user.row_id, 12)] : []
+  // Those of one app are looked for in all that is remembered: a day in another app does not push them out.
+  const mine = (all: (user: string, limit: number) => RecentEntry[], limit: number) =>
+    (historyReady && user ? all(user.row_id, only ? Infinity : limit).filter((e) => e.kind !== 'search' && (!only || appOfPlace(e) === only)).slice(0, limit) : [])
+  const latest = mine(recentActions, 20), often = mine(frequentActions, 12)
+  const remembered = [...latest, ...often]
   const live = useLiveDestinations(remembered)
   const offered = (entries: RecentEntry[]) => entries.filter((e) => mayOffer?.(e.key) && live?.has(e.key))
 
-  const sidebarCandidates = historyReady && user
-    ? uniqueByDisplay(offered(recentActions(user.row_id, 20)).filter((e) => e.kind !== 'search')).slice(0, SIDEBAR_RECENT_CAP)
-    : []
-  const recentSlots = sidebarCandidates.slice(0, SIDEBAR_RECENT_CAP)
-  const sidebarFrequent = historyReady && user
-    ? uniqueByDisplay([...recentSlots, ...offered(frequentActions(user.row_id, 12))]).slice(recentSlots.length, recentSlots.length + 2)
-    : []
-  const sidebarEntries = sidebarFrequent.length ? recentSlots : sidebarCandidates
+  const sidebarEntries = uniqueByDisplay(offered(latest)).slice(0, SIDEBAR_RECENT_CAP)
+  const sidebarFrequent = uniqueByDisplay([...sidebarEntries, ...offered(often)]).slice(sidebarEntries.length, sidebarEntries.length + SIDEBAR_FREQUENT_CAP)
   // #1288: a remembered walk is one entry among the recent pages and records, in time order, in the same slots.
   const navSettings = useNavigationSettings()
   const walkLabels = useSidebarWalkLabels(navSettings.walks.map((w) => w.path))
   const sidebarRecent: SidebarRecentItem[] = (historyReady && user
     ? [
         ...sidebarEntries.map((entry) => ({ kind: 'entry' as const, entry, at: entry.visits[entry.visits.length - 1] ?? 0 })),
-        ...navSettings.walks.map((walk, i) => ({ kind: 'walk' as const, path: walk.path, label: walkLabels[i], at: walk.at })),
-      ].sort((a, b) => b.at - a.at).slice(0, sidebarFrequent.length ? recentSlots.length : SIDEBAR_RECENT_CAP)
+        // A walk is the Admin's.
+        ...(only && only !== 'featherbase' ? [] : navSettings.walks).map((walk, i) => ({ kind: 'walk' as const, path: walk.path, label: walkLabels[i], at: walk.at })),
+      ].sort((a, b) => b.at - a.at).slice(0, sidebarFrequent.length ? sidebarEntries.length : SIDEBAR_RECENT_CAP)
     : [])
-  const openWalk = (path: NavPath) => go(pathHref(path))
+  // #1954: a walk is the Admin's, wherever it is opened from.
+  const walkHref = (path: NavPath) => inAdmin(pathHref(path))
+  const openWalk = (path: NavPath) => go(walkHref(path))
   // The rail's one menu lists the recents, then Frequent.
   const railRecents: SidebarRecentItem[] = [...sidebarRecent, ...sidebarFrequent.map((entry) => ({ kind: 'entry' as const, entry, at: 0 }))]
   // Two rows of one name (a list under two filters) each say what sets them apart.
   const sharedRecentNames = sharedNames([...sidebarEntries, ...sidebarFrequent])
   const recentHref = useRecentHref()
   const openRecent = (entry: RecentEntry) => go(recentHref(entry))
+  const folded = navSettings.recentsFolded
 
-  if (sidebarRecent.length === 0 && sidebarFrequent.length === 0) return null
+  if (sidebarRecent.length === 0 && sidebarFrequent.length === 0) {
+    if (rail || !user) return null
+    // Until the server has answered, the room its places will take: the app's own rows below never move under a click.
+    const coming = !historyReady || !live ? Math.min(SIDEBAR_RECENT_CAP, recentActions(user.row_id, SIDEBAR_RECENT_CAP).filter((e) => !only || appOfPlace(e) === only).length) : 0
+    if (coming && !navSettings.recentsFolded) return <div aria-hidden className="px-2 pt-3" data-testid="sidebar-recents-coming" style={{ height: `${coming * 1.875 + 2.25}rem` }} />
+    return only && historyReady ? <p className="px-4 pt-3 text-xs text-ink-subtle" data-testid="sidebar-recents-none">Nothing opened in this app yet</p> : null
+  }
   if (rail) return (
     <RailFold label="Recently Opened" icon={Clock} testid="sidebar-recents" tone="slate">
       {(close) => railRecents.map((item) => item.kind === 'walk' ? (
-        <RailMenuItem key={`walk:${encodePath(item.path)}`} href={pathHref(item.path)} close={close} onSelect={() => openWalk(item.path)}>
+        <RailMenuItem key={`walk:${encodePath(item.path)}`} href={walkHref(item.path)} close={close} onSelect={() => openWalk(item.path)}>
           <span className="truncate" data-testid="sidebar-walk" title={item.label}>{walkShortLabel(item.label)}</span>
         </RailMenuItem>
       ) : (
@@ -125,19 +135,24 @@ export function SidebarRecall() {
   return (
     <div className="px-2 pt-3" data-testid="sidebar-recents">
       {/* A heading, not a link: small, grey, regular weight (#1253). */}
-      <h2 className={SIDEBAR_HEADING} data-testid="sidebar-recents-heading">Recently Opened</h2>
-      {sidebarRecent.map((item) => item.kind === 'walk' ? (
-        <SidebarWalkRow key={`walk:${encodePath(item.path)}`} label={item.label} at={item.at} href={pathHref(item.path)} onOpen={() => { setSidebarDrawerOpen(false); openWalk(item.path) }} />
+      <h2 className={SIDEBAR_HEADING} data-testid="sidebar-recents-heading">
+        {/* #1906: it stands above the page's own rows, so whoever wants those first folds it to one line. */}
+        <button type="button" aria-expanded={!folded} onClick={() => navSettings.setRecentsFolded(!folded)} className="flex w-full items-center gap-1 rounded text-left [font:inherit] hover:text-ink focus-visible:outline-2 focus-visible:outline-focus">
+          Recently Opened{folded ? <ChevronRight aria-hidden size={12} /> : <ChevronDown aria-hidden size={12} />}
+        </button>
+      </h2>
+      {!folded && sidebarRecent.map((item) => item.kind === 'walk' ? (
+        <SidebarWalkRow key={`walk:${encodePath(item.path)}`} label={item.label} at={item.at} href={walkHref(item.path)} onOpen={() => { setSidebarDrawerOpen(false); openWalk(item.path) }} />
       ) : (
-        <SidebarRecentRow key={item.entry.key} entry={item.entry} shared={sharedRecentNames} onOpen={(e) => { setSidebarDrawerOpen(false); openRecent(e) }} />
+        <SidebarRecentRow key={item.entry.key} here={here} entry={item.entry} shared={sharedRecentNames} onOpen={(e) => { setSidebarDrawerOpen(false); openRecent(e) }} />
       ))}
-      {sidebarFrequent.length > 0 && (
+      {!folded && sidebarFrequent.length > 0 && (
         <h2 className="px-2 pb-0.5 pt-2 text-xs text-ink-subtle">
           Frequent
         </h2>
       )}
-      {sidebarFrequent.map((r) => (
-        <SidebarRecentRow key={r.key} entry={r} shared={sharedRecentNames} frequent onOpen={(e) => { setSidebarDrawerOpen(false); openRecent(e) }} />
+      {!folded && sidebarFrequent.map((r) => (
+        <SidebarRecentRow key={r.key} here={here} entry={r} shared={sharedRecentNames} frequent onOpen={(e) => { setSidebarDrawerOpen(false); openRecent(e) }} />
       ))}
     </div>
   )
@@ -265,11 +280,13 @@ function RecentDiffers({ entry, shared }: { entry: RecentEntry; shared: Set<stri
 // journey depending only on which spec had run before it. A link cannot
 // collide with a button however the trail is worded.
 function SidebarRecentRow({
+  here,
   entry,
   shared,
   frequent,
   onOpen,
 }: {
+  here: string
   entry: RecentEntry
   shared: Set<string>
   frequent?: boolean
@@ -291,6 +308,7 @@ function SidebarRecentRow({
   const last = entry.visits[entry.visits.length - 1] ?? 0
   const when = ago(last)
   const recentHref = useRecentHref()
+  const elsewhere = entry.key.startsWith('page:/') && appOfPlace(entry) !== here ? shown.sub : undefined
   const meta = frequent ? `${entry.visits.length}×` : when
   const title = frequent
     ? `${what} · opened ${entry.visits.length} times`
@@ -316,6 +334,8 @@ function SidebarRecentRow({
           ? <span data-testid="recent-differs"><RecentSub entry={entry} /></span>
           : shown.row ? <RecentRecord table={shown.row.table} rowId={shown.row.rowId} name={shown.row.name} /> : <EntryLabel entry={entry} />}
       </span>
+      {/* #1906: a page of another app says whose it is: two apps may each have an Inbox. */}
+      {elsewhere && <span className="max-w-20 shrink-0 truncate text-xs text-ink-subtle" data-testid="recent-app">{elsewhere}</span>}
       <span className="shrink-0 text-xs tabular-nums text-ink-subtle">{meta}</span>
     </a>
   )

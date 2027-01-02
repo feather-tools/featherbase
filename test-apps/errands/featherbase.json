@@ -1,0 +1,24 @@
+{
+  "manifestVersion": 1,
+  "platformVersion": "2026-10",
+  "name": "errands",
+  "version": "0.0.1",
+  "title": "Errands",
+  "server": "server.mjs",
+  "client": "client",
+  "entryTable": "errands.errand",
+  "roles": ["Errand Runner"],
+  "sidebar": {"version": 1, "sections": [{"id": "errands", "items": [{"id": "all", "label": "All Errands", "address": "/errands/", "icon": "list"}]}]},
+  "tables": [{
+    "name": "errands.errand", "label": "Errand", "module": "Errands", "id_pattern": "ERR-.###", "title_column": "title",
+    "columns": [
+      {"column_name": "title", "label": "Title", "column_type": "Data"},
+      {"column_name": "stage", "label": "Stage", "column_type": "Choice", "choices": "To Do\nDone"},
+      {"column_name": "notes", "label": "Notes", "column_type": "Text"}
+    ]
+  }],
+  "permissions": [
+    {"table": "errands.errand", "role": "All", "can_read": true},
+    {"table": "errands.errand", "role": "Errand Runner", "can_read": true, "can_create": true, "can_write": true}
+  ]
+}

@@ -5,6 +5,7 @@
 // through the app's own declared action, under its own rules, so a grant here
 // never gives more than the admin could give elsewhere. Each decision is one
 // activity row. Nothing is mailed: the platform sends no mail on grant.
+import { acceptIntroduction, introductionOf } from './introductions'
 import { z } from 'zod'
 import { sql } from './db'
 import { nameIn, nameOfPerson } from './person-name'
@@ -120,6 +121,7 @@ export async function accessRequestDetails(id: string, user: string) {
     id: String(row.row_id), app: String(row.app), app_name: String(row.app_name),
     asked_at: new Date(row.created_at as string).toISOString(), declined,
     person: { id: person, full_name: nameIn(p) || null, email: p?.email ?? null },
+    introduction: await introductionOf(person, user),
     sign_ins: signIns.map((s) => ({ method: String(s.method), sign_in_name: String(s.sign_in_name ?? '') })),
     roles_held: await heldRoles(person),
     roles_for_everyone: await rolesForEveryone(),
@@ -201,6 +203,7 @@ export async function approveAccessRequest(id: string, user: string, body: unkno
   for (const part of [...newRoles.map((role) => `roles ${role}`), ...appLines])
     await logActivity(user, fitActivity(`access_granted for ${person} in ${row.app_name}: ${part}`))
   const open = await canOpen(person, String(row.app_name))
+  if (given.length) await acceptIntroduction(person, user)
   if (given.length) await recordApproval({ row, person, user, roles: newRoles, access: appLines, failed, open, apps, optionsByApp })
   await settleAccessRequests()
   return { given, failed, open }

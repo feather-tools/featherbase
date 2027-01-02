@@ -53,13 +53,14 @@ describe('the managed scope (D2)', () => {
     expect(scope.map((s) => [s.table, s.shape, s.fields])).toEqual([
       ['System Settings', 'settings', [
         'app_name', 'time_zone', 'date_format', 'session_hours', 'allow_signup', 'currency',
-        'currency_precision', 'float_precision', 'people_review', 'privacy_notice', 'invitation_email_intro',
+        'currency_precision', 'float_precision', 'people_review', 'privacy_notice', 'invitation_email_intro', 'motherduck_staff_roles',
       ]],
       ['Sign In Method', 'rows', [
         'kind', 'label', 'enabled', 'new_person', 'allowed_email_domains', 'self_link', 'client_id',
         'service_url', 'settings', 'identifier_system', 'employees_only',
       ]],
-      ['Scheduled Job', 'rows', ['cadence', 'enabled']],
+      // #1978: and a daily job's time of day.
+      ['Scheduled Job', 'rows', ['cadence', 'enabled', 'runs_at']],
       ['App Setting', 'rows', ['value']],
       ['Data Source', 'rows', ['engine', 'url_env', 'default_schema', 'access', 'table_allowlist', 'databases']],
       ['Approval Type', 'rows', ['mode']],
@@ -196,7 +197,7 @@ describe('apply (D4)', () => {
       'System Settings.allowed_login_domains': 'System Settings has no field allowed_login_domains',
       'System Settings.date_format': expect.stringContaining('not-a-format'),
       'Scheduled Job.no_such_job': 'Scheduled Job has no row no_such_job',
-      'Scheduled Job.check_sla.description': 'Scheduled Job.description is not managed by the settings file (it manages: cadence, enabled)',
+      'Scheduled Job.check_sla.description': 'Scheduled Job.description is not managed by the settings file (it manages: cadence, enabled, runs_at)',
       Person: 'Person is not managed by the settings file (it manages: System Settings, Sign In Method, Scheduled Job, App Setting, Data Source, Approval Type, Metadata Override)',
     })
     expect(await snapshot()).toEqual(before)

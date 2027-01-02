@@ -17,15 +17,16 @@ import { BarControls, useBarControls } from './BarControls'
 import { AppSwitcher, useOpenAdmin } from './AppSwitcher'
 import { Logo } from './Logo'
 import { KeyboardShortcutsItem, ShortcutTeachingHost } from './ShortcutTeaching'
+import { SiteUpdated } from './LoadAgain'
 import { ViewAsBanner, ViewAsButton } from './ViewAs'
 import { RecordLink, TabBar, buttonClasses, iconButtonClasses, labelClasses, menuItemClasses, touchRowClasses, useMediaQuery, raisedClasses , useTopLayer } from '@featherbase/ui-kit'
 import { CircleHelp, List, Menu, Monitor, Moon, Sun, type LucideIcon } from '@featherbase/ui-kit'
 import { COMMAND_SHORTCUT, SIDEBAR_DRAWER_QUERY, SIDEBAR_SHORTCUT, listenForSidebarKeys, offerPickerSlot, usePickerSlot, useSidebar, useSidebarSlots } from '../lib/sidebar-collapsed'
-import { APP_ICON } from '../lib/app-icons'
+import { iconFor } from '../lib/app-icons'
 import { useCurrentPageTitle } from '../lib/page-title'
 import { CommandField, CommandPalette } from './CommandPalette'
-import { NotificationBell, SidebarRecall, SidebarSavedViews } from './SidebarDefaults'
-import { SidebarStarred } from './SidebarStarred'
+import { NotificationBell, SidebarSavedViews } from './SidebarDefaults'
+import { SidebarPersonal } from './SidebarPersonal'
 import { SidebarQuestions } from './SidebarQuestions'
 import { SidebarRailContext } from './SidebarRail'
 import { AppSidebarSections } from './AppSidebarSections'
@@ -241,7 +242,7 @@ export function TopBar({
   const phoneTabs = isPhone && caps && name && tabs.length > 0 && (
     <TabBar
       label={name}
-      tabs={tabs.map((tab) => ({ label: tab.label, icon: APP_ICON[tab.icon] ?? List, href: tab.href, current: tab.href === open }))}
+      tabs={tabs.map((tab) => ({ label: tab.label, icon: iconFor(tab.icon), href: tab.href, current: tab.href === open }))}
     />
   )
 
@@ -255,6 +256,7 @@ export function TopBar({
         <PreviewBanner />
         {/* #1222: who is being viewed, on every page, while a tester views as someone. */}
         <ViewAsBanner />
+        <SiteUpdated />
         {/* The menu button is for the phone drawer only (md:hidden); with no
             pickers the whole strip is gone from a wide window. The bar is
             sticky over a scrolling page, so the strip has the page's own
@@ -283,23 +285,28 @@ export function TopBar({
           </div>,
           slots.top,
         )}
-        {/* #1385 (slice 4): an app's own sections, which it declares as data and never draws. */}
+        {/* #1906: the top is the person's, the same in every app and the Admin: starred, recent and frequent. */}
+        {caps && slots.personal && createPortal(
+          <SidebarRailContext.Provider value={rail}>
+            <SidebarPersonal app={app?.name} />
+          </SidebarRailContext.Provider>,
+          slots.personal,
+        )}
+        {/* #1385 (slice 4): then an app's own sections, which it declares as data and never draws. */}
         {caps && app && slots.sections && createPortal(
           <SidebarRailContext.Provider value={rail}>
             <AppSidebarSections app={app.name} title={app.title} />
           </SidebarRailContext.Provider>,
           slots.sections,
         )}
-        {/* #1385 (slice 2): below an app's own rows, the platform's recall, as in the Admin.
+        {/* #1385 (slice 2): below an app's own rows, the platform's other defaults, as in the Admin.
             #1549: Recently Opened and Frequent are everyone's, since they hold app pages and records too.
             Saved Views are Admin lists: only someone who can use the Admin gets them.
             Settled on #1385: an app may not hide Recently Opened, Frequent or Saved Views; to let it,
             gate these two on a `hide` list in the app's sidebar declaration, here. */}
         {caps && slots.defaults && createPortal(
           <SidebarRailContext.Provider value={rail}>
-            <SidebarStarred />
             <SidebarQuestions />
-            <SidebarRecall />
             {canUseAdmin && <SidebarSavedViews />}
           </SidebarRailContext.Provider>,
           slots.defaults,
@@ -327,6 +334,7 @@ export function TopBar({
       <PreviewBanner />
       {/* #1222: who is being viewed, on every page, while a tester views as someone. */}
       <ViewAsBanner />
+      <SiteUpdated />
       <header
         // Where the bar draws an app's controls (on the app's address, or over
         // the app's own page) it frames the phone list of a declared control.

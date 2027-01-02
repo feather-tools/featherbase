@@ -1,7 +1,7 @@
 import { fmtDayIST } from './dates'
 
 // #1345, #1810: the Person Label. Every surface that describes a person reads who they are beside the name:
-// `code · role at place`. The server works the values out once (apps/server/src/person-labels.ts); these words are
+// `code · role at place (its code), town`. The server works the values out once (apps/server/src/person-labels.ts); these words are
 // the one place they are put into a line, so a person reads the same everywhere.
 
 /** A person's label, as the viewer may see it. Every part is optional. */
@@ -13,6 +13,9 @@ export interface PersonLabel {
   /** What they do and where: on the staff, their job and its store; from outside, their Position and Company. */
   role?: string
   place?: string
+  /** The short code people call that place by, and its town, where the describing app says which columns hold them (#1918). */
+  place_code?: string
+  town?: string
   /** On the staff, or left it; or from outside, by their External Label (`external` where they have none). */
   standing?: 'current' | 'left' | OutsideStanding
   /** YYYY-MM-DD, with standing `left`. */
@@ -29,17 +32,22 @@ const isOutside = (standing: PersonLabel['standing']): standing is OutsideStandi
 
 /** One part of the words beside a name, with what it is, so a narrow space can drop the role first. */
 export interface PersonMetaPart {
-  kind: 'code' | 'role' | 'place' | 'standing' | 'left' | 'email'
+  kind: 'code' | 'role' | 'place' | 'town' | 'standing' | 'left' | 'email'
   text: string
   /** What joins it to the part before it, where that is not ` · `. */
-  joined?: ' at '
+  joined?: ' at ' | ', '
 }
+
+const words = (text: string) => ` ${text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim()} `
+/** Whether a place's code or town adds anything to its name: "Kochi" says nothing more of "Kochi Warehouse". */
+const saysMore = (place: string, more: string | undefined) => Boolean(more?.trim()) && !words(place).includes(words(more!))
 
 /**
  * The words beside a person's name, in order:
  * - Former staff: `Former Staff · left 31-Aug-2026 · E1001`.
  * - Someone from outside: `Managing Director at Lakeside Fashions · Group Company`, each where known; with none of it, `External`.
  * - Otherwise `code · role at place`, each where known; with none of them, nothing.
+ * A place reads `Lakeside (LKS), Kochi`: its code and town where known, and neither where the name says it already.
  * The email is added only where two people would otherwise read the same: `alike` on the label, or `withEmail`.
  * `choosing`: in a list to choose from, someone nothing else is known of reads by their email.
  */
@@ -48,7 +56,8 @@ export function personMeta(label: PersonLabel | undefined, { withEmail = false, 
   const parts: PersonMetaPart[] = []
   const work = [
     ...(label.role ? [{ kind: 'role' as const, text: label.role }] : []),
-    ...(label.place ? [{ kind: 'place' as const, text: label.place, ...(label.role ? { joined: ' at ' as const } : {}) }] : []),
+    ...(label.place ? [{ kind: 'place' as const, text: label.place + (saysMore(label.place, label.place_code) ? ` (${label.place_code})` : ''), ...(label.role ? { joined: ' at ' as const } : {}) }] : []),
+    ...(label.place && saysMore(label.place, label.town) ? [{ kind: 'town' as const, text: label.town!, joined: ', ' as const }] : []),
   ]
   const code = label.code ? [{ kind: 'code' as const, text: label.code }] : []
   if (label.standing === 'left') {

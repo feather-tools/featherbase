@@ -11,17 +11,21 @@ import { rowHref, withOpenRecord } from 'shared'
 import { discoverPackages } from 'server/src/runtime-packages'
 import type { TestClient } from 'feather-testing-postgres'
 import { grantRole } from 'server/test/fixtures'
+import { scenarioFor } from 'server/test/scenario'
 import { setSession } from '../src/lib/api'
 import { mountBar } from '../src/bar/mount'
 import { FeatherbaseSidebar } from '../src/bar/sidebar'
 import { test, expect, renderApp } from './pg-test'
 import { clearSession } from '../src/lib/api'
 import { pageLoad } from '../src/lib/page-load'
+import { useNavigationSettings } from '../src/lib/nav-settings'
 import { appPageAction, useAppVisits } from '../src/lib/app-visits'
+import { clearVisitJournal, flushPendingEvents } from '../src/lib/recents'
 import { setSidebarRows } from '@featherbase/ui-kit/sidebar'
 
 if (!customElements.get('featherbase-sidebar')) customElements.define('featherbase-sidebar', FeatherbaseSidebar)
 
+const scenario = scenarioFor(test, 'app-navigation')
 const BAR_PROOF = resolve('../..', 'test-apps/fixtures/bar-proof')
 const WAIT = { timeout: 10_000 }
 
@@ -170,12 +174,14 @@ test("Frequent counts an app's page", async ({ admin }) => {
   expect(frequent).toHaveAttribute('href', '/barproof/?view=old')
 })
 
-test('Recently Opened without the Admin', async ({ admin, createUser }) => {
-  await installBarProof(admin)
-  const reader = await appOnlyReader(admin, createUser)
-  const { inside } = openAppPage(reader)
-  const recents = await inside.findByTestId('sidebar-recents', {}, WAIT)
-  expect(await within(recents).findByRole('link', { name: /Notes/ }, WAIT)).toHaveAttribute('href', '/barproof/')
+scenario('Recently Opened without the Admin', async ({ admin, createUser }, step) => {
+  let reader!: TestClient, inside!: ReturnType<typeof openAppPage>['inside']
+  await step('someone who can open only an app', async () => { await installBarProof(admin); reader = await appOnlyReader(admin, createUser) })
+  await step('they open one of its pages that a sidebar row names', () => { ({ inside } = openAppPage(reader)) })
+  await step("the app's sidebar lists that page under Recently Opened", async () => {
+    const recents = await inside.findByTestId('sidebar-recents', {}, WAIT)
+    expect(await within(recents).findByRole('link', { name: /Notes/ }, WAIT)).toHaveAttribute('href', '/barproof/')
+  })
 })
 
 test("an app's page opens from the Admin's sidebar with a full page load", async ({ admin }) => {
@@ -247,6 +253,41 @@ test("a page keeps one entry when the app rewrites its row's address", async ({ 
   expect(within(recents).getAllByRole('link', { name: /Notes/ })).toHaveLength(1)
 })
 
+scenario('A renamed page', async ({ admin }, step) => {
+  const at = '/barproof/?project=PRJ-005', now = Date.now()
+  /** The page open, under the name its sidebar row has now. */
+  const openProject = (label: string) => {
+    const opened = openAppPage(admin, { at, row: at })
+    act(() => setSidebarRows({ sections: [{ id: 'projects', items: [{ label, address: at, icon: 'folder' }] }] }))
+    return opened
+  }
+  const names = (entries: HTMLElement[]) => entries.map((entry) => entry.textContent)
+  let shown!: ReturnType<typeof openAppPage>
+  await step(/^Asha often opens the project "Shop Move"/, async () => {
+    await installBarProof(admin)
+    await admin.post('/api/events', { events: [3, 2, 1].map((ago) => openedAt('page:/barproof/|Shop Move', 'page', 'Shop Move', at, now - ago * 60_000, 'Bar proof')) })
+  })
+  await step(/renamed "Shop Move 2027" and she opens it again/, () => { shown = openProject('Shop Move 2027') })
+  await step(/list it once, as "Shop Move 2027", with all her visits$/, async () => {
+    const recents = await shown.inside.findByTestId('sidebar-recents', {}, WAIT)
+    await within(recents).findAllByRole('link', { name: /Shop Move/ }, WAIT)
+    expect(names(within(recents).getAllByRole('link'))).toEqual([expect.stringContaining('Shop Move 2027')])
+    fireEvent.click(shown.inside.getByTestId('command-field'))
+    await waitFor(() => expect(names(shown.bar.getAllByTestId('awesomebar-recent'))).toEqual([expect.stringContaining('Shop Move 2027')]), WAIT)
+    // In a browser that remembers nothing, once five other places are the latest: what the server kept.
+    flushPendingEvents()
+    await waitFor(async () => expect((await admin.get<{ entries: { label: string }[] }>('/api/events/summary')).entries.map((e) => e.label)).toContain('Shop Move 2027'), WAIT)
+    await admin.post('/api/events', { events: ['Person', 'Role', 'Permission', 'Table', 'Saved View'].map((table) => openedAt(`list:${table}?`, 'list', table, `/featherbase/admin/table/${table.toLowerCase().replace(/ /g, '-')}`, Date.now())) })
+    leavePage()
+    clearVisitJournal()
+    localStorage.clear()
+    const { inside } = openAppPage(admin, { at: '/barproof/?view=unnamed' })
+    const frequent = await inside.findAllByTestId('sidebar-frequent', {}, WAIT)
+    expect(names(frequent)).toEqual([expect.stringMatching(/Shop Move 2027.*4×/)])
+    expect(inside.queryAllByRole('link', { name: /Shop Move/ })).toHaveLength(1)
+  })
+})
+
 test("a record the server titles for no one is listed under the name its link showed", async ({ admin, createUser }) => {
   await installBarProof(admin)
   const reader = await createUser({ roles: ['Bar Reader'] })
@@ -280,4 +321,136 @@ test('nothing is recorded on a page nobody is signed in to', () => {
   fireEvent.click(recordLinkOnPage('Person', 'Administrator', '/barproof/?person=Administrator'))
   expect(Object.keys(localStorage).filter((key) => key.startsWith('fc-recents'))).toEqual([])
   unmount()
+})
+
+// ---- #1906: the top of the sidebar is the person's, from every app or only the one they are in ----
+
+const PANTRY = resolve('../..', 'test-apps/pantry')
+async function twoApps(admin: TestClient) {
+  expect(await discoverPackages([BAR_PROOF, PANTRY])).toEqual([])
+  for (const name of ['barproof', 'pantry']) await admin.post('/api/install_app', { name })
+}
+const page = (app: string, label: string, title: string, at: number) => openedAt(`page:/${app}/|${label}`, 'page', label, `/${app}/#${label.toLowerCase()}`, at, title)
+/** The server has this choice of the person's. */
+const kept = (as: TestClient, key: string, value: unknown) => waitFor(async () =>
+  expect((await as.get<{ settings: Record<string, unknown> | null }>('/api/user_settings/__navigation')).settings?.[key]).toBe(value), WAIT)
+function leavePage() {
+  act(() => mounted!.unmount())
+  mounted = undefined
+  document.body.replaceChildren()
+}
+const shownIn = (recents: HTMLElement) => within(recents).queryAllByTestId('sidebar-recent').map((entry) => entry.getAttribute('href'))
+
+scenario('A page of another app', async ({ admin }, step) => {
+  let inside!: ReturnType<typeof openAppPage>['inside']
+  await step(/has opened the page "Shelves" of the app Pantry$/, async () => {
+    await twoApps(admin)
+    await admin.post('/api/events', { events: [page('pantry', 'Shelves', 'Pantry', Date.now() - 60_000)] })
+  })
+  await step('she opens a page of another app', () => { ({ inside } = openAppPage(admin)) })
+  await step(/lists "Shelves" under Recently Opened, with the name Pantry$/, async () => {
+    const recents = await inside.findByTestId('sidebar-recents', {}, WAIT)
+    const entry = await within(recents).findByRole('link', { name: /Shelves/ }, WAIT)
+    expect(within(entry).getByTestId('recent-app')).toHaveTextContent('Pantry')
+    // Its own page needs no such word.
+    expect(within(within(recents).getByRole('link', { name: /Notes/ })).queryByTestId('recent-app')).toBeNull()
+  })
+})
+
+scenario('Only this app', async ({ admin }, step) => {
+  let top!: ReturnType<typeof within>
+  await step(/has starred a record in each of two places/, async () => {
+    await twoApps(admin)
+    const now = Date.now()
+    // A busy day in the other app, and one page of this one before it.
+    await admin.post('/api/events', { events: [page('barproof', 'Archive', 'Bar proof', now - 90_000_000), ...Array.from({ length: 24 }, (_, i) => page('pantry', `Shelf ${i}`, 'Pantry', now - 60_000 * (i + 1)))] })
+    for (const more of [1, 2]) await admin.post('/api/events', { events: Array.from({ length: 40 }, (_, i) => page('pantry', `Shelf ${more * 100 + i}`, 'Pantry', now - 60_000 * (more * 100 + i))) })
+    // Its record opened in the Admin is this app's all the same.
+    await admin.post('/api/events', { events: [openedAt('row:barproof.note/n-1', 'row', 'Call', '/featherbase/admin/table/barproof.note/row/n-1', now - 89_000_000, 'barproof.note')] })
+    await admin.post('/api/save_row', { table: 'barproof.note', row: { row_id: 'n-1', body: 'Call' } })
+    for (const star of [{ table: 'barproof.note', row_id: 'n-1' }, { table: 'Person', row_id: 'Administrator' }]) await admin.put('/api/stars', star)
+    top = within(await openAppPage(admin).inside.findByTestId('sidebar-personal', {}, WAIT))
+    await waitFor(() => expect(shownIn(top.getByTestId('sidebar-recents'))).toHaveLength(5), WAIT)
+    expect(shownIn(top.getByTestId('sidebar-recents'))).not.toContain('/barproof/#archive')
+    await waitFor(() => expect(top.getByTestId('sidebar-starred')).toHaveTextContent('2'), WAIT)
+  })
+  await step('she chooses "This App"', () => { fireEvent.click(top.getByRole('button', { name: 'This App' })) })
+  await step(/^Recently Opened lists this app's pages/, async () => {
+    await waitFor(() => expect(shownIn(top.getByTestId('sidebar-recents'))).toEqual(['/barproof/', expect.stringContaining('n-1'), '/barproof/#archive']), WAIT)
+    expect(top.getByTestId('sidebar-starred')).toHaveTextContent('1')
+  })
+  await step(/^the next page she opens, in the Admin/, async () => {
+    await kept(admin, 'recallIn', 'app')
+    leavePage()
+    await renderApp('/featherbase/admin/people', admin)
+    const inAdmin = within(await screen.findByTestId('sidebar-personal', {}, WAIT))
+    await waitFor(() => expect(inAdmin.getByRole('button', { name: 'This App' })).toHaveAttribute('aria-pressed', 'true'), WAIT)
+    await waitFor(() => expect(inAdmin.getByTestId('sidebar-starred')).toHaveTextContent('1'), WAIT)
+    expect(inAdmin.queryByRole('link', { name: /Shelf/ })).toBeNull()
+    expect(inAdmin.queryByRole('link', { name: /Archive|Call/ })).toBeNull()
+  })
+})
+
+test('an app nothing was opened in says so, and the way back to every app stays', async ({ admin }) => {
+  await twoApps(admin)
+  await admin.post('/api/events', { events: [page('pantry', 'Shelves', 'Pantry', Date.now() - 60_000)] })
+  await admin.put('/api/user_settings/__navigation', { recallIn: 'app' })
+  const { inside } = openAppPage(admin, { at: '/barproof/?view=other', row: '/barproof/' })
+  expect((await inside.findByTestId('sidebar-recents-none', {}, WAIT)).textContent).toBe('Nothing opened in this app yet')
+  fireEvent.click(await inside.findByRole('button', { name: 'All Apps' }, WAIT))
+  expect((await inside.findByRole('link', { name: /Shelves/ }, WAIT)).getAttribute('href')).toBe('/pantry/#shelves')
+})
+
+scenario('Fold what was opened lately', async ({ admin }, step) => {
+  const recents = async (of: ReturnType<typeof openAppPage>) => within(await of.inside.findByTestId('sidebar-recents', {}, WAIT))
+  let list!: ReturnType<typeof within>
+  await step('Recently Opened lists a page', async () => {
+    await installBarProof(admin)
+    list = await recents(openAppPage(admin))
+    await list.findByTestId('sidebar-recent', {}, WAIT)
+  })
+  await step('Asha folds it', () => { fireEvent.click(list.getByRole('button', { name: 'Recently Opened' })) })
+  await step('it is one line, and still is on the next page', async () => {
+    await waitFor(() => expect(list.queryByTestId('sidebar-recent')).toBeNull())
+    await kept(admin, 'recentsFolded', true)
+    leavePage()
+    list = await recents(openAppPage(admin))
+    await waitFor(() => expect(list.getByRole('button', { name: 'Recently Opened' })).toHaveAttribute('aria-expanded', 'false'), WAIT)
+    expect(list.queryByTestId('sidebar-recent')).toBeNull()
+  })
+})
+
+test("until the server has answered, the recent places have their room kept, so the app's own rows stay where they are", async ({ admin }) => {
+  await installBarProof(admin)
+  localStorage.setItem(`fc-recents:${admin.user}`, JSON.stringify(['One', 'Two'].map((label) => ({ ...page('barproof', label, 'Bar proof', 0), visits: [Date.now() - 60_000] }))))
+  const real = globalThis.fetch
+  let answer!: () => void
+  const held = new Promise<void>((done) => { answer = done })
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => { if (String(input).includes('/api/events/summary')) await held; return real(input, init) })
+  const { inside } = openAppPage(admin)
+  const room = await inside.findByTestId('sidebar-recents-coming', {}, WAIT)
+  expect(parseFloat(room.style.height)).toBeGreaterThan(5)
+  answer()
+  await inside.findByTestId('sidebar-recents', {}, WAIT)
+  expect(inside.queryByTestId('sidebar-recents-coming')).toBeNull()
+})
+
+test('This App chosen before the settings have come keeps the walks remembered in them', async ({ admin }) => {
+  await admin.put('/api/user_settings/__navigation', { recentPaths: ['kept-walk'], recentPathTimes: { 'kept-walk': 1 } })
+  localStorage.setItem(`fc-recents:${admin.user}`, JSON.stringify([{ ...page('barproof', 'One', 'Bar proof', 0), visits: [Date.now()] }]))
+  const real = globalThis.fetch
+  let answer!: () => void
+  const held = new Promise<void>((done) => { answer = done })
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => { if (String(input).includes('user_settings/__navigation') && (init?.method ?? 'GET') === 'GET') { const answered = await real(input, init); await held; return answered } return real(input, init) })
+  setSession(admin.token!, { row_id: admin.user!, email: null, full_name: null })
+  const client = new QueryClient()
+  const { result } = renderHook(() => useNavigationSettings(), { wrapper: ({ children }) => <QueryClientProvider client={client}>{children}</QueryClientProvider> })
+  act(() => result.current.setRecallIn('app'))
+  await waitFor(() => expect(result.current.recallIn).toBe('app'))
+  // Nothing that adds to what is remembered may go by this yet.
+  expect(result.current.ready).toBe(false)
+  answer()
+  await waitFor(() => expect(result.current.ready).toBe(true), WAIT)
+  expect(result.current.recallIn).toBe('app')
+  await waitFor(async () => expect((await admin.get<{ settings: object }>('/api/user_settings/__navigation')).settings).toMatchObject({ recallIn: 'app', recentPaths: ['kept-walk'] }), WAIT)
 })

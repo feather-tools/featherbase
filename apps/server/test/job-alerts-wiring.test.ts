@@ -28,7 +28,11 @@ describe('the failure alert, end to end', () => {
 
     // Only the probe's own attempts: its alert email queues a send job,
     // which is left for the email suite.
-    for (let i = 0; i < 3; i++) await drainJobs(1)
+    // #1978: each try after the first waits; the wait is skipped here, as time passing would.
+    for (let i = 0; i < 3; i++) {
+      await sql`update background_job set run_at = now() where method = ${METHOD} and job_status = 'queued' and attempts > 0`
+      await drainJobs(1)
+    }
 
     const mail = await sql`select recipient, subject, body from email_queue where recipient = 'boss.wiring@example.com'`
     expect(mail).toHaveLength(1)

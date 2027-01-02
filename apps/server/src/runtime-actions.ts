@@ -10,17 +10,17 @@ import { withStablePermissionReads } from './permission-reads'
 import { appOperation, assertAppAvailable, assertStillServing, servingIdentity } from './app-lifecycle'
 import { canonicalJson, recordAppAccessRefusal, withAppAuthorization, type DeclaredAppOperation } from './app-access'
 import { afterDocumentCommit } from './action-transaction'
-import { AppError } from './errors'
+import { AppError, orWhenRefused } from './errors'
 import { noteTarget } from './request-context'
 import { PLATFORM_ROLES, assertSystemManager, getRoles, getRolesMany } from './permissions'
 import { getMeta } from './meta'
 import { reportsFor } from 'shared'
 import { tableRelation } from './table-engine'
 import { assertUserPermissions, deleteDoc, getDoc, saveDoc } from './document'
-import { NOT_WHILE_ACTING, actingAs } from './view-as-context'
+import { NOT_WHILE_ACTING, actingAs, viewingAs } from './view-as-context'
 import { holdBeforeRowLock } from './row-lock-order'
 import { documentActivity, retainedDocumentCounts } from './document-activity'
-import { countDocs, getList } from './query'
+import { countDocs, getRows } from './query'
 import { publishTableEvent, type TellChanged } from './realtime'
 import { logActivity } from './audit'
 import { assertNoSecret, readyAppSetup, withSecretsKept, type AppSetup, type ReadySetup } from './app-settings'
@@ -192,10 +192,10 @@ export function callerDocuments(app: string, allowed: string[], user: string, li
     list: (table, args = {}) => operation(async () => {
       await metaFor(table)
       if (args.filters?.some(([, operator]) => operator === 'related' || operator === 'not related')) reject('Action lists do not support cross-table related filters')
-      // What the caller may not read of a linked Table reads as nothing.
-      if (readOnly(table)) return getList(table, args, user).then(r => r.data, (error: unknown) =>
-        error instanceof AppError && error.type === 'PermissionError' ? [] : Promise.reject(error))
-      return (await getList(table, args, user)).data
+      // What the caller may not read of a linked Table reads as nothing, and so does one whose app is being updated.
+      if (readOnly(table)) return getRows(table, args, user).catch((error: unknown) =>
+        error instanceof AppError && ['PermissionError', 'SiteUpdatingError'].includes(error.type) ? [] : Promise.reject(error))
+      return getRows(table, args, user)
     }),
     // #1196: a count as the caller, scoped as list is. A linked Table the
     // caller may not read, or whose columns no longer fit the filter, gives no
@@ -205,7 +205,7 @@ export function callerDocuments(app: string, allowed: string[], user: string, li
       if (filters.some(([, operator]) => operator === 'related' || operator === 'not related')) reject('Action counts do not support cross-table related filters')
       if (!readOnly(table)) { await metaFor(table); return countDocs(table, filters, user) }
       const uncountable = (error: unknown) =>
-        error instanceof AppError && ['PermissionError', 'ValidationError', 'NotFoundError'].includes(error.type) ? null : Promise.reject(error)
+        error instanceof AppError && ['PermissionError', 'SiteUpdatingError', 'ValidationError', 'NotFoundError'].includes(error.type) ? null : Promise.reject(error)
       return metaFor(table).then(() => countDocs(table, filters, user)).catch(uncountable)
     }),
     create: (table, values) => operation(() => save(table, values, true)),
@@ -328,7 +328,11 @@ export async function executeRuntimeRead(app: string, name: string, input: unkno
     if (!discovery && !parsed.success) reject('Expected { payload }')
     const contribution = declaration()
     const handler = contribution?.handlers.get(name)
-    if (!contribution || !handler) return recordAppAccessRefusal(user, app, name, 'configuration')
+    if (!contribution || !handler) {
+      // #1960: a page from before an update may ask for a read the app no longer has: it is told of the update.
+      await orWhenRefused(() => assertAppAvailable(`${app}.__read`, true), () => undefined, ['PermissionError'])
+      return recordAppAccessRefusal(user, app, name, 'configuration')
+    }
     const outbound = !discovery && contribution.operations.get(name)?.declaration.outbound === true
     return withAppAuthorization({ app, operation: name, kind: discovery ? 'discovery' : 'read', user,
       payload: parsed.success ? parsed.data.payload : undefined, entryTable: contribution.entryTable,
@@ -429,7 +433,7 @@ async function runRead(app: string, name: string, user: string, handler: Runtime
     places: authorization.places, outbound: !inAppTransaction(), deferWrite, provenance })
   const json = await withSecretsKept(kept, async () => {
     try {
-      return canonicalJson(await handler(Object.freeze({ user, userName: await ownDisplayName(user), roles: await callerRoles(user), people: callerPeople(user, app), payload, prepared, authorization, settings, secrets, reject, mail: mailAnswers(), documents, baseTables, changeProposals, datasets, recordView, noteRecord: recordNoter(), reports: reportsFor(authorization.places, { secrets }) })))
+      return canonicalJson(await handler(Object.freeze({ user, userName: await ownDisplayName(user), roles: await callerRoles(user), people: callerPeople(user, app), payload, prepared, authorization, settings, secrets, reject, mail: mailAnswers(), documents, baseTables, changeProposals, datasets, recordView, noteRecord: recordNoter(), reports: reportsFor(authorization.places, { secrets, opener: { app, person: viewingAs()?.tester ?? user } }) })))
     } finally { await close() }
   })
   assertNoSecret(kept, JSON.parse(json))

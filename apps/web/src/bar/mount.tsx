@@ -1,15 +1,20 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { RouterContextProvider, createMemoryHistory, createRootRoute, createRouter } from '@tanstack/react-router'
-import { StrictMode } from 'react'
+import { StrictMode, useEffect, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { createRoot } from 'react-dom/client'
+import { tableSlug } from 'shared'
+import { useAdminInATab, useGoTo } from '../components/go-to'
 import { TopBar } from '../components/TopBar'
+import { useAdminLinks } from '../lib/admin-links'
 import { askAgain, getSessionUser } from '../lib/api'
 import { warmFrame } from '../lib/frame-memory'
 import { moveInApp } from '../lib/app-moves'
 import { BarAddressContext, useDocumentAddress } from '../lib/bar-address'
 import { followOpenRecord, type OpenRecords } from './open-record'
 import { RecordPane } from './RecordPane'
+import { watchApp } from './app-stopped'
+import { LoadAgainNotice, Undrawn } from '../components/LoadAgain'
 import { paintSavedTheme } from '../lib/theme'
 import { ThemeChoiceProvider } from '../lib/theme-choice'
 import { APP_ACCENT_ATTRIBUTE, APP_THEME_ATTRIBUTE, THEME_CHANGE_EVENT, paintOnto } from '@featherbase/ui-kit/theme'
@@ -113,12 +118,31 @@ export function mountBar(host: HTMLElement, { leave = (href) => window.location.
   }
 }
 
+/** #1954: a link on an app's page to the Admin's page of the app's own record means the Admin. It goes the bar's way, which
+ *  from an app's own address is the sign-in hand-off. */
+function LinksToTheAdmin({ app }: { app: string }) {
+  useAdminLinks((slug) => slug.startsWith(`${tableSlug(app)}.`), useGoTo(), useAdminInATab())
+  return null
+}
+
+/** #1960: the app's page drew nothing more after an error of its own: the bar says so where the page was. */
+function AppStopped({ app }: { app: string }) {
+  const [stopped, setStopped] = useState(false)
+  useEffect(() => watchApp(app, () => setStopped(true)), [app])
+  return stopped ? <LoadAgainNotice tone="negative" words="This page stopped working. Load it again to go on." /> : null
+}
+
 function Bar({ app, records, accent }: { app: { name: string; title: string }; records: OpenRecords; accent?: string }) {
   const address = useDocumentAddress()
   return (
     <BarAddressContext.Provider value={address}>
       <ThemeChoiceProvider>
-        <TopBar app={app} />
+        {/* A bar that can't draw itself leaves the app's page working, and says how to have it back. */}
+        <Undrawn page={`/${app.name}/$bar`} instead={<LoadAgainNotice tone="negative" words="The top of this page stopped working. Load the page again to have it back." />}>
+          <TopBar app={app} />
+          <AppStopped app={app.name} />
+        </Undrawn>
+        <LinksToTheAdmin app={app.name} />
         <RecordPane app={app.title} records={records} accent={accent} />
       </ThemeChoiceProvider>
     </BarAddressContext.Provider>

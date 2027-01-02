@@ -51,12 +51,14 @@ describe('#1083 /mcp: the mount (D1)', () => {
     expect(body.result.capabilities).toHaveProperty('tools')
   })
 
-  test('the twenty-three tools are listed: rows, then a Table\'s structure and imports (#1105), then pages (#1410)', async ({ admin }) => {
+  test('the thirty-six tools are listed: which version the site runs (#1927), rows, a Table\'s structure and imports (#1105), pages (#1410), then apps and what surrounds a row (#1806)', async ({ admin }) => {
     const agent = await connectAgent(await issueToken(admin))
     expect((await agent.client.listTools()).tools.map((t) => t.name).sort())
       .toEqual([
-        'add_column', 'change_column', 'check_import', 'create_row', 'create_table', 'delete_row', 'describe_table', 'edit_page', 'get_page', 'get_row',
-        'list_imports', 'list_pages', 'list_tables', 'page_guide', 'publish_page', 'query_rows', 'remove_column', 'rename_column', 'run_import', 'save_page', 'suggest_table', 'undo_import', 'update_row',
+        'about_this_site', 'add_column', 'assign_row', 'change_column', 'check_import', 'comment_on_row', 'create_row', 'create_table', 'delete_row', 'describe_table', 'edit_page',
+        'find_people', 'follow_row', 'get_page', 'get_row', 'get_row_context', 'list_app_actions', 'list_imports', 'list_pages', 'list_table_actions', 'list_tables',
+        'page_guide', 'publish_page', 'query_rows', 'remove_column', 'rename_column', 'run_app_action', 'run_app_read', 'run_import', 'run_table_action', 'save_page',
+        'share_row', 'suggest_table', 'tag_row', 'undo_import', 'update_row',
       ])
   })
 
@@ -66,6 +68,41 @@ describe('#1083 /mcp: the mount (D1)', () => {
       await expectStatus(res, 405)
       expect(res.headers.get('allow')).toBe('POST')
     })
+})
+
+describe('#1927 /mcp: the newest revision, and those before it', () => {
+  const asked = (method: string, version = '2026-07-28') => [{ jsonrpc: '2.0', id: 1, method, params: { _meta: {
+    'io.modelcontextprotocol/protocolVersion': version, 'io.modelcontextprotocol/clientCapabilities': {}, 'io.modelcontextprotocol/clientInfo': { name: 'curl', version: '1' } } } },
+  { 'mcp-protocol-version': version, 'mcp-method': method }] as const
+
+  test('the tools come in the same order each time, and may be kept a day by that person\'s app only', async ({ admin }) => {
+    const authorization = `Bearer ${await issueToken(admin)}`
+    const [body, headers] = asked('tools/list')
+    const list = async () => {
+      const res = await postMcp(body, { ...headers, authorization })
+      await expectStatus(res, 200)
+      return (await res.json() as { result: { tools: { name: string }[]; ttlMs: number; cacheScope: string } }).result
+    }
+    const once = await list()
+    expect(once).toMatchObject({ ttlMs: 86_400_000, cacheScope: 'private' })
+    expect((await list()).tools.map((t) => t.name)).toEqual(once.tools.map((t) => t.name))
+  })
+
+  test('no stream is offered, and one asked for anyway is refused instead of held open', async ({ admin }) => {
+    const authorization = `Bearer ${await issueToken(admin)}`
+    const agent = await connectAgent(await issueToken(admin))
+    expect(agent.client.getServerCapabilities()?.tools?.listChanged ?? false).toBe(false)
+    const [body, headers] = asked('subscriptions/listen')
+    const res = await postMcp({ ...body, params: { ...body.params, notifications: { toolsListChanged: true } } }, { ...headers, authorization })
+    expect(JSON.stringify(await res.json())).toMatch(/"error"/)
+  })
+
+  test('an agent on the newest revision needs a key as well, and is told where to sign in', async () => {
+    const [body, headers] = asked('tools/list')
+    const res = await postMcp(body, headers)
+    await expectStatus(res, 401)
+    expect(res.headers.get('www-authenticate')).toMatch(/resource_metadata/)
+  })
 })
 
 describe('#1083 /mcp: who may connect (D2)', () => {
@@ -117,6 +154,26 @@ describe('#1083 /mcp: tools served by the HTTP API (D3, D4, D7)', () => {
     expect(described.columns.find((c) => c.name === 'lines')).toMatchObject({ type: 'Sub-table', columns: [expect.objectContaining({ name: 'item', type: 'Data' })] })
     expect(described.columns.find((c) => c.name === 'author')).toMatchObject({ type: 'Reference', links_to: 'Person', read_only: true })
     expect(described.columns.find((c) => c.name === 'body')).toMatchObject({ type: 'Text', description: 'The note itself' })
+  })
+
+  // #2001
+  test('describe_table shows a Lookup and a Count as read-only, with what each is worked out from; query_rows gives their values', async ({ admin, createUser }) => {
+    await notes(admin)
+    await makeTable(admin, { name: 'Mcp Reply', module: 'Custom', columns: [
+      'text', { column_name: 'note', column_type: 'Reference', reference_table: 'Mcp Note' },
+      { column_name: 'note_title', column_type: 'Lookup', lookup_reference: 'note', lookup_column: 'title' }] })
+    const stored = (await admin.get<{ columns: Row[] }>(NOTE.metaUrl)).columns
+    await admin.put(NOTE.defUrl, { columns: [...stored, { column_name: 'replies', column_type: 'Count', count_table: 'Mcp Reply', count_reference: 'note' }] })
+    await grantRole(admin, { role: ROLE, table: 'Mcp Reply', can_read: true })
+    const [note] = (await admin.get<{ data: Row[] }>(NOTE.listUrl({ filters: [['title', '=', 'note 1']] }))).data
+    await admin.post('/api/table/Mcp%20Reply', { text: 'Agreed', note: note.row_id })
+    const { agent } = await keeper(createUser)
+    const reply = await agent.ok<{ columns: Record<string, unknown>[] }>('describe_table', { table: 'Mcp Reply' })
+    expect(reply.columns.find((c) => c.name === 'note_title')).toMatchObject({ type: 'Data', read_only: true, worked_out: 'Lookup', worked_out_from: 'title of the row note points at' })
+    const described = await agent.ok<{ columns: Record<string, unknown>[] }>('describe_table', { table: 'Mcp Note' })
+    expect(described.columns.find((c) => c.name === 'replies')).toMatchObject({ type: 'Int', read_only: true, worked_out: 'Count', worked_out_from: 'how many Mcp Reply rows point here through note' })
+    expect((await agent.ok<Page>('query_rows', { table: 'Mcp Reply' })).rows[0]).toMatchObject({ text: 'Agreed', note_title: 'note 1' })
+    expect((await agent.ok<Page>('query_rows', { table: 'Mcp Note', filters: [['title', '=', 'note 1']] })).rows[0]).toMatchObject({ replies: 1 })
   })
 
   test('query_rows defaults to 20 rows of every readable column but nested rows', async ({ admin, createUser }) => {
@@ -173,7 +230,7 @@ describe('#1083 /mcp: tools served by the HTTP API (D3, D4, D7)', () => {
     const before = await admin.get<Row>(NOTE.rowUrl(id!))
     const result = await agent.call('update_row', { table: 'Mcp Note', id, values: { body: 'new' } })
     expect(result.isError).toBe(true)
-    expect(text(result)).toMatch(/^MCP error -32602: .*Read the row first \(get_row or query_rows\) and pass the updated_at it gave/)
+    expect(text(result)).toMatch(/^Input validation error: .*Read the row first \(get_row or query_rows\) and pass the updated_at it gave/)
     expect(await admin.get<Row>(NOTE.rowUrl(id!))).toEqual(before)
   })
 
@@ -350,6 +407,21 @@ describe('#1105 /mcp: shaping a Table (D1, D2)', () => {
     expect(removed.columns.map((c) => c.name)).not.toContain('city')
     await agent.ok('add_column', { table: 'Mcp Shop', column: { name: 'city', type: 'Data' } })
     expect((await shopRows(admin)).map((r) => r.city)).toEqual(['Chennai', 'Chennai'])
+  })
+
+  test('with dry_run, a rename, a change and a removal say what uses the column and change nothing (#2010)', async ({ admin }) => {
+    await shops(admin)
+    await admin.post('/api/saved_views', { table: 'Mcp Shop', label: 'In Chennai', filters: [['city', '=', 'Chennai']] })
+    const agent = await connectAgent(await issueToken(admin))
+    const before = await agent.ok('describe_table', { table: 'Mcp Shop' })
+    const asked = { table: 'Mcp Shop', column: 'city', dry_run: true }
+    for (const [tool, change] of [['rename_column', { to: 'town' }], ['change_column', { label: 'Town' }], ['remove_column', {}]] as const)
+      expect(await agent.ok(tool, { ...asked, ...change })).toMatchObject({
+        column: 'city', rows: 2, more: false, not_known: expect.stringContaining('Code'), uses: [{ kind: 'Saved view', name: 'In Chennai', after_rename: 'keeps' }],
+      })
+    expect(await agent.ok('describe_table', { table: 'Mcp Shop' })).toEqual(before)
+    const unknown = await agent.call('remove_column', { ...asked, column: 'region' })
+    expect(unknown.isError).toBe(true)
   })
 
   test('remove_column names a column the Table does not have, in the route\'s words', async ({ admin }) => {

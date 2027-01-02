@@ -1,5 +1,5 @@
 import { describe, expect } from 'vitest'
-import { makeJobDue, nudgeDueJobs } from './jobs-due'
+import { drainThroughRetries, makeJobDue, nudgeDueJobs } from './jobs-due'
 import { test } from './pg-test'
 import { sql } from '../src/db'
 import { FinalJobFailure, drainJobs, enqueue, loadJobs, registerJob, runOneJob, startWorker, stopWorker } from '../src/jobs'
@@ -161,10 +161,9 @@ describe('JOB-002: retries and failure state', () => {
   test('a job that throws twice then succeeds records 3 attempts', async () => {
     await setup()
     const id = await enqueue('demo_flaky', { key: 'k1', fail_until: 2 }, { maxAttempts: 5 })
-    // Each drain runs the job once; a requeued (still-due) job is picked up
-    // again in the same drain loop, so one drain runs all three attempts.
+    // #1978: a failed try waits a minute, then five; the waits are skipped here, as time passing would.
     await nudgeDueJobs()
-    await drainJobs()
+    await drainThroughRetries()
     const [job] = await sql`select job_status, attempts from background_job where row_id = ${id}`
     expect(job.job_status).toBe('done')
     expect(Number(job.attempts)).toBe(3)
@@ -176,7 +175,7 @@ describe('JOB-002: retries and failure state', () => {
     await setup()
     const id = await enqueue('demo_always_fails', {}, { maxAttempts: 3 })
     await nudgeDueJobs()
-    await drainJobs()
+    await drainThroughRetries()
     const [job] = await sql`select job_status, attempts, error from background_job where row_id = ${id}`
     expect(job.job_status).toBe('failed')
     expect(Number(job.attempts)).toBe(3)
@@ -243,13 +242,17 @@ describe('a scheduled job this server has no handler for yet', () => {
     const id = await enqueue('made_up_arriving_job', {}, { trigger: 'schedule', repeatEvery: 3600 })
     await nudgeDueJobs()
     await runOneJob()
-    registerJob('made_up_arriving_job', () => {})
+    let ran = 0
+    registerJob('made_up_arriving_job', () => { ran++ })
     await makeJobDue(id)
 
     expect(await runOneJob()).toBe(true)
 
-    const [job] = await sql`select job_status, attempts, error from background_job where row_id = ${id}`
-    expect(job).toMatchObject({ job_status: 'done', attempts: 1, error: null })
+    expect(ran).toBe(1)
+    // #1978: the schedule's entry is its own from run to run: it now waits for the next hour, as new.
+    const [job] = await sql`select job_status, attempts, error, handed_back_at, run_at > clock_timestamp() as later from background_job where row_id = ${id}`
+    expect(job).toEqual({ job_status: 'queued', attempts: 0, error: null, handed_back_at: null, later: true })
+    expect(await sql`select last_outcome from scheduled_job where method = 'made_up_arriving_job'`).toEqual([{ last_outcome: 'success' }])
   })
 
   test('fails as an unknown job once it has waited 30 minutes', async () => {
@@ -286,7 +289,7 @@ describe('See every job\'s status in one place', () => {
     const done = await enqueue('ping_job', {})
     const waiting = await enqueue('ping_job', {}, { runAt: new Date(Date.now() + 3_600_000) })
     await nudgeDueJobs()
-    await drainJobs()
+    await drainThroughRetries()
 
     const list = await admin.get<{ data: { row_id: string; job_status: string; attempts: number; error: string | null }[] }>(
       `/api/table/Background%20Job?limit_page_length=50&fields=${encodeURIComponent(JSON.stringify(['row_id', 'job_status', 'attempts', 'error']))}`,

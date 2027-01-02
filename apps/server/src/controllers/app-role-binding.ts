@@ -1,4 +1,4 @@
-import type { TableController } from '../controllers'
+import { storedRowId, type TableController } from '../controllers'
 import { AppError } from '../errors'
 import { checkRoleBinding } from '../app-role-bindings'
 
@@ -20,7 +20,7 @@ const controller: TableController = {
       const problem = checkRoleBinding(app, appRole, boundRole, installed ? (installed.manifest as { roles?: unknown } | null)?.roles ?? [] : null)
       if (problem) throw new AppError('ValidationError', problem.message, { [problem.field]: problem.message })
       const [same] = await tx`select row_id from app_role_binding
-        where app = ${app} and app_role = ${appRole} and bound_role = ${boundRole} and row_id <> ${String(merged.row_id)}`
+        where app = ${app} and app_role = ${appRole} and bound_role = ${boundRole} and row_id <> ${storedRowId({ row, old })}`
       if (same) throw new AppError('ValidationError', `${boundRole} already carries ${app}'s role ${appRole}`, { bound_role: 'already bound' })
     },
   },

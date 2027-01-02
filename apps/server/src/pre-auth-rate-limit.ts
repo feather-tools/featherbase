@@ -10,7 +10,7 @@ import { sql, type Sql } from './db'
 // #1207: agents register once per connect, and each connection renews its
 // short key about hourly, so an office of agents behind one address stays far
 // below AGENT_TOKEN.
-const DEFAULTS = { LOGIN: 60, PASSWORD: 5, OAUTH_LOGIN: 30, OAUTH_CALLBACK: 30, SIGNUP: 10, HANDOFF: 200, AGENT_REGISTER: 30, AGENT_TOKEN: 300 } as const
+const DEFAULTS = { LOGIN: 60, PASSWORD: 5, OAUTH_LOGIN: 30, OAUTH_CALLBACK: 30, SIGNUP: 10, LOOKUP: 300, HANDOFF: 200, AGENT_REGISTER: 30, AGENT_TOKEN: 300 } as const
 type Kind = keyof typeof DEFAULTS
 
 function positiveInteger(env: Record<string, string | undefined>, name: string, fallback: number) {
@@ -144,10 +144,15 @@ export function publicLimit(kind: Exclude<Kind, 'PASSWORD'>) {
   }
 }
 
+/** A typed name as the account lookup reads it (findPasswordAccount, auth.ts), so no other spelling of one name
+ *  gets a count of its own. Postgres lowers the dotted capital I to a plain i; JavaScript leaves a combining dot. */
+const foldName = (typed: string) => typed.trim().normalize('NFKC').toLowerCase().replaceAll('i\u0307', 'i')
+
 // `scope` keeps credential namespaces apart: a local username and an ID at a
-// delegated sign-in provider (delegated-login.ts) never share one budget.
-export async function passwordAttempt(c: Context, username: string, scope: 'password' | 'delegated' = 'password') {
+// delegated sign-in provider (delegated-login.ts) never share one budget, and
+// asking for a reset email (#1992) uses up no sign-in attempts for that name.
+export async function passwordAttempt(c: Context, username: string, scope: 'password' | 'delegated' | 'reset' = 'password') {
   const policy = preAuthPolicy()
-  const ticket = await admit(bucketKey(['PASSWORD', scope, source(c, policy), username.trim().toLowerCase()]), policy.limits.PASSWORD, policy.windowMs)
+  const ticket = await admit(bucketKey(['PASSWORD', scope, source(c, policy), foldName(username)]), policy.limits.PASSWORD, policy.windowMs)
   return { ticket, refusal: ticket.revision ? null : rejection(c, ticket.retryAfter) }
 }

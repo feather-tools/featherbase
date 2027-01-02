@@ -7,9 +7,10 @@ import { RecordLink } from './RecordLink'
 // the Person, then muted `code · role at place`. The words come from
 // `personMeta` (shared); the values from the server's person labels.
 
-/** Which part a narrow inline label drops first: the role, then the place; never the code. The words that join the place
+/** Which part a narrow inline label drops first: the town, then the role, then the place; never the code. The words that join the place
  *  to its role go with the role, and the place is then set off by a dot of its own. */
 const DROP: Partial<Record<PersonMetaPart['kind'], string>> = {
+  town: '@max-[30rem]:hidden',
   role: '@max-[22rem]:hidden',
   place: '@max-[14rem]:hidden',
 }
@@ -20,8 +21,8 @@ function Meta({ parts, layout }: { parts: PersonMetaPart[]; layout: 'stacked' | 
     <span data-testid="person-meta" className={layout === 'stacked' ? 'wrap-anywhere' : 'min-w-0'}>
       {parts.map((part, i) => (
         <span key={part.kind} data-part={part.kind}
-          className={cx(layout === 'inline' && DROP[part.kind], layout === 'inline' && part.joined && i > 1 && DOT, part.kind === 'code' && 'whitespace-nowrap')}>
-          {i > 0 && !part.joined && ' · '}{part.text}{parts[i + 1]?.joined}
+          className={cx(layout === 'inline' && DROP[part.kind], layout === 'inline' && part.joined === ' at ' && i > 1 && DOT, part.kind === 'code' && 'whitespace-nowrap')}>
+          {i > 0 && !part.joined && ' · '}{part.joined === ', ' && part.joined}{part.text}{parts[i + 1]?.joined === ' at ' && ' at '}
         </span>
       ))}
     </span>
@@ -80,7 +81,7 @@ export function ActingBy({ tester, person, actedAs, inLink = false, onNavigate }
  * - `layout="stacked"` (search, pickers, record headers, Recently Opened): the
  *   words on a second line, wrapping on a phone, never sideways.
  * - `layout="inline"` (reference cells, activity lines): after the name; a narrow
- *   space drops the role first, then the place, never the code.
+ *   space drops the town first, then the role, then the place, never the code.
  * - The email shows only where the server says two people would read the same, or with `withEmail`.
  * - `choosing`: in a list to choose from, someone nothing else is known of reads by their email.
  * - `inLink`: inside a row that is itself the link to this person.

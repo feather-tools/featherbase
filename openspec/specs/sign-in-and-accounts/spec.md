@@ -148,7 +148,7 @@ Once signed in by any supported method, a user SHALL stay signed in across visit
 
 ### Requirement: Reset a forgotten password
 
-Requesting a password reset SHALL always give the same confirmation, whether
+Requesting a password reset SHALL give the same answer, whether
 or not the account exists, and SHALL email a reset link only to an account
 that has both an email address and a password. The link works once and stops
 working after an hour or after it's used, whichever comes first.
@@ -1498,3 +1498,136 @@ service refused is offered as "Try another … account".
 - **WHEN** someone opens the sign-in page while StyleHR is connected
 - **THEN** StyleHR's form comes first, and under it the panel offers Google,
   Microsoft and user name and password, exactly as the card shows them
+
+### Requirement: A first sign-in asks before it makes a second person
+
+Where the instance has a staff service with a roster, someone who signs in with a Google or Microsoft account that nobody here has, on a domain the method allows, SHALL be asked whether they have that service's ID before a person is made. Signing in with the service SHALL link the account to the person it opens, and give them its address where they have none and nobody else has it. Saying that they have none SHALL go on as before, and be kept in the activity log.
+
+#### Scenario: A member of staff first uses Google
+
+```gherkin
+Given Meena Das is on the staff list, with no email
+When she signs in with Google as "meena@example.com", which nobody here has
+Then she is asked whether she has a StyleHR ID, and nobody is made
+When she signs in with her StyleHR ID and password
+Then she is signed in as the Meena Das of the staff list, whose email is now "meena@example.com"
+And the next time, Google alone signs her in as the same person
+```
+
+#### Scenario: Someone who is not on the staff
+
+```gherkin
+Given a visitor signs in with Google as "visitor@example.com", which nobody here has
+When they say that they don't have a StyleHR ID
+Then they are signed in as a new person, and what they said is in the activity log
+And they are not asked again
+```
+
+### Requirement: Only the staff service's yes links a first sign-in
+
+The account SHALL be linked only when the staff service accepts the ID and password given, never because a name or an address matches. The question SHALL be answered only in the browser that signed in, within ten minutes. It SHALL not be asked while the service is in test mode, which accepts any password.
+
+#### Scenario: Somebody else's ID
+
+```gherkin
+Given a visitor signs in with Google as "visitor@example.com", which nobody here has
+When they give the StyleHR ID of Meena Das with a wrong password
+Then they are refused in the words of any failed sign-in, and nothing is linked
+And they can still say that they don't have a StyleHR ID
+```
+
+#### Scenario: Another browser
+
+```gherkin
+Given a visitor signs in with Google as "visitor@example.com", which nobody here has
+When another browser answers, or this one with an answer of its own making
+Then it is told to sign in again, and nobody is made or linked
+```
+
+### Requirement: Someone new says who they are
+
+Someone who says that they are not on the staff SHALL be asked, before a person is made, whether they are a consultant, a vendor or a new joiner, and what they do; and MAY give their company, the store or office they work with, and up to five people here who should know. Those SHALL be told once. The answer SHALL give no access. It SHALL be shown to whoever decides on their access, and once they are given any, a consultant's or vendor's SHALL stand on their Person, unless something does already.
+
+#### Scenario: A consultant asks for an account
+
+```gherkin
+Given Divya, a consultant, signs in with Google as "divya@example.com", which nobody here has
+When she says that she is a consultant, a data engineer at "Outside Example", and picks Ravi Nair as someone who should know
+Then Ravi is told that she asked for an account
+And whoever decides on her access reads what she said, and that Ravi knows
+But her Person says nothing of it until she is given access
+```
+
+#### Scenario: An answer that leaves out what they do
+
+```gherkin
+Given a visitor signs in with Google as "visitor@example.com", which nobody here has
+When they say only that they are a vendor
+Then they are asked what they do, and nobody is made
+```
+
+### Requirement: Someone new can find who to name
+
+While their sign-in waits, and only in that browser, someone new SHALL be able to find people here by the first three letters or more of a name, and companies already written on somebody from outside by two. A person found SHALL be told by name, job and place alone, never by email, phone or code, and SHALL not be found by them. Nobody who has left or is from outside SHALL be found.
+
+#### Scenario: Looking for a colleague
+
+```gherkin
+Given Ravi Nair is the store manager at Lakeside, Ravindra has left, and a consultant works for "Outside Example"
+When a visitor whose sign-in waits looks for "rav", for "ra", and for Ravi's email, and for the company "out"
+Then only "rav" finds anybody: Ravi Nair, Store Manager at Lakeside, and nothing more of him
+And the company found is "Outside Example"
+And another browser finds nothing
+```
+
+### Requirement: Staff can correct what is known of them
+
+Someone SHALL be able to read what is known of them: their name, code, job, place and email, where there is any. Where the Tickets app is on they SHALL be able to correct their name, job and place. A correction SHALL change nothing by itself: it SHALL raise a ticket in their name with the old and the new of each, of the type `staff_details` where the instance has one.
+
+#### Scenario: Arun has moved to another store
+
+```gherkin
+Given Arun Prakash, whom the staff service has as Store Manager at Lakeside
+When he corrects his place to "Hill Road"
+Then a ticket in his name says that his place is Lakeside now and should be Hill Road
+And what is known of him is as it was
+But a correction of his code is refused, and so is one that changes nothing
+```
+
+### Requirement: Saving a person does not wait for the waiting list
+
+Saving a person SHALL finish as soon as the person is saved. Who is waiting for access SHALL be worked out again
+afterwards, by itself, and a failure to do so SHALL never show as a failed save.
+
+#### Scenario: A new person opens while the waiting list is still being worked out
+
+```gherkin
+Given one person is waiting for access, and working out who is waiting takes a long time
+When a System Manager adds the person "Asha Rao"
+Then Asha Rao's page opens while that is still going on
+And how many are waiting is brought up to date once it is worked out
+```
+
+### Requirement: Repeated reset requests are slowed
+
+Featherbase SHALL refuse further requests for a reset email for a while, and send nothing, once too many have come for the same name from the same place, or too many from one place in all. The refusal SHALL tell the person to try again later, and SHALL read the same whether or not the account exists.
+
+#### Scenario: Flooding someone with reset emails
+
+```gherkin
+Given Asha has an account with a password and the email "asha@example.com", and nobody has "nobody@example.com"
+When someone asks five times within a quarter of an hour for a reset email to each address
+Then every request is confirmed, and Asha has five emails
+When they ask once more for each address
+Then both are refused in the same words, and told to try again later
+And Asha still has five emails
+```
+
+#### Scenario: Asking for many names from one place
+
+```gherkin
+Given someone has asked for reset emails for as many different names as one place may
+When they ask for one more name, Asha's
+Then the request is refused, and Asha gets no email
+And a request for Asha from another place is confirmed, and she gets one email
+```

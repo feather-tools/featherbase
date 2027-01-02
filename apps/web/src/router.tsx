@@ -11,12 +11,14 @@ import {
   useRouter,
   defaultParseSearch,
   useLocation,
+  type ErrorComponentProps,
 } from '@tanstack/react-router'
-import { QUESTIONS_AND_NOTES_PATH, STARRED_PATH, UNAVAILABLE_PATH, parseFilters, tableHref, tableSlug, type ListLayout } from 'shared'
+import { QUESTIONS_AND_NOTES_PATH, STARRED_PATH, UNAVAILABLE_PATH, meansAdmin, parseFilters, tableHref, tableSlug, withoutMeansAdmin, type ListLayout } from 'shared'
 import { LoginPage } from './pages/Login'
 import { ResetPasswordPage } from './pages/ResetPassword'
 import { SetPasswordPage } from './pages/SetPassword'
 import { OAuthCallbackPage } from './pages/OAuthCallback'
+import { FirstSignInPage } from './pages/FirstSignIn'
 import { AdminLayout } from './pages/AdminLayout'
 import { GoingToApp, ManageOnly } from './pages/RestrictedShell'
 import { Card, EmptyState, Notice, ProblemPage, ToastProvider, buttonClasses, fmtDate } from '@featherbase/ui-kit'
@@ -26,6 +28,12 @@ import { UnavailablePage } from './pages/Unavailable'
 import { ThemeChoiceProvider } from './lib/theme-choice'
 import { useCapabilities } from './lib/session'
 import { ApiError, api, getToken, landingPath, loginHref } from './lib/api'
+import { useAdminLinks } from './lib/admin-links'
+import { adminIsShown } from './lib/admin-shown'
+import { pageToGoOnTo } from './lib/own-page'
+import { pageLoad } from './lib/page-load'
+import { leavesAnOlderPage } from './lib/page-age'
+import { AdminPageStopped } from './components/LoadAgain'
 import { isListLayout, useListLayout } from './lib/list-layout'
 import { rememberFilters, useRememberedFilters } from './lib/remembered-filters'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
@@ -56,7 +64,7 @@ import { ActAsSessions } from './pages/ActAsSessions'
 import { FindPerson } from './pages/FindPerson'
 import { WaitingForAccess } from './pages/WaitingForAccess'
 import { LeaversWhoCanSignIn } from './pages/LeaversWhoCanSignIn'
-import { LinkMotherDuckAccounts } from './pages/LinkMotherDuckAccounts'
+import { LinkMotherDuckAccounts, type MotherDuckAddress } from './pages/LinkMotherDuckAccounts'
 import { InstanceHealth } from './pages/InstanceHealth'
 import { Apps } from './pages/Apps'
 import { RemoveApp } from './pages/RemoveApp'
@@ -86,6 +94,13 @@ import { NavigationProvider, useAddressNavigation } from './lib/navigation'
 import type { NavStep } from './lib/nav-path'
 
 const rootRoute = createRootRoute({
+  // #1960: a page from before an update loads in full when its person moves on; what is being read stays till then.
+  beforeLoad: async ({ location, preload }) => {
+    if (preload || !leavesAnOlderPage(location.pathname)) return
+    pageLoad.reload()
+    await new Promise(() => {}) // the page is on its way out
+  },
+  errorComponent: AdminPageStopped,
   // #1282 A4: short confirmations (Saved as the Table's default · Undo) for every page.
   component: () => <ToastProvider><Outlet /></ToastProvider>,
   notFoundComponent: () => <PageNotFound />,
@@ -118,7 +133,7 @@ const tableAddress = {
   beforeLoad: ({ location }: { location: { href: string } }) => {
     if (!getToken()) throw redirect({ href: loginHref(location.href) })
   },
-  errorComponent: TableAddressError,
+  errorComponent: (failed: ErrorComponentProps) => (failed.error instanceof ApiError ? <TableAddressError {...failed} /> : <AdminPageStopped {...failed} />),
 }
 
 const rowAddress = {
@@ -237,6 +252,9 @@ function OAuthCallbackRouteComponent() {
   return <OAuthCallbackPage code={code} next={next} />
 }
 
+// #1213: asked once, of someone new who may be on the staff list.
+const firstSignInRoute = createRoute({ getParentRoute: () => rootRoute, path: '/featherbase/first-sign-in', component: FirstSignInPage })
+
 // SET-002: public password-reset page (target of the emailed link).
 const resetPasswordRoute = createRoute({
   getParentRoute: () => rootRoute,
@@ -270,10 +288,13 @@ const adminRoute = createRoute({
 
 function AdminRouteLayout() {
   // #1253 (Siraj, 17-Nov): every page fills the panel's width; the shell sets it.
-  // Two pages also fill its height: the source browser and copy setup.
+  // Three pages also fill its height: the source browser, copy setup and the MotherDuck accounts.
   const fillHeight = useRouterState({ select: (state) => state.matches.some((match) =>
-    match.routeId === sourceBrowserRoute.id || match.routeId === copySetupRoute.id,
+    match.routeId === sourceBrowserRoute.id || match.routeId === copySetupRoute.id || match.routeId === linkMotherDuckRoute.id,
   ) })
+  // #1954: from here on the person is working in the Admin, and its links to its own pages of records stay in it.
+  useEffect(adminIsShown, [])
+  useAdminLinks(() => true)
   return <AdminLayout fillHeight={fillHeight} />
 }
 
@@ -822,13 +843,15 @@ const leaversRoute = createRoute({
 const linkMotherDuckRoute = createRoute({
   getParentRoute: () => adminRoute,
   path: 'link-motherduck-accounts',
-  validateSearch: (search: Record<string, unknown>) => ({ account: searchString(search.account) }),
+  validateSearch: (search: Record<string, unknown>): MotherDuckAddress => ({
+    account: searchString(search.account), show: search.show === 'changes' ? 'changes' : undefined, change: searchString(search.change), full: search.full === true || undefined,
+  }),
   component: LinkMotherDuckPage,
 })
 
 function LinkMotherDuckPage() {
-  const { account } = linkMotherDuckRoute.useSearch()
-  return <ManageOnly><LinkMotherDuckAccounts account={account} /></ManageOnly>
+  const address = linkMotherDuckRoute.useSearch(), navigate = linkMotherDuckRoute.useNavigate()
+  return <ManageOnly><LinkMotherDuckAccounts address={address} go={(search, replace) => void navigate({ search, replace })} /></ManageOnly>
 }
 
 function LeaversPage() {
@@ -1136,6 +1159,17 @@ const docRoute = createRoute({
   validateSearch: (search: Record<string, unknown>) => withPath(search, {
     prefill: parsePrefill(search.prefill),
   }),
+  // #1954: a record its app has a page for goes on to it, when opened from outside the Admin (lib/own-page.ts).
+  beforeLoad: async ({ location, preload }) => {
+    if (preload) return
+    const page = await pageToGoOnTo(location.href)
+    if (page) {
+      pageLoad.replace(page)
+      return new Promise<never>(() => {}) // nothing is drawn while the app's page loads
+    }
+    // Said once, on the way in: the address shown is the plain one, so what is copied from it goes on like any other.
+    if (meansAdmin(location.href)) throw redirect({ href: withoutMeansAdmin(location.href), replace: true })
+  },
   component: tablePage(TableFormPage),
 })
 
@@ -1242,6 +1276,7 @@ export const routeTree = rootRoute.addChildren([
   resetPasswordRoute,
   setPasswordRoute,
   oauthCallbackRoute,
+  firstSignInRoute,
   accountRoute.addChildren([signInMethodsRoute, connectedAppsRoute, actAsSessionsRoute, accessExplanationRoute]),
   printRoute,
   adminRoute.addChildren([adminIndexRoute, newTableRoute, importRoute, importBatchesRoute, mergeRoute, exploreRoute, reportRoute, kanbanRoute, calendarRoute, ganttRoute, checklistRoute, scriptReportRoute, namingRoute, tableSettingsRoute, settingsRoute, actionPreviewRoute, dashboardRoute, pageRoute, homePageRoute, allTablesRoute, sourceBrowserRoute, copySetupRoute, jobsRoute, accessTokensRoute, findPersonRoute, waitingForAccessRoute, leaversRoute, linkMotherDuckRoute, instanceHealthRoute, appsRoute, removeAppRoute, glossaryRoute, setupRoute, setupPersonRoute, setupPeopleRoute, tableRoute, docRoute, newRowRoute]),

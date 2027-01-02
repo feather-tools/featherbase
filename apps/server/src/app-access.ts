@@ -1,17 +1,18 @@
 import { z } from 'zod'
 import { isActingSystemActor } from './system-actor'
 import type { AppAuthorizationContext, AppFactDeclaration, AppOperationDeclaration, AppProductAuthorizer, AppScopeFacts, AppScopeResolver, RuntimeActionAuthorization } from 'shared'
-import { sql, withTransaction } from './db'
+import { sql, withReadTransaction } from './db'
 import { AppNotRunningError, appOperation, assertAppAvailable } from './app-lifecycle'
 import { actionTransaction } from './action-transaction'
 import { assertPermission, getRoles, getScopeMap } from './permissions'
+import { askRightsAgain } from './rights-once'
 import { getMeta, type TableMeta } from './meta'
 import { tableRelation, type TableDef } from './table-engine'
 import { AppError } from './errors'
 import { ArchivedTableError } from './system-written'
 import { logAccess } from './audit'
 import { coversPersonScope, narrowPersonScope, resolvePersonScope, NoPersonScope, type ScopeProviderBinding } from './person-scope'
-import { personScopeSchema } from 'shared'
+import { NO_STORED_VALUE_TYPES, personScopeSchema } from 'shared'
 import { IDENTIFIER_SYSTEM_KEY } from './identifiers'
 import { secretName } from './app-settings'
 
@@ -39,10 +40,19 @@ const outbound = z.literal(true).optional()
 // #666: the app's optional secrets this operation uses, by name. The load
 // checks each is a secret the manifest declares.
 const needs = z.array(secretName).refine(distinct, 'An operation names each secret it needs once').optional()
+// #1806: what an operation says about itself to whoever runs it, an agent above all: what it does, each field its
+// payload takes with a line on what goes there, and (an action only) that it destroys something. The platform
+// passes these on and checks no payload against them; the app's handler still decides.
+const said = {
+  description: z.string().trim().min(1).max(300).optional(),
+  input: z.record(z.string().regex(/^[A-Za-z][A-Za-z0-9_]{0,60}$/), z.string().trim().min(1).max(200))
+    .refine(fields => Object.keys(fields).length <= 40, 'An operation describes at most 40 payload fields').optional(),
+  destructive: z.literal(true).optional(),
+}
 const operationSchema = z.union([
-  z.object({ policy: z.object({ kind: z.literal('table') }).strict(), authorization: product, outbound, needs }).strict(),
-  z.object({ policy: storePolicy, scope, authorization: product, discoverStoreAccess: z.literal(true).optional(), outbound, needs }).strict(),
-  z.object({ policy: personScopePolicy, authorization: z.object({ kind: z.literal('generic') }).strict(), outbound, needs }).strict(),
+  z.object({ policy: z.object({ kind: z.literal('table') }).strict(), authorization: product, outbound, needs, ...said }).strict(),
+  z.object({ policy: storePolicy, scope, authorization: product, discoverStoreAccess: z.literal(true).optional(), outbound, needs, ...said }).strict(),
+  z.object({ policy: personScopePolicy, authorization: z.object({ kind: z.literal('generic') }).strict(), outbound, needs, ...said }).strict(),
 ])
 /** #559: the manifest's `scopeProvider`: the server module's export under
  *  `scopeProviders`, and the Tables it reads. #660: and the identifier
@@ -59,12 +69,14 @@ export const scopeProviderDeclaration = z.object({ name, tables: z.array(text).m
    *  without failing. Each must be one the app declares reading under `baseTables.read`. */
   optionalColumns: z.record(text, z.array(text).min(1).refine(distinct)).optional(),
   identifiers: z.array(z.string().regex(IDENTIFIER_SYSTEM_KEY)).refine(distinct).optional() }).strict()
-export const readDeclaration = z.object({ version: z.literal(1), tables: z.array(text).refine(distinct),
+const operationsDeclaration = z.object({ version: z.literal(1), tables: z.array(text).refine(distinct),
   operations: z.record(name, operationSchema).refine(o => Object.keys(o).length > 0),
 }).strict()
+export const readDeclaration = operationsDeclaration.refine(d => Object.values(d.operations).every(o => !o.destructive),
+  'Only an action can be marked destructive: a read changes nothing')
 export const actionDeclaration = z.union([
   z.object({ version: z.literal(1), names: z.array(name).min(1).refine(distinct), tables: z.array(text).min(1).refine(distinct) }).strict(),
-  readDeclaration.extend({ version: z.literal(2) }).refine(d => Object.values(d.operations).every(o =>
+  operationsDeclaration.extend({ version: z.literal(2) }).refine(d => Object.values(d.operations).every(o =>
     !('discoverStoreAccess' in o) && !o.outbound && (o.authorization.kind !== 'product' || ('scope' in o && o.scope.kind === 'resolver')))),
 ])
 
@@ -91,7 +103,7 @@ export function validateOperationFacts(operation: AppOperationDeclaration, table
     for (const declaration of source?.facts ?? []) {
       const table = declared(declaration.table)
       for (const column of table ? declaration.columns : [])
-        if (!table!.columns.some(c => c.column_name === column && !['Sub-table', 'Section Break', 'Column Break'].includes(c.column_type))) throw new Error('Authorization fact column is missing or unsupported')
+        if (!table!.columns.some(c => c.column_name === column && !NO_STORED_VALUE_TYPES.has(c.column_type))) throw new Error('Authorization fact column is missing or unsupported')
     }
   }
 }
@@ -146,6 +158,7 @@ interface AccessRequest {
 }
 
 async function currentAccess(request: AccessRequest, declaration: AppOperationDeclaration): Promise<Set<string>> {
+  askRightsAgain()
   const { user, app, entryTable, kind } = request
   const [enabled] = await sql`select enabled from person where row_id = ${user}
     union all select enabled from service_account where row_id = ${user}`
@@ -181,7 +194,7 @@ async function withFacts<T>(declarations: AppFactDeclaration[], fn: (facts: AppS
       if (!declaration || typeof rowId !== 'string' || !rowId) refuseAppAccess('facts')
       const meta = await getMeta(table)
       if (!localTable(meta) || declaration.columns.some(column => !meta.columns.some(c => c.column_name === column
-        && !['Sub-table', 'Section Break', 'Column Break'].includes(c.column_type)))) refuseAppAccess('facts')
+        && !NO_STORED_VALUE_TYPES.has(c.column_type)))) refuseAppAccess('facts')
       const [row] = await sql`select ${sql([...new Set([meta.row_key, ...declaration.columns])])}
         from ${sql(await tableRelation(table))} where ${sql(meta.row_key)} = ${rowId} for update`
       if (!row) refuseAppAccess()
@@ -230,7 +243,8 @@ export function withAppAuthorization<T>(request: AccessRequest,
     providerKeys?: readonly (readonly string[])[]) => Promise<T>): Promise<T> {
   return appOperation(async () => {
     try {
-      return await (request.kind === 'action' ? actionTransaction : withTransaction)(async () => {
+      // #1974: a read or a discovery takes a read's place, not one kept for saves.
+      return await (request.kind === 'action' ? actionTransaction : withReadTransaction)(async () => {
         const contribution = request.contribution
         if (!contribution) refuseAppAccess('configuration')
         const { declaration, resolver, authorizer } = contribution

@@ -1,6 +1,7 @@
 // #1555: a report engine is the tool a report was built in. The platform asks it to open a report
 // with a reader's filters; everything about how that tool is spoken to stays in here. The first
-// engine embeds MotherDuck Dives. This file imports nothing.
+// engine embeds MotherDuck Dives.
+import { APP_VIEW_ID } from './app-view'
 
 /** What is asked of an engine: one report, as one account, with the filters worked out for the reader. */
 export interface ReportOpenAsk {
@@ -11,6 +12,10 @@ export interface ReportOpenAsk {
   readonly account: string
   readonly token: string
   readonly state: Record<string, unknown>
+  /** #1891: this opening's own id (the page's `openView`), and the report as the app names it. With them the engine's
+   *  own usage history can say who opened what: see `sessionName`. */
+  readonly opening?: string
+  readonly report?: string
 }
 
 /**
@@ -25,6 +30,8 @@ export interface ReportEngineIo {
   readonly fetch: typeof fetch
   /** Every secret the read holds: none may reach `answer`. */
   readonly secrets: Readonly<Record<string, string>>
+  /** The app the report opens in, and the person really signed in, for the session's name. */
+  readonly opener?: { readonly app: string; readonly person: string }
 }
 
 export interface ReportEngine {
@@ -45,6 +52,18 @@ function kept(text: string, secrets: Readonly<Record<string, string>>): string {
   return safe.slice(0, REPORT_ANSWER_CHARS)
 }
 
+/** MotherDuck takes 1 to 64 letters, digits, dots, hyphens and underscores, starting with a letter or digit. */
+const SESSION_NAME_MAX = 64
+/**
+ * What an engine's usage history shows for one opening: `<app>.<person id>.<opening id>.<report>`, the report cut to
+ * what fits. The first three never are: they find the opening's App View row. Undefined without an opening.
+ */
+export function sessionName(ask: Pick<ReportOpenAsk, 'opening' | 'report'>, opener: ReportEngineIo['opener']): string | undefined {
+  if (!opener || !ask.opening || !APP_VIEW_ID.test(ask.opening)) return undefined
+  const fit = (part: string, max: number) => part.replace(/[^A-Za-z0-9_-]/g, '-').slice(0, max)
+  return [fit(opener.app, 20), fit(opener.person, 28), ask.opening, ...(ask.report ? [fit(ask.report, SESSION_NAME_MAX)] : [])].join('.').slice(0, SESSION_NAME_MAX)
+}
+
 const DIVE_API = 'https://api.motherduck.com'
 const DIVE_ORIGIN = 'https://embed-motherduck.com'
 /** MotherDuck's answer to an embed request too large to take. */
@@ -54,7 +73,9 @@ const TOO_LARGE = 413
 const motherduckDive: ReportEngine = {
   frameOrigin: DIVE_ORIGIN,
   async open(ask, io) {
-    const body = JSON.stringify({ username: ask.account, initial_state: ask.state })
+    // The name is `session_name` in MotherDuck's QUERY_HISTORY.
+    const name = sessionName(ask, io.opener)
+    const body = JSON.stringify({ username: ask.account, initial_state: ask.state, ...(name ? { context: { name } } : {}) })
     const bytes = new TextEncoder().encode(body).length
     const abort = new AbortController()
     const timer = setTimeout(() => abort.abort(), REPORT_OPEN_TIMEOUT_MS)

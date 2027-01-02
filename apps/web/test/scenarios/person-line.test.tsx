@@ -84,18 +84,46 @@ scenario('Add someone from outside in one go', async ({ admin }, step) => {
   })
 }, 60_000)
 
-test('a linked MotherDuck account shows who its person is, the name a link to them, on the Linked tab and once linked', async ({ admin }) => {
+scenario("The managing director's brother", async ({ admin, createUser }, step) => {
+  const LINE = 'Brother of the managing director; based in the Kochi office'
+  let ravi!: TestClient, before: unknown
+  const may = async () => [(await ravi.get<{ roles: string[] }>('/api/whoami')).roles, (await ravi.fetch('/api/table/Person')).status]
+  await step('Ravi Kumar, who is not on the staff list', async () => {
+    ravi = await createUser({ email: 'ravi@example.test', fullName: 'Ravi Kumar' })
+    directories.push(await describingApp(admin))
+    said().answer = (persons) => persons.map((person) => ({ person, status: 'none' }))
+    before = await may()
+  })
+  await step(`a System Manager writes "${LINE}" as his Description and saves`, async () => {
+    await renderApp(rowHref('Person', ravi.user!), admin)
+    await userEvent.type(await screen.findByLabelText('Description', {}, LONG), LINE)
+    await userEvent.click(screen.getByTestId('form-save'))
+  })
+  await step('his record reads that line under his name', async () => {
+    expect(await screen.findByTestId('person-description', {}, LONG)).toHaveTextContent(LINE)
+    expect(screen.getByTestId('person-standing').compareDocumentPosition(screen.getByTestId('person-description')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(await sql`select description from person where row_id = ${ravi.user!}`).toEqual([{ description: LINE }])
+  })
+  await step('someone looking for "ravi" still reads "Ravi Kumar · External"', async () =>
+    expect((await admin.get<{ people: { label: string }[] }>('/api/people/pick?q=ravi')).people.map((p) => p.label)).toEqual(['Ravi Kumar · External']))
+  await step('he may do nothing he could not do before', async () => expect(await may()).toEqual(before))
+}, 60_000)
+
+test('a linked MotherDuck account shows who its person is, the name a link to them, before and once linked', async ({ admin }) => {
   const arun = await arunAtLakeside(admin)
   await sql`insert into motherduck_account (row_id, username, account_status, service_account, person) values ('md-1', 'arun', 'Active', false, null), ('md-2', 'arun_p', 'Active', false, ${arun})`
-  await renderApp('/featherbase/admin/link-motherduck-accounts', admin)
+  await renderApp('/featherbase/admin/link-motherduck-accounts?account=md-1', admin)
   const page = await screen.findByTestId('link-motherduck-accounts', {}, LONG)
-  await userEvent.click(await within(page).findByTestId('md-suggestion', {}, LONG))
-  const linked = await within(page).findByTestId('md-linked-now', {}, LONG)
-  expect(linked).toHaveTextContent(`arun → ${LINE}`)
-  await userEvent.click(within(page).getByRole('button', { name: /Linked · 2/ }))
-  const lines = await within(page).findAllByTestId('md-person')
-  expect(lines.map((l) => l.textContent)).toEqual([`Person: ${LINE}`, `Person: ${LINE}`])
-  expect(within(lines[0]!).getByRole('link')).toHaveAttribute('href', rowHref('Person', arun))
+  const offered = async () => within((await within(page).findAllByTestId('md-candidate', {}, LONG))[0]!).findByTestId('person-label', {}, LONG)
+  await waitFor(async () => { const label = await offered(), meta = within(label).getByTestId('person-meta').textContent!; expect(`${label.textContent!.replace(meta, '')} · ${meta}`).toBe(LINE) }, LONG)
+  await userEvent.click(within(page).getByRole('radio', { name: 'Arun Prakash' }))
+  await userEvent.type(within(page).getByRole('textbox', { name: 'Reason' }), 'He says so')
+  await userEvent.click(within(page).getByRole('button', { name: 'Link To Arun Prakash' }))
+  const linked = await within(page).findByRole('rowgroup', { name: 'Linked' }, LONG)
+  await waitFor(() => expect(within(linked).getAllByTestId('row')).toHaveLength(2), LONG)
+  await userEvent.click(within(linked).getAllByTestId('row')[1]!)
+  await waitFor(async () => { const label = await offered(), meta = within(label).getByTestId('person-meta').textContent!; expect(`${label.textContent!.replace(meta, '')} · ${meta}`).toBe(LINE) }, LONG)
+  expect(within(await offered()).getByRole('link')).toHaveAttribute('href', rowHref('Person', arun))
 })
 
 scenario("The line under a record's title", async ({ admin, createUser }, step) => {

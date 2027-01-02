@@ -1,4 +1,4 @@
-import type { TableController } from '../controllers'
+import { storedRowId, type TableController } from '../controllers'
 import { assertMetadataOverride, getMeta, invalidateMeta } from '../meta'
 import { AppError } from '../errors'
 import { assertTargetNotSystemWritten } from '../system-written'
@@ -14,7 +14,7 @@ const controller: TableController = {
     before_lock: async ({ tx }) => {
       await tx`select pg_advisory_xact_lock(hashtext('metadata-overrides'))`
     },
-    validate: async ({ row, tx }) => {
+    validate: async ({ row, old, tx }) => {
       const kind = assertMetadataOverride(row.property, row.column_name)
       if (kind === 'boolean' && (typeof row.value !== 'string' || !Object.hasOwn(METADATA_OVERRIDE_BOOLEAN_VALUES, row.value)))
         throw new AppError('ValidationError', `Value for ${String(row.property)} must be one of: ${Object.keys(METADATA_OVERRIDE_BOOLEAN_VALUES).join(', ')}`)
@@ -27,7 +27,7 @@ const controller: TableController = {
       }
       const [duplicate] = await tx`select row_id from metadata_override
         where table_name = ${String(row.table_name)} and coalesce(column_name, '') = ${String(row.column_name ?? '')}
-          and property = ${String(row.property)} and row_id <> ${String(row.row_id)} limit 1`
+          and property = ${String(row.property)} and row_id <> ${storedRowId({ row, old })} limit 1`
       if (duplicate)
         throw new AppError('ValidationError', 'An adjustment already exists for this Table, column and setting. Edit the existing adjustment instead.')
     },

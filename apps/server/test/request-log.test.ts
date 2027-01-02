@@ -139,6 +139,18 @@ function tiny() {
 const recordOf = async (path: string) => (await sql`
   select person, person_name, kind, outcome, ref_table, ref_row, operation, message, error_type, http_status, started_from from request_log where path = ${path}`)
 
+describe('what a call cost the database', () => {
+  test("a tool call inside an agent's call counts for both, and the record written for it counts for neither", async ({}) => {
+    const app = new Hono()
+    app.use('*', requestLog)
+    app.get('/api/tool', async (c) => c.json(await sql`select 1 as one`))
+    app.post('/mcp', async (c) => { await sql`select 1`; return c.json(await (await app.request('/api/tool')).json()) })
+    expect((await app.request('/mcp', { method: 'POST' })).status).toBe(200)
+    expect(await sql`select path, queries from request_log where path in ('/mcp', '/api/tool') order by path`).toEqual([
+      { path: '/api/tool', queries: 1 }, { path: '/mcp', queries: 2 }])
+  })
+})
+
 describe('recording a call never changes it', () => {
   test('an answer that is not the error envelope is recorded without a message', async ({}) => {
     const answer = await tiny().request('/api/plain')
@@ -163,7 +175,7 @@ describe('recording a call never changes it', () => {
     await loadJobs()
     await enqueue('purge_request_log', {}, { maxAttempts: 1, runAt: new Date(Date.now() - 60_000) })
     await drainJobs()
-    expect(await sql`select result from job_execution where method = 'purge_request_log'`).toEqual([{ result: expect.stringMatching(/^\d+ rows? removed$/) }])
+    expect(await sql`select result from job_execution where method = 'purge_request_log'`).toEqual([{ result: expect.stringMatching(/^Request Log: \d+ rows? removed$/) }])
     expect(await sql`select outcome from request_log where operation = 'made_up_job_1468'`).toEqual([{ outcome: 'refused' }])
   })
 

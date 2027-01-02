@@ -4,15 +4,18 @@
 // System Managers list them, get one email per person and app, and one
 // reminder a day later. A request goes once the person can open that app,
 // however they came to.
-import { sql, withTransaction } from './db'
+import { onOneConnection, sql, withTransaction } from './db'
 import { nameIn } from './person-name'
 import { logActivity } from './audit'
+import { acceptIntroduction } from './introductions'
 import { queueEmail, type MailMessage } from './email'
 import { recordUndeliveredNotice, systemManagerEmails } from './system-notice'
 import { config } from './config'
 import { adminLinkOrigin } from './instance-addresses'
-import { canOpenApp, canUseAdmin } from './landing'
-import { accessApprovers, appCatalog, servedApp } from './runtime-packages'
+import { canUseAdmin } from './landing'
+import { accessApprovers, appCatalog, appsUserMayOpen, canOpenApp, servedApp, type InstalledApps } from './runtime-packages'
+import { listInstalledApps } from './apps'
+import { rememberRolesOf } from './permissions'
 import { errorMessage } from './errors'
 
 export const ALERT_SUBJECT = 'Someone is waiting for access'
@@ -44,36 +47,59 @@ export async function accessTarget(name: string): Promise<AccessTarget | null> {
 }
 
 /** Can `person` open `app` now: the same rule as the page they opened. */
-export async function canOpen(person: string, app: string): Promise<boolean> {
-  if (app !== FEATHERBASE_APP.name) return canOpenApp(person, app)
+export async function canOpen(person: string, app: string, installed?: InstalledApps): Promise<boolean> {
+  if (app !== FEATHERBASE_APP.name) return canOpenApp(person, app, installed)
   return canUseAdmin(person)
 }
 
-/** What `person` is told instead of waiting for `target`, or null when they
- *  are waiting for it. One rule for asking and for settling (#1204): a request
- *  goes once this answers. */
-async function notWaiting(person: string, target: AccessTarget): Promise<AccessAnswer | null> {
-  if (await canOpen(person, target.name)) return { state: 'open', title: target.title }
-  if (target.name === FEATHERBASE_APP.name) {
-    // Only apps open to everyone (a grant to All earns no Admin): shown them, and nobody is told.
-    const apps = (await appCatalog(person)).map(({ name, title, href }) => ({ name, title, href }))
-    if (apps.length) return { state: 'apps', title: target.title, apps }
-  }
+/** Why `person` is not waiting for `app`, or null when they are: they can open
+ *  it, or it is Featherbase and they can open some app. One rule for asking and
+ *  for settling (#1204): a request goes once this answers. */
+async function whyNotWaiting(person: string, app: string, installed?: InstalledApps): Promise<'open' | 'apps' | null> {
+  if (await canOpen(person, app, installed)) return 'open'
+  // Only apps open to everyone (a grant to All earns no Admin): shown them, and nobody is told.
+  if (app === FEATHERBASE_APP.name && (await appsUserMayOpen(person, installed)).size) return 'apps'
   return null
 }
+
+/** What `person` is told instead of waiting for `target`, or null when they
+ *  are waiting for it. */
+async function notWaiting(person: string, target: AccessTarget): Promise<AccessAnswer | null> {
+  const state = await whyNotWaiting(person, target.name)
+  if (state !== 'apps') return state && { state, title: target.title }
+  const apps = (await appCatalog(person)).map(({ name, title, href }) => ({ name, title, href }))
+  return { state, title: target.title, apps }
+}
+
+/** #1938: how many requests are checked at once. An app's gate runs in a
+ *  transaction that takes one of the ten places for reads (db.ts, #1974), so other reads keep theirs. */
+const CHECKED_AT_ONCE = 3
 
 /** Removes every request whose person is no longer waiting for its app, or
  *  who can no longer sign in. Run before the list is counted, so the count,
  *  the list and the reminder agree with what each person can open right now. */
 export async function settleAccessRequests(): Promise<void> {
   const rows = await sql`
-    select r.row_id, r.person, r.app, r.app_name,
+    select r.row_id, r.person, r.app_name,
       coalesce(p.enabled and p.replaced_by is null, false) as live
     from access_request r left join person p on p.row_id = r.person`
   const settled: string[] = []
-  for (const row of rows)
-    if (!row.live || (await notWaiting(String(row.person), { name: String(row.app_name), title: String(row.app) })))
-      settled.push(String(row.row_id))
+  const letIn: string[] = []
+  // #1970: inside an app's read, everyone's roles come in one round trip; each check then finds its person's there.
+  await rememberRolesOf(rows.filter((row) => row.live).map((row) => String(row.person)))
+  // #1970: the installed apps are listed once for the whole pass, not again for each request.
+  let listed: Promise<InstalledApps> | undefined
+  const check = async (row: (typeof rows)[number]) => {
+    const why = row.live ? await whyNotWaiting(String(row.person), String(row.app_name), await (listed ??= listInstalledApps())) : null
+    if (row.live && !why) return
+    settled.push(String(row.row_id))
+    if (why === 'open') letIn.push(String(row.person))
+  }
+  // Inside a transaction (an app listing who waits for it) they take turns.
+  const together = onOneConnection() ? 1 : CHECKED_AT_ONCE
+  for (let at = 0; at < rows.length; at += together) await Promise.all(rows.slice(at, at + together).map(check))
+  // Given on their Person, or by the app itself: somebody has let them in, as an approval does.
+  for (const person of letIn) await acceptIntroduction(person, 'Administrator')
   if (settled.length) await sql`delete from access_request where row_id in ${sql(settled)}`
 }
 

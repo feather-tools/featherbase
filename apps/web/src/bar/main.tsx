@@ -4,13 +4,18 @@ import { mountBar } from './mount'
 import { FeatherbaseSidebar } from './sidebar'
 import { standIn } from './stand-in'
 import { installDeployWait } from '../lib/deploy-wait'
+import { checkPageAge, watchPageAge } from '../lib/page-age'
 import { installRequestTrail } from '../lib/request-trail'
+import { startFinishKey } from '../lib/finish-key'
 
 // #1260: every app page loads this bundle, so an app's own requests wait
 // out a deploy too, without the app changing.
-installDeployWait(window, document)
+installDeployWait(window, document, checkPageAge)
+watchPageAge()
 // #1468: every call says which click it started from, for the Request Log.
 installRequestTrail(window, document)
+// #1894: Cmd+Enter saves or sends from every text box, the app's own included.
+startFinishKey()
 
 class FeatherbaseBar extends HTMLElement {
   connectedCallback() {

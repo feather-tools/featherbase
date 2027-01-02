@@ -1,5 +1,5 @@
 import { sql } from './db'
-import { AppError } from './errors'
+import { AppError, becauseOfAnUpdate } from './errors'
 import { hasPermission } from './permissions'
 import { scopedWhere } from './query'
 import { tableLabel } from './access-explanation'
@@ -205,7 +205,7 @@ async function searchOne(t: Record<string, unknown>, user: string, { exact, pref
   // of failing for everyone; assertAppAvailable stays the one judge.
   const scoped = await scopedWhere(t.name as string, user, []).catch((error: unknown) => {
     if (t.owner_app != null && error instanceof AppError &&
-        (error.type === 'PermissionError' || error.type === 'ConflictError')) return null
+        (error.type === 'PermissionError' || becauseOfAnUpdate(error))) return null
     throw error
   })
   if (!scoped) return []
@@ -234,7 +234,8 @@ async function searchOne(t: Record<string, unknown>, user: string, { exact, pref
   // may read it (readExpression hides a creator-only value), so a hit never
   // tells a viewer about a value they cannot see.
   const searched = searchedColumns(meta, cols)
-  const match = (pattern: string) => sql`(${key} ilike ${pattern}${title ? sql` or ${readExpression(title)} ilike ${pattern}` : sql``}${searched.reduce((more, c) => sql`${more} or ${readExpression(c)}::text ilike ${pattern}`, sql``)})`
+  // An opaque id is chance letters nobody sees: a part of one would find somebody who has nothing to do with the words.
+  const match = (pattern: string) => sql`((${key} ilike ${pattern} and ${key}::text !~ ${OPAQUE_ID})${title ? sql` or ${readExpression(title)} ilike ${pattern}` : sql``}${searched.reduce((more, c) => sql`${more} or ${readExpression(c)}::text ilike ${pattern}`, sql``)})`
   const found = sql`${where} ${live} and coalesce(${shown}::text, ${key}::text) !~ ${OPAQUE_ID} ${named}`
   const rows = await sql<{ row_id: unknown; title: unknown }[]>`
     select row_id, title from (

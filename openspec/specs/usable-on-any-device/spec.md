@@ -186,3 +186,51 @@ these.
 
 - **WHEN** the user opens a list that has no rows yet
 - **THEN** they are told it is empty and offered the way to add the first row
+
+### Requirement: A question keeps the keyboard until it is answered
+
+A question that must be answered first, such as whether to leave unsaved changes, SHALL keep the keyboard until it is answered, and SHALL take Escape or a click outside it as the safe answer. A screen reader SHALL be read the question and what the answer does.
+
+These scenarios need a real keyboard and a real page; a browser test (`apps/web/e2e/leave-question.spec.ts`) and the stories of the part that draws the question, run in a browser, prove them.
+
+#### Scenario: The keyboard stays in the question
+
+- **WHEN** the user has unsaved changes on a form, follows a link, and presses Tab again and again
+- **THEN** the focus moves between the two answers and never reaches the page behind
+
+#### Scenario: Escape answers from anywhere
+
+- **WHEN** the question is open and the user presses Escape, wherever the focus is
+- **THEN** the question closes as if they had chosen to stay, and their changes are still on the form
+- **AND** the focus is back on the link they followed
+
+#### Scenario: The question is over everything
+
+- **WHEN** the question opens on a page with a heading pinned to the top
+- **THEN** the question and the dimmed page cover the heading too
+
+### Requirement: A window holds the keyboard while it is open
+
+A window on the platform's shared window, such as Retire or Merge Into…, SHALL keep the keyboard while it is open, SHALL close on Escape from anywhere or on a click outside it, and SHALL then give the focus back to the control that opened it. While its action is carried out it SHALL stay open, and a refusal SHALL be said in it.
+
+#### Scenario: The keyboard stays in the window
+
+- **WHEN** the user chooses Retire from a record's actions and presses Tab again and again
+- **THEN** the focus moves between the reason and the buttons and never reaches the page behind
+
+#### Scenario: Escape closes the window and nothing else
+
+- **WHEN** a record is open beside its list, the user chooses Delete from its actions, and presses Escape
+- **THEN** the question closes and the record is still open beside the list
+- **AND** the focus is on the button of the record's actions menu
+
+#### Scenario: Text selected out of a window does not close it
+
+- **WHEN** the user selects text by pressing inside the window and letting go outside it
+- **THEN** the window stays open
+
+#### Scenario: A list open in the window closes first
+
+- **WHEN** the list of people is open in Merge Into… and the user presses Escape
+- **THEN** the list closes and the window stays open
+- **AND** a second Escape closes the window

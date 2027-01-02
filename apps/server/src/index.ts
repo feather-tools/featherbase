@@ -5,16 +5,18 @@ import { SHUTDOWN_DEADLINE_MS, drainServer, exitOnShutdownSignal } from './grace
 import { Hono, type Context } from 'hono'
 import { cors } from 'hono/cors'
 import { getCookie, setCookie, deleteCookie } from 'hono/cookie'
+import { bodyLimit } from 'hono/body-limit'
 import { etag } from 'hono/etag'
 import { secureHeaders } from 'hono/secure-headers'
 import { config } from './config'
 import { sql, withTransaction } from './db'
 import { assertRowsWritable } from './system-written'
 import { assertNotView, storedTable } from './views'
+import { columnsAsDrawn } from './worked-out-columns'
 import { AppError, errorResponse } from './errors'
 import { addressRoutes, servesAppRoot } from './unavailable-address'
 import { conversationRoutes } from './conversation-routes'
-import { PAGE_HEADER, REQUEST_TRAIL_PATH, STARTED_BY_HEADER, STARTED_FROM_HEADER, STARTED_LABEL_HEADER, unavailableHref } from 'shared'
+import { APP_VIEW_PATH, PAGE_HEADER, PAGE_CRASH_PATH, REQUEST_TRAIL_PATH, SITE_HEADER, SITE_VERSION_PATH, STARTED_BY_HEADER, STARTED_FROM_HEADER, STARTED_LABEL_HEADER, unavailableHref, type SiteState } from 'shared'
 import { runInSession } from './session-context'
 import { NOT_WHILE_ACTING, VIEW_AS_ENDED, VIEW_AS_READ_ONLY, viewAsStillHolds, activeViewAs, endViewAs, endViewAsSession, searchViewAs, sweepExpiredViewAs, startViewAs, viewAsRoute, viewAsState } from './view-as'
 import { actingAs, runViewingAs } from './view-as-context'
@@ -29,15 +31,18 @@ import { columnsReadOnRecords, rowForCaller } from './row-readers'
 import { countDocs, getList, groupCount } from './query'
 import { hasMandatoryRowAccess, mandatoryReferencesWhere } from './mandatory-access'
 import { loadControllers } from './controllers'
-import { assertCanChangeAccess, assertFreshForLinking, resolveToken, setUserPassword, issueSession, revokeSession, sessionToRevoke, type SessionOptions, type SessionUser } from './auth'
-import { GOOGLE_OFF, LINK_DOMAIN_NOT_ALLOWED, MICROSOFT_OFF, completeSignIn, linkVerifiedToSelf, passwordSignIn, signInRefusal, type VerifiedIdentity } from './sign-in'
+import { assertCanChangeAccess, assertFreshForLinking, resolveToken, setUserPassword, issueSession, revokeSession, sessionToRevoke, type IssuedSession, type SessionOptions, type SessionUser } from './auth'
+import { GOOGLE_OFF, LINK_DOMAIN_NOT_ALLOWED, MICROSOFT_OFF, MayBeOnStaff, completeSignIn, linkVerifiedToSelf, passwordSignIn, signInRefusal, type VerifiedIdentity } from './sign-in'
 import { MICROSOFT_CALLBACK_PATH, assertTenantAdmits, exchangeMicrosoftCode, microsoftAuthorizeUrl, microsoftAvailable, mockMicrosoftApproveRedirect, mockMicrosoftConsentHtml } from './microsoft'
 import { announcePreviewLogin, previewKeyMatches, previewLogin } from './preview'
 import { resolvePreviewPerson } from './preview-person'
 import { personByEmail } from './people-directory'
 import { countWaitingForAccess, noAccessYetPage, peekAccess, requestAccess } from './waiting-for-access'
-import { announceDelegatedTestMode, checkWithProvider, delegatedLoginConfig, delegatedMethods, delegatedTestMode, linkedUser, noLinkCarries, recordToName } from './delegated-login'
+import { announceDelegatedTestMode, checkWithProvider, delegatedLoginConfig, delegatedMethods, delegatedTestMode, linkedUser, noLinkCarries, recordToName, type DelegatedLoginConfig } from './delegated-login'
 import { hold, rosterFirstSignIn } from './roster-first-sign-in'
+import { colleagues, companies, introduce, readIntroduction } from './introductions'
+import { correctMyDetails, correctable, myDetails } from './my-details'
+import { FIRST_SIGN_IN_PATH, keepWaitingSignIn, linkToStaff, staffServices, waitingSignIn, type WaitingSignIn } from './first-sign-in'
 import { claimedPurpose, googleAuthorizeUrl, mockConsentHtml, mockApproveRedirect, exchangeCode, googleAvailable, newLoginChallenge, codeChallengeFor, verifyState, oauthClientId, assertSignInAvailable, assertMockProviderAllowed, OAUTH_CALLBACK_PATH, mintHandoffCode, redeemHandoffCode, bindHandoffTicket, newHandoffNonce, nonceHash, ticketForTarget } from './oauth'
 import { ADMIN, addressRedirect, linkAddress, matchAddress, requestHost, adminLinkOrigin } from './instance-addresses'
 import { USERNAME_RE, methodOfKind, type SignInMethod } from './identities'
@@ -66,6 +71,7 @@ import './actions/collection-import-runs'
 import './actions/collection-import-revert'
 import './actions/source-actions'
 import './actions/motherduck-actions'
+import './actions/person-merge-actions'
 import './actions/copy-refresh-actions'
 import { requestLoad } from './read-only-copy-loads'
 import './actions/master-sync-actions'
@@ -88,10 +94,10 @@ import { queueEmail, sendTestEmail } from './email'
 import { getSystemSettings } from './settings'
 import { MIN_PASSWORD_LENGTH, requestPasswordReset, resetPassword } from './password-reset'
 import { checkPasswordInvite, signInWithPasswordInvite } from './password-invite'
-import { logAccess } from './audit'
+import { logAccess, logActivity } from './audit'
 import { recordAppAccessRefusal } from './app-access'
 import { eventSummary, listKeyHasFilter, whoLabels, recordEvents, routineSuggestion, validateEventBatch } from './events'
-import { rowTitles, validateRowTitleRequest } from './row-titles'
+import { rowTitles, rowTitlesWithin, validateRowTitleRequest } from './row-titles'
 import { recordBeside } from './record-history'
 import { hasWord, presentWords, tagNamed, tagsInUse, tagsOfRows } from './tags-in-use'
 import { createSavedView, deleteSavedView, listSavedViews, listSidebarViews, setSavedViewShared } from './saved-views'
@@ -106,7 +112,7 @@ import { clientAddress, publicLimit, passwordAttempt, forgive } from './pre-auth
 import { deliverAutoEmailReport } from './auto-email-report'
 import { pinChartToDashboard } from './report-chart'
 import { registerApp, loadInstalledApps, isInstalled, installedAppNames } from './apps'
-import { packageTitle, appCatalog, appAsset } from './runtime-packages'
+import { packageTitle, appCatalog, appAsset, appsUpdating } from './runtime-packages'
 import { discoverAppLibrary } from './app-library'
 import { appPathsFromEnvironment, deliverApp, deliveryKeyMatches } from './app-delivery'
 import { documentActivity } from './document-activity'
@@ -114,6 +120,7 @@ import { ACCOUNT_SIGN_IN_METHODS_PATH, APP_ROOT_PATTERN, LEGACY_HUMAN_ROOT_PATTE
 import { appOperation, appOperationApart, ofAvailableApps, withAppClientVersion, withInstalledAppVersions } from './app-lifecycle'
 import { agentMark } from './agent-context'
 import { barAddress, composeRuntimeShell } from './runtime-shell'
+import { CRASH_REPORT_BYTES, crashForTheLog, siteUpdatingPage, siteVersion, takesReport } from './site-version'
 import { servePlatformModules, withPlatformModules } from './platform-modules'
 import { servePageFrame } from './page-frame'
 import { privacyNoticePage } from './privacy-notice'
@@ -122,11 +129,15 @@ import checklists from './sample-apps/checklists'
 import { loadScriptReports, runScriptReport, scriptReportMeta } from './script-report'
 import { readGlossary, takeAppWording } from './glossary'
 import { viewerOf, who, type Env } from './route-context'
+import { access } from './declared-access'
 import { recordPageClicks, requestLog } from './request-log'
+import { rememberingRights } from './rights-once'
+import { recordAppView } from './app-views'
 import { noteCaller, noteTarget } from './request-context'
-import { OAUTH_STATE_COOKIE, OAUTH_VERIFIER_COOKIE, authCredential, clearLoginChallengeCookies, externalOrigin, oauthRedirectUri, setLoginChallengeCookies, setSidCookie } from './session-cookies'
+import { OAUTH_STATE_COOKIE, OAUTH_VERIFIER_COOKIE, authCredential, clearLoginChallengeCookies, clearWaitingSignIn, externalOrigin, oauthRedirectUri, setLoginChallengeCookies, setSidCookie } from './session-cookies'
 import { assertMayOpenFile, recordOfFile } from './file-access'
-import { mimeEssence, serveFile } from './file-serving'
+import { serveFile } from './file-serving'
+import { mimeEssence } from './file-types'
 import { peopleRoutes } from './people-routes'
 import { tableDefRoutes } from './table-def-routes'
 import { pageRoutes } from './page-routes'
@@ -191,6 +202,8 @@ app.use(
 // ---- Public routes (no session required) -----------------------------------
 
 app.get('/api/ping', async (c) => {
+  // #1960: a page holding a read waits for the server that runs the new version, not for this one.
+  if ((await appsUpdating()).length) c.header(SITE_HEADER, 'updating' satisfies SiteState)
   const [row] = await sql`select
     1 as ok,
     inet_server_addr() is null
@@ -280,6 +293,15 @@ app.post('/api/login/delegated', publicLimit('LOGIN'), async (c) => {
     throw new AppError('ValidationError', 'Expected { usr, pwd, method }')
   const cfg = await delegatedLoginConfig(method)
   if (!cfg) return c.notFound()
+  const issued = await delegatedSignIn(c, cfg, usr, pwd)
+  if (issued instanceof Response) return issued
+  const session = { token: issued.token, user: issued.user }
+  setSidCookie(c, session.token, issued.maxAgeSeconds)
+  return c.json(await withLanding(c, session))
+})
+
+/** One attempt with a connected service: the session it gives, or the answer that refuses to try. */
+async function delegatedSignIn(c: Context, cfg: DelegatedLoginConfig, usr: string, pwd: string): Promise<IssuedSession | Response> {
   const attempt = await passwordAttempt(c, usr, 'delegated')
   if (attempt.refusal) return attempt.refusal
   // Before the provider call: never forward a password that cannot be bound.
@@ -297,11 +319,51 @@ app.post('/api/login/delegated', publicLimit('LOGIN'), async (c) => {
     if (status === 'another_record') await hold(cfg.key, String(account.identity), 'service_named_another_record')
     issued = await completeSignIn(cfg.method, { status: status === 'another_record' ? 'rejected' : status }, account, { testMode: delegatedTestMode(), ipAddress: clientAddress(c) })
   }
-  const session = { token: issued.token, user: issued.user }
   await forgive(attempt.ticket)
-  setSidCookie(c, session.token, issued.maxAgeSeconds)
-  return c.json(await withLanding(c, session))
+  return issued
+}
+
+// #1213: a first sign-in with Google or Microsoft by someone the instance doesn't know. They are asked whether they are on
+// the staff list before a second person is made (first-sign-in.ts). What the provider proved waits in this browser's own
+// signed cookie; only the staff service's yes to a password links it, never a name or an address.
+app.get('/api/first_sign_in', publicLimit('LOGIN'), async (c) => {
+  const waiting = waitingSignIn(c)
+  return c.json({ email: waiting.verified.email, services: await staffServices() })
 })
+app.post('/api/first_sign_in/staff', publicLimit('LOGIN'), async (c) => {
+  const waiting = waitingSignIn(c)
+  const { usr, pwd, method } = (await c.req.json().catch(() => ({}))) as { usr?: string; pwd?: string; method?: string }
+  if (typeof method !== 'string' || typeof usr !== 'string' || typeof pwd !== 'string' || !usr.trim() || !pwd)
+    throw new AppError('ValidationError', 'Expected { usr, pwd, method }')
+  const cfg = (await staffServices()).some((service) => service.key === method) ? await delegatedLoginConfig(method) : null
+  if (!cfg) return c.notFound()
+  const issued = await delegatedSignIn(c, cfg, usr, pwd)
+  if (issued instanceof Response) return issued
+  assertFreshForLinking(await resolveToken(`Bearer ${issued.token}`))
+  await linkToStaff(await waitingMethod(waiting), issued.user.row_id, waiting.verified)
+  setSidCookie(c, issued.token, issued.maxAgeSeconds)
+  return c.json(await withLanding(c, { token: issued.token, user: issued.user }))
+})
+// What helps someone new say who they are: only in the browser that has just proved an account.
+app.get('/api/first_sign_in/people', publicLimit('LOOKUP'), async (c) => { waitingSignIn(c); return c.json({ people: await colleagues(c.req.query('q') ?? '') }) })
+app.get('/api/first_sign_in/companies', publicLimit('LOOKUP'), async (c) => { waitingSignIn(c); return c.json({ companies: await companies(c.req.query('q') ?? '') }) })
+app.post('/api/first_sign_in/not_staff', publicLimit('LOGIN'), async (c) => {
+  const waiting = waitingSignIn(c)
+  const said = readIntroduction(await c.req.json().catch(() => null))
+  const method = await waitingMethod(waiting)
+  // Answered already, in another tab say: this only signs them in again.
+  const [known] = await sql`select 1 from sign_in_identity where method = ${method.key} and subject = ${waiting.verified.subject ?? ''} and ended_at is null`
+  const issued = await completeSignIn(method, waiting.verified, null, { ipAddress: clientAddress(c) })
+  if (!known) {
+    await logActivity(issued.user.row_id, `said they are not on the staff list, at their first ${method.key} sign-in`)
+    await introduce(issued.user.row_id, said)
+  }
+  setSidCookie(c, issued.token, issued.maxAgeSeconds)
+  return c.json(await withLanding(c, { token: issued.token, user: issued.user }))
+})
+
+/** The method as it is now, which the answer is judged by, as the callback was. */
+const waitingMethod = (waiting: WaitingSignIn) => currentMethod(waiting.provider === 'microsoft' ? MICROSOFT : GOOGLE, waiting.verified)
 
 // person-identities D10: direct sign-up with a username and password, open
 // only when the password method's rule for unknown people is `create`. No
@@ -354,6 +416,7 @@ app.route(ACCOUNTS_PATH, accountRoutes(withLanding))
 // but the caller must not be told the session ended when it did not.
 app.post('/api/logout', async (c) => {
   const sid = getCookie(c, 'sid')
+  clearWaitingSignIn(c)
   deleteCookie(c, 'sid', { path: '/', secure: externalOrigin(c).protocol === 'https:' })
   let incomplete = false
   for (const credential of new Set([c.req.header('authorization'), sid ? `Bearer ${sid}` : undefined])) {
@@ -381,10 +444,15 @@ app.post('/api/logout', async (c) => {
 })
 
 // SET-002: password reset (public — the caller is logged out). The request
-// always returns ok so it can't be used to probe which accounts exist.
-app.post('/api/reset_password_request', async (c) => {
-  const { usr } = (await c.req.json().catch(() => ({}))) as { usr?: string }
-  if (!usr) throw new AppError('ValidationError', 'Expected { usr }')
+// answers the same for every name so it can't be used to probe which accounts
+// exist. #1992: each request can send an email, so it takes login's limits, and
+// the one per name is counted before the account is looked up. Nothing forgives
+// it: a confirmed request is what it counts.
+app.post('/api/reset_password_request', access.public('the caller has forgotten their password'), publicLimit('LOGIN'), async (c) => {
+  const { usr } = (await c.req.json().catch(() => ({}))) as { usr?: unknown }
+  if (typeof usr !== 'string' || !usr) throw new AppError('ValidationError', 'Expected { usr }')
+  const attempt = await passwordAttempt(c, usr, 'reset')
+  if (attempt.refusal) return attempt.refusal
   await requestPasswordReset(usr, externalOrigin(c).origin)
   return c.json({ ok: true })
 })
@@ -634,7 +702,14 @@ async function redirectCallback(c: Context, provider: RedirectProvider) {
     }
   }
   const verified = await provider.exchange(c, method, redirectUri, verifier, rawState!)
-  const issued = await completeSignIn(await currentMethod(provider, verified), verified, null, { ipAddress: clientAddress(c) })
+  let issued
+  try {
+    issued = await completeSignIn(await currentMethod(provider, verified), verified, null, { ipAddress: clientAddress(c), askStaff: async () => (await staffServices()).length > 0 })
+  } catch (err) {
+    if (!(err instanceof MayBeOnStaff)) throw err
+    keepWaitingSignIn(c, { provider: provider.kind, verified })
+    return c.redirect(FIRST_SIGN_IN_PATH)
+  }
   const session = { token: issued.token, user: issued.user }
   // The cookie matters here too: beacons (e.g. the unload-time event batch,
   // #101) cannot carry a bearer token, so an OAuth session without the sid
@@ -871,7 +946,9 @@ app.use('/api/*', async (c, next) => {
     // #642: the top bar's options are app reads too (Codex round 1 on #643).
     const appRead = c.req.path.startsWith('/api/app_reads/') || c.req.path.startsWith('/api/app_bar/')
     // #971: a copy reads its source with no lifecycle lock and takes it to apply.
-    const run = () => appRead || isCopyRequest(c.req.method, c.req.path) ? next() : appOperation(next)
+    // #2013: under the lock, so no app comes or goes while the caller's rights are remembered; and not for the two
+    // above, which may wait on an outside source for minutes.
+    const run = () => appRead || isCopyRequest(c.req.method, c.req.path) ? next() : appOperation(() => rememberingRights(next))
     // #1211: /mcp's own inner request (marked in-process, never by a header)
     // has no client to go stale; a browser's must name the version it loaded.
     return agentMark() ? withInstalledAppVersions(run) : withAppClientVersion(c.req.header('X-Featherbase-App-Version') ?? '', run)
@@ -944,6 +1021,9 @@ app.get('*', async (c, next) => {
       // #1222: while viewing as someone, an app's page opens as it does for them.
       viewing = await activeViewAs(signedIn)
       user = viewing?.user ?? signedIn
+      // #1960: nothing of the app is served in two versions at once; the page tries again by itself.
+      if ((!asset || c.req.header('accept')?.includes('text/html')) && !path.extname(asset) && (await appsUpdating()).includes(name))
+        return c.html(siteUpdatingPage(name), 503, { 'Cache-Control': 'no-store', [SITE_HEADER]: 'updating' satisfies SiteState })
       const open = (as: string) => appAsset(name, asset, as, c.req.header('accept')?.includes('text/html'))
       const as = viewing
       resource = as ? await runViewingAs(as.as, () => open(as.user.row_id)) : await open(signedIn.row_id)
@@ -1085,6 +1165,22 @@ app.post('/api/events', async (c) => {
 // #1468: the clicks the page reports (a button, a link, a tab), for the Request Log. Named by the session.
 app.post(REQUEST_TRAIL_PATH, async (c) =>
   c.json({ recorded: await recordPageClicks(c.get('user'), await c.req.json().catch(() => null)) }))
+
+// #1960: what the site is now, for an open page to compare itself with; and what stopped a page from working.
+app.get(SITE_VERSION_PATH, access.signedIn, async (c) => {
+  c.header('Cache-Control', 'no-store')
+  return c.json(await siteVersion(webDist))
+})
+const tooLong = () => { throw new AppError('ValidationError', 'The report is too long') }
+app.post(PAGE_CRASH_PATH, access.signedIn, bodyLimit({ maxSize: CRASH_REPORT_BYTES, onError: tooLong }), async (c) => {
+  if (!takesReport(c.get('user').row_id)) throw new AppError('RateLimitError', 'Too many reports; try again in a minute')
+  console.error('[page crash]', JSON.stringify(await crashForTheLog(await c.req.json().catch(() => null), webDist)))
+  return c.json({ ok: true })
+})
+
+// #1891: one opening of a view in an app, as its page reports it. Named by the session.
+app.post(APP_VIEW_PATH, async (c) =>
+  c.json({ recorded: await recordAppView(c.get('user'), await c.req.json().catch(() => null)) }))
 
 app.get('/api/events/summary', async (c) => {
   return c.json({ entries: await eventSummary(who(c)) })
@@ -1292,7 +1388,8 @@ app.get('/api/activity_feed', async (c) => {
 // Home cleanup: display titles for referenced rows (Home tiles, Recent).
 app.post('/api/row_titles', async (c) => {
   const refs = validateRowTitleRequest(await c.req.json().catch(() => null))
-  return c.json({ titles: await rowTitles(who(c), refs) })
+  const { titles, late } = await rowTitlesWithin(who(c), refs, {})
+  return c.json({ titles, ...(late.length ? { late } : {}) })
 })
 
 // UI-024 / #380: persist the caller's theme — light, dark, or follow the device.
@@ -1358,8 +1455,7 @@ app.post('/api/set_password', async (c) => {
 // sends its settings file here with a System Manager token, on merge and on
 // demand. `dry_run` previews; `files` carries what the file names with
 // { file }. The export is the same shape and never holds a secret.
-app.post('/api/instance-settings/apply', async (c) => {
-  await assertSystemManager(who(c))
+app.post('/api/instance-settings/apply', access.systemManager, async (c) => {
   // It writes sign-in methods, so it is access work (auth.ts).
   assertCanChangeAccess(c.get('user'))
   const { applyRequestSchema, applyInstanceSettings } = await import('./instance-settings')
@@ -1375,8 +1471,7 @@ app.post('/api/instance-settings/apply', async (c) => {
   }))
 })
 
-app.get('/api/instance-settings/export', async (c) => {
-  await assertSystemManager(who(c))
+app.get('/api/instance-settings/export', access.systemManager, async (c) => {
   const { exportInstanceSettings } = await import('./instance-settings')
   return c.json(await exportInstanceSettings())
 })
@@ -1384,8 +1479,7 @@ app.get('/api/instance-settings/export', async (c) => {
 // D10: the variable report the environment comparison reads. The caller
 // sends a new random key each run; the answer says which declared variables
 // are set and fingerprints only the secrets with a cross-environment rule.
-app.post('/api/instance-settings/variables', async (c) => {
-  await assertSystemManager(who(c))
+app.post('/api/instance-settings/variables', access.systemManager, async (c) => {
   const body = (await c.req.json().catch(() => null)) as { key?: unknown } | null
   const { variableReport } = await import('./environment-comparison')
   const report = await variableReport(body?.key)
@@ -1410,8 +1504,7 @@ app.get('/api/instance-settings/managed/:table/:name', async (c) => {
 // Instance health (#465 D8): every check with its state, why it matters, how
 // to fix it and its history. System Manager only. Reading it also records any
 // check whose state changed, so the history matches what the banner showed.
-app.get('/api/instance-health', async (c) => {
-  await assertSystemManager(who(c))
+app.get('/api/instance-health', access.systemManager, async (c) => {
   const { instanceHealth } = await import('./instance-health')
   return c.json(await instanceHealth())
 })
@@ -1426,8 +1519,7 @@ app.post('/api/setup/system-managers', async (c) => {
 
 // #955: how many access requests are waiting, for the menu badge. System
 // Manager only. The list itself is the standard Access Request list.
-app.get('/api/people/waiting_for_access/count', async (c) => {
-  await assertSystemManager(who(c))
+app.get('/api/people/waiting_for_access/count', access.systemManager, async (c) => {
   return c.json({ count: await countWaitingForAccess() })
 })
 
@@ -1445,6 +1537,9 @@ app.post('/api/row_people', async (c) => {
 
 // #955: a page that found the person has no access to it (Featherbase's
 // no-access page, Dash's) says so here; opening it is the request.
+app.get('/api/my_details', async (c) => c.json({ details: await myDetails(c.get('user').row_id), correctable: await correctable() }))
+app.post('/api/my_details/corrections', async (c) => c.json(await correctMyDetails(c.get('user').row_id, (await c.req.json().catch(() => ({})) as { changes?: unknown }).changes)))
+
 app.post('/api/access_request', async (c) => {
   const body = (await c.req.json().catch(() => ({}))) as { app?: unknown }
   // #1222: while viewing as someone, only look; the page then shows its plain no-access message.
@@ -1677,8 +1772,7 @@ const MATRIX_OPERATIONS = {
   can_submit: 'submit', can_cancel: 'cancel', can_amend: 'amend',
 } as const
 
-app.get('/api/permissions/:table', async (c) => {
-  await assertSystemManager(who(c))
+app.get('/api/permissions/:table', access.systemManager, async (c) => {
   const table = c.req.param('table')
   const roles = (await sql`select row_id from role order by row_id`).map((r) => r.row_id as string)
   // The basic Rows the matrix edits; a contribution that depends on another
@@ -1690,9 +1784,8 @@ app.get('/api/permissions/:table', async (c) => {
   return c.json({ table, roles, perms })
 })
 
-app.post('/api/permissions/:table', async (c) => {
+app.post('/api/permissions/:table', access.systemManager, async (c) => {
   const user = who(c)
-  await assertSystemManager(user)
   const table = c.req.param('table')
   const body = (await c.req.json().catch(() => ({}))) as { role?: string } & Record<string, unknown>
   if (!body.role) throw new AppError('ValidationError', 'Expected { role }')
@@ -1752,8 +1845,7 @@ app.post('/api/glossary/take_app_wording', async (c) => {
 // EML-007: trigger an Auto Email Report immediately (the "run now" a scheduler
 // would otherwise do on cadence). System Manager only — it emails on behalf of
 // the configured report.
-app.post('/api/run_auto_email_report', async (c) => {
-  await assertSystemManager(who(c))
+app.post('/api/run_auto_email_report', access.systemManager, async (c) => {
   const { row_id: name } = (await c.req.json().catch(() => ({}))) as { row_id?: string }
   if (!name) throw new AppError('ValidationError', 'Expected { row_id }')
   return c.json(await deliverAutoEmailReport(name, who(c)))
@@ -1775,13 +1867,11 @@ app.post('/api/run_script_report', async (c) => {
 
 // CUST-005: export/import a Table's customizations (Custom Fields +
 // Property Setters) as JSON. System-Manager-only.
-app.get('/api/export_customizations/:table', async (c) => {
-  await assertSystemManager(who(c))
+app.get('/api/export_customizations/:table', access.systemManager, async (c) => {
   return c.json(await exportCustomizations(c.req.param('table')))
 })
 
-app.post('/api/import_customizations', async (c) => {
-  await assertSystemManager(who(c))
+app.post('/api/import_customizations', access.systemManager, async (c) => {
   const bundle = (await c.req.json().catch(() => ({}))) as Record<string, unknown>
   return c.json(await importCustomizations(bundle, who(c)))
 })
@@ -1847,7 +1937,7 @@ app.post('/api/table_view_default/:table/undo', async (c) =>
 app.get('/api/activity/:table/:name', async (c) => {
   const table = c.req.param('table')
   const name = c.req.param('name')
-  return c.json({ ...(await documentActivity(table, name, who(c))), viewer: viewerOf(c) })
+  return c.json({ ...(await documentActivity(table, name, who(c))), viewer: viewerOf(c), me: who(c) })
 })
 
 // EML-006 / UI-017: assign a document to a user. Creates a ToDo in their
@@ -1947,16 +2037,14 @@ app.delete('/api/tags/:table/:name/:tag', async (c) => {
 
 // EML-001: send a test email from the configured account (through SMTP when
 // SMTP_HOST is set, otherwise the Email Sink). EML-002: queue an email for background delivery.
-app.post('/api/send_test_email', async (c) => {
-  await assertSystemManager(who(c))
+app.post('/api/send_test_email', access.systemManager, async (c) => {
   const { to } = (await c.req.json()) as { to?: string }
   if (!to) throw new AppError('ValidationError', 'Expected { to }')
   await sendTestEmail(to)
   return c.json({ ok: true })
 })
 
-app.post('/api/queue_email', async (c) => {
-  await assertSystemManager(who(c))
+app.post('/api/queue_email', access.systemManager, async (c) => {
   const body = (await c.req.json()) as {
     to?: string
     subject?: string
@@ -1983,8 +2071,7 @@ app.post('/api/queue_email', async (c) => {
 
 // JOB-001: enqueue a background job. System Manager only (jobs run server
 // code). Returns the job id so callers can poll its Background Job doc.
-app.post('/api/enqueue_job', async (c) => {
-  await assertSystemManager(who(c))
+app.post('/api/enqueue_job', access.systemManager, async (c) => {
   const { method, payload, max_attempts, repeat_every } = (await c.req.json()) as {
     method?: string
     payload?: Record<string, unknown>
@@ -2001,8 +2088,7 @@ app.post('/api/enqueue_job', async (c) => {
 })
 
 // JOB-004: retry a failed job from the Admin.
-app.post('/api/retry_job', async (c) => {
-  await assertSystemManager(who(c))
+app.post('/api/retry_job', access.systemManager, async (c) => {
   const { row_id: name } = (await c.req.json().catch(() => ({}))) as { row_id?: string }
   if (!name) throw new AppError('ValidationError', 'Expected { row_id }')
   const retried = await retryJob(name)
@@ -2011,8 +2097,7 @@ app.post('/api/retry_job', async (c) => {
 })
 
 // CUST-001: re-apply all custom fields (used after a core fixture re-seed).
-app.post('/api/reapply_custom_fields', async (c) => {
-  await assertSystemManager(who(c))
+app.post('/api/reapply_custom_fields', access.systemManager, async (c) => {
   const count = await reapplyCustomFields()
   return c.json({ ok: true, count })
 })
@@ -2188,7 +2273,8 @@ app.get('/api/table/:table', async (c) => {
     const names = (selection: ReadonlySet<string>) => meta.columns
       .filter((column) => includesColumn(selection, column) && !isSensitiveColumn(column.column_name) && !isSensitiveColumn(column.source_column || ''))
       .map((column) => column.column_name)
-    return c.json({ ...meta, readable_columns: names(readable), creatable_columns: names(creatable), storage_identity: await tableStorageIdentity(meta) })
+    // #2001: a Lookup is described as the column it shows, and a Count as a whole number, so every screen draws them.
+    return c.json({ ...meta, columns: await columnsAsDrawn(meta, user.row_id), readable_columns: names(readable), creatable_columns: names(creatable), storage_identity: await tableStorageIdentity(meta) })
   }
   if (suffix === 'count') {
     const filters = c.req.query('filters')

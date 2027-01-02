@@ -151,10 +151,14 @@ Use these principles when you design or change anything here:
 1. **Make the common case easy.** Intelligent defaults, so the usual case needs
    nothing said, with a clean override for the exception. The override lives
    where the default lives.
-2. **Easy to change.** Protect by showing, not by refusing: declare, count,
+2. **On by default** (owner, 30-Dec-2026). A platform feature, such as comments,
+   files, stars or the Board, is there on every Table and in every app without
+   asking. Leave one off only where it makes no sense, such as comments on a log,
+   say why there, and let a site switch it on.
+3. **Easy to change.** Protect by showing, not by refusing: declare, count,
    preview and record what a change does, and let it happen. Refuse only what
    can't be undone. Pre-release, easy to change wins over protection.
-3. **Deep modules, not shallow.** A small interface hiding a lot of work beats a
+4. **Deep modules, not shallow.** A small interface hiding a lot of work beats a
    wide interface over little.
 
 ### Landing a change: the merge queue (#1596)
@@ -251,6 +255,15 @@ backlog is excluded unless the owner opts it in.
 
 ### UI rules
 
+- **Build a screen from what the platform has. A screen of one's own is the last resort** (owner, 01-Jan-2027).
+  In this order:
+  1. **Use the shared part.** A list of records is the Record List, with its Table, Board and Cards. Something
+     written about a record is written the way a comment is: the same box, with its kinds. The parts are the names in
+     `packages/ui-kit/src/index.ts`, drawn in the look kit's gallery.
+  2. **Where the part lacks something, extend the platform** (tabs over a list, say), so that every screen gets
+     it. Don't build it beside the part.
+  3. **Only where neither is possible, build it for that screen, and tell the owner before building**: what is
+     custom, and why the first two did not do.
 - **Every Featherbase record shown on any screen is a RecordLink. A plain-text
   record name is a bug.** The owner's navigation rule (16-Nov-2026, #1227):
   "everything that is a record in FB has to be presented as a link". Use
@@ -267,6 +280,19 @@ backlog is excluded unless the owner opts it in.
   design guards) counts, per file, the record links still built by hand: the
   row route and `rowHref(`. Each count may only go down, and a new file must use
   RecordLink. When you convert a file, lower its count in the same commit.
+- **Look in the kit before building a control** (#1986). Storybook tells an agent what exists, when to use it and its props,
+  with nothing running: `pnpm --filter web exec storybook tools docs list`, then `... docs show --id <id>`. A component
+  with no story isn't listed, so also look in `packages/ui-kit/src/index.ts` before you decide the kit lacks it. In an
+  example, a name the kit doesn't export is the story's own page: open the story file for the real use. After changing a kit
+  component, run its stories: `... storybook tools test run --stories '[{"storyId":"<id>"}]'`. The same tools are the MCP
+  server `storybook` (`.mcp.json`) while `pnpm --filter web storybook` runs. A second worktree sets its own
+  `STORYBOOK_PORT`, for Storybook and for the agent. These tools cover built screens; a prototype uses the look kit, below.
+- **A screen takes its controls from `@featherbase/ui-kit`** (#1990): buttons, fields, text boxes, choices, windows,
+  menus and tabs. One drawn by hand misses every later fix to the kit's. What the kit lacks is added to the kit, not to
+  the screen, and a stock shadcn part (a `components/ui` folder, Base UI, Radix) is never imported by a screen.
+  `apps/web/test/hand-made-controls-guard.test.ts` counts, per file and kind, the ones still drawn by hand. Each count
+  may only go down, and a new file must have none. When you convert a file, lower its count in the same commit.
+  `featherbase validate` shows an app its own.
 - **A person's choice is kept with `useSavedChoice`** (#1800): how a list is laid out, a panel's width, whether a group
   is open. One line from `@featherbase/ui-kit`, like `useState`, and it follows the person to every device. Never write
   one to the browser's storage by hand: `apps/web/test/saved-choices-guard.test.ts` lists the few files that may, each

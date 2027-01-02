@@ -2,7 +2,8 @@ import { useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { buttonClasses } from './Button'
 import { ChevronDown } from './icons'
 import { menuClasses } from './Menu'
-import { menuAlign, visibleSpan, type MenuAlign } from './menu-placement'
+import { OPEN_WINDOW } from './open-window'
+import { menuAlign, menuEdge, visibleSpan, type MenuAlign } from './menu-placement'
 
 /** Ordinary links/buttons keep their native keyboard behavior inside the disclosure. */
 export function ActionDisclosure({ label, ariaLabel, compact = false, children, open: controlledOpen, onOpenChange }: {
@@ -33,10 +34,10 @@ export function ActionDisclosure({ label, ariaLabel, compact = false, children, 
     const measure = () => {
       // Both are there while it is open: the listeners leave with the menu.
       const box = root.current!.getBoundingClientRect()
-      const side = menuAlign(box, menu.current!.getBoundingClientRect().width, visibleSpan(root.current!))
+      const { width } = menu.current!.getBoundingClientRect(), side = menuAlign(box, width, visibleSpan(root.current!))
       setAlign(side)
       const top = box.bottom + 4
-      setPlace({ top, maxHeight: Math.max(160, window.innerHeight - top - 8), ...(side === 'end' ? { right: window.innerWidth - box.right } : { left: box.left }) })
+      setPlace({ top, maxHeight: Math.max(160, window.innerHeight - top - 8), ...menuEdge(side, box, width, window.innerWidth) })
     }
     measure()
     window.addEventListener('resize', measure)
@@ -46,6 +47,20 @@ export function ActionDisclosure({ label, ariaLabel, compact = false, children, 
       window.removeEventListener('scroll', measure, true)
     }
   }, [open])
+  // #2017: an item that closed the menu is gone, and the focus with it. It goes to the button, so a window the item opened
+  // gives it back there. Not when the person went elsewhere, which closes the menu too.
+  const wentElsewhere = useRef(false)
+  useLayoutEffect(() => {
+    if (!open) return
+    wentElsewhere.current = false
+    const at = button.current!
+    return () => {
+      const page = at.getRootNode() as Document | ShadowRoot
+      if (wentElsewhere.current || !at.isConnected) return
+      const held = page.activeElement
+      if (!held || held === document.body || !held.isConnected || root.current?.contains(held)) at.focus({ preventScroll: true })
+    }
+  }, [open])
   return (
     <div
       ref={root}
@@ -53,11 +68,12 @@ export function ActionDisclosure({ label, ariaLabel, compact = false, children, 
       onBlur={(e) => {
         // A dialog opened from this menu renders inside it: closing the menu
         // would take the dialog and anything it has to say with it.
-        if (e.currentTarget.querySelector('[role="dialog"]')) return
-        if (!e.currentTarget.contains(e.relatedTarget)) setOpen(false)
+        if (e.currentTarget.querySelector(OPEN_WINDOW)) return
+        if (!e.currentTarget.contains(e.relatedTarget)) { wentElsewhere.current = true; setOpen(false) }
       }}
       onKeyDown={(e) => {
-        if (e.key !== 'Escape') return
+        // Closed, it has nothing to close: the key is for the window an item opened.
+        if (e.key !== 'Escape' || !open) return
         setOpen(false)
         button.current?.focus()
         e.stopPropagation()
@@ -82,7 +98,7 @@ export function ActionDisclosure({ label, ariaLabel, compact = false, children, 
           role="group"
           aria-label={ariaLabel ?? label}
           data-align={align}
-          style={place ? { position: 'fixed', top: place.top, left: place.left, right: place.right, maxHeight: place.maxHeight } : undefined}
+          style={place ? { position: 'fixed', top: place.top, left: place.left, right: place.right, maxHeight: place.maxHeight, maxWidth: 'calc(100vw - 1rem)' } : undefined}
           className={menuClasses(`${place ? '' : `absolute ${align === 'end' ? 'right-0' : 'left-0'} mt-1 `}z-40 overflow-y-auto`)}
         >
           {children}

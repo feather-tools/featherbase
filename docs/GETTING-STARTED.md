@@ -199,6 +199,17 @@ site's apps, settings and linked Tables are checked. `--since` also
 lists what changed since that commit and needs an owner: grants, steps that
 destroy data, ways of signing in. Exit `0` means valid, `1` means errors.
 
+### Make an app, and ask whether it is ready
+
+`featherbase make:app <name>` in the folder that holds your apps writes an app that installs as it is, and what such a
+folder needs once (see [One install per repository](#one-install-per-repository)). `make:table`, `make:column`, `make:page`,
+`make:action`, `make:read` and `make:step` add to an app: the declaration, the code, a test, and the version and upgrade step
+when the app is on the main branch already. `featherbase make --help` lists them.
+
+`featherbase doctor` says whether the apps are ready: `validate`, the versions against the main branch, and each app's own
+typecheck and tests, with what to do next for each finding. Agents read the same in the guide that comes with
+`@featherbase/sdk` (`agent/SKILL.md`).
+
 ### Reset only the selected local instance
 
 `featherbase reset [<client>/<site>] [--yes]` uses the same database selection
@@ -558,7 +569,7 @@ pnpm apps:prepare
 pnpm test
 ```
 
-Tests normally use their own `featherbase_test` database, not development data.
+Tests use databases of their own, which the run makes and drops, not development data.
 See [TESTING.md](TESTING.md) for the individual suites and spec scenarios.
 
 ### Connect an agent
@@ -585,12 +596,40 @@ bearer_token_env_var = "FEATHERBASE_TOKEN"   # export FEATHERBASE_TOKEN=fbt_…
 Use your instance's `API_PORT` (or its public address) in place of `8000`. The
 tools:
 
+- the site itself: `about_this_site` (which version of Featherbase it runs, and since
+  when);
 - rows: `list_tables`, `describe_table`, `query_rows`, `get_row`, `create_row`,
   `update_row`, `delete_row`;
 - a Table's structure, if you may build Tables (System Manager): `create_table`,
   `add_column`, `change_column`, `rename_column`, `remove_column`;
 - importing a file: `suggest_table` (a Table for a new file), `check_import`,
-  `run_import`, `list_imports`, `undo_import`.
+  `run_import`, `list_imports`, `undo_import`;
+- pages: `page_guide`, `list_pages`, `get_page`, `save_page`, `edit_page`,
+  `publish_page`;
+- an app's own actions and reads: `list_app_actions` (what each app you can use
+  lets you do, and what each action takes), `run_app_action`, `run_app_read`;
+- a row's and a Table's actions: `list_table_actions`, `run_table_action`
+  (retire a row with a reason and bring it back, submit, rename, change many
+  rows at once);
+- what surrounds a row: `get_row_context` (what you may do with it, its history,
+  comments, who it is assigned to, tags, files and shares), `find_people`,
+  `comment_on_row`, `assign_row`, `tag_row`, `follow_row`, `share_row`.
+
+An app's records often change only through the app's own actions: a plain
+`update_row` is then refused and names the app, and `run_app_action` does what
+the app's screen does, under the app's rules. Each call carries an
+`idempotency_key` your agent chooses, so a call sent twice is done once. An app
+says what each action does and takes in its `featherbase.json`, under the
+action: `description`, `input` (each payload field, with a line on what goes
+there) and, for an action that removes something, `"destructive": true`. An
+action that says nothing is still listed, by name.
+
+What an agent is not offered, and why, is one list:
+`apps/server/src/mcp-reach.ts`. It names every route of the API with the tool
+that reaches it or the reason it stays with you at the screen (signing in,
+access tokens, acting as someone else, installing apps, your own
+preferences, uploading a file). Adding a route without a line there fails
+`apps/server/test/mcp-reach.test.ts`.
 
 An import takes the file as CSV text (at most 10,000 rows and 3 MB; save a
 workbook as CSV first). `run_import` runs only with the `check` that

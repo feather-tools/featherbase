@@ -1,4 +1,4 @@
-import type { TableController } from '../controllers'
+import { storedRowId, type TableController } from '../controllers'
 import { AppError } from '../errors'
 import { USERNAME_RE, normaliseEmail } from '../identities'
 import { mergedInto, writeThroughEmail } from '../person-identifiers'
@@ -45,7 +45,7 @@ const controller: TableController = {
         row.username = username
       }
       // The row's id is resolved before any hook; an update's row is merged.
-      const self = String(row.row_id)
+      const self = storedRowId({ row, old })
       const clash = async (value: string, field: string) => {
         const [hit] = await tx`
           select row_id from person

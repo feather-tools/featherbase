@@ -11,7 +11,7 @@ const PLATFORM_RELATIONS = new Set([
   'import_log', 'installed_app', 'instance_settings_apply', 'internal_metadata', 'job_execution', 'leaver_sign_in', 'leaver_sign_in_rebuild', 'letter_head',
   'metadata_override', 'migration', 'notification_log', 'password_invite', 'password_reset',
   'permission', 'pre_auth_bucket', 'print_format', 'question_pass', 'comment_ticket', 'report', 'revoked_session', 'role', 'view_as_session',
-  'request_log', 'runtime_action_result',
+  'request_log', 'app_view', 'runtime_action_result',
   'saved_view', 'scheduled_job', 'series', 'server_script',
   'service_level_agreement', 'share', 'share_in_force', 'sign_in_method', 'single_value', 'sla_priority', 'starred_record', 'table_def', 'table_view_default',
   'tag', 'tag_link', 'todo', 'translation', 'user_event', 'user_settings', 'version',
@@ -20,7 +20,10 @@ const PLATFORM_RELATIONS = new Set([
   // #1336: a person's password hash, in a table of its own that no Table names.
   'person_credential',
   // #1346: users of the MotherDuck warehouse, kept in step daily.
-  'motherduck_account',
+  'introduction',
+  'motherduck_account', 'motherduck_account_change',
+  // #1922: the email domains that count as the group's own.
+  'group_email_domain',
   // #1410: screens saved as HTML.
   'page',
   'identifier_system', 'person_identifier', 'person_identifier_fingerprint',

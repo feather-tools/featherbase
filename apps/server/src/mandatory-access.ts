@@ -4,9 +4,10 @@ import { AppError } from './errors'
 import { getMeta, type TableMeta } from './meta'
 import { getRoles } from './permissions'
 import { readOnce } from './permission-reads'
+import { rightsOnce } from './rights-once'
 import { tableRelation } from './table-engine'
 import { ROW_ATTACHED_TABLES } from './row-readers'
-import { linkBase } from './views'
+import { linkBase, storedTable } from './views'
 
 const recordedReferences: Record<string, readonly [string, string]> = {
   Share: ['share_table', 'share_name'],
@@ -26,16 +27,14 @@ export async function tableAccessPolicy(table: string): Promise<AccessPolicy | u
   // Permission probes also name unavailable or absent Tables. Read only the
   // persisted ceiling here; metadata loading applies app availability later.
   // to_jsonb also works while older bootstrap migrations precede this column.
-  const [row] = await readOnce(JSON.stringify(['access policy', table]), async () => sql`select to_jsonb(d)->'access_policy' as policy from table_def d where name = ${await policyHolder(table)}`)
+  const key = JSON.stringify(['access policy', table])
+  const [row] = await readOnce(key, () => rightsOnce(key, async () => sql`select to_jsonb(d)->'access_policy' as policy from table_def d where name = ${await policyHolder(table)}`))
   return row?.policy == null ? undefined : accessPolicySchema.parse(row.policy)
 }
 
 /** #1021: a view has no policy of its own; its base's governs it. Read from
  *  the persisted definition, like the policy itself. */
-async function policyHolder(table: string): Promise<string> {
-  const [view] = await sql`select to_jsonb(d)->>'view_of' as base from table_def d where name = ${table}`
-  return (view?.base as string | null) ?? table
-}
+const policyHolder = storedTable
 
 /** Signed or public storage URLs never override a protected row's access. */
 export async function hasMandatoryRowAccess(table: string, rowId: string, depth = 0): Promise<boolean> {

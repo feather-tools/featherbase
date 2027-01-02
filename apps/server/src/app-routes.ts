@@ -2,14 +2,14 @@ import { Hono } from 'hono'
 import { sql } from './db'
 import { AppError } from './errors'
 import { buildInfo } from './build-info'
-import { assertSystemManager } from './permissions'
 import { recordAppAccessRefusal } from './app-access'
 import { installAppFromManifest, uninstallApp, listInstalledApps, getAvailableApps, setAppEnabled } from './apps'
-import { appCatalog, closedApps, appBar, packageFailures, runPackageAction, runPublicPackageRead, declaredPackageActions, previewAppUpgrade, upgradeApp, activateAppUpgrade, availableRuntimeVersions } from './runtime-packages'
+import { appCatalog, closedApps, appBar, packageFailures, runPackageAction, runPublicPackageRead, declaredPackageActions, appOperationsFor, previewAppUpgrade, upgradeApp, activateAppUpgrade, availableRuntimeVersions } from './runtime-packages'
 import { previewAppRemoval, removeApp } from './app-removal'
 import { appLibraryCatalog, installAppDirectly, prepareAndInstallApp } from './app-library'
 import { activeRuntimeVersions, appOperation } from './app-lifecycle'
 import { who, type Env } from './route-context'
+import { access } from './declared-access'
 import { placesOf } from './place-scope'
 import { explainRecord, whyOffer } from './why'
 import { describeRows, previewAction } from './record-facts'
@@ -19,22 +19,19 @@ export const appRoutes = new Hono<Env>()
 
 // PLAT-001: app management (System Manager only). Apps are code-defined; these
 // install/uninstall their Tables + doc_events and report installed state.
-appRoutes.get('/api/apps', async (c) => {
-  await assertSystemManager(who(c))
+appRoutes.get('/api/apps', access.systemManager, async (c) => {
   c.header('Cache-Control', 'no-store')
   return c.json({ build: buildInfo(), available: getAvailableApps(), installed: await listInstalledApps(), versions: availableRuntimeVersions(), actions: declaredPackageActions(), catalog: await appLibraryCatalog(),
     failures: packageFailures.map(() => ({ error: 'A configured artifact failed validation. Restore a compatible, unchanged copy of the app and inspect the server discovery log' })) })
 })
-appRoutes.post('/api/apps/prepare-install', async c => {
-  await assertSystemManager(who(c))
+appRoutes.post('/api/apps/prepare-install', access.systemManager, async c => {
   const body = await c.req.json().catch(() => null)
   if (!body || typeof body.name !== 'string' || !/^[a-z][a-z0-9_]{0,30}$/.test(body.name) || Object.keys(body).some(key => key !== 'name'))
     throw new AppError('ValidationError', 'Expected { name } naming an app in the catalog; paths and commands are not accepted')
   return c.json(await prepareAndInstallApp(body.name), 201)
 })
 appRoutes.get('/api/app_catalog', async (c) => c.json(await appCatalog(who(c))))
-appRoutes.get('/api/app_catalog/closed', async (c) => {
-  await assertSystemManager(who(c))
+appRoutes.get('/api/app_catalog/closed', access.systemManager, async (c) => {
   return c.json(await closedApps(who(c)))
 })
 
@@ -55,6 +52,11 @@ appRoutes.get('/api/my_places', async (c) => {
 appRoutes.get('/api/runtime_app_versions', async (c) => {
   c.header('Cache-Control', 'no-store')
   return c.json(await activeRuntimeVersions())
+})
+// #1806: what the caller may run in each app they can use, as each app describes it (for an agent, above all).
+appRoutes.get('/api/app_operations', async (c) => {
+  c.header('Cache-Control', 'no-store')
+  return c.json({ apps: await appOperationsFor(who(c)) })
 })
 appRoutes.post('/api/app_actions/:app/:action', async (c) =>
   c.json(await runPackageAction(c.req.param('app'), c.req.param('action'), await c.req.json(), who(c))))
@@ -90,8 +92,7 @@ appRoutes.get('/api/app_reads/:app/:read/access', async (c) => {
   return c.json(await runPublicPackageRead(c.req.param('app'), c.req.param('read'), undefined, who(c), true))
 })
 for (const operation of ['preview_app_upgrade', 'upgrade_app', 'activate_app_upgrade'] as const) {
-  appRoutes.post(`/api/${operation}`, async c => {
-    await assertSystemManager(who(c))
+  appRoutes.post(`/api/${operation}`, access.systemManager, async c => {
     const body = await c.req.json().catch(() => ({}))
     if (typeof body.name !== 'string' || typeof body.version !== 'string' ||
         (operation === 'upgrade_app' && typeof body.planId !== 'string'))
@@ -101,8 +102,7 @@ for (const operation of ['preview_app_upgrade', 'upgrade_app', 'activate_app_upg
     return c.json(await activateAppUpgrade(body.name, body.version))
   })
 }
-appRoutes.post('/api/set_app_enabled', async (c) => {
-  await assertSystemManager(who(c))
+appRoutes.post('/api/set_app_enabled', access.systemManager, async (c) => {
   const body = await c.req.json()
   if (typeof body.name !== 'string' || typeof body.enabled !== 'boolean')
     throw new AppError('ValidationError', 'Expected { name, enabled: boolean }')
@@ -112,15 +112,13 @@ appRoutes.post('/api/set_app_enabled', async (c) => {
 // manifest of Tables, roles and permissions installed as pure data (#55).
 // System Manager only, and deliberately so: { manifest } lets the caller
 // define schema, so this endpoint is a create-arbitrary-tables surface.
-appRoutes.post('/api/install_app', async (c) => {
-  await assertSystemManager(who(c))
+appRoutes.post('/api/install_app', access.systemManager, async (c) => {
   const body = (await c.req.json().catch(() => ({}))) as { name?: string; manifest?: unknown }
   if (body.manifest !== undefined) return c.json(await installAppFromManifest(body.manifest), 201)
   if (!body.name) throw new AppError('ValidationError', 'Expected { name } or { manifest }')
   return c.json(await installAppDirectly(body.name), 201)
 })
-appRoutes.post('/api/uninstall_app', async (c) => {
-  await assertSystemManager(who(c))
+appRoutes.post('/api/uninstall_app', access.systemManager, async (c) => {
   const { name } = (await c.req.json().catch(() => ({}))) as { name?: string }
   if (!name) throw new AppError('ValidationError', 'Expected { name }')
   return appOperation(async () => {
@@ -132,14 +130,12 @@ appRoutes.post('/api/uninstall_app', async (c) => {
 })
 // #1765: remove an app that is switched off, for good. The preview changes nothing; the removal follows that exact
 // preview, confirmed by the app's name.
-appRoutes.post('/api/preview_app_removal', async (c) => {
-  await assertSystemManager(who(c))
+appRoutes.post('/api/preview_app_removal', access.systemManager, async (c) => {
   const body = await c.req.json().catch(() => null)
   if (typeof body?.name !== 'string') throw new AppError('ValidationError', 'Expected { name }')
   return c.json(await previewAppRemoval(body.name, who(c)))
 })
-appRoutes.post('/api/remove_app', async (c) => {
-  await assertSystemManager(who(c))
+appRoutes.post('/api/remove_app', access.systemManager, async (c) => {
   const body = await c.req.json().catch(() => null)
   if (typeof body?.name !== 'string' || typeof body.planId !== 'string' || typeof body.confirm !== 'string')
     throw new AppError('ValidationError', 'Expected { name, planId, confirm }')

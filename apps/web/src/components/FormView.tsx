@@ -1,10 +1,12 @@
 import { AccessLogSession, useActingMarks } from './ActAs'
-import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { ModuleCrumb } from './ModuleCrumb'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link as RouterLink, useBlocker, useNavigate } from '@tanstack/react-router'
 import { CannotShow } from './CannotShow'
+import { LoadAgain } from './LoadAgain'
 import { idFromColumn, namingColumn, INSTANCE_SETTINGS_TABLES, tableSchemaToZod, zodFieldErrors } from 'shared'
+import type { MergeInto } from 'shared'
 import { ApiError, api } from '../lib/api'
 import { changeOverride, overrideControl } from '../lib/metadata-override-editor'
 import { isOpaqueId, invalidatePrincipalName } from '../lib/people'
@@ -33,9 +35,10 @@ import { PersonStanding, standingQuery } from './PersonStanding'
 import { PersonIdentifiers } from './PersonIdentifiers'
 import { IdentifierSystemDefaults } from './IdentifierSystemDefaults'
 import { ActivityTimeline } from './ActivityTimeline'
-import { ActionDisclosure } from '@featherbase/ui-kit'
+import { ActionDisclosure, ConfirmDialog } from '@featherbase/ui-kit'
 import { RetireDialog, RetiredBadge, RetiredNotice, useReactivateRow } from './RowRetirement'
 import { PurgeDialog } from './PurgeDialog'
+import { MergeDialog, MergeNotice, useMergeState } from './MergePerson'
 import { WorkflowActions } from './WorkflowActions'
 import { LinkedRecordsPanel, RowConnections, scrollToWhenShown } from './RowPane'
 import { workedOutId } from './WorkedOut'
@@ -54,7 +57,7 @@ import { refreshWaitingAfterSave } from '../pages/WaitingForAccess'
 import { INSTANCE_HEALTH_QUERY_KEY } from '../pages/InstanceHealth'
 import { ArchivedBanner } from './ArchiveTable'
 import { ContentTabs, RecordPagesProvider, ShareButton, SharedWithYou, Tags, commentAnchor, useRecordChanged, buttonClasses, menuItemClasses, MENU_GROUP_CLASSES, cardClasses, inputClasses, pillClasses, touchLinkClasses, raisedClasses } from '@featherbase/ui-kit'
-import { ChangedElsewhere, LeaveWarning, useChangedElsewhere } from '@featherbase/ui-kit'
+import { ChangedElsewhere, LeaveWarning, SendHint, useChangedElsewhere, useScriptFillGuard } from '@featherbase/ui-kit'
 import { RecordChips } from './RecordChips'
 import type { Row } from './form-row'
 import { FieldControl } from './FieldControl'
@@ -89,20 +92,6 @@ function parseTypedJson(columns: ColumnDef[], values: Row, typed: ReadonlySet<st
 const VIEW_TAB = { form: 'Form', links: 'Links', map: 'Map', activity: 'Activity' } as const
 const TAB_VIEW: Record<string, keyof typeof VIEW_TAB | undefined> = { Form: 'form', Links: 'links', Map: 'map', Activity: 'activity' }
 const tabOf = (view: string | undefined) => VIEW_TAB[(view && view in VIEW_TAB ? view : 'form') as keyof typeof VIEW_TAB]
-
-// A password filler (a browser extension) pastes the site's saved login into
-// a box that looks like a sign-in field, such as Person's Username, as the
-// form loads. That is a script typing into a field nobody is in, not the
-// person's edit, so the form turns it away: the field shows its stored value
-// again and the form stays clean. Typing, a real paste and the browser's own
-// autofill are trusted events, and a script typing for the person (a text
-// expander) types into the field they are in. A choice is picked, not typed, and
-// its focus is in its open list (#1799), so a <select> is never turned away.
-function isScriptFill(e: FormEvent<HTMLDivElement>) {
-  const input = e.nativeEvent as InputEvent
-  if (e.target instanceof HTMLSelectElement) return false
-  return !input.isTrusted && Boolean(input.inputType) && e.target !== document.activeElement
-}
 
 // UI-004/UI-005: ONE form component renders and saves every Table from
 // its metadata. Layout columns group into sections/columns (UI-008 refines).
@@ -182,6 +171,8 @@ export function FormView({
   const overrideTarget = useMeta(editingOverride ? String(values.table_name ?? '') : '')
   const [errors, setErrors] = useState<Record<string, string>>({})
   const [banner, setBanner] = useState<string | null>(null)
+  /** The last save was refused because the site was updated since this page was loaded (#1960). */
+  const [savedTooLate, setSavedTooLate] = useState(false)
   // #1267: when this page last saved the record, for the save state's tooltip.
   const [savedAt, setSavedAt] = useState<Date | null>(null)
   // #1267 step 3: what someone outside is and does is asked only while a Person is External, or new.
@@ -201,6 +192,10 @@ export function FormView({
   const [retiring, setRetiring] = useState(false)
   const reactivateRow = useReactivateRow(table, name)
   const [purging, setPurging] = useState(false)
+  // #1952: a Person's record merged into another; what the last merge from this page did.
+  const merging = useMergeState(name, table === 'Person' && !isNew)
+  const [mergeOpen, setMergeOpen] = useState(false)
+  const [merged, setMerged] = useState<MergeInto | null>(null)
   // #1671: a save refused over someone else's change; and one of this page's own changes (retire, reactivate) out.
   const [refusedStale, setRefusedStale] = useState(false)
   const [ownChange, setOwnChange] = useState(false)
@@ -236,8 +231,8 @@ export function FormView({
   // live values so a script handler always sees current column values.
   const clientScripts = useClientScripts(table)
   const valuesRef = useRef<Row>({})
-  // Bumped to redraw the fields after a script's fill was turned away (isScriptFill).
-  const [, redraw] = useState(0)
+  // #1474: a password filler's typing is no one's edit.
+  const scriptFillGuard = useScriptFillGuard()
   valuesRef.current = values
   // The row onload last ran for: once per row opened, so the refetch after a
   // save (or a refresh) doesn't run it again and re-dirty the form (#538).
@@ -477,7 +472,7 @@ export function FormView({
       await queryClient.invalidateQueries({ queryKey: ['list', table] })
       // #898: its title goes too, so recents stop offering the row.
       queryClient.setQueryData(['row-title', table, name], null)
-      await refreshWaitingAfterSave(queryClient, table)
+      refreshWaitingAfterSave(queryClient, table)
       navigate({ to: '/featherbase/admin/table/$table', params: { table }, search: { filters: undefined } })
     } catch (err) {
       setDeleteError(err instanceof ApiError ? err.message : 'Delete failed')
@@ -507,6 +502,7 @@ export function FormView({
     }
     setSaving(true)
     setBanner(null)
+    setSavedTooLate(false)
     setErrors({})
     try {
       const payload: Row = { ...json.values }
@@ -536,7 +532,7 @@ export function FormView({
         if (typeof baseline.table_name === 'string' && baseline.table_name !== saved.table_name)
           await queryClient.invalidateQueries({ queryKey: ['meta', baseline.table_name] })
       }
-      await refreshWaitingAfterSave(queryClient, table)
+      refreshWaitingAfterSave(queryClient, table)
       // #414: a person's name is cached per id for the heading, breadcrumb
       // and Recent; a save may have changed it.
       if (!isNew && isOpaqueId(name)) await invalidatePrincipalName(queryClient, name)
@@ -558,6 +554,7 @@ export function FormView({
       else if (asksRowId && err instanceof ApiError && err.type === 'ConflictError' && err.message.endsWith(' already exists'))
         setErrors({ [ROW_ID_FIELD.column_name]: 'Already in use' })
       setBanner(err instanceof ApiError ? err.message : 'Save failed')
+      setSavedTooLate(err instanceof ApiError && err.type === 'SiteUpdatedError')
     } finally {
       setSaving(false)
     }
@@ -600,8 +597,7 @@ export function FormView({
     <div className="@container min-w-0 max-w-[50rem] flex-1">
       {/* #1012: one column narrows the fields only, so the toolbar above stays put.
           The wrapper is wider than the fields because the toolbar needs 50rem on one line in a wide font. */}
-      <div className={arrangement.columns === 1 && !isNew ? 'max-w-2xl' : 'max-w-3xl'} data-testid="form-fields"
-        onInputCapture={(e) => { if (isScriptFill(e)) { e.stopPropagation(); redraw((n) => n + 1) } }}>
+      <div className={arrangement.columns === 1 && !isNew ? 'max-w-2xl' : 'max-w-3xl'} data-testid="form-fields" data-nothing-lost="" {...scriptFillGuard}>
       {!isNew && !arrangement.ready ? (
         <p className="text-sm text-ink-subtle">Loading…</p>
       ) : !isNew && arrangement.mode !== 'source' ? (() => {
@@ -714,6 +710,10 @@ export function FormView({
           {!isNew && <RecordChips meta={meta.data} values={baseline} />}
           {/* #1267 step 3: who the person is, their jobs and stores, and their email. */}
           {personPage && <PersonStanding person={name} email={typeof values.email === 'string' ? values.email : null} />}
+          {/* #1951: a line about who they are, as it is saved. It reads here only, never where a person is chosen or listed. */}
+          {personPage && typeof baseline.description === 'string' && baseline.description.trim() !== '' && (
+            <p className="mt-1 max-w-3xl whitespace-pre-line text-sm text-ink" data-testid="person-description">{baseline.description}</p>
+          )}
           {/* #1340: the line the app describing this record gives under its title ("Business role · 25 people · from HR title"). */}
           {!isNew && facts.data?.facts.rows[name]?.header && (
             <p className="mt-1 text-sm text-ink-muted" data-testid="record-header-line">{facts.data.facts.rows[name]!.header}</p>
@@ -843,6 +843,19 @@ export function FormView({
               {t('Reactivate')}
             </button>
           )}
+          {/* #1952: for one individual with two records. Offered to whoever has the right to merge people. */}
+          {personPage && merging.data?.may_merge && (
+            <button
+              onClick={() => {
+                setRecordActionsOpen(false)
+                setMergeOpen(true)
+              }}
+              data-testid="form-merge"
+              className={menuItemClasses()}
+            >
+              Merge Into…
+            </button>
+          )}
           </div>
           {/* #1348 (UI owner): the two deletes sit in a group of their own at the bottom, set apart by space. */}
           {((!isNew && access.data?.purge && !rowManaged) || (!isNew && access.data?.delete && !rowManaged && m.kind !== 'settings' && m.kind !== 'sub_table')) && <div role="group" aria-label="Delete" className={MENU_GROUP_CLASSES}>
@@ -871,6 +884,7 @@ export function FormView({
             m.kind !== 'sub_table' && (
               <button
                 onClick={() => {
+                  setRecordActionsOpen(false)
                   setDeleteError(null)
                   setDeleteOffersRetire(false)
                   setConfirmingDelete(true)
@@ -958,93 +972,33 @@ export function FormView({
           <span role="status" className="text-xs text-ink-muted">{storageCopy}</span>
         </section>
       )}
-      {/* TLC-J2.2 / TLC-R4: a real dialog that NAMES the row. Deliberately
-          the same shape as the table-level confirmation in ListView (DEL-J1.2)
-          — labelled, aria-modal, Escape-dismissable, destructive action on the
-          right — so a confirmation reads the same wherever it appears. */}
-      {confirmingDelete && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-scrim/40"
-          onClick={() => !deleteBusy && setConfirmingDelete(false)}
-          onKeyDown={(e) => e.key === 'Escape' && !deleteBusy && setConfirmingDelete(false)}
-        >
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="delete-row-title"
-            className={raisedClasses('w-full max-w-lg p-4')}
-            data-testid="delete-row-dialog"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <h2
-              id="delete-row-title"
-              className="mb-2 text-base font-semibold text-ink"
-            >
-              {/* #959: the row as its heading names it. */}
-              Delete {tableLabel(table, meta.data)}: <RowTitle table={table} rowId={name} />?
-            </h2>
-            {/* #1348 (UI owner): once refused nothing has happened, so the warning goes. */}
-            {!deleteOffersRetire && <p className="mb-3 text-sm text-ink-muted">
-              This cannot be undone.
-            </p>}
-            {deleteError && (
-              // A refusal that names a way out is advice, in body text; red stays for a real failure (spec item 13).
-              <p className={`mb-3 text-sm ${deleteOffersRetire ? 'text-ink' : 'text-negative'}`} data-testid="delete-row-error">
-                {deleteError}
-                {/* #1348 (UI owner): the line that offers Retire names a System Manager's other way out. */}
-                {deleteOffersRetire && access.data?.purge && ' Or Delete With History (System Managers).'}
-              </p>
-            )}
-            <div className="flex flex-wrap justify-end gap-2 [&>button]:whitespace-nowrap">
-              {deleteError && access.data?.purge && (
-                <button
-                  onClick={() => {
-                    setConfirmingDelete(false)
-                    setPurging(true)
-                  }}
-                  disabled={deleteBusy}
-                  className={buttonClasses({ variant: 'danger' })}
-                  data-testid="delete-row-purge-instead"
-                >
-                  Delete With History…
-                </button>
-              )}
-              {deleteOffersRetire && access.data?.retire && (
-                <button
-                  onClick={() => {
-                    setConfirmingDelete(false)
-                    setRetiring(true)
-                  }}
-                  disabled={deleteBusy}
-                  className={buttonClasses({ variant: 'primary' })}
-                  data-testid="delete-row-retire-instead"
-                >
-                  Retire Instead
-                </button>
-              )}
-              <button
-                autoFocus
-                onClick={() => setConfirmingDelete(false)}
-                disabled={deleteBusy}
-                className={buttonClasses()}
-                data-testid="delete-row-cancel"
-              >
-                Cancel
-              </button>
-              {/* A refusal with a way out would only be refused again; a failed
-                  request (say, offline) can still be retried from here. */}
-              {!deleteOffersRetire && <button
-                onClick={deleteRow}
-                disabled={deleteBusy}
-                className={buttonClasses({ variant: 'danger', className: 'disabled:opacity-40' })}
-                data-testid="delete-row-confirm"
-              >
-                {deleteBusy ? 'Deleting…' : 'Delete'}
-              </button>}
-            </div>
-          </div>
-        </div>
-      )}
+      {/* TLC-J2.2 / TLC-R4: the question NAMES the row. #1348 (UI owner): a refusal that names a way out is advice, not a
+          data problem, and nothing has happened, so the warning goes; asked again it would only be refused again, so
+          Delete goes too. A failed request (say, offline) can still be retried from here. */}
+      <ConfirmDialog
+        open={confirmingDelete}
+        testId="delete-row-dialog"
+        // #959: the row as its heading names it.
+        title={<>Delete {tableLabel(table, meta.data)}: <RowTitle table={table} rowId={name} />?</>}
+        body={deleteOffersRetire ? undefined : 'This cannot be undone.'}
+        problem={deleteError && <>{deleteError}{deleteOffersRetire && access.data?.purge && ' Or Delete With History (System Managers).'}</>}
+        problemTone={deleteOffersRetire ? 'plain' : 'negative'}
+        problemTestId="delete-row-error"
+        others={[
+          ...(deleteError && access.data?.purge
+            ? [{ words: 'Delete With History…', tone: 'danger' as const, testId: 'delete-row-purge-instead', onChoose: () => { setConfirmingDelete(false); setPurging(true) } }] : []),
+          ...(deleteOffersRetire && access.data?.retire
+            ? [{ words: 'Retire Instead', tone: 'primary' as const, testId: 'delete-row-retire-instead', onChoose: () => { setConfirmingDelete(false); setRetiring(true) } }] : []),
+        ]}
+        cancel="Cancel"
+        cancelTestId="delete-row-cancel"
+        confirm={deleteOffersRetire ? undefined : 'Delete'}
+        confirmTestId="delete-row-confirm"
+        busy={deleteBusy}
+        busyWords="Deleting…"
+        onCancel={() => setConfirmingDelete(false)}
+        onConfirm={() => void deleteRow()}
+      />
       {purging && (
         <PurgeDialog
           table={table}
@@ -1067,6 +1021,18 @@ export function FormView({
           onClose={() => { setRetiring(false); setOwnChange(false) }}
         />
       )}
+      {mergeOpen && (
+        <MergeDialog
+          person={name}
+          onClose={() => setMergeOpen(false)}
+          onMerged={(result) => {
+            setMergeOpen(false)
+            setMerged(result)
+            takeNewest()
+          }}
+        />
+      )}
+      {personPage && <MergeNotice person={name} state={merging.data} merged={merged} onChanged={takeNewest} />}
       {!isNew && <RetiredNotice row={baseline} table={table} />}
       {banner && (banner !== 'Saved' || isNew) && (
         <p
@@ -1076,6 +1042,7 @@ export function FormView({
           {banner}
         </p>
       )}
+      {banner && savedTooLate && <div className="mb-3"><LoadAgain /></div>}
       {!isNew && access.isError && <p role="alert" className="mb-3 text-sm text-negative">Available operations could not be checked. Reload to retry.</p>}
       {scriptError && (
         <div
@@ -1180,7 +1147,7 @@ export function FormView({
           {/* #1273: what the Collaboration tab held, as a section of Activity. */}
           <section aria-labelledby="people-files" data-testid="activity-collaboration" className="space-y-3">
             <h3 id="people-files" className="text-[15px] font-semibold text-ink">People And Files</h3>
-            <p className="text-sm text-ink-muted">People and files for this record. Disabled features show existing content read-only.</p>
+            <p className="text-sm text-ink-muted">People and files for this record.</p>
             <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-2">
               <Assignments table={table} name={name} readOnly={!m.enable_assignments || !access.data?.assign} />
               <Attachments table={m.view_of ?? table} name={name} readOnly={!m.enable_files} />
@@ -1195,6 +1162,7 @@ export function FormView({
         <div role="status" data-testid="form-unsaved-bar"
           className={raisedClasses('fixed bottom-4 right-4 z-40 flex items-center gap-3 px-4 py-2 max-sm:left-4 max-sm:justify-between')}>
           <span className="text-sm font-medium text-ink">{t('Unsaved changes')}</span>
+          <SendHint verb="save" />
           <button onClick={save} disabled={saveDisabled} aria-label={saving ? undefined : t('Save changes')} className={buttonClasses({ variant: 'primary', className: 'disabled:opacity-40' })}>
             {saving ? t('Saving…') : t('Save')}
           </button>

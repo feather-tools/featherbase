@@ -1,11 +1,13 @@
 import { useEffect, useState } from 'react'
 import { Button } from './Button'
 import { cardClasses } from './Card'
-import { ColumnField, type KitColumn } from './ColumnField'
+import { ColumnField } from './ColumnField'
+import type { KitColumn } from './control-registry'
 import { emptiedWith } from './needs-column'
 import { usePlatform, usePlatformChange, usePlatformRead } from './platform'
 import { SaveNotice, useRecordForm } from './RecordForm'
 import { SaveState } from './SaveState'
+import { useScriptFillGuard } from './script-fill'
 
 // #1410: one Table's form for a page, beside TableList: a new row, or the one named by `row`. It shows the fields the
 // Admin's form lets a person fill, less the ones the page takes off (`without`), or only those it names (`columns`).
@@ -44,13 +46,14 @@ function Fields({ table, fields, values, errors, set, row }: {
   table: string; fields: string[]; values: Row; errors: Record<string, string | undefined>; set: (field: string, value: unknown) => void; row?: string
 }) {
   const columns = usePlatformRead<FormMeta>(`/api/table/${encodeURIComponent(table)}:meta`).data?.columns ?? []
+  const scriptFillGuard = useScriptFillGuard()
   // #1850: emptying a column empties the fields that wait for it, as the save will.
   const change = (name: string, value: unknown) => {
     for (const [waiting, empty] of Object.entries(emptiedWith(columns, name, value))) set(waiting, empty)
     set(name, value)
   }
   return (
-    <div className="grid grid-cols-[repeat(auto-fit,minmax(min(13rem,100%),1fr))] gap-4">
+    <div className="grid grid-cols-[repeat(auto-fit,minmax(min(13rem,100%),1fr))] gap-4" {...scriptFillGuard}>
       {fields.map((name) => <ColumnField key={name} table={table} column={name} row={row} value={values[name]} values={values} error={errors[name]} onChange={(value) => change(name, value)} />)}
     </div>
   )
@@ -97,7 +100,7 @@ function OneRow({ table, row, fields, label = 'Save', onSaved, onDirty }: TableF
   if (!form.record) return <p className="text-sm text-ink-subtle">Loading…</p>
   const save = async () => { if (await form.save()) { void changed(`list:${table}`); onSaved?.(form.values) } }
   return (
-    <form className={cardClasses('p-5')} onSubmit={(event) => { event.preventDefault(); void save() }} noValidate>
+    <form data-nothing-lost="" className={cardClasses('p-5')} onSubmit={(event) => { event.preventDefault(); void save() }} noValidate>
       <SaveNotice form={form} />
       <Fields table={table} row={row} fields={fields} values={form.values} errors={form.errors} set={form.set} />
       <div className="mt-4 flex items-center gap-3">

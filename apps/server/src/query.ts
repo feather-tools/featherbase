@@ -12,11 +12,13 @@ import { SENSITIVE_COLUMNS } from './sensitive-columns'
 import { ROW_ATTACHED_TABLES, SENSITIVE_HISTORY_TABLES, childColumns, seesEveryColumn } from './row-readers'
 import { boundCountDocs, boundGetList, boundGroupCount, isBound } from './sources/dispatch'
 import { mandatoryWhere, needsMandatoryRowRead } from './mandatory-access'
-import { MAX_RELATED_DEPTH, RELATED_OPS, TAGGED } from 'shared'
+import { MAX_RELATED_DEPTH, MOTHERDUCK_ACCOUNT, RELATED_OPS, TAGGED } from 'shared'
 import { MAX_RELATED_HOPS, parseRelatedSpec, type Filter } from './related-filter'
 import { linksTo } from './any-table-link'
 import { hasWord } from './tags-in-use'
 import { linkBase, resolveView, storedTable, viewCondition } from './views'
+import { WORKED_OUT_COLUMN_TYPES, isWorkedOutColumn } from 'shared'
+import { workedOutExpression } from './worked-out-columns'
 
 export type { Filter } from './related-filter'
 
@@ -70,7 +72,8 @@ export const LIST_OPERATORS: readonly string[] = OPS
 // queries BEFORE any SQL executes, so a wide payload of sibling specs is
 // amplification. MAX_RELATED_HOPS caps the TOTAL specs compiled per
 // request, breadth and depth together.
-const NO_COLUMN_TYPES = new Set(['Sub-table', 'Section Break', 'Column Break'])
+// A Lookup or a Count is no stored column either: scopedWhere adds the ones its caller may read (#2001).
+const NO_COLUMN_TYPES = new Set<string>(['Sub-table', 'Section Break', 'Column Break', ...WORKED_OUT_COLUMN_TYPES])
 const NESTED_ROW_COLUMNS: ReadonlySet<string> = new Set(['parent', 'parenttype', 'parentfield'])
 
 // PERM-006: the columns a caller may name in select/filter/order/group.
@@ -153,6 +156,9 @@ export async function scopedWhere(
   // Shared across the whole recursion of ONE request — counts every
   // compiled related spec so breadth is bounded, not just depth.
   hopBudget = { hops: 0 },
+  // #2001: leave the Table's Lookup and Count columns out, as unknown columns. Set by the read that works one out, so
+  // that a worked-out column never reads another (one hop), and two Tables that look each other up never loop.
+  opts: { storedColumnsOnly?: boolean } = {},
 ) {
   if (!Array.isArray(callerFilters))
     throw new AppError('ValidationError', 'filters must be an array of [field, operator, value]')
@@ -180,7 +186,12 @@ export async function scopedWhere(
       'ValidationError',
       `${table} is a Settings Table and has no list — open it directly by its name`,
     )
-  const cols = columnSet(meta, await permittedColumns(user, table, 'read'))
+  const readable = await permittedColumns(user, table, 'read')
+  const cols = columnSet(meta, readable)
+  // #2001: a Lookup or a Count the caller may read on this Table is named like any of its columns. Added here, before
+  // the own-rows columns are worked out below, so that one granted on a person's own rows is read on those alone.
+  const workedOutColumns = opts.storedColumnsOnly ? [] : meta.columns.filter((column) => isWorkedOutColumn(column) && includesColumn(readable, column))
+  for (const column of workedOutColumns) cols.add(column.column_name)
   const tbl = await tableRelation(table)
   // Callers always speak the logical row key (`row_id`); only the SQL we emit
   // uses the physical one, which differs for `Table` alone (see meta.ts).
@@ -194,9 +205,18 @@ export async function scopedWhere(
     [...new Set(grants.filter((grant) => includesColumn(new Set(grant.columns), column)).flatMap((grant) => grant.people))]]))
   // Apply the Column's own scope before selecting, sorting or aggregating.
   // An unrelated unrestricted Row grant must never expose this value.
-  const readExpression = (field: string) => ownRowColumns.has(field)
-    ? sql`case when ${ownRowsCondition(tbl, user, ownRowColumns.get(field)!)} then ${sql(phys(field))} else null end`
-    : sql`${sql(phys(field))}`
+  // #2001: a Lookup or a Count has no column of its own: it is read as the subquery that works it out for this
+  // caller, so it can be selected, filtered and sorted by like a stored column.
+  const workedOut = new Map<string, ReturnType<typeof sql>>()
+  const stored = (field: string): ReturnType<typeof sql> => workedOut.get(field) ?? sql`${sql(phys(field))}`
+  const readExpression = (field: string): ReturnType<typeof sql> => ownRowColumns.has(field)
+    ? sql`case when ${ownRowsCondition(tbl, user, ownRowColumns.get(field)!)} then ${stored(field)} else null end`
+    : stored(field)
+  for (const column of workedOutColumns)
+    workedOut.set(column.column_name, (await workedOutExpression(meta, column, user, {
+      reference: (reference) => (cols.has(reference.column_name) ? readExpression(reference.column_name) : null),
+      rowId: sql`${sql(meta.row_key)}`,
+    })).frag)
 
   const filters = [...callerFilters]
   // Extra WHERE fragments that can't be expressed as plain [field, op, value]
@@ -298,27 +318,27 @@ export async function scopedWhere(
   }
 
   function plainCond(logicalField: string, op: string, value: unknown): ReturnType<typeof sql> {
-    const field = phys(logicalField)
+    const field = stored(logicalField)
     switch (op) {
       // Null-aware like '!=' below: `[col, '=', null]` means "is empty"
       // (person-resolution: the Person picker's `replaced_by` filter).
-      case '=': return value === null ? sql`${sql(field)} is null` : sql`${sql(field)} = ${value as string}`
-      case '!=': return sql`${sql(field)} is distinct from ${value as string}`
-      case '>': return sql`${sql(field)} > ${value as string}`
-      case '<': return sql`${sql(field)} < ${value as string}`
-      case '>=': return sql`${sql(field)} >= ${value as string}`
-      case '<=': return sql`${sql(field)} <= ${value as string}`
+      case '=': return value === null ? sql`${field} is null` : sql`${field} = ${value as string}`
+      case '!=': return sql`${field} is distinct from ${value as string}`
+      case '>': return sql`${field} > ${value as string}`
+      case '<': return sql`${field} < ${value as string}`
+      case '>=': return sql`${field} >= ${value as string}`
+      case '<=': return sql`${field} <= ${value as string}`
       // A person is found by either of their names (#1813); both have the same rights.
       case 'like': return meta.name === 'Person' && logicalField === 'full_name'
-        ? sql`(${sql(field)}::text ilike ${value as string} or display_name ilike ${value as string})`
-        : sql`${sql(field)}::text ilike ${value as string}`
-      case 'not like': return sql`${sql(field)}::text not ilike ${value as string}`
-      case 'is blank': return sql`(${sql(field)} is null or ${sql(field)}::text = '')`
-      case 'is not blank': return sql`(${sql(field)} is not null and ${sql(field)}::text <> '')`
+        ? sql`(${field}::text ilike ${value as string} or display_name ilike ${value as string})`
+        : sql`${field}::text ilike ${value as string}`
+      case 'not like': return sql`${field}::text not ilike ${value as string}`
+      case 'is blank': return sql`(${field} is null or ${field}::text = '')`
+      case 'is not blank': return sql`(${field} is not null and ${field}::text <> '')`
       // An empty list: in nothing matches nothing, not in nothing excludes
       // nothing (#1137), as on a connected Table's drivers.
-      case 'in': return (value as string[]).length ? sql`${sql(field)} in ${sql(value as string[])}` : sql`false`
-      default: return (value as string[]).length ? sql`${sql(field)} not in ${sql(value as string[])}` : sql`true`
+      case 'in': return (value as string[]).length ? sql`${field} in ${sql(value as string[])}` : sql`false`
+      default: return (value as string[]).length ? sql`${field} not in ${sql(value as string[])}` : sql`true`
     }
   }
 
@@ -641,7 +661,27 @@ export async function attachedRowScopeCond(
     }
   }
   if (!branches.length) return { frag: sql`false` }
-  return { frag: sql`(${branches.reduce((acc, b) => sql`${acc} or ${b}`)})` }
+  const attached: ReturnType<typeof sql> = sql`(${branches.reduce((acc, b) => sql`${acc} or ${b}`)})`
+  // It narrows every branch above, so it is asked of them all at once.
+  return table === 'Version' && (pinned === undefined || pinned === 'Person')
+    ? { frag: sql`${attached} and ${(await toldOfAccount(user, privileged)).frag}` } : { frag: attached }
+}
+
+/** #1942: a person's history names the MotherDuck accounts linked to them. Whoever may not open an account isn't told of
+ *  it, though they may read the person: of these entries, only those about an account they may open, by their role and
+ *  scopes or by a share. */
+async function toldOfAccount(user: string, privileged: boolean): Promise<{ frag: ReturnType<typeof sql> }> {
+  if (privileged && !(await needsMandatoryRowRead(MOTHERDUCK_ACCOUNT))) return { frag: sql`true` }
+  const rel = sql(await tableRelation('Version'))
+  const account = sql`${rel}.data->'motherduck_account'->>'account'`
+  let told: ReturnType<typeof sql> = sql`${rel}.ref_table is distinct from 'Person' or ${rel}.data->'motherduck_account' is null`
+  if (!(await getMeta(MOTHERDUCK_ACCOUNT)).access_policy) told = sql`${told} or ${account} in (
+    select share_name from share_in_force where share_table = ${MOTHERDUCK_ACCOUNT} and read = true and (person = ${user} or service_account = ${user}))`
+  if ((await permissionScope(user, MOTHERDUCK_ACCOUNT, 'read')) !== 'none') {
+    const scoped = await scopedWhere(MOTHERDUCK_ACCOUNT, user, [])
+    told = sql`${told} or ${account} in (select ${sql(scoped.meta.row_key)} from ${sql(scoped.table)} where ${scoped.where})`
+  }
+  return { frag: sql`(${told})` }
 }
 
 // DASH: count of matching rows (number card). Same permission scoping as
@@ -694,7 +734,8 @@ async function groupCountImpl(
 // a STRING: Currency is numeric(21,9) and a float64 cast would silently
 // lose precision the list path preserves (#106 review) — the client
 // decides how to format, the server never rounds.
-const SUMMABLE_TYPES = new Set(['Int', 'Float', 'Currency'])
+// #2001: a Count is a whole number, summed like one.
+const SUMMABLE_TYPES = new Set(['Int', 'Float', 'Currency', 'Count'])
 
 export function aggregateDocs(...args: Parameters<typeof aggregateDocsImpl>) {
   return appOperation(() => readFiltered(args[1], () => aggregateDocsImpl(...args)))
@@ -728,10 +769,15 @@ async function aggregateDocsImpl(
       sum: `${sumField} is not a summable column`,
     })
   const [row] = await sql`
-    select count(*)::int as count, coalesce(sum(${readExpression(sumField)}), 0)::text as sum
+    select count(*)::int as count, ${summed(sumCol, readExpression(sumField))}::text as sum
     from ${sql(tbl)} where ${where}`
-  return { count: row.count as number, sum: row.sum as string }
+  return { count: row.count as number, sum: row.sum as string | null }
 }
+
+/** A column's total over the rows. Nothing to add up is 0, but not for a Count (#2001): one the reader may not work
+ *  out is empty on every row, and its total is empty too, never a 0 about rows they may not read. */
+const summed = (column: { column_type: string }, value: ReturnType<typeof sql>): ReturnType<typeof sql> =>
+  isWorkedOutColumn(column) ? sql`sum(${value})` : sql`coalesce(sum(${value}), 0)`
 
 // #330: a summary view's totals — the count and the chosen sums overall and
 // per value of one column, over EVERY matching row (same permission scope and
@@ -740,8 +786,8 @@ async function aggregateDocsImpl(
 // strings for the same precision reason as aggregateDocs.
 export interface Summary {
   count: number
-  sums: Record<string, string>
-  groups: { value: string | null; count: number; sums: Record<string, string> }[]
+  sums: Record<string, string | null>
+  groups: { value: string | null; count: number; sums: Record<string, string | null> }[]
 }
 export function summarizeDocs(...args: Parameters<typeof summarizeDocsImpl>) {
   return appOperation(() => readFiltered(args[1], () => summarizeDocsImpl(...args)))
@@ -784,11 +830,11 @@ async function summarizeDocsImpl(
   }
   if (groupBy) assertColumn(cols, groupBy, 'group_by')
   const sumSelect = sumFields.reduce(
-    (acc, f, i) => sql`${acc}, coalesce(sum(${readExpression(f)}), 0)::text as ${sql(`s${i}`)}`,
+    (acc, f, i) => sql`${acc}, ${summed(meta.columns.find((c) => c.column_name === f)!, readExpression(f))}::text as ${sql(`s${i}`)}`,
     sql``,
   )
   const sumsOf = (row: Record<string, unknown>) =>
-    Object.fromEntries(sumFields.map((f, i) => [f, row[`s${i}`] as string]))
+    Object.fromEntries(sumFields.map((f, i) => [f, row[`s${i}`] as string | null]))
   const [total] = await sql`
     select count(*)::int as count ${sumSelect} from ${sql(tbl)} where ${where}`
   const groups = groupBy
@@ -804,10 +850,15 @@ async function summarizeDocsImpl(
   return { count: total.count as number, sums: sumsOf(total), groups }
 }
 
-export function getList(...args: Parameters<typeof getListImpl>) {
-  return appOperation(() => readFiltered(args[1]?.filters, () => getListImpl(...args)))
+export function getList(table: string, args: ListArgs = {}, user = 'Administrator') {
+  return appOperation(() => readFiltered(args.filters, () => getListImpl(table, args, user, true)))
 }
-async function getListImpl(table: string, args: ListArgs = {}, user = 'Administrator') {
+/** #1970: a list's rows without its `total`, for a caller that wants only the rows: counting every matching row is a
+ *  second pass over the Table. */
+export function getRows(table: string, args: ListArgs = {}, user = 'Administrator') {
+  return appOperation(() => readFiltered(args.filters, async () => (await getListImpl(table, args, user, false)).data))
+}
+async function getListImpl(table: string, args: ListArgs, user: string, counted: boolean) {
   // M3 seam: source-bound Tables list from the source — filters, sort and
   // paging pushed down to the driver (spec EDS-5).
   const boundMeta = await getMeta(await storedTable(table))
@@ -843,7 +894,7 @@ async function getListImpl(table: string, args: ListArgs = {}, user = 'Administr
     where ${where}
     order by ${readExpression(orderField)} ${orderDir === 'desc' ? sql`desc` : sql`asc`}${orderField === ROW_KEY ? sql`` : sql`, ${sql(phys(ROW_KEY))} asc`}
     limit ${limit} offset ${offset}`
-  const [{ count }] = await sql`
-    select count(*)::int as count from ${sql(tbl)} where ${where}`
+  const [{ count }] = counted ? await sql`
+    select count(*)::int as count from ${sql(tbl)} where ${where}` : [{ count: 0 }]
   return { data: rows, total: count as number, limit_start: offset, limit_page_length: limit }
 }

@@ -28,6 +28,9 @@ export const COLUMN_TYPE_VALUES = [
   'JSON',
   'Section Break',
   'Column Break',
+  // #2001: worked out from another Table when a row is read; nothing stored (worked-out-columns.ts).
+  'Lookup',
+  'Count',
 ] as const
 type ColumnType = (typeof COLUMN_TYPE_VALUES)[number]
 
@@ -54,6 +57,14 @@ export interface ColumnDef {
   default_value: string | null
   // needs-column: the column of this Table that must be filled first.
   needs_column?: string | null
+  // #2001: a Lookup shows `lookup_column` of the row this Table's Reference column `lookup_reference` points at.
+  lookup_reference?: string | null
+  lookup_column?: string | null
+  // #2001: a Count is how many rows of `count_table` point here through its Reference column `count_reference`,
+  // those matching `count_filters` when it has any.
+  count_table?: string | null
+  count_reference?: string | null
+  count_filters?: [string, string, unknown][] | null
   read_only: boolean
   hidden: boolean
   in_list_view: boolean
@@ -390,6 +401,13 @@ export async function getMeta(name: string): Promise<TableMeta> {
   return meta
 }
 
+/** What people do together on a record (comments, files, assigning) is offered on every Table until a site switches it off
+ *  for one (owner, 30-Dec-2026). Not where it makes no sense: a settings Table is one record, a sub-table's rows are parts
+ *  of another record, what only the server writes is a log or a copy, and these hold the comments and files themselves. */
+const PARTS_OF_OTHERS = new Set(['Comment', 'File', 'Tag'])
+const workedOnTogether = (meta: Pick<TableMeta, 'name' | 'kind' | 'system_written'>) =>
+  meta.kind === 'table' && !meta.system_written && !PARTS_OF_OTHERS.has(meta.name)
+
 async function cachedMeta(name: string): Promise<TableMeta> {
   const cached = cache.get(name)
   if (cached) {
@@ -430,7 +448,7 @@ async function cachedMeta(name: string): Promise<TableMeta> {
   for (const column of columns) if (column.reference_base == null) delete column.reference_base
   const meta = {
     ...(dt as unknown as Omit<TableMeta, 'columns' | 'row_key'>),
-    // #800: a Table's settings may switch each on or off. Tags are on until switched off (#1656).
+    // A Table's settings may switch each on or off. Tags are on until switched off (#1656); the others below.
     enable_assignments: false,
     enable_tags: true,
     enable_files: false,
@@ -448,6 +466,7 @@ async function cachedMeta(name: string): Promise<TableMeta> {
       select name, physical_schema, physical_relation from table_def where system_written`
     if (owners.some((o) => resolvedRelation(o) === relation)) meta.system_written = true
   }
+  meta.enable_assignments = meta.enable_files = meta.enable_discussion = workedOnTogether(meta)
 
   // EDS-7/EDS-13: surface the bound source's access mode and engine on the
   // meta the Admin consumes. Loaded here so it caches (and invalidates) with

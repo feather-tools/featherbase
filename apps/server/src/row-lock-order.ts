@@ -15,7 +15,9 @@ export async function holdBeforeRowLock(
   user: string,
   row: Record<string, unknown>,
   isNew = false,
+  /** A rename: its cascade may reach a locked Reference of any Table, so the hold is not the Table's own only. */
+  anyTable = false,
 ): Promise<void> {
-  await holdManagedSet(db, meta.name)
+  await holdManagedSet(db, anyTable ? null : meta.name)
   await runHooks('before_lock', { row, meta, user, isNew, tx: db })
 }

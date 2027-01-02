@@ -20,7 +20,7 @@ import { mintHandoffTicket } from './oauth'
 import { sql } from './db'
 import { asNameList, declaresOwnPages } from './installed-app-ledger'
 import { getRoles, isPrivileged, tableAccessFor } from './permissions'
-import { appCatalog, appEntryTable } from './runtime-packages'
+import { appCatalog, appEntryTable, canOpenApp } from './runtime-packages'
 
 /** What a sign-in answer carries besides the session: a path on this address
  *  to open (`landing`), or a URL on another address to go to (`handoff`).
@@ -38,13 +38,6 @@ export async function canUseAdmin(person: string): Promise<boolean> {
   const roles = await getRoles(person)
   if (person === 'Administrator' || roles.includes('System Manager')) return true
   return (await tableAccessFor(person, roles)).admin
-}
-
-/** Can this person open the app an address opens: an installed app is open
- *  to whoever its catalog lists, and to no one while it is disabled or not
- *  loaded here. */
-export async function canOpenApp(person: string, app: string): Promise<boolean> {
-  return (await appCatalog(person)).some((entry) => entry.name === app)
 }
 
 function handTo(session: SignedInSession, here: InstanceAddress, target: InstanceAddress, next?: string): Landing {

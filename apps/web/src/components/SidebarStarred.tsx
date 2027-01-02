@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react'
 import { useRouterState } from '@tanstack/react-router'
-import { STARRED_PATH } from 'shared'
+import { STARRED_PATH, appOfTable } from 'shared'
 import { ChevronDown, ChevronRight, STARS_TOPIC, Star, cx, fmtCount, onPlatformChange, touchRowClasses } from '@featherbase/ui-kit'
 import { GROUP_TONE, RAIL_ROW, ROW_IDLE, ROW_SELECTED, TableTile, useSidebarRail } from './SidebarRail'
 import { StarredLink } from './StarredLink'
@@ -22,7 +22,7 @@ const plainClick = (e: React.MouseEvent) => !(e.metaKey || e.ctrlKey || e.shiftK
  * also what keeps the stars fresh: a change to a starred record asks for them again, and no other row's does; a change
  * that names only its Table, made by an app's action (#1689), may be one.
  */
-export function SidebarStarred() {
+export function SidebarStarred({ only }: { /** Only the records of this app's Tables are counted and listed (#1906). */ only?: string } = {}) {
   const go = useGoTo()
   const rail = useSidebarRail()
   const settings = useNavigationSettings()
@@ -40,7 +40,7 @@ export function SidebarStarred() {
   const here = useRouterState({ select: (s) => s.location.pathname === STARRED_PATH })
   if (!stars.length) return null
 
-  const toDo = stars.filter((s) => !s.finished)
+  const toDo = stars.filter((s) => !s.finished && (!only || appOfTable(s.table) === only))
   const open = settings.starredOpen && toDo.length > 0
   const visit = (href: string) => { setSidebarDrawerOpen(false); go(href) }
   const link = {

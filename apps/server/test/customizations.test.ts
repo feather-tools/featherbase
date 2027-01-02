@@ -67,22 +67,22 @@ describe('CUST-005: export/import customizations', () => {
       const overrides: string[] = []
       for (const property of flags) {
         const saved = await admin.post<{ row_id: string }>('/api/save_row', {
-          table: 'Metadata Override', row: { table_name: DT, property, value: 'true' },
+          table: 'Metadata Override', row: { table_name: DT, property, value: 'false' },
         })
         overrides.push(saved.row_id)
       }
       const bundle = await admin.get<{ property_setters: Record<string, unknown>[] }>(`/api/export_customizations/${encodeURIComponent(DT)}`)
       expect(bundle.property_setters).toHaveLength(4)
       expect(bundle.property_setters).toEqual(expect.arrayContaining(flags.map((property) => ({
-        table_name: DT, column_name: null, property, value: 'true',
+        table_name: DT, column_name: null, property, value: 'false',
       }))))
-      expect(await admin.get(tableRef(DT).metaUrl)).toMatchObject(Object.fromEntries(flags.map((flag) => [flag, true])))
+      expect(await admin.get(tableRef(DT).metaUrl)).toMatchObject(Object.fromEntries(flags.map((flag) => [flag, false])))
       for (const id of overrides) await admin.delete(tableRef('Metadata Override').rowUrl(id))
-      expect(await admin.get(tableRef(DT).metaUrl)).toMatchObject(Object.fromEntries(flags.map((flag) => [flag, flag === 'enable_tags'])))
+      expect(await admin.get(tableRef(DT).metaUrl)).toMatchObject(Object.fromEntries(flags.map((flag) => [flag, true])))
       expect(await Promise.all(paths.map((path) => admin.get(path)))).toEqual(before)
       expect(await (await admin.fetch(uploaded.file_url)).text()).toBe('Keep these bytes')
       expect(await admin.post('/api/import_customizations', bundle)).toEqual({ custom_fields: 0, property_setters: 4 })
-      expect(await admin.get(tableRef(DT).metaUrl)).toMatchObject(Object.fromEntries(flags.map((flag) => [flag, true])))
+      expect(await admin.get(tableRef(DT).metaUrl)).toMatchObject(Object.fromEntries(flags.map((flag) => [flag, false])))
       expect(await admin.get(`/api/export_customizations/${encodeURIComponent(DT)}`)).toEqual(bundle)
       expect(await Promise.all(paths.map((path) => admin.get(path)))).toEqual(before)
       expect(await (await admin.fetch(uploaded.file_url)).text()).toBe('Keep these bytes')

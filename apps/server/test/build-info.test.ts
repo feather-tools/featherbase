@@ -7,11 +7,11 @@ import { join, resolve } from 'node:path'
 import { afterEach, expect } from 'vitest'
 import { test } from './pg-test'
 import { overrideVariable } from '../src/env'
-import { buildInfo } from '../src/build-info'
+import { buildInfo, platformVersion } from '../src/build-info'
 import { discoverAppLibrary } from '../src/app-library'
 import { expectRefused } from './fixtures'
 
-const RAILWAY = ['RAILWAY_GIT_COMMIT_SHA', 'RAILWAY_GIT_COMMIT_MESSAGE', 'RAILWAY_GIT_REPO_OWNER', 'RAILWAY_GIT_REPO_NAME'] as const
+const RAILWAY = ['RAILWAY_GIT_COMMIT_SHA', 'RAILWAY_GIT_COMMIT_MESSAGE', 'RAILWAY_GIT_REPO_OWNER', 'RAILWAY_GIT_REPO_NAME', 'FEATHERBASE_VERSION', 'FEATHERBASE_INSTANCE'] as const
 
 afterEach(() => { for (const name of RAILWAY) overrideVariable(name, undefined) })
 
@@ -35,6 +35,15 @@ test('a deployed instance shows the commit its host built it from, linked to tha
     historyUrl: `https://github.com/example-owner/featherbase/commits/${sha}`,
   })
   expect(Date.parse(build.startedAt)).toBeLessThanOrEqual(Date.now())
+})
+
+test('#1927 the platform\'s version is its commit\'s date and short id: the host\'s commit, or the checkout\'s', () => {
+  expect(platformVersion()).toBe(execFileSync('git', ['log', '-1', '--date=format:%Y-%m-%d', '--abbrev=9', '--format=%cd-%h'], { encoding: 'utf8' }).trim())
+  expect(platformVersion()).toMatch(/^\d{4}-\d\d-\d\d-[0-9a-f]{9,}$/)
+  overrideVariable('RAILWAY_GIT_COMMIT_SHA', 'f00dbabe12345')
+  expect(platformVersion()).toBe('f00dbabe1')
+  overrideVariable('FEATHERBASE_INSTANCE', 'made_up_client/tickets-only')
+  expect(platformVersion()).toBeNull()
 })
 
 test('a host that names only the commit gets no links, rather than wrong ones', () => {

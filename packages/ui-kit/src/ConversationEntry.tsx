@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { WrittenVia } from './AgentMark'
 import { Button, textButtonClasses } from './Button'
 import { Chip, statusHue } from './Chip'
 import { KIND_LOOK, KindWord } from './CommentKind'
@@ -105,7 +106,7 @@ function Head({ comment, people, timed = false, className }: { comment: Conversa
     <div className={cx('flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5 text-[13px] text-ink-muted', className)}>
       {comment.kind !== 'Comment' && !comment.reply_to && <KindWord kind={comment.kind} />}
       {comment.reply_as === 'Ask Again' && <span className={cx('font-semibold', KIND_LOOK.Question.ink)}>Asked Again</span>}
-      <span data-testid="comment-author"><Who person={{ row_id: comment.created_by, name: comment.author_name }} people={people} acting={comment.acting} /></span>
+      <span data-testid="comment-author"><Who person={{ row_id: comment.created_by, name: comment.author_name }} people={people} acting={comment.acting} /><WrittenVia comment={comment} /></span>
       {question && <span>for <PersonLink person={question.with} people={people} /></span>}
       {/* Only the person it is with may pass it on, so for them it waits. */}
       {question && <Standing question={question} mine={comment.may.includes('pass_on')} asker={comment.may.includes('close') ? undefined : firstName(comment.author_name)} />}
@@ -161,9 +162,11 @@ const CHANGEABLE = ['Comment', 'Note', 'Decision'] as const
 type Changeable = (typeof CHANGEABLE)[number]
 
 /** The small form under a comment. What is typed stays until the call goes through or the person cancels. */
-function EntryForm({ kind, comment, actions, draft, onDraft, onDone, onCancel }: {
+function EntryForm({ kind, comment, actions, draft, kept, onDraft, onDone, onCancel }: {
   kind: FormKind
   draft?: Draft
+  /** The browser keeps its words until they are sent (#1777). */
+  kept: boolean
   /** `written`: whether the person has put anything in it. */
   onDraft: (draft: Draft, written: boolean) => void
   comment: ConversationComment
@@ -229,7 +232,7 @@ function EntryForm({ kind, comment, actions, draft, onDraft, onDone, onCancel }:
   }
   const field = { value: text, readOnly: busy, required: !optional, autoFocus: kind !== 'pass_on' && !draft }
   return (
-    <div ref={box} onKeyDown={keys.onKeyDown} className="flex flex-col gap-2">
+    <div ref={box} onKeyDown={keys.onKeyDown} className="flex flex-col gap-2" data-words-kept={kept ? '' : undefined}>
       {kind === 'pass_on' && <PersonField label="Who Knows The Answer?" chosen={person} onChoose={setPerson} findPeople={actions.findPeople} disabled={busy} />}
       {kind === 'change_kind'
         ? <Segmented label={form.label} value={newKind} onChange={(next) => { if (!busy) setNewKind(next) }} options={CHANGEABLE.map((value) => ({ value, label: value }))} />
@@ -251,8 +254,12 @@ function EntryForm({ kind, comment, actions, draft, onDraft, onDone, onCancel }:
   )
 }
 
-export function ConversationEntry({ comment, replies, people, actions, hidden = false, time, page, draft, onDraft, unsent, onSaid }: {
+export function ConversationEntry({ comment, replies, people, actions, hidden = false, time, page, draft, onDraft, unsent, onSaid, files, repliesBy }: {
   comment: ConversationComment
+  /** The files it is about, as the panel draws them. */
+  files?: ReactNode
+  /** Only this person's entries are shown, so a reply of theirs is not left folded away (#1897). */
+  repliesBy?: string
   replies: ConversationComment[]
   people: ConversationPeople
   actions: Actions
@@ -280,6 +287,7 @@ export function ConversationEntry({ comment, replies, people, actions, hidden = 
   // An answer, and what was still missing from it, are the question's own; anything else said is folded.
   const answers = replies.filter((r) => r.reply_as)
   const rest = replies.filter((r) => !r.reply_as)
+  useEffect(() => { if (repliesBy && rest.some((r) => r.created_by === repliesBy || r.acting?.tester === repliesBy)) setThreadOpen(true) }, [repliesBy]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const start = (kind: FormKind) => { onSaid(null); setForm(kind) }
   const leave = () => { setForm(null); onDraft?.(null); unsent?.keep(comment.row_id, null) }
@@ -331,6 +339,7 @@ export function ConversationEntry({ comment, replies, people, actions, hidden = 
         {/* Its first line leaves room for what shows at its end. */}
         <Head comment={comment} people={people} timed={!!time} className={form ? undefined : replyFloats ? 'pointer-fine:pr-22' : 'pointer-fine:pr-8'} />
         {question ? <div className="text-[13px]"><LongValue lines={2} className=""><Words comment={comment} /></LongValue></div> : <Words comment={comment} strong={comment.kind === 'Decision'} />}
+        {files && <div className="py-1">{files}</div>}
         {question && <QuestionLines question={question} people={people} />}
         {answers.length > 0 && <Replies replies={answers} people={people} />}
         {comment.became?.map((record) => (
@@ -341,14 +350,14 @@ export function ConversationEntry({ comment, replies, people, actions, hidden = 
         ))}
         {threadOpen && rest.length > 0 && <Replies replies={rest} people={people} />}
         {form
-          ? <Writes><EntryForm key={form} kind={form} comment={comment} actions={actions} draft={left?.form === form ? left : undefined}
+          ? <Writes><EntryForm kept={Boolean(unsent)} key={form} kind={form} comment={comment} actions={actions} draft={left?.form === form ? left : undefined}
             onDraft={(next, written) => { onDraft?.(next); unsent?.keep(comment.row_id, written ? next : null) }} onDone={done} onCancel={() => { leave(); setCancelled(true) }} /></Writes>
           : (
             <div className={cx('flex flex-wrap items-center gap-x-3.5', !links.length && 'pointer-fine:contents')}>
               {links}
               {/* Under a mouse these sit at the top right, and show when the comment is pointed at or holds the keyboard. */}
               <div ref={tools} className={cx('flex items-center gap-0.5 rounded-control bg-surface', !links.length && 'pointer-coarse:-ml-2',
-                'pointer-fine:absolute pointer-fine:top-0.5 pointer-fine:right-1.5 pointer-fine:opacity-0 pointer-fine:group-focus-within/entry:opacity-100 pointer-fine:group-hover/entry:opacity-100')}>
+                'pointer-fine:absolute pointer-fine:top-(--tools) pointer-fine:right-1.5 pointer-fine:opacity-0 pointer-fine:group-focus-within/entry:opacity-100 pointer-fine:group-hover/entry:opacity-100')}>
                 {replyFloats && <button type="button" {...writes} disabled={closing.busy} onClick={() => start('reply')} className={textButtonClasses({ quiet: true })}>Reply</button>}
                 <MenuButton label="More" small align="right" icon={<Ellipsis aria-hidden size={16} />} items={more} busy={closing.busy} />
               </div>

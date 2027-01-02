@@ -36,7 +36,7 @@ const SCOPE = [
   // A scheduled job is code; the file switches it on or off and sets how
   // often it runs (#700). Its cadence is a Choice, so a made-up one is
   // refused by the save, listed with the file's other problems.
-  { table: 'Scheduled Job', shape: 'rows', fields: ['enabled', 'cadence'], createRows: false },
+  { table: 'Scheduled Job', shape: 'rows', fields: ['enabled', 'cadence', 'runs_at'], createRows: false },
   // #620 (E2): an installed app's declared settings, one row per
   // `<app>.<setting>`. The App Setting controller refuses a setting the app
   // does not declare. An app's secrets are deployment variables, never rows.

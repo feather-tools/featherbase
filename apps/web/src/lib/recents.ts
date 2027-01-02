@@ -1,6 +1,6 @@
 // Per-user warm history cache, reconciled with the server on app load.
 
-import { ADMIN_NAMED_PAGE_KINDS, ADMIN_UNRECORDED_ROOTS, RELATED_OPS, adminPageTitle, adminPathTitle, choiceLabel, filterTags, pageHref } from 'shared'
+import { ADMIN_NAMED_PAGE_KINDS, ADMIN_UNRECORDED_ROOTS, RELATED_OPS, adminPageTitle, adminPathTitle, appOfPlace, choiceLabel, filterTags, pageHref } from 'shared'
 import { fmtDate } from '@featherbase/ui-kit'
 import { viewedPerson } from './viewing-as'
 import type { ColumnDef } from './meta'
@@ -23,6 +23,8 @@ export interface RecentEntry extends RecentAction {
 }
 
 const MAX_ENTRIES = 80
+/** Of each app the last few are kept beside those, so that a busy day in one never pushes another's out (#1906). */
+const EACH_APP = 12
 const MAX_VISITS = 10
 const DAY = 86_400_000
 
@@ -57,6 +59,18 @@ export function clearVisitJournal(): void {
   unconfirmed.clear()
 }
 
+/** Leaves the latest places, and the latest of each app. */
+function forgetOldest(entries: RecentEntry[]): void {
+  if (entries.length <= MAX_ENTRIES) return
+  const latest = [...entries].sort((a, b) => lastVisit(b) - lastVisit(a)), of = new Map<string, number>()
+  const kept = latest.filter((entry, i) => {
+    const app = appOfPlace(entry), n = (of.get(app) ?? 0) + 1
+    of.set(app, n)
+    return i < MAX_ENTRIES || n <= EACH_APP
+  })
+  entries.splice(0, entries.length, ...kept.reverse())
+}
+
 function remember(entries: RecentEntry[], action: RecentAction, now: number): void {
   const existing = entries.find((e) => e.key === action.key)
   if (existing) {
@@ -64,10 +78,7 @@ function remember(entries: RecentEntry[], action: RecentAction, now: number): vo
     existing.visits = [...existing.visits.slice(-(MAX_VISITS - 1)), now]
   } else {
     entries.push({ ...action, visits: [now] })
-    if (entries.length > MAX_ENTRIES) {
-      entries.sort((a, b) => lastVisit(a) - lastVisit(b))
-      entries.splice(0, entries.length - MAX_ENTRIES)
-    }
+    forgetOldest(entries)
   }
 }
 
@@ -266,19 +277,38 @@ export function replaceServerEntries(user: string, remote: ServerRecentEntry[]):
       entries.push(local)
     }
   }
-  if (entries.length > MAX_ENTRIES) {
-    entries.sort((a, b) => lastVisit(a) - lastVisit(b))
-    entries.splice(0, entries.length - MAX_ENTRIES)
-  }
+  forgetOldest(entries)
   save(user, entries)
+}
+
+/** #1946: the address of an app's page that one open sidebar row names (app-visits.ts), where the address is the row's
+ *  own. Not the app's bare address, which an app that keeps its state out of it gives to several pages; nor a page several
+ *  rows name, whose address may be that of only one of them. */
+function rowAddress({ kind, key, label, path }: RecentEntry): string | undefined {
+  const ownRow = kind === 'page' && key === `page:/${appOfPlace({ key, path })}/|${label}`
+  return ownRow && !/^\/[^/?#]+\/?$/.test(path) ? path : undefined
+}
+
+/** Every place remembered, newest first. A page is remembered by its row's words, so a renamed row leaves an entry under
+ *  each name it had: they are one place, under the newest, with the visits of all. Joined here and not in what is stored,
+ *  so names kept apart before this rule come together too. */
+function placesNewestFirst(user: string): RecentEntry[] {
+  const at = new Map<string, RecentEntry>()
+  return loadAll(user)
+    .sort((a, b) => lastVisit(b) - lastVisit(a))
+    .filter((entry) => {
+      const address = rowAddress(entry)
+      const newest = address && at.get(address)
+      if (newest) newest.visits = [...new Set([...entry.visits, ...newest.visits])].sort((a, b) => a - b).slice(-MAX_VISITS)
+      else if (address) at.set(address, entry)
+      return !newest
+    })
 }
 
 /** Newest-first, deduplicated by construction. */
 export function recentActions(user: string, limit: number): RecentEntry[] {
   if (historyPaused()) return []
-  return loadAll(user)
-    .sort((a, b) => lastVisit(b) - lastVisit(a))
-    .slice(0, limit)
+  return placesNewestFirst(user).slice(0, limit)
 }
 
 // Firefox-style bucketed frecency: each visit contributes a weight by age;
@@ -298,7 +328,7 @@ export function frecency(entry: RecentEntry, now: number): number {
 /** Frecency-ranked repeat destinations (2+ visits; searches excluded). */
 export function frequentActions(user: string, limit: number, now = Date.now()): RecentEntry[] {
   if (historyPaused()) return []
-  return loadAll(user)
+  return placesNewestFirst(user)
     .filter((e) => e.kind !== 'search' && e.visits.length >= 2)
     .sort((a, b) => frecency(b, now) - frecency(a, now))
     .slice(0, limit)

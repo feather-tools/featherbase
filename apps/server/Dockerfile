@@ -90,6 +90,10 @@ COPY --from=web-build /app/apps/web/dist apps/web/dist
 COPY --from=web-build /app/apps/web/dist-modules apps/web/dist-modules
 
 ENV NODE_ENV=production
+# #1927: which version this is, for whoever asks an assistant; publish-image.yml says it. Last, so that a new one
+# rebuilds nothing above.
+ARG FEATHERBASE_VERSION=""
+ENV FEATHERBASE_VERSION=$FEATHERBASE_VERSION
 EXPOSE 8000
 # Node itself is the container's first process, so a deploy's SIGTERM reaches
 # the server's drain (graceful-shutdown.ts). Under `pnpm --filter server start`

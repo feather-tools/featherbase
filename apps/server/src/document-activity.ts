@@ -1,4 +1,5 @@
 import { linkTargetNames } from './views'
+import { withInstalledAppVersions } from './app-lifecycle'
 import { sql } from './db'
 import { getDoc } from './document'
 import { getMeta } from './meta'
@@ -12,9 +13,11 @@ import { personLabels } from './person-labels'
 import { COMMENT_COLUMNS, followOf, peopleIn, shapeComments } from './conversation'
 import { countingShares } from './permissions'
 import { isBeside } from './record-history'
+import { recordFiles } from './record-files'
 import { readsRow } from './runtime-mail'
 import type { ActingMark } from './view-as-context'
-import type { SharingEntry, TagEntry } from 'shared'
+import { rowTitles } from './row-titles'
+import { MOTHERDUCK_ACCOUNT, type MergeEntry, type MotherDuckAccountEntry, type ReasonEntry, type SharingEntry, type TagEntry } from 'shared'
 
 // Platform records that name one row by its id in plain text, beside a column
 // naming its Table: its timeline, attachments, shares, assignments, tags,
@@ -72,6 +75,10 @@ export async function repointRowActivity(tx: typeof sql, table: string, oldId: s
     await tx`
       update ${tx(`${PLATFORM_SCHEMA}.${relation}`)} set ${tx(nameColumn)} = ${newId}
       where ${tx(tableColumn)} = ${table} and ${tx(nameColumn)} = ${oldId}`
+  // #1942: what people's histories say of an account names it by its id.
+  if (table === MOTHERDUCK_ACCOUNT)
+    await tx`update version set data = jsonb_set(data, '{motherduck_account,account}', to_jsonb(${newId}::text))
+      where ref_table = 'Person' and data->'motherduck_account'->>'account' = ${oldId}`
 }
 
 // Internal callers must authorize and lock the source row first. Counts may
@@ -138,6 +145,15 @@ export async function retainedDocumentCounts(tx: typeof sql, table: string, rowI
     files: activity.files, shares: activity.shares }
 }
 
+/** Which of these are tickets the viewer may open; none where Tickets isn't installed. */
+async function openTickets(named: string[], user: string): Promise<Set<string>> {
+  if (!named.length || !(await sql`select to_regclass('tickets.ticket') is not null as present`)[0]!.present) return new Set()
+  const unique = [...new Set(named)]
+  // The page asking is not Tickets' own, so no version of that app is asked of it.
+  const open = await withInstalledAppVersions(() => Promise.all(unique.map((id) => readsRow(user, 'tickets.ticket', id))))
+  return new Set(unique.filter((_, i) => open[i]))
+}
+
 export async function documentActivity(table: string, name: string, user: string) {
   const visibleDoc = await getDoc(table, name, user)
   // #1654: a hidden column is the Table's own bookkeeping: that the record was edited is said, not its values.
@@ -154,12 +170,21 @@ export async function documentActivity(table: string, name: string, user: string
   ])
   // #1661: someone who opens the row only because a person shared it with them isn't told who else has it.
   const isSharing = (version: Record<string, unknown>) => Boolean((version.data as { sharing?: unknown } | null)?.sharing)
-  const versions = everyVersion.some(isSharing) && !(await countingShares('app', () => readsRow(user, stored, name)))
-    ? everyVersion.filter((version) => !isSharing(version)) : everyVersion
+  const hidesSharing = everyVersion.some(isSharing) && !(await countingShares('app', () => readsRow(user, stored, name)))
+  // #1942: an account linked to this person is told to whoever may open it, by its name as it is now, and to nobody else.
+  const accountOf = (version: Record<string, unknown>) => (version.data as { motherduck_account?: MotherDuckAccountEntry } | null)?.motherduck_account
+  const accounts = await rowTitles(user, everyVersion.flatMap((version) => accountOf(version)?.account ?? []).map((row_id) => ({ table: MOTHERDUCK_ACCOUNT, row_id })), { titleColumnOnly: true })
+  const accountName = (id: string) => accounts.find((account) => account.row_id === id)?.title
+  const versions = everyVersion.filter((version) => {
+    const linked = accountOf(version)
+    return !(hidesSharing && isSharing(version)) && !(linked && !accountName(linked.account))
+  })
+  // #1896: the files put on the record are part of its history. One chosen for a column is there as that column's change.
+  const files = (await recordFiles(table, name, user)).filter((file) => !file.in_column)
   // Only authors of this already-authorized row's activity are resolved.
   // This does not grant the caller access to the Person directory or emails.
   // #829: the row's own creator is resolved too. A source-bound row has none.
-  const ids = [...new Set([...versions, visibleDoc].map(entry => entry.created_by).filter(id => id != null).map(String))]
+  const ids = [...new Set([...versions, ...files, visibleDoc].map(entry => entry.created_by).filter(id => id != null).map(String))]
   // #1224: one helper names people, service accounts and system steps alike.
   const names = await actorNames(ids)
   const withAuthor = (entry: Record<string, unknown>) => ({
@@ -173,8 +198,10 @@ export async function documentActivity(table: string, name: string, user: string
     tester_name: actedNames.get(mark.tester) ?? 'Unknown person', person_name: actedNames.get(mark.person) ?? 'Unknown person' }]))
   // #1661: whom the row was shared with, by name.
   const sharedNames = await namesFor(user, [], versions.flatMap((version) => (version.data as { sharing?: SharingEntry } | null)?.sharing?.person ?? []))
+  const reasons = versions.flatMap((version) => (version.data as { reason?: ReasonEntry } | null)?.reason ?? [])
+  const tickets = await openTickets(reasons.flatMap((reason) => reason.ticket ?? []), user)
   const visibleVersions = versions.map((version) => {
-    const data = version.data as { changed?: [string, unknown, unknown][]; created?: boolean; import_run?: string; resolution?: { field: string; decision: string; incoming: unknown }; retirement?: { action: string; reason?: string }; sharing?: SharingEntry; tag?: TagEntry; agent?: { token_id: string; token_label: string }; acting?: ActingMark; undo?: { session: string; by: string; restored: boolean } } | null
+    const data = version.data as { changed?: [string, unknown, unknown][]; created?: boolean; import_run?: string; resolution?: { field: string; decision: string; incoming: unknown }; retirement?: { action: string; reason?: string }; sharing?: SharingEntry; tag?: TagEntry; reason?: ReasonEntry; motherduck_account?: MotherDuckAccountEntry; merge?: MergeEntry; agent?: { token_id: string; token_label: string }; acting?: ActingMark; undo?: { session: string; by: string; restored: boolean } } | null
     return {
       ...withAuthor(version),
       data: {
@@ -190,6 +217,11 @@ export async function documentActivity(table: string, name: string, user: string
         ...(data?.sharing ? { sharing: { ...data.sharing, person_name: sharedNames.get(data.sharing.person) ?? 'Unknown person' } } : {}),
         // Whoever opens the row sees its tags, and so who added and removed them.
         ...(data?.tag ? { tag: data.tag } : {}),
+        // #1922: why it was done; who asked reads by name, below, and the ticket is a link where the viewer may open it.
+        ...(data?.reason ? { reason: { ...data.reason, ...(tickets.has(data.reason.ticket ?? '') ? { ticket_opens: true } : {}) } } : {}),
+        ...(data?.motherduck_account ? { motherduck_account: { ...data.motherduck_account, account_name: accountName(data.motherduck_account.account)! } } : {}),
+        // #1952: the other record of a merge is named below, with the people a change names.
+        ...(data?.merge ? { merge: data.merge } : {}),
         ...(data?.resolution && visibleFields.has(data.resolution.field) ? { resolution: data.resolution } : {}),
         changed: (data?.changed ?? []).filter(([field]) => visibleFields.has(field)),
       },
@@ -200,7 +232,7 @@ export async function documentActivity(table: string, name: string, user: string
   const shaped = await shapeComments(comments, user)
   // Who each person here is, as this viewer may see them. A person a change names (who a ticket is with) is named to
   // everyone (#1771), and a link to whoever may open them.
-  const changedPeople = visibleVersions.flatMap((version) => version.data.changed.flatMap(([, from, to]) => [from, to])).filter((v): v is string => typeof v === 'string' && /^psn_\w+$/.test(v))
+  const changedPeople = visibleVersions.flatMap((version) => version.data.changed.flatMap(([, from, to]) => [from, to])).filter((v): v is string => typeof v === 'string' && /^psn_\w+$/.test(v)).concat(reasons.flatMap((reason) => reason.asked_by ?? []), visibleVersions.flatMap((version) => version.data.merge?.other ?? []))
   const shown = [...ids, ...sharedNames.keys(), ...acted.flatMap((mark) => [mark.tester, mark.person]), ...peopleIn(shaped)]
   const [labels, openable] = await Promise.all([personLabels([...shown, ...changedPeople], user), openablePeople([...shown, ...changedPeople], user)])
   const changedNames = await namesFor(user, [], changedPeople)
@@ -211,6 +243,6 @@ export async function documentActivity(table: string, name: string, user: string
   ])
   return {
     created, versions: visibleVersions, follow: await followOf({ table, row_id: name }, user), people,
-    comments: shaped,
+    comments: shaped, files: files.map(withAuthor),
   }
 }

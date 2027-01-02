@@ -7,7 +7,8 @@ import { AppError } from './errors'
 import { activeApps } from './app-lifecycle'
 import { isActingSystemActor } from './system-actor'
 import { admittedHolding } from './mandatory-access'
-import { readOnce } from './permission-reads'
+import { readOnce, remembering } from './permission-reads'
+import { rightsOnce } from './rights-once'
 import { permissionRefusal } from './refusals'
 import { NOBODYS_ROW, ownsRow, type StoredRow } from './own-rows'
 
@@ -21,7 +22,8 @@ export async function getRoles(principal: string): Promise<string[]> {
   // The server's own actor (system-actor.ts), only inside its operation.
   if (isActingSystemActor(principal)) return ['All', 'System Manager']
   // One round trip (#620, D4); getRoles runs on nearly every permission check.
-  const rows = await readOnce(JSON.stringify(['roles', principal]), () => heldRoleRows([principal]))
+  const key = JSON.stringify(['roles', principal])
+  const rows = await readOnce(key, () => rightsOnce(key, () => heldRoleRows([principal])))
   return rolesFrom(rows)
 }
 
@@ -43,6 +45,17 @@ export async function getRolesMany(principals: string[]): Promise<Map<string, st
   }
   for (const principal of asked) roles.set(principal, rolesFrom(rowsOf.get(principal) ?? []))
   return roles
+}
+
+/** #1970: many principals' roles read in one round trip and remembered for the pass in hand (permission-reads.ts), so
+ *  that asking about each of them afterwards (getRoles) sends nothing. Outside such a pass it does nothing: each is
+ *  asked when needed. */
+export async function rememberRolesOf(principals: string[]): Promise<void> {
+  const asked = [...new Set(principals)].filter((principal) => principal !== 'Guest' && !isActingSystemActor(principal))
+  if (!remembering() || asked.length < 2) return
+  const rows = await heldRoleRows(asked)
+  for (const principal of asked)
+    void readOnce(JSON.stringify(['roles', principal]), async () => rows.filter((row) => String(row.principal) === principal))
 }
 
 /** #1328: the roles `principal` holds itself (and everyone's roles), never one held only through an App Role
@@ -100,7 +113,7 @@ function rolesFrom(rows: readonly Record<string, unknown>[]): string[] {
 }
 
 // #620 (D4): an app role is held through any role bound to it (App Role
-// Binding), read fresh on every call. Only a role the app itself declares, of
+// Binding), read once in a request (rights-once.ts). Only a role the app itself declares, of
 // an enabled and available app, and never a platform role: a binding cannot
 // hand out System Manager. One level: a role held only through a binding
 // binds nothing further.
@@ -122,6 +135,8 @@ export type PermAction =
   | 'cancel'
   | 'amend'
   | 'read_identifiers'
+  // #1952: folding one person's record into another. On Person only.
+  | 'merge'
 
 // PERM-007: an own-rows grant applies only to the user's own rows (own-rows.ts).
 // 'all' = unconditional grant, 'own_rows' = their own rows only, 'none' = denied.
@@ -151,17 +166,19 @@ export async function permissionGrants(user: string, table: string, action: Perm
 }
 
 async function permissionGrantsHolding(roles: string[], table: string, action: PermAction, parentPermission?: string, parentColumn?: string): Promise<PermissionGrant[]> {
-  const rows = await readOnce(JSON.stringify(['grants', roles, table, action]), () => sql`
-    select p.row_id, p.scope_mode, p.column_rule, p.owner_app, p.requires_permission, p.parent_permission, p.parent_column,
+  // Every operation's at once (#2013): a save asks about reading and writing the same Table.
+  const key = JSON.stringify(['grants', roles, table])
+  const everyOperation = await readOnce(key, () => rightsOnce(key, () => sql`
+    select p.row_id, p.operation, p.scope_mode, p.column_rule, p.owner_app, p.requires_permission, p.parent_permission, p.parent_column,
       coalesce(array_agg(c.target_column) filter (where c.target_column is not null), '{}') as columns,
       -- Checked on every read: a column that no longer links to a person of this Table counts for nobody.
       array(select d.column_name from featherbase.permission_column n join column_def d on d.row_id = n.target_column
         where n.parent = p.row_id and n.parentfield = 'person_columns' and d.parent = p.ref_table
           and d.column_type = 'Reference' and d.reference_table = 'Person' order by d.column_name) as people
     from permission p left join featherbase.permission_column c on c.parent = p.row_id and c.parentfield = 'columns'
-    where p.ref_table = ${table} and p.operation = ${action === 'write' ? 'update' : action}
-      and p.role in ${sql(roles)}
-    group by p.row_id`)
+    where p.ref_table = ${table} and p.role in ${sql(roles)}
+    group by p.row_id`))
+  const rows = everyOperation.filter((row) => row.operation === (action === 'write' ? 'update' : action))
   const active = new Map(rows.filter((row) => row.owner_app == null || activeApps.has(String(row.owner_app)))
     .map((row) => [String(row.row_id), row]))
   function resolve(id: string, seen = new Set<string>()): PermissionGrant | undefined {
@@ -317,7 +334,7 @@ export async function tableAccessFor(
     join table_def d on d.name = p.ref_table and d.kind = 'table'
     where p.parent_permission is null and p.requires_permission is null and p.role in ${sql(roles)}
       -- Reading identifiers says nothing about using a Table: it opens no Admin.
-      and p.operation <> 'read_identifiers'`
+      and p.operation not in ('read_identifiers', 'merge')`
   // A switched-off app's grants count for nothing, and nor does any grant on its Tables, which refuse.
   const on = (app: unknown) => app == null || activeApps.has(String(app))
   const active = rows.filter((r) => on(r.owner_app) && on(r.table_app))
@@ -356,9 +373,10 @@ export async function getScopeMap(
   principal: string,
 ): Promise<Map<string, Set<string>>> {
   const map = new Map<string, Set<string>>()
-  const rows = await readOnce(JSON.stringify(['scopes', principal]), () => sql`
+  const key = JSON.stringify(['scopes', principal])
+  const rows = await readOnce(key, () => rightsOnce(key, () => sql`
     select allow_table, for_value from data_scope
-    where person = ${principal} or service_account = ${principal}`)
+    where person = ${principal} or service_account = ${principal}`))
   for (const r of rows) {
     const key = r.allow_table as string
     if (!map.has(key)) map.set(key, new Set())

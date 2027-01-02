@@ -153,6 +153,24 @@
       <pre class="spec-code"></pre>
     </section>
 
+    <section class="spec" id="question" data-title="Question">
+      <h2 class="fb-section-title">Question</h2>
+      <p class="fb-text fb-muted">A question that must be answered before anything else: leaving unsaved changes, deleting rows. The cover dims the whole page; the safe answer comes first and the answer that goes ahead last, <code>--danger</code> where something is lost. In the app it keeps the keyboard until it is answered (<code>ConfirmDialog</code>). A window with fields or a list (<code>Dialog</code>) looks the same, with what it holds between the sentence and the buttons. Every window has this one surface, white and raised; none sets its own. On a prototype, <code>fb-question-cover--here</code> draws it inside its own block; leave that off to cover the page.</p>
+      <div class="spec-demo">
+        <div class="fb-question-cover fb-question-cover--here">
+          <div class="fb-question" role="alertdialog" aria-labelledby="question-1" aria-describedby="question-1-body">
+            <h2 class="fb-question-title" id="question-1">Leave without saving?</h2>
+            <p class="fb-question-body" id="question-1-body">Your changes to this form haven't been saved.</p>
+            <div class="fb-question-answers">
+              <button type="button" class="fb-button">Stay</button>
+              <button type="button" class="fb-button fb-button--danger">Leave without saving</button>
+            </div>
+          </div>
+        </div>
+      </div>
+      <pre class="spec-code"></pre>
+    </section>
+
     <section class="spec" id="segmented" data-title="Segmented">
       <h2 class="fb-section-title">Segmented</h2>
       <p class="fb-text fb-muted">Two to five choices that change the view in place (a toggle row). The chosen one carries <code>aria-pressed="true"</code>. With featherbase-look.js on the page a click moves the choice and the group fires <code>fb:change</code>. For sections of a page use Content Tabs; for more choices, a select. Toggle Row, below, shows two of them with their labels.</p>

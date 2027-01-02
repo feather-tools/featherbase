@@ -35,7 +35,7 @@ Then its row and its own page both show it as starred
 
 ### Requirement: Starring a row does not move it
 
-A list SHALL keep its order when the user stars a row in it.
+A list SHALL keep its order when the user stars a row in it, unless the user has chosen Starred First for that list.
 
 #### Scenario: A starred row stays where it was
 
@@ -260,7 +260,7 @@ And "Freezer alarm" is among the user's starred records
 
 ### Requirement: A starred record opens where the user can use it
 
-On an app's page a starred record SHALL open inside that app, for everyone who may read it. Elsewhere it SHALL open in the Admin for a System Manager, and on its app's own page for everyone else. Where the app has no page for it, it opens in the Admin for a user who can use the Admin, and its name SHALL be plain text for one who can't.
+On an app's page a starred record SHALL open inside that app, for everyone who may read it. Elsewhere it SHALL open on its app's own page, for a System Manager too. Where the app has no page for it, it opens in the Admin for a user who can use the Admin, and its name SHALL be plain text for one who can't.
 
 #### Scenario: Someone without the Admin opens a starred ticket
 
@@ -270,6 +270,15 @@ And has starred the ticket "Freezer alarm" and the errand "Call the electrician"
 When the user opens their starred records
 Then "Freezer alarm" leads to its page in Tickets
 And "Call the electrician" is plain text
+```
+
+#### Scenario: A System Manager opens a starred ticket
+
+```gherkin
+Given a System Manager has starred the ticket "Freezer alarm" and the errand "Call the electrician", whose table has no page of its own
+When they open their starred records
+Then "Freezer alarm" leads to its page in Tickets
+And "Call the electrician" leads to its page in the Admin
 ```
 
 #### Scenario: Open a starred errand while in an app
@@ -298,3 +307,46 @@ When the user's stars could not be read, each star SHALL say so, and pressing it
 
 - **WHEN** the stars could not be read, and the user presses the star beside a record
 - **THEN** the stars are read again, and each shows whether its record is starred
+
+### Requirement: Every app's list has the star
+
+The shared list SHALL show the user's own star on every row of a Table, in every app, with nothing for the app to set up.
+
+#### Scenario: Star a Job in an app that sets nothing up
+
+```gherkin
+Given the app "planner", which only names its Table of Jobs, with "Paint the fence" and "Fix the gate"
+When the user stars "Fix the gate" in its list
+Then "Fix the gate" is among the user's starred records
+And the list keeps its order, and no Job is opened by it
+And the Job opened beside the list shows it too
+```
+
+### Requirement: The starred rows can come first
+
+The user SHALL be able to have the rows they starred before the others in a list. Each part SHALL keep the list's order or the sort chosen, and in a grouped list this SHALL hold in each group. The choice SHALL be the user's own, for that list, and remembered.
+
+#### Scenario: Put one Job on the top
+
+```gherkin
+Given the user has starred "Sweep the yard", the last of three Jobs in the list
+When the user chooses "Starred First" from the Sort menu
+Then "Sweep the yard" is the first, and the others keep their order
+And it is still so when the user opens the list again
+```
+
+#### Scenario: The top is each person's own
+
+```gherkin
+Given Asha has starred "Sweep the yard" and has chosen "Starred First"
+When Ravi opens the same list
+Then Ravi's list has its ordinary order, and no star
+```
+
+#### Scenario: Starred first within a sort
+
+```gherkin
+Given the user has starred "Sweep the yard" and "Fix the gate", and has chosen "Starred First"
+When the user sorts the Jobs by "Title"
+Then the order is "Fix the gate", "Sweep the yard", "Paint the fence"
+```
