@@ -26,7 +26,7 @@ assert(ping.environment === 'development' && ping.database_server_local === true
 const signIn = async (usr: string, pwd: string) => { token = (await api<{ token: string }>('/api/login', { usr, pwd })).token; return token }
 const admin = await signIn('Administrator', process.env.ADMIN_PASSWORD ?? 'admin')
 const me = (await api('/api/whoami')).row_id
-const PASSWORD = ['Tickets', 'Demo', '810!'].join('-')
+const PASSWORD = 'made-up-people-only-1'
 const people: Record<string, string> = { Me: me }
 for (const full_name of ['Arjun Rao', 'Meera Nair', 'Kavya Iyer', 'Rohan Das', 'Farah Ali']) {
   const name = full_name.split(' ')[0]!, email = `${name.toLowerCase()}@tickets.example.test`

@@ -9,10 +9,10 @@ learnTypes([{ key: 'return', name: 'Return', states: ['Received', 'Waiting for s
   { key: 'leave', name: 'Leave', states: ['Asked', 'Agreed'], done: ['Agreed'], details_visible_to: 'involved', transitions: true, fields: [] }] as never)
 let n = 0
 const ticket = (values: Partial<Shown> = {}): Shown => ({ row_id: `TKT-${++n}`, title: 'A ticket', kind: 'generic', ticket_state: 'New', owner: 'me', assigned_to: null, urgent: null, created_at: '2026-12-23T04:00:00Z', updated_at: `2026-12-23T10:00:${String(n % 60).padStart(2, '0')}Z`, ...values })
-const nameOf = (id: string) => ({ me: 'Siraj', p1: 'Zoya', p2: 'Arjun' })[id] ?? id
+const nameOf = (id: string) => ({ me: 'Meera', p1: 'Zoya', p2: 'Arjun' })[id] ?? id
 const bands = (tickets: Shown[], group: GroupBy, layout: Layout = 'table', more = {}) => bandsOf(tickets, { shape: { layout, group }, nameOf, ...more }).map((b) => [b.title, b.tickets.length])
 
-test('each state is drawn as the Projects status it is most like', () => {
+test('each state is drawn as the status it is most like', () => {
   const signs = Object.fromEntries(['New', 'In progress', 'On hold', 'Resolved', 'Cancelled'].map((s) => [s, signOf(ticket({ ticket_state: s }))]))
   assert.deepEqual(signs, { New: 'Open', 'In progress': 'In Progress', 'On hold': 'On Hold', Resolved: 'Done', Cancelled: 'Cancelled' })
   assert.deepEqual(['Needs verification', 'Policy review', 'Awaiting approval', 'Approved', 'Rejected'].map((s) => signOf(ticket({ kind: 'access', ticket_state: s }))), ['On Hold', 'On Hold', 'On Hold', 'Assigned', 'Cancelled'])

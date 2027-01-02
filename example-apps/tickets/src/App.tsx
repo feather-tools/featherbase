@@ -1,7 +1,7 @@
 // The app's one page. Its address says what shows (layouts/logic.ts, readRoute): ?all (or nothing) is every ticket;
 // ?mine, ?urgent, ?raised and ?nobody the shorter lists; ?type=access one type; &ticket=TKT-00001 a ticket beside its
 // list, and &full that ticket on the whole page. ?ticket= alone is what emails link to. Every screen reads the same
-// tickets, loaded once, so a count in the sidebar and its list always agree. Built as Projects is (projects/src/App.tsx).
+// tickets, loaded once, so a count in the sidebar and its list always agree.
 import { createElement, useEffect, useRef, useState, type ReactNode } from 'react'
 import { ChangeSaid, EmptyState, buttonClasses, RecordPagesProvider, ToastProvider, setSidebarRows, useMediaQuery, type SidebarIcon, type SidebarRows } from '@featherbase/ui-kit'
 import type { Ticket } from './api'
@@ -99,7 +99,7 @@ function Page() {
     else body = at.type ? <TicketsPage key={at.type} s={screen} type={at.type} /> : <TicketsPage key={at.screen} s={screen} list={isList(at.screen) ? at.screen : 'all'} />
   }
   return (
-    // The platform's shared sidebar (app switcher, search, the rows above) beside the work, as in Projects.
+    // The platform's shared sidebar (app switcher, search, the rows above) beside the work.
     <div className="tickets-shell">
       {createElement('featherbase-sidebar', { className: 'tickets-sidebar', 'aria-label': 'Tickets' })}
       <main className="tickets-main flex flex-col" data-testid="tickets-app"><div className="flex min-h-0 flex-1 flex-col">{body}</div><ChangeSaid said={work.said} onUndo={() => void work.undo()} /></main>

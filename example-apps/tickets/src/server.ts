@@ -355,7 +355,7 @@ async function event(ctx: Context, ticket: Row, operation: string, data: Row) {
   return ctx.documents.create((await place(ctx, ticket.row_id)).event, { ticket: ticket.row_id, operation,
     text: JSON.stringify(data), by: ctx.user, at: new Date().toISOString() })
 }
-// #1492: a ticket's moves (its state changes and hand-overs, and #25 who raised it for whom). A private ticket's raiser and current
+// #1492: a ticket's moves (its state changes and hand-overs, and who raised it for whom). A private ticket's raiser and current
 // assignee read them as support does, never its internal notes or evidence. A shared row is opened
 // by its id, never listed, so the ticket keeps the ids of its moves (from 0.2.26).
 function moveIds(ticket: Row): string[] {
@@ -508,7 +508,7 @@ async function tellAssignee(ctx: Context, ticket: Row, assignee: string, descrip
     path: `?ticket=${encodeURIComponent(id)}`, ref_table: 'tickets.ticket', reference_name: id,
   })
 }
-// #24: tells whoever raised a ticket that it is resolved, once this save commits: whichever action did it, once, and
+// Tells whoever raised a ticket that it is resolved, once this save commits: whichever action did it, once, and
 // never of their own click. A ticket that ends undone (cancelled, refused) tells nobody. What was asked goes in only
 // when both the raiser and the one who acted may read it. `was`: the ticket before.
 async function tellRaiser(ctx: Context, was: Row, now: Row, types: Map<string, TicketType>) {
@@ -1017,7 +1017,7 @@ export const reads = {
     input(ctx, [])
     // #1492: whether work can be assigned to this person (support or the assignees setting), so their Assigned To Me shows.
     const can = { ...capabilities(ctx), assignable: staffOf(ctx).has(ctx.user),
-      // #25: whether they may raise a ticket for someone else, and change who raised one.
+      // Whether they may raise a ticket for someone else, and change who raised one.
       change_raiser: isSystemManager(ctx) }
     const answer: Row = { user: { row_id: ctx.user, full_name: ctx.userName }, capabilities: can, connections: {
       employee: 'unconfigured', email: 'unconfigured', investigation: 'unconfigured',

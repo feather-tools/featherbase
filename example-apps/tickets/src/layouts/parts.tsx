@@ -1,4 +1,4 @@
-// The small pieces every screen is drawn with, as in Projects. The screens decide where they go.
+// The small pieces every screen is drawn with. The screens decide where they go.
 import { useRef, useState, type ReactNode } from 'react'
 import { IconButton as Sign, Named, RecordLink, StatusPill, chipClasses, chipHue, cx, inputClasses, smallButtonClasses as small } from '@featherbase/ui-kit'
 import { TICKET, type Session, type Ticket } from '../api'

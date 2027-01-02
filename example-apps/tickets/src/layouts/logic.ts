@@ -1,5 +1,4 @@
 // What the screens work out from the tickets, with no page and no platform, so the unit tests can run it in Node.
-// The same choices as Projects' (projects/src/layouts/logic.ts): the two apps are to read as one.
 import { configuredTypes, endsUndone, kindLabel, stateLabel } from '../ticket-words.ts'
 
 /** Two separate choices for a list: how it is laid out, and what it is grouped by. */
@@ -12,9 +11,9 @@ export interface Shown {
   urgent?: boolean | null; created_at: string; updated_at: string; parent_ticket?: string | null
 }
 
-// ---- Statuses. A ticket's state is a word of its type; each is drawn as the Projects status it is most like.
+// ---- Statuses. A ticket's state is a word of its type; each is drawn as the status it is most like.
 export type Sign = 'Open' | 'Assigned' | 'In Progress' | 'On Hold' | 'Done' | 'Closed' | 'Cancelled'
-/** The work under way first, as in Projects' table. The Board goes the way work goes. */
+/** The work under way first. The Board goes the way work goes. */
 export const SIGN_ORDER: readonly Sign[] = ['In Progress', 'On Hold', 'Assigned', 'Open', 'Done', 'Closed', 'Cancelled']
 const FLOW: readonly Sign[] = ['Open', 'On Hold', 'Assigned', 'In Progress', 'Done', 'Closed', 'Cancelled']
 export const SIGN_TONE: Record<Sign, 'caution' | 'neutral' | 'positive' | 'negative' | 'opportunity' | 'missing'> = {

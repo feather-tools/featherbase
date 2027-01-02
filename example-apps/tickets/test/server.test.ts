@@ -1,5 +1,5 @@
 // The server module against a stand-in for the platform's documents: who is told that a ticket is resolved, and what the
-// email says (#24); who raised a ticket for whom (#25). Run in Node: `npm test`.
+// email says; who raised a ticket for whom. Run in Node: `npm test`.
 import assert from 'node:assert/strict'
 import { beforeEach, test } from 'node:test'
 import { actions, reads, validators } from '../src/server.ts'

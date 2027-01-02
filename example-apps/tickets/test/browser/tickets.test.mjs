@@ -12,7 +12,7 @@ const SITE = process.env.SITE ?? 'http://localhost:5173/tickets/'
 assert(['localhost', '127.0.0.1'].includes(new URL(SITE).hostname), 'These tests write: a local site only')
 const { version } = JSON.parse(readFileSync(new URL('../../featherbase.json', import.meta.url), 'utf8'))
 const [PART, PARTS] = (process.env.PART ?? '1/1').split('/').map(Number)
-const PASSWORD = ['Projects', 'Demo', '810!'].join('-'), run = Date.now().toString(36) + process.pid
+const PASSWORD = 'made-up-people-only-1', run = Date.now().toString(36) + process.pid
 let browser, nth = 0, n = 0
 let people = {}
 before(async () => {
@@ -20,7 +20,7 @@ before(async () => {
   const kept = process.env.SIGNED_IN
   if (kept && existsSync(kept)) { people = JSON.parse(readFileSync(kept, 'utf8')); return }
   for (const who of ['admin', 'arjun', 'kavya', 'rohan', 'meera']) {
-    const context = await browser.newContext(), usr = who === 'admin' ? 'Administrator' : `${who}@projects.example.test`
+    const context = await browser.newContext(), usr = who === 'admin' ? 'Administrator' : `${who}@tickets.example.test`
     assert.equal((await context.request.post(new URL('/api/login', SITE).href, { data: { usr, pwd: who === 'admin' ? 'admin' : PASSWORD } })).status(), 200, `${who} signs in`)
     const { row_id, full_name } = await (await context.request.get(new URL('/api/whoami', SITE).href)).json()
     people[who] = { row_id, full_name, cookies: await context.cookies() }
@@ -690,7 +690,7 @@ it('resolving somebody else\u2019s ticket tells them by email, and the page says
   await by(page, 'next').click(); await fill(page, { reason: 'Mended it', reference: 'The office' })
   await by(page, 'said').getByText(`"${t.title}" is Resolved, and Kavya Iyer is told`).waitFor()
   const [mail] = await until(async () => { const all = await mailsAbout(page, t.row_id); assert.equal(all.length, 1); return all }, 'one email')
-  assert.equal(mail.recipient, 'kavya@projects.example.test'); assert.equal(mail.subject, `Resolved: ${t.title}`)
+  assert.equal(mail.recipient, 'kavya@tickets.example.test'); assert.equal(mail.subject, `Resolved: ${t.title}`)
   assert.match(mail.body, /What was asked:\nPlease look at this/); assert.ok(mail.body.includes(`/tickets/?ticket=${t.row_id}`), mail.body); assert.match(mail.body, /reopen it/)
   await visit(page, `?all&ticket=${mine.row_id}`); await by(page, 'facts').getByTestId('status').click(); await choose(page, 'Resolve'); await fill(page, { reason: 'Done', reference: 'Here' })
   await until(async () => assert.equal((await by(page, 'said').innerText()).split('\n')[0], `"${mine.title}" is Resolved`), 'nobody is told of my own')

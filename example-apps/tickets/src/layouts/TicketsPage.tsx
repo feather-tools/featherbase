@@ -1,5 +1,5 @@
-// A list of tickets: all of them, mine, the urgent ones, or one type. The same page for all of them, and the same as
-// Projects' (projects/src/layouts/TasksPage.tsx): Featherbase's shared list, with what a ticket's row and card say, its
+// A list of tickets: all of them, mine, the urgent ones, or one type. The same page for all of them:
+// Featherbase's shared list, with what a ticket's row and card say, its
 // groups, what a drop does, and the open ticket or a new one beside it.
 import { ChangeButton, EmptyState, Named, RecordList, useListKeys, type Anchor, type ListRoom, type RecordColumn, type RecordGrouping } from '@featherbase/ui-kit'
 import { SETTINGS_HREF, TICKET, type Ticket } from '../api'

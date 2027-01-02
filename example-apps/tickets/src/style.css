@@ -1,4 +1,4 @@
-/* ADR 0030 §4: the platform's stylesheet comes from the platform, once, in a layer below this one. This app's own
+/* ADR 0037 §4: the platform's stylesheet comes from the platform, once, in a layer below this one. This app's own
    Tailwind knows the platform's tokens by reference and scans only this app's source. */
 @layer theme, base, components, utilities;
 @import 'tailwindcss/theme.css' layer(theme) theme(reference);
@@ -11,6 +11,6 @@ body { margin: 0; background: var(--color-canvas); color: var(--color-ink); font
 /* In a layer: outside one it would win over every size and weight a class gives a button or a box. */
 @layer base { button, input, select, textarea { font: inherit; } }
 
-/* Shell: the platform's shared sidebar beside the work, under the shared top bar (as in Projects). */
+/* Shell: the platform's shared sidebar beside the work, under the shared top bar. */
 .tickets-shell { display: grid; grid-template-columns: auto minmax(0, 1fr); height: calc(100vh - var(--featherbase-bar-height, 48px)); }
 .tickets-main { min-width: 0; min-height: 0; overflow: hidden; }

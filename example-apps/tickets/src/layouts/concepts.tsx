@@ -1,4 +1,3 @@
-// The same signs and colours as Projects (projects/src/layouts/concepts.tsx).
 // The one place that says how each thing looks: its icon and its colour. Every heading, menu, band, pill, card and page
 // title asks for it here by name, so a change here shows everywhere. (The shared sidebar draws its own icons, from
 // Featherbase's list of names: App.tsx.)
