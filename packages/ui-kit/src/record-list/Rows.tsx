@@ -40,7 +40,7 @@ export interface DrawnList<R extends RecordRow> {
 
 /** Nothing to list, and why. */
 function nothing<R extends RecordRow>(list: RecordListPieces<R>, searching: boolean): ReactNode {
-  return searching ? <EmptyState title="Nothing matches" body="Try fewer words, or press Escape to see the whole list." /> : <EmptyState {...list.empty} />
+  return searching ? <EmptyState title="Nothing matches" body="Try fewer words, or take a filter away." /> : <EmptyState {...list.empty} />
 }
 
 /** Whether the list says that it is empty, in place of its groups. Groups that each have words for it say it themselves. */

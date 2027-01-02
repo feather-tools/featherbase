@@ -34,15 +34,15 @@ export interface RecordVersion {
 }
 
 /** How a Table's columns and values read: the Admin gives its own (its Settings' date and money formats). */
-export interface ChangeFormat { label: (column: string) => string; type: (column: string) => string; value: (column: string, value: unknown) => string }
+export interface ChangeFormat { label: (column: string) => string; type: (column: string) => string; /** Words, or a link to the record a value names. */ value: (column: string, value: unknown) => ReactNode }
 
 /** More than reads in a row (#1781). Folded to two lines, which are measured, so a value that fits has no Show more. */
-const isLong = (words: string) => words.length > 200 || words.includes('\n')
+const isLong = (words: ReactNode): words is string => typeof words === 'string' && (words.length > 200 || words.includes('\n'))
 
 const isNothing = (value: unknown) => value === null || value === undefined || value === ''
 
 /** What a page may say better than its Table's description does; undefined where it has nothing better. */
-export interface ChangeWords { label?: (column: string) => string | undefined; value?: (column: string, value: unknown) => string | undefined }
+export interface ChangeWords { label?: (column: string) => string | undefined; value?: (column: string, value: unknown) => ReactNode }
 
 /** The format from a Table's description, for a page that gives none. */
 export function plainFormat(columns: readonly { column_name: string; label?: string | null; column_type: string }[] = []): ChangeFormat {

@@ -36,6 +36,7 @@ export {
   GripVertical,
   Hash,
   History,
+  ListFilter,
   House,
   Image,
   Inbox,

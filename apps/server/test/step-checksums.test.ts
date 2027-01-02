@@ -89,3 +89,50 @@ describe('upgrade step checksums', () => {
     expect(() => upgrade([{ ...entry, id: 'add_other' }])).toThrow('Migration checksum history changed or was omitted')
   })
 })
+
+// #2030: two sites reached one version by different steps, each from its own copy of the app. The joined app names the
+// other steps, and a site that took exactly those goes on from the version it holds.
+describe('a version reached by other steps', () => {
+  const joined = (steps?: string[], version = '0.0.2') => ({ ...otherVersion('0.0.3'), ...(steps ? { otherHistories: [{ version, steps }] } : {}) })
+  const taken = [{ id: 'log_first_try', checksum: 'a'.repeat(64) }, { id: 'log_at_last', checksum: 'b'.repeat(64) }]
+
+  it('goes on from the version it holds, and ends with the joined history', () => {
+    const { pending, ledger } = upgrade(taken, joined(['log_first_try', 'log_at_last']))
+    expect(pending.map(step => step.id)).toEqual(['add_notes'])
+    expect(ledger.map(step => step.id)).toEqual(['add_log', 'add_notes'])
+  })
+
+  it.each([
+    ['that the app does not name', undefined, taken],
+    ['in another order', ['log_at_last', 'log_first_try'], taken],
+    ['one of which the site lacks', ['log_first_try', 'log_at_last'], taken.slice(0, 1)],
+    ['one of which the app does not name', ['log_first_try'], taken],
+  ])('is refused for steps %s', (_why, named, steps) => {
+    expect(() => upgrade(steps, joined(named))).toThrow('Migration checksum history changed or was omitted')
+  })
+
+  it('must be a version the app has a step to', () => {
+    expect(() => declared(joined(['log_first_try'], '0.9.9'))).toThrow('otherHistories names version 0.9.9, which no upgrade step reaches')
+  })
+
+  it('is refused at another version than the one named', () => {
+    expect(() => upgrade(taken, joined(['log_first_try', 'log_at_last'], '0.0.3'))).toThrow('Migration checksum history changed or was omitted')
+  })
+
+  it('is refused when its Tables are not those the joined history had there', () => {
+    const prior = otherVersion('0.0.2')
+    prior.tables.at(-1).columns.push({ column_name: 'extra', label: 'Extra', column_type: 'Data' })
+    expect(() => checkUpgradeDeclarations('other', declared(prior), declared(joined(['log_first_try', 'log_at_last'])), taken))
+      .toThrow('Unsupported destructive or undeclared schema change')
+  })
+
+  it('the steps both histories share are still checked', () => {
+    const shared = migrationLedger(declared(otherVersion('0.0.2')).manifest.migrations)
+    const next = { ...otherVersion('0.0.3'), otherHistories: [{ version: '0.0.3', steps: ['notes_their_way'] }] }
+    next.version = '0.0.4'; next.migrations.push({ id: 'nothing_more', fromVersion: '0.0.3', toVersion: '0.0.4', operations: [] })
+    const from = (steps: { id: string; checksum: string }[]) => checkUpgradeDeclarations('other', declared(otherVersion('0.0.3')), declared(next), steps)
+    const theirs = { id: 'notes_their_way', checksum: 'c'.repeat(64) }
+    expect(from([...shared, theirs]).pending.map(step => step.id)).toEqual(['nothing_more'])
+    expect(() => from([{ ...shared[0]!, checksum: 'd'.repeat(64) }, theirs])).toThrow('Migration checksum history changed or was omitted')
+  })
+})

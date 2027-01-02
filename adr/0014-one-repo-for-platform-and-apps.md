@@ -49,6 +49,10 @@ client-apps/<client>/instances/<instance>/
 
 - A platform change and the app change that needs it are **one PR**, tested
   together in CI.
+- **Tickets is one app, kept here** (owner, 02-Jan-2027, [#2030](https://github.com/feather-tools/featherbase/issues/2030)).
+  Two clients had each copied it to change it faster, and the copies grew apart. Every site now names
+  `platform:example-apps/tickets`, and what differs between clients is a setting. A site that holds a copy's version
+  upgrades in place, because the app names the steps that copy took (`otherHistories` in its manifest).
 - The platform never imports from `example-apps/` or `client-apps/` (nor from
   `test-apps/`, the packages the tests install). A check,
   `pnpm check:platform-imports`, enforces this, because one repository no

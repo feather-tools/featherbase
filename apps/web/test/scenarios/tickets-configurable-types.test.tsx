@@ -1,24 +1,26 @@
 // tickets-configurable-types (#912), the fenced scenarios a person reads on
 // Tickets' own page, step by step, rendered in jsdom against the real
 // in-process server; the rest are in apps/server/test/scenarios/.
-import { screen, within } from '@testing-library/react'
+import { fireEvent, screen, within } from '@testing-library/react'
 import { describe } from 'vitest'
 import { scenarioFor } from 'server/test/scenario'
 import { pinning, Tickets, TicketTypes } from 'server/test/tickets-world'
 import { test as base, expect, type Session } from '../pg-test'
-import { openTickets, selectTicket, sidebar } from '../tickets-page'
+import { openTickets, selectTicket, sidebar, ticketOpens } from '../tickets-page'
 
 const test = base.extend(pinning)
 const scenario = scenarioFor(test, 'tickets-configurable-types')
 
-/** Opens the New ticket form and picks a request type, offered by its key. */
+/** Starts a new ticket and picks its type, offered by its key. */
 function openNewTicket(session: Session, key: string): Session {
   return session
-    .clickButton('New ticket')
-    .until('the New ticket form is open', () => screen.queryByRole('dialog'))
+    .step('say what is needed', async () => {
+      fireEvent.change(screen.getByTestId('raise-box'), { target: { value: 'Plant address is wrong' } })
+      fireEvent.keyDown(screen.getByTestId('raise-box'), { key: 'Enter' })
+    })
+    .until('the new ticket is open', () => screen.queryByTestId('new-ticket'))
     // The type is chosen by its key, the option's value: selectOption picks by the option's text.
-    .step('choose the request type', ({ user }) =>
-      user.selectOptions(within(screen.getByRole('dialog')).getByRole('combobox', { name: 'Request type' }), key))
+    .step('choose the type', ({ user }) => user.selectOptions(within(screen.getByTestId('new-ticket')).getByTestId('type-select'), key))
 }
 
 describe('tickets-configurable-types', () => {
@@ -35,7 +37,8 @@ describe('tickets-configurable-types', () => {
       await session.within('[data-testid=app-sidebar-rows]', (nav) => nav.assertText('Data Quality Issue'))
       // A row, by role: the DSL has no verb for "this link is offered".
       expect(within(sidebar()).getByRole('link', { name: /Data Quality Issue/ })).toBeInTheDocument()
-      await openNewTicket(session, x.key).within('dialog', (form) => form.assertText('Urgency *'))
+      await openNewTicket(session, x.key).within('[data-testid=new-ticket]', (form) => form.assertText('Urgency'))
+      expect(screen.getByTestId('field-urgency')).toBeRequired()
     })
   })
 
@@ -46,7 +49,7 @@ describe('tickets-configurable-types', () => {
     await step('Anjali submitted a Data Quality Issue raised on "2026-11-04"', () => x.submit({ urgency: 'Now', raised_on: '2026-11-04' }))
     await step("Anjali opens that ticket's page", async () => {
       ;({ session } = await openTickets(t.people.Anjali))
-      await selectTicket(session, t.ticket.row_id).assertText('Original Message')
+      await ticketOpens(selectTicket(session, t.ticket.row_id))
     })
     await step('its raised-on date reads "04-Nov-2026" and no date on the page is written with slashes', async () => {
       await session.within('main', (page) => page.assertText('04-Nov-2026'))
@@ -67,9 +70,9 @@ describe('tickets-configurable-types', () => {
       expect((await t.read('detail', { row_id: t.ticket.row_id }, 'Anjali')).names[x.outsiderId]).toBe(x.outsiderName)
       const { session } = await openTickets(t.people.Anjali)
       await openNewTicket(session, x.key)
-        .within('dialog', (form) => form.fillIn('Search by name', x.outsiderName).assertText(x.outsiderName))
+        .step('search for that person', async ({ user }) => { await user.type(screen.getByTestId('field-raised_for'), x.outsiderName) })
       // An option, by role: the name must be offered as a choice, not only written somewhere.
-      expect(within(screen.getByRole('dialog')).getByRole('option', { name: new RegExp(x.outsiderName) })).toBeInTheDocument()
+      expect(await within(await screen.findByTestId('link-options-raised_for')).findByRole('button', { name: new RegExp(x.outsiderName) })).toBeInTheDocument()
     })
     await step('the same issue is refused once that person is switched off', async () => {
       const now = await admin.get<{ updated_at: string }>(`/api/table/Person/${x.outsiderId}`)

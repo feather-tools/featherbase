@@ -4,7 +4,7 @@ import { resolve } from 'node:path'
 import { test } from './pg-test'
 import { scenarioFor } from './scenario'
 import { committedTest } from './pg-test-shared'
-import { discoverPackages } from '../src/runtime-packages'
+import { discoverPackages, rehearseAppUpgrades } from '../src/runtime-packages'
 import { loadInstalledApps } from '../src/apps'
 import { sql, withTransaction } from '../src/db'
 import { registerController, unregisterController, type TableController } from '../src/controllers'
@@ -830,6 +830,58 @@ describe('An app an older platform installed upgrades', () => {
       expect(await preflightRelease({ environment: 'test', instanceDeploy: true })).toContain('every shipped app upgrade keeps the steps this instance applied')
     } finally { vi.unstubAllEnvs(); await rm(installed, { recursive: true, force: true }); await rm(target, { recursive: true, force: true }) }
   })
+
+  // #2030: the release check, the upgrade and what it records agree on a version reached by other steps.
+  async function byTheirOwnSteps(named: string[], run: (to: { installed: string; target: string }) => Promise<void>) {
+    const installed = await packageOf(otherVersion('0.0.2'))
+    const target = await packageOf({ ...otherVersion('0.0.3'), otherHistories: [{ version: '0.0.2', steps: named }] })
+    vi.stubEnv('FEATHERBASE_APP_PATHS', JSON.stringify([installed, target]))
+    try { await run({ installed, target }) }
+    finally { vi.unstubAllEnvs(); await rm(installed, { recursive: true, force: true }); await rm(target, { recursive: true, force: true }) }
+  }
+  const theirSteps = ['log_first_try', 'log_at_last'].map(id => ({ id, checksum: 'a'.repeat(64) }))
+  async function reachedByTheirSteps(admin: TestClient, installed: string) {
+    await installedByAnOlderPlatform(admin, installed)
+    await sql`insert into other.task (row_id, quantity) values ('kept', 3)`
+    await sql`update installed_app set migration_ledger = ${sql.json(theirSteps)} where name = 'other'`
+  }
+  const recorded = async () => {
+    const [app] = await sql`select package_version, migration_ledger from installed_app where name = 'other'`
+    return { version: app!.package_version, steps: (app!.migration_ledger as { id: string }[]).map(step => step.id) }
+  }
+  const rows = async () => (await sql`select row_id from other.task`).map(row => row.row_id)
+
+  scenario("A copy's steps are named by the one app", async ({ admin }, step) => byTheirOwnSteps(['log_first_try', 'log_at_last'], async ({ installed, target }) => {
+    await step('an instance whose app reached its version by steps of its own copy', () => reachedByTheirSteps(admin, installed))
+    await step('the one app names those steps for that version', () => discoverPackages([installed, target]))
+    let ran: string[] = []
+    await step('the one app is deployed to the instance', async () => {
+      expect(await preflightRelease({ environment: 'test', instanceDeploy: true })).toContain('every shipped app upgrade keeps the steps this instance applied')
+      await loadInstalledApps()
+      const plan = await admin.post<{ planId: string; migrations: { id: string }[] }>('/api/preview_app_upgrade', { name: 'other', version: '0.0.3' })
+      ran = plan.migrations.map(migration => migration.id)
+      await admin.post('/api/upgrade_app', { name: 'other', version: '0.0.3', planId: plan.planId })
+    })
+    await step('only the steps after that version run', async () => {
+      expect(ran).toEqual(['add_notes'])
+      expect((await recorded()).steps).toEqual(['add_log', 'add_notes'])
+    })
+    await step("the instance's rows are kept", async () => expect(await rows()).toEqual(['kept']))
+  }))
+
+  scenario("A copy's steps are not all named", async ({ admin }, step) => byTheirOwnSteps(['log_first_try'], async ({ installed, target }) => {
+    await step('an instance whose app reached its version by steps of its own copy', () => reachedByTheirSteps(admin, installed))
+    await step('the one app names all but one of those steps', () => discoverPackages([installed, target]))
+    let deploy!: Promise<unknown>
+    await step('the one app is deployed to the instance', () => { deploy = preflightRelease({ environment: 'test', instanceDeploy: true }); deploy.catch(() => {}) })
+    await step('the deploy is refused before anything changes', async () => {
+      await expect(deploy).rejects.toThrow('Nothing has changed yet.')
+      // A rehearsal says so too, and never that it went well.
+      expect(await rehearseAppUpgrades([installed, target])).toEqual(['app other 0.0.2 to 0.0.3: the upgrade would be refused: its steps log_first_try, log_at_last are not in this version\'s history as they were applied'])
+      expect(await recorded()).toEqual({ version: '0.0.2', steps: ['log_first_try', 'log_at_last'] })
+      expect(await rows()).toEqual(['kept'])
+    })
+  }))
 
   // #1694: a step's written form is kept only on what parseManifest returns. A real install and a real upgrade
   // both record it, for a step with a field the parser does not know, so no copy of a step on the way loses it.

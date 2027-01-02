@@ -1,6 +1,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { randomUUID } from 'node:crypto'
-import { REPORT_FEEDBACK, reportFeedbackDetails } from './report-feedback'
+import { REPORT_FEEDBACK, reportFeedbackDetails } from './report-feedback.ts'
+import { endsUndone, stateLabel } from './ticket-words.ts'
 
 // Structural public runtime API: this package has no platform dependency.
 type Row = Record<string, unknown>
@@ -33,13 +34,15 @@ interface ReadContext {
     isReader(table: string, id: string): Promise<boolean>
     activity(table: string, id: string): Promise<{ versions: { created_by: string; created_at: string; data: { sharing?: Sharing } }[] }>
   }
+  /** #1829: whether an email sent now would reach this person: yes or no, never the address. */
+  mail: { reaches(person: string): Promise<boolean> }
   /** #1230: instance Tables the manifest declares under baseTables.read, read as the app, only those columns. */
   baseTables?: { list(table: string, args: ListArgs & { fields: string[] }): Promise<Row[]>; available?(table: string): Promise<boolean> }
 }
 /** #1661: what the platform's history says of a share. */
 interface Sharing { action: 'shared' | 'changed' | 'stopped'; person: string; person_name: string; may: string; ends_on: string | null }
 interface Context extends ReadContext {
-  mail: {
+  mail: ReadContext['mail'] & {
     mayRead(person: string, table: string, rowId: string): Promise<boolean>
     toPerson(person: string, message: { subject: string; body: string; path?: string; ref_table?: string; reference_name?: string }): Promise<void>
   }
@@ -159,7 +162,7 @@ export const destructiveGuards = {
     if (allowed?.operation !== 'remove_rule' || allowed.user !== ctx.user) ctx.reject('Remove a rule from its ticket, with a reason')
   },
 }
-const ticketFields = ['row_id', 'title', 'kind', 'ticket_state', 'assigned_to', 'public_update', 'updated_at', 'owner', 'parent_ticket']
+const ticketFields = ['row_id', 'title', 'kind', 'ticket_state', 'assigned_to', 'public_update', 'updated_at', 'owner', 'parent_ticket', 'urgent', 'created_at', 'created_by']
 const eventFields = ['row_id', 'ticket', 'operation', 'text', 'by', 'at']
 const progressFields = ['row_id', 'ticket', 'text', 'by', 'at']
 function object(ctx: ReadContext, value: unknown): Row {
@@ -249,6 +252,9 @@ async function linkRows(ctx: ReadContext, field: TypeField, filters: ListArgs['f
   return ctx.documents.list(field.link_table!, { fields: ['row_id', field.link_label!], filters, limit_page_length: 500 })
 }
 const CLOSED = ['Resolved', 'Cancelled']
+/** A built-in ticket that waits for somebody or something; its reason says what for. */
+const ON_HOLD = 'On hold'
+const mayHold = (ticket: Row, type: TicketType | undefined) => !type && ticket.kind !== 'access' && ['New', 'In progress'].includes(String(ticket.ticket_state))
 function isDone(ticket: Row, types: Map<string, TicketType>) {
   const type = types.get(String(ticket.kind))
   // #1492: a built-in ticket closes as Resolved, or as Cancelled when it was not needed.
@@ -282,13 +288,18 @@ async function typedDetails(ctx: ReadContext, type: TicketType, values: Row, ask
     if (typeof value !== 'string') return ctx.reject(`${field.label} must be text`)
     if (field.type === 'choice' && !field.choices.includes(value)) ctx.reject(`${field.label} must be one of: ${field.choices.join(', ')}`)
     if (field.type === 'date' && !(/^\d{4}-\d{2}-\d{2}$/.test(value) && Number.isFinite(Date.parse(value)))) ctx.reject(`${field.label} must be a date (YYYY-MM-DD)`)
-    if (field.type === 'person' && !offered.includes(value) && value !== kept[field.name]) ctx.reject(`${field.label} must be someone who still signs in`)
+    if (field.type === 'person' && !offered.includes(value) && value !== kept[field.name]) ctx.reject(`${field.label} must be one of the people offered`)
     if (field.type === 'link' && !(await linkRows(ctx, field, [['row_id', '=', value]])).length) ctx.reject(`${field.label} must be one of its listed rows`)
     out[field.name] = value
   }
   return out
 }
 // The primary owner of the linked value, read as the requester; none → unassigned.
+/** A ticket goes to nobody who has left, also when a page opened before that still offers them. A built-in account, which
+ *  nobody is offered either, may take one itself. */
+async function mayBeGiven(ctx: Context, person: string) {
+  if (person !== ctx.user && !(await ctx.people.enabled([person])).includes(person)) ctx.reject('This person cannot be given a ticket: they no longer sign in, or it is a built-in account')
+}
 async function routed(ctx: ReadContext, type: TicketType, values: Row): Promise<string | null> {
   const routing = type.routing
   if (!routing || values[String(routing.field)] === undefined || !linked(ctx, String(routing.table))) return null
@@ -346,7 +357,7 @@ async function event(ctx: Context, ticket: Row, operation: string, data: Row) {
   return ctx.documents.create((await place(ctx, ticket.row_id)).event, { ticket: ticket.row_id, operation,
     text: JSON.stringify(data), by: ctx.user, at: new Date().toISOString() })
 }
-// #1492: a ticket's moves (its state changes and hand-overs). A private ticket's raiser and current
+// #1492: a ticket's moves (its state changes and hand-overs, and who raised it for whom). A private ticket's raiser and current
 // assignee read them as support does, never its internal notes or evidence. A shared row is opened
 // by its id, never listed, so the ticket keeps the ids of its moves (from 0.2.26).
 function moveIds(ticket: Row): string[] {
@@ -375,7 +386,9 @@ async function sharedMoves(ctx: ReadContext, ticket: Row): Promise<Row[]> {
   const rows: Row[] = []
   for (const id of moveIds(ticket)) if (await ctx.documents.isReader(PRIVATE.event, id)) {
     const row = await ctx.documents.get(PRIVATE.event, id)
-    rows.push(Object.fromEntries(eventFields.map(key => [key, row[key]])))
+    // #963: why a System Manager changed the raiser stays with support; that it changed, and to whom, is shared.
+    const { reason: _, ...changed } = row.operation === 'change_raiser' ? parse(row.text) : {}
+    rows.push(Object.fromEntries(eventFields.map(key => [key, key === 'text' && row.operation === 'change_raiser' ? JSON.stringify(changed) : row[key]])))
   }
   return rows.sort((a, b) => String(a.row_id).localeCompare(String(b.row_id)))
 }
@@ -389,7 +402,8 @@ async function plainType(ctx: Context, ticket: Row) {
 /** The state a plain ticket starts in and the one Start moves it to; none when its next state is already done. */
 function startStep(ticket: Row, type: TicketType | undefined): { from: string; to: string } | null {
   if (ticket.kind === 'access') return null
-  const [from, to] = type ? type.states : ['New', 'In progress']
+  // A built-in ticket put on hold is picked up again the same way it was started.
+  const [from, to] = type ? type.states : [ticket.ticket_state === ON_HOLD ? ON_HOLD : 'New', 'In progress']
   return ticket.ticket_state === from && to && !type?.done.includes(to) ? { from, to } : null
 }
 /** #1463: a link to where a ticket's work is done, on the same site: a label and a relative /… path. */
@@ -460,7 +474,7 @@ function idsIn(value: unknown, out: Set<string>) {
   if (typeof value === 'string') out.add(value)
   else if (Array.isArray(value)) for (const item of value) idsIn(item, out)
   else if (value && typeof value === 'object') for (const [key, item] of Object.entries(value))
-    if (['owner', 'by', 'assigned_to', 'replaced_by', 'old_raiser', 'new_raiser', 'raiser', 'handed_from', 'handed_to'].includes(key)) idsIn(item, out)
+    if (['owner', 'created_by', 'by', 'assigned_to', 'replaced_by', 'old_raiser', 'new_raiser', 'raiser', 'handed_from', 'handed_to'].includes(key)) idsIn(item, out)
     else if (key === 'text' && typeof item === 'string') idsIn(parse(item), out)
     else if (item && typeof item === 'object') idsIn(item, out)
 }
@@ -495,6 +509,25 @@ async function tellAssignee(ctx: Context, ticket: Row, assignee: string, descrip
   await ctx.mail.toPerson(assignee, {
     subject: `Ticket assigned to you: ${String(ticket.title)}`,
     body: `${ctx.userName} assigned this ticket to you.\n\nTicket: ${String(ticket.title)}\n\n${visible ? `Description:\n${String(description)}` : 'Its description is private, so it is left out of this email.'}`,
+    path: `?ticket=${encodeURIComponent(id)}`, ref_table: 'tickets.ticket', reference_name: id,
+  })
+}
+// Tells whoever raised a ticket that it is resolved, once this save commits: whichever action did it, once, and
+// never of their own click. A ticket that ends undone (cancelled, refused) tells nobody. What was asked goes in only
+// when both the raiser and the one who acted may read it. `was`: the ticket before.
+async function tellRaiser(ctx: Context, was: Row, now: Row, types: Map<string, TicketType>) {
+  const raiser = String(now.owner), id = String(now.row_id), state = String(now.ticket_state)
+  if (raiser === ctx.user || isDone(was, types) || !isDone(now, types) || endsUndone(state)) return
+  const where = await place(ctx, id)
+  const visible = (where.open || capabilities(ctx).support || await ctx.documents.isReader(where.request, id)) && await ctx.mail.mayRead(raiser, where.request, id)
+  const asked = visible ? `What was asked:\n${String((await ctx.documents.get(where.request, id)).original)}` : 'What was asked is private, so it is left out of this email.'
+  const by = now.created_by && now.created_by !== raiser ? (await liveNames(ctx, [String(now.created_by)]))[String(now.created_by)] : undefined
+  const type = types.get(String(now.kind)), reopens = now.kind !== 'access' && !type?.transitions.length
+  await ctx.mail.toPerson(raiser, {
+    subject: `${stateLabel(state)}: ${String(now.title)}`,
+    body: [`${ctx.userName} ${state === 'Resolved' ? 'resolved' : `marked as ${stateLabel(state)}`} the ticket ${by ? `${by} raised for you` : 'you raised'}.`, `Ticket: ${String(now.title)}`, asked,
+      ...(now.public_update ? [`Public update:\n${String(now.public_update)}`] : []),
+      reopens ? 'If it is not settled, open the ticket and reopen it.' : 'If it is not settled, say so in the ticket\'s comments.'].join('\n\n'),
     path: `?ticket=${encodeURIComponent(id)}`, ref_table: 'tickets.ticket', reference_name: id,
   })
 }
@@ -597,12 +630,13 @@ async function rulesOf(ctx: ReadContext, ticketId: string) {
 }
 const handlers: Record<string, (ctx: Context) => Promise<unknown> | unknown> = {
   async create(ctx) {
-    const p = input(ctx, ['title', 'original', 'kind', 'details', 'raiser', 'parent_ticket'])
+    const p = input(ctx, ['title', 'original', 'kind', 'details', 'raiser', 'parent_ticket', 'urgent'])
     // #1193: a System Manager (an agent's service account, say) raises it for someone else.
     const raiser = p.raiser === undefined ? ctx.user : text(ctx, p.raiser, 'Raiser')
     const onBehalf = raiser !== ctx.user
     if (onBehalf && !isSystemManager(ctx)) ctx.reject('Only a System Manager may raise a ticket for someone else')
     if (onBehalf) await namedRaiser(ctx, raiser)
+    if (p.urgent !== undefined && typeof p.urgent !== 'boolean') ctx.reject('Urgent is yes or no')
     const title = text(ctx, p.title, 'Public summary')
     const original = text(ctx, p.original, 'Original request')
     const types = await configuredTypes(ctx)
@@ -614,16 +648,15 @@ const handlers: Record<string, (ctx: Context) => Promise<unknown> | unknown> = {
       : category === REPORT_FEEDBACK ? reportFeedbackDetails(given.rest, ctx.reject) : details(ctx, given.rest ?? {}), given.link)
     const assignee = type ? await routed(ctx, type, structured) : null
     const parent = p.parent_ticket === undefined || p.parent_ticket === null ? null : await parentFor(ctx, p.parent_ticket)
-    const ticket = await ctx.documents.create('tickets.ticket', { title, owner: raiser, kind: category, ...(parent ? { parent_ticket: parent } : {}),
+    const ticket = await ctx.documents.create('tickets.ticket', { title, owner: raiser, kind: category, ...(parent ? { parent_ticket: parent } : {}), ...(p.urgent ? { urgent: true } : {}),
       ticket_state: type ? type.states[0] : category === 'access' ? 'Needs verification' : 'New', ...(assignee ? { assigned_to: assignee } : {}) })
     // Access gates' keys belong to private requests only.
     await ctx.documents.create(type?.visibility === 'everyone' ? OPEN.request : PRIVATE.request, { row_id: ticket.row_id, original, details_json: JSON.stringify(structured),
       ...(type?.visibility === 'everyone' ? {} : { verification_key: randomUUID(), approval_key: randomUUID() }) })
     // A private request is reached through an own-rows grant, so it is the raiser's row.
     if (onBehalf && type?.visibility !== 'everyone') await ctx.documents.handOver(PRIVATE.request, String(ticket.row_id), raiser)
-    if (onBehalf) await event(ctx, ticket, 'raise_on_behalf', { raiser })
     if (type?.visibility !== 'everyone') await keepReaders(ctx, ticket, structured, type)
-    return { ticket }
+    return { ticket: onBehalf ? await recordMove(ctx, ticket, 'raise_on_behalf', { raiser }, {}) : ticket }
   },
   async edit(ctx) {
     // A copy: the payload is frozen, and the open link is taken out of its details below.
@@ -692,6 +725,7 @@ const handlers: Record<string, (ctx: Context) => Promise<unknown> | unknown> = {
     if (p.parent_ticket !== undefined) values.parent_ticket = p.parent_ticket === null || p.parent_ticket === '' ? null : await parentFor(ctx, p.parent_ticket, ticket)
     if (p.title !== undefined) values.title = text(ctx, p.title, 'Public summary')
     if (p.assigned_to !== undefined) values.assigned_to = p.assigned_to === null || p.assigned_to === '' ? null : text(ctx, p.assigned_to, 'Assignee')
+    if (typeof values.assigned_to === 'string' && values.assigned_to !== ticket.assigned_to) await mayBeGiven(ctx, values.assigned_to)
     if (p.public_update !== undefined) {
       values.public_update = text(ctx, p.public_update, 'Public update')
       await ctx.documents.create('tickets.progress', { ticket: ticket.row_id, text: values.public_update, by: ctx.user, at: new Date().toISOString() })
@@ -714,6 +748,7 @@ const handlers: Record<string, (ctx: Context) => Promise<unknown> | unknown> = {
     const assignee = values.assigned_to
     if (typeof assignee === 'string' && assignee !== ticket.assigned_to && assignee !== ctx.user)
       await tellAssignee(ctx, saved, assignee, reworded ? original : request.original, where)
+    if (p.state !== undefined) await tellRaiser(ctx, ticket, saved, types)
     return { ticket: saved }
   },
   async verify(ctx) {
@@ -761,7 +796,9 @@ const handlers: Record<string, (ctx: Context) => Promise<unknown> | unknown> = {
     if (restricted(ctx, structured)) ctx.reject('This resource requires policy review')
     await event(ctx, ticket, 'fulfill', { reference: text(ctx, p.reference, 'Manual completion reference'),
       scope: approval.scope, email: structured.email, manual: true })
-    return { ticket: await bump(ctx, ticket, { ticket_state: 'Resolved' }) }
+    const saved = await bump(ctx, ticket, { ticket_state: 'Resolved' })
+    await tellRaiser(ctx, ticket, saved, await configuredTypes(ctx))
+    return { ticket: saved }
   },
   async note(ctx) {
     const p = input(ctx, ['row_id', 'updated_at', 'text'])
@@ -778,7 +815,7 @@ const handlers: Record<string, (ctx: Context) => Promise<unknown> | unknown> = {
       reference: text(ctx, p.reference, 'Evidence reference'), observed_at: observedAt, finding: text(ctx, p.finding, 'Manual finding'),
       ...(p.root_cause === undefined ? {} : { root_cause: text(ctx, p.root_cause, 'Root cause') }) })
     const types = await configuredTypes(ctx)
-    return { ticket: await bump(ctx, ticket, ticket.kind === 'access' || types.has(String(ticket.kind)) || isDone(ticket, types) ? {} : { ticket_state: 'In progress' }) }
+    return { ticket: await bump(ctx, ticket, ticket.kind === 'access' || types.has(String(ticket.kind)) || isDone(ticket, types) || ticket.ticket_state === ON_HOLD ? {} : { ticket_state: 'In progress' }) }
   },
   async link(ctx) {
     const p = input(ctx, ['row_id', 'updated_at', 'url'])
@@ -796,8 +833,25 @@ const handlers: Record<string, (ctx: Context) => Promise<unknown> | unknown> = {
     if (ticket.kind === 'access') ctx.reject('Access moves through verification, approval and fulfillment')
     const { type } = await plainType(ctx, ticket)
     const step = startStep(ticket, type)
-    if (!step) return ctx.reject('Only a new ticket can be started')
+    if (!step) return ctx.reject('Only a ticket that is new or on hold can be started')
     return { ticket: await recordMove(ctx, ticket, 'start', step, { ticket_state: step.to }) }
+  },
+  // Work that waits for somebody (the raiser's answer, a supplier) says so, and what for.
+  async hold(ctx) {
+    const p = input(ctx, ['row_id', 'updated_at', 'reason'])
+    const { ticket } = await current(ctx, p, mover(ctx))
+    const { type } = await plainType(ctx, ticket)
+    if (!mayHold(ticket, type)) ctx.reject('Only a built-in ticket that is new or in progress can be put on hold')
+    const reason = text(ctx, p.reason, 'What it waits for')
+    return { ticket: await recordMove(ctx, ticket, 'hold', { reason, from: ticket.ticket_state, to: ON_HOLD }, { ticket_state: ON_HOLD }) }
+  },
+  // To be done before the others: said by whoever is part of the ticket. The platform's history keeps who said so.
+  async set_urgent(ctx) {
+    const p = input(ctx, ['row_id', 'updated_at', 'urgent'])
+    const ticket = await revised(ctx, p)
+    if (!involved(ctx, ticket)) ctx.reject('Only the ticket\'s raiser, its assignee or Tickets support may say it is urgent')
+    if (typeof p.urgent !== 'boolean') ctx.reject('Urgent is yes or no')
+    return { ticket: await bump(ctx, ticket, { urgent: p.urgent }) }
   },
   async resolve(ctx) {
     const p = input(ctx, ['row_id', 'updated_at', 'reason', 'reference', 'state'])
@@ -810,8 +864,10 @@ const handlers: Record<string, (ctx: Context) => Promise<unknown> | unknown> = {
     const reason = text(ctx, p.reason, 'Resolution reason')
     // Support cites its evidence; the raiser or the assignee may (#1492).
     const reference = support || (p.reference !== undefined && p.reference !== '') ? text(ctx, p.reference, 'Resolution evidence') : undefined
-    return { ticket: await recordMove(ctx, ticket, 'resolve', { reason, ...(reference ? { reference } : {}), ...(type ? { state } : {}), from: ticket.ticket_state, to: state },
-      { ticket_state: state }) }
+    const saved = await recordMove(ctx, ticket, 'resolve', { reason, ...(reference ? { reference } : {}), ...(type ? { state } : {}), from: ticket.ticket_state, to: state },
+      { ticket_state: state })
+    await tellRaiser(ctx, ticket, saved, types)
+    return { ticket: saved }
   },
   // #1492: a built-in ticket raised by accident or no longer needed closes as Cancelled, not Resolved.
   async cancel(ctx) {
@@ -832,6 +888,7 @@ const handlers: Record<string, (ctx: Context) => Promise<unknown> | unknown> = {
     const to = text(ctx, p.to, 'New assignee')
     if (to === ticket.assigned_to) ctx.reject('That person is already assigned this ticket')
     if (!staffOf(ctx).has(to)) ctx.reject('The new assignee must be one of the people Tickets assigns work to')
+    await mayBeGiven(ctx, to)
     const saved = await recordMove(ctx, ticket, 'hand_over', { handed_from: ticket.assigned_to ?? null, handed_to: to }, { assigned_to: to })
     if (!where.open) await keepReaders(ctx, saved, structured, (await configuredTypes(ctx)).get(String(ticket.kind)))
     if (to !== ctx.user) await tellAssignee(ctx, saved, to, request.original, where)
@@ -842,7 +899,7 @@ const handlers: Record<string, (ctx: Context) => Promise<unknown> | unknown> = {
     const ticket = await ctx.documents.get('tickets.ticket', text(ctx, p.row_id, 'Ticket'))
     if (String(ticket.updated_at) !== text(ctx, p.updated_at, 'Revision')) ctx.reject('This ticket changed; reload before trying again')
     const action = text(ctx, p.action, 'Action')
-    const type = (await configuredTypes(ctx)).get(String(ticket.kind))
+    const types = await configuredTypes(ctx), type = types.get(String(ticket.kind))
     if (!type?.transitions.length) return ctx.reject('This ticket type has no actions')
     const listed = type.transitions.filter(t => t.state === ticket.ticket_state && t.action === action)
     if (!listed.length) ctx.reject(`${action} is not an action from ${String(ticket.ticket_state)}`)
@@ -868,7 +925,9 @@ const handlers: Record<string, (ctx: Context) => Promise<unknown> | unknown> = {
     const from = String(ticket.ticket_state), to = transition.next_state
     // The shared progress names the action, never the private values.
     await ctx.documents.create('tickets.progress', { ticket: ticket.row_id, text: `${action}: ${from} → ${to}`, by: ctx.user, at: new Date().toISOString() })
-    return { ticket: await recordMove(ctx, ticket, 'transition', { action, from, to, values: recorded }, { ticket_state: to }) }
+    const saved = await recordMove(ctx, ticket, 'transition', { action, from, to, values: recorded }, { ticket_state: to })
+    await tellRaiser(ctx, ticket, saved, types)
+    return { ticket: saved }
   },
   // A ticket raised before its type's details were open to everyone keeps them
   // private until support opens them: copied, with its history, into the open
@@ -901,8 +960,7 @@ const handlers: Record<string, (ctx: Context) => Promise<unknown> | unknown> = {
     await namedRaiser(ctx, raiser)
     const [kept] = await ctx.documents.list(PRIVATE.request, { fields: ['row_id'], filters: [['row_id', '=', String(ticket.row_id)]], limit_page_length: 1 })
     if (kept) await ctx.documents.handOver(PRIVATE.request, String(kept.row_id), raiser)
-    await event(ctx, ticket, 'change_raiser', { old_raiser: ticket.owner, new_raiser: raiser, reason })
-    const saved = await bump(ctx, ticket, { owner: raiser })
+    const saved = await recordMove(ctx, ticket, 'change_raiser', { old_raiser: ticket.owner, new_raiser: raiser, reason }, { owner: raiser })
     if (kept) await keepReaders(ctx, saved, parse((await ctx.documents.get(PRIVATE.request, String(ticket.row_id))).details_json), (await configuredTypes(ctx)).get(String(ticket.kind)))
     await shareMoves(ctx, saved)
     return { ticket: saved }
@@ -962,10 +1020,14 @@ export const reads = {
   async session(ctx: ReadContext) {
     input(ctx, [])
     // #1492: whether work can be assigned to this person (support or the assignees setting), so their Assigned To Me shows.
-    const can = { ...capabilities(ctx), assignable: staffOf(ctx).has(ctx.user) }
+    const can = { ...capabilities(ctx), assignable: staffOf(ctx).has(ctx.user),
+      // Whether they may raise a ticket for someone else, and change who raised one.
+      change_raiser: isSystemManager(ctx) }
     const answer: Row = { user: { row_id: ctx.user, full_name: ctx.userName }, capabilities: can, connections: {
       employee: 'unconfigured', email: 'unconfigured', investigation: 'unconfigured',
     } }
+    // Until an administrator names the people who handle tickets, nobody can assign one: a manager's page says so.
+    answer.staffed = staffOf(ctx).size > 0
     if (can.support) {
       // The people configured for Tickets who still sign in, for assignment.
       const known = await names(ctx, await ctx.people.enabled([...staffOf(ctx)]))
@@ -989,12 +1051,12 @@ export const reads = {
         ...(asked.has(field.name) ? { asked_by_action: true } : {}),
         ...(field.type === 'choice' ? { choices: field.choices } : {}),
         ...(field.type === 'link' ? { options: (await linkRows(ctx, field)).map(r => ({ value: String(r.row_id), label: String(r[field.link_label!] ?? r.row_id) })) } : {}) })
-      configuredList.push({ key: type.key, label: type.label, states: type.states, done: type.done, fields, transitions: type.transitions.length > 0, details_visible_to: type.visibility, enabled: type.enabled })
+      configuredList.push({ key: type.key, label: type.label, states: type.states, done: type.done, reopen: type.reopen, fields, transitions: type.transitions.length > 0, details_visible_to: type.visibility, enabled: type.enabled })
     }
     return { answer: { types: [...kinds.map(key => ({ key, builtin: true })), ...configuredList] } }
   },
   async queue(ctx: ReadContext) {
-    const p = input(ctx, ['search', 'kind', 'state', 'assigned_to'])
+    const p = input(ctx, ['search', 'kind', 'state', 'assigned_to', 'sub_tickets'])
     let tickets = await all(ctx, 'tickets.ticket', ticketFields)
     const types = await configuredTypes(ctx)
     // #1397: a parent's row counts its sub-tickets; the sub-tickets themselves are listed only by a search.
@@ -1005,7 +1067,7 @@ export const reads = {
     }
     // Which parent each sub-ticket sits under, so a page keeps an opened sub-ticket open under its parent's row.
     const under = Object.fromEntries(tickets.filter(ticket => ticket.parent_ticket).map(ticket => [String(ticket.row_id), String(ticket.parent_ticket)]))
-    tickets = tickets.flatMap(ticket => ticket.parent_ticket && !p.search ? [] : [subTickets.has(String(ticket.row_id)) ? { ...ticket, sub_tickets: subTickets.get(String(ticket.row_id)) } : ticket])
+    tickets = tickets.flatMap(ticket => ticket.parent_ticket && !p.search && !p.sub_tickets ? [] : [subTickets.has(String(ticket.row_id)) ? { ...ticket, sub_tickets: subTickets.get(String(ticket.row_id)) } : ticket])
     for (const [key, column] of [['kind', 'kind'], ['state', 'ticket_state'], ['assigned_to', 'assigned_to']])
       if (p[key]) tickets = tickets.filter(ticket => p[key] === 'open' && key === 'state' ? !isDone(ticket, types) : ticket[column] === p[key])
     if (p.search) {
@@ -1013,7 +1075,7 @@ export const reads = {
       tickets = tickets.filter(ticket => words.every(word => `${ticket.row_id} ${ticket.title} ${ticket.public_update ?? ''}`.toLowerCase().includes(word)))
     }
     return { answer: { tickets, count: tickets.length, hasMore: false, under,
-      names: await names(ctx, tickets.map(ticket => ({ owner: ticket.owner, assigned_to: ticket.assigned_to }))) } }
+      names: await names(ctx, tickets.map(ticket => ({ owner: ticket.owner, assigned_to: ticket.assigned_to, created_by: ticket.created_by }))) } }
   },
   // #1240: the caller's own open feedback on one report (Dash's "Report an issue"), newest first.
   async about_report(ctx: ReadContext) {
@@ -1033,6 +1095,13 @@ export const reads = {
       .map(ticket => { const d = requests.get(String(ticket.row_id))!; return { row_id: ticket.row_id, title: ticket.title, ticket_state: ticket.ticket_state,
         updated_at: ticket.updated_at, problem: d.problem ?? null, about: d.about ?? null } })
     return { answer: { tickets, count: tickets.length } }
+  },
+  /** Which of these people an email from Tickets reaches, so that a page never says that somebody is told who is not. */
+  async reached(ctx: ReadContext) {
+    const { people } = input(ctx, ['people'])
+    if (!Array.isArray(people) || people.length > 100 || !people.every((id) => typeof id === 'string')) return ctx.reject('Name at most 100 people')
+    const reached = await Promise.all(people.map((id) => ctx.mail.reaches(id)))
+    return { answer: { people: people.filter((_, i) => reached[i]) } }
   },
   // #1196: how many rows a rule being written would match, as the caller.
   async rule_preview(ctx: ReadContext) {
@@ -1102,11 +1171,11 @@ export const reads = {
     // #1492: the moves this viewer may make on a plain ticket now, as the actions check them.
     if (!type?.transitions.length && mover(ctx)(ticket, support) && ticket.kind !== 'access') {
       const done = isDone(ticket, allTypes)
-      answer.moves = { start: !!startStep(ticket, type), resolve: !done, reopen: done, cancel: !type && !done }
+      answer.moves = { start: !!startStep(ticket, type), hold: mayHold(ticket, type), resolve: !done, reopen: done, cancel: !type && !done }
     }
-    // The people the assignee may hand the ticket to: those Tickets assigns work to, by name.
+    // The people the assignee may hand the ticket to: those Tickets assigns work to who still sign in.
     if (isAssignee(ctx, ticket)) {
-      const known = await names(ctx, [...staffOf(ctx)].filter(id => id !== ticket.assigned_to))
+      const known = await names(ctx, await ctx.people.enabled([...staffOf(ctx)].filter(id => id !== ticket.assigned_to)))
       answer.handOver = Object.entries(known).map(([row_id, full_name]) => ({ row_id, full_name })).sort((a, b) => a.full_name.localeCompare(b.full_name))
     }
     // #1397: its parent, or its sub-tickets, open ones first.
@@ -1121,9 +1190,10 @@ export const reads = {
     const covered = await coveredRows(ctx, id)
     if (covered) answer.coveredRows = covered
     if (covered === null && support && type) answer.coveredRowsSetup = COVERED_SETUP
+    answer.involved = involved(ctx, ticket)
     // #1196: who may add a rule here, and the Tables a rule may check.
     if (involved(ctx, ticket)) answer.ruleTables = members(configured(ctx, 'linked_tables'))
-    answer.names = await names(ctx, { owner: ticket.owner, assigned_to: ticket.assigned_to }, answer.events, answer.privateEvents ?? [], answer.moveHistory ?? [], answer.rules,
+    answer.names = await names(ctx, { owner: ticket.owner, assigned_to: ticket.assigned_to, created_by: ticket.created_by }, answer.events, answer.privateEvents ?? [], answer.moveHistory ?? [], answer.rules,
       answer.verification ?? {}, answer.approval ?? {}, answer.originalHistory ?? [], answer.sharing ?? [], personValues)
     return { answer }
   },

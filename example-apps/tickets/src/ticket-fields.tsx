@@ -1,134 +1,40 @@
-import { Dropdown } from '@featherbase/ui-kit'
-import { useEffect, useState, type ReactNode } from 'react'
-import type { RecordData } from './api'
-import { REPORT_FEEDBACK } from './report-feedback'
-import { configuredTypes, fields, kinds, person, stateLabel, type ConfiguredField } from './ticket-words'
+// Everything a person fills in, drawn one way: the new ticket, the edited request, and what each move asks.
+import { PersonPicker, Field, Select, inputClasses, cx, TextArea, TextInput } from '@featherbase/ui-kit'
+import { REPORT_FEEDBACK } from './report-feedback.ts'
+import { configuredTypes, fields as builtIn, kindLabel, kinds, type ConfiguredField } from './ticket-words.ts'
 
-export function Label({ children, title }: { children: ReactNode; title: string }) {
-  return (
-    <label>
-      <span>{title}</span>
-      {children}
-    </label>
-  )
+/** A field's size here; the kit's Select adds the rest of its look. */
+export const boxSize = 'min-h-9 !text-sm'
+export const box = (className?: string) => inputClasses(cx(boxSize, className))
+const area = cx(boxSize, '!min-h-20 !max-h-72')
+
+/** What a type asks for when a ticket is raised or edited. */
+export const fieldsOf = (kind: string): ConfiguredField[] => configuredTypes[kind]
+  ? configuredTypes[kind]!.fields.filter((f) => !f.asked_by_action)
+  : (builtIn[kind] ?? []).map(([name, label, type]) => ({ name, label, type: type ?? 'text', required: false }))
+/** The types a new ticket may be, or one that is `now`. Feedback on a report is raised from the report. */
+export const typesFor = (now?: string): string[] => [...new Set([
+  ...Object.keys(kinds).filter((k) => k !== REPORT_FEEDBACK), ...Object.values(configuredTypes).filter((t) => t.enabled !== false).map((t) => t.key), ...(now ? [now] : []),
+])]
+export function TypeSelect({ value, onChange }: { value: string; onChange: (kind: string) => void }) {
+  return <Select value={value} onChange={(e) => onChange(e.target.value)} className={boxSize} data-testid="type-select">{typesFor(value).map((k) => <option key={k} value={k}>{kindLabel(k)}</option>)}</Select>
 }
-export function TypeSelect({
-  value,
-  onChange,
-}: {
-  value: string
-  onChange: (value: string) => void
-}) {
-  return (
-    <Dropdown value={value} onChange={(e) => onChange(e.target.value)}>
-      {!kinds[value] && configuredTypes[value]?.enabled === false && <option value={value}>{configuredTypes[value].label}</option>}
-      {!kinds[value] && !configuredTypes[value] && <option value={value}>{stateLabel(value)}</option>}
-      {/* #1240: feedback on a report is raised from the report, so it is offered only to a ticket that already is one. */}
-      {Object.entries(kinds).filter(([key]) => key !== REPORT_FEEDBACK || value === REPORT_FEEDBACK).map(([key, name]) => (
-        <option key={key} value={key}>
-          {name}
-        </option>
-      ))}
-      {Object.values(configuredTypes).filter((type) => type.enabled !== false).map((type) => (
-        <option key={type.key} value={type.key}>
-          {type.label}
-        </option>
-      ))}
-    </Dropdown>
-  )
+/** A person in a form: anyone who can sign in, by the platform's own picker. `id` and the rest come from the Field it is in. */
+export function PersonBox({ name, label, value, placeholder, onChange, ...given }: { name: string; label: string; value: string; placeholder?: string; onChange: (id: string) => void; id?: string; 'aria-describedby'?: string }) {
+  return <PersonPicker name={name} label={label} placeholder={placeholder} value={value || null} onChange={(id) => onChange(id ?? '')} floating className={box()} inputProps={{ ...given, 'data-testid': `field-${name}` }} />
 }
-export function Structured({
-  kind,
-  values,
-  change,
-  fields: asked,
-}: {
-  kind: string
-  values: RecordData
-  change: (key: string, value: string) => void
-  fields?: ConfiguredField[]
-}) {
-  const configured = asked ? { fields: asked } : configuredTypes[kind]
-  if (configured)
+export function Fields({ fields, values, onChange, focus }: { fields: ConfiguredField[]; values: Record<string, string>; onChange: (name: string, value: string) => void; focus?: boolean }) {
+  return fields.map((f, i) => {
+    const value = values[f.name] ?? '', set = (next: string) => onChange(f.name, next), own = { value, required: f.required, autoFocus: focus && i === 0, name: f.name, 'data-testid': `field-${f.name}` }
+    const options = f.type === 'choice' && !f.options ? (f.choices ?? []).map((c) => ({ value: c, label: c })) : f.options
+    if (f.type === 'person') return <Field key={f.name} label={f.label}><PersonBox name={f.name} label={f.label} value={value} onChange={set} /></Field>
     return (
-      <div className="form-grid">
-        {configured.fields.filter((field) => asked || !field.asked_by_action).map((field) => {
-          const value = String(values[field.name] ?? '')
-          const title = field.required ? `${field.label} *` : field.label
-          const set = (next: string) => change(field.name, next)
-          return (
-            <Label key={field.name} title={title}>
-              {field.type === 'long text' ? (
-                <textarea rows={3} value={value} required={field.required} onChange={(e) => set(e.target.value)} />
-              ) : field.type === 'person' ? (
-                <PersonPicker value={value} required={field.required} onChange={set} />
-              ) : field.type === 'choice' || field.type === 'link' ? (
-                <Dropdown value={value} required={field.required} onChange={(e) => set(e.target.value)}>
-                  <option value="">Choose…</option>
-                  {(field.type === 'choice'
-                    ? (field.choices ?? []).map((choice) => ({ value: choice, label: choice }))
-                    : (field.options ?? [])
-                  ).map((option) => (
-                    <option key={option.value} value={option.value}>
-                      {option.label}
-                    </option>
-                  ))}
-                </Dropdown>
-              ) : (
-                <input type={field.type === 'date' ? 'date' : 'text'} value={value} required={field.required} onChange={(e) => set(e.target.value)} />
-              )}
-            </Label>
-          )
-        })}
-      </div>
-    )
-  return (
-    <div className="form-grid">
-      {(fields[kind] ?? []).map(([key, title, type]) => (
-        <Label key={key} title={title}>
-          <input
-            type={type ?? 'text'}
-            value={String(values[key] ?? '')}
-            onChange={(e) => change(key, e.target.value)}
-          />
-        </Label>
-      ))}
-    </div>
-  )
+      <Field key={f.name} label={f.required || /optional/.test(f.label) || fields.every((x) => !x.required) ? f.label : `${f.label} (optional)`}>
+        {options || f.type === 'choice' || f.type === 'link' ? (
+          <Select {...own} onChange={(e) => set(e.target.value)} className={boxSize}>{!f.value && <option value="">Choose…</option>}{(options ?? []).map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}</Select>
+        ) : f.type === 'long text' ? <TextArea {...own} rows={3} onChange={(e) => set(e.target.value)} className={area} />
+          : <TextInput {...own} type={({ date: 'date', email: 'email', url: 'url', 'datetime-local': 'datetime-local' } as Record<string, string>)[f.type] ?? 'text'} onChange={(e) => set(e.target.value)} className={boxSize} />}
+      </Field>)
+  })
 }
-// Any person, found by name or email address through the platform's people
-// picker, which answers anyone signed in (#1771).
-function PersonPicker({ value, required, onChange }: { value: string; required: boolean; onChange: (value: string) => void }) {
-  const [query, setQuery] = useState(''),
-    [found, setFound] = useState<{ row_id: string; label: string }[]>([]),
-    [note, setNote] = useState('')
-  useEffect(() => {
-    const timer = setTimeout(async () => {
-      const token = localStorage.getItem('fc_token')
-      const response = await fetch(`/api/people/pick?q=${encodeURIComponent(query)}&limit=20`, {
-        credentials: 'same-origin', headers: token ? { Authorization: `Bearer ${token}` } : {},
-      }).catch(() => null)
-      if (!response?.ok) {
-        setFound([])
-        setNote('People could not be read.')
-        return
-      }
-      setNote('')
-      setFound(((await response.json()) as { people: { row_id: string; label: string }[] }).people)
-    }, 250)
-    return () => clearTimeout(timer)
-  }, [query])
-  return (
-    <>
-      <input type="search" placeholder="Search by name" value={query} onChange={(e) => setQuery(e.target.value)} />
-      <Dropdown value={value} required={required} onChange={(e) => onChange(e.target.value)}>
-        <option value="">Choose…</option>
-        {value && !found.some((p) => p.row_id === value) && <option value={value}>{person(value)}</option>}
-        {found.map((p) => (
-          <option key={p.row_id} value={p.row_id}>{p.label}</option>
-        ))}
-      </Dropdown>
-      {note && <small className="fine">{note}</small>}
-    </>
-  )
-}
+export const startValues = (fields: ConfiguredField[]) => Object.fromEntries(fields.filter((f) => f.value).map((f) => [f.name, f.value!]))

@@ -2463,10 +2463,13 @@ servePageFrame(app) // #1410
 servePlatformModules(app) // ADR 0037 §4: the modules an app's page imports by name
 serveWebDist(app, webDist)
 
+type Stop = (deadlineMs?: number) => Promise<'drained' | 'cut'>
 /** Boot this process as the server: refuse a bad configuration, listen on
  *  `port`, attach realtime, run the job worker and sync the recurring jobs.
- *  Resolves once it listens, with the port and a way to stop it again. */
-export async function startServer(port: number = config.port): Promise<{ port: number; stop: (deadlineMs?: number) => Promise<'drained' | 'cut'> }> {
+ *  Resolves once it is all set up, with the port and a way to stop it again.
+ *  `onServing` has that way as soon as requests are answered, which is before
+ *  the recurring jobs are in step: a stop may come in between. */
+export async function startServer(port: number = config.port, onServing?: (stop: Stop) => void): Promise<{ port: number; stop: Stop }> {
   // Refuse to boot on a missing required variable, or with a switch on that
   // production must never have (instance-settings D7; test mode is one, D5).
   const { installedAppsAtStart, settingsRequirements } = await import('./release-preflight')
@@ -2490,30 +2493,28 @@ export async function startServer(port: number = config.port): Promise<{ port: n
   // JOB-001: run the background worker in-process (tests drive the queue
   // directly via runOneJob/drainJobs, so the worker stays off under test).
   startWorker()
+  // #1260: a deploy's SIGTERM. Realtime pages are told to reconnect,
+  // requests in flight finish, the job running now finishes, all within
+  // the deadline; then the caller exits.
+  const stop: Stop = async (deadlineMs = SHUTDOWN_DEADLINE_MS) => {
+    const started = Date.now()
+    const worker = stopWorker()
+    const outcome = await drainServer(httpServer, deadlineMs, realtime)
+    let left: ReturnType<typeof setTimeout> | undefined
+    await Promise.race([worker, new Promise<void>((resolve) => { left = setTimeout(resolve, Math.max(0, deadlineMs - (Date.now() - started))) })])
+    clearTimeout(left)
+    return outcome
+  }
+  onServing?.(stop)
   // Every recurring job (auto_email_reports, check_sla, refresh_datasets, and
   // whatever an app or an administrator adds) is a Scheduled Job row; the
   // sync makes the queue agree with the rows. Idempotent, so a restart never
   // stacks a duplicate recurrence.
   await syncScheduledJobs()
-  return {
-    port: listening,
-    // #1260: a deploy's SIGTERM. Realtime pages are told to reconnect,
-    // requests in flight finish, the job running now finishes, all within
-    // the deadline; then the caller exits.
-    stop: async (deadlineMs: number = SHUTDOWN_DEADLINE_MS) => {
-      const started = Date.now()
-      const worker = stopWorker()
-      const outcome = await drainServer(httpServer, deadlineMs, realtime)
-      let left: ReturnType<typeof setTimeout> | undefined
-      await Promise.race([worker, new Promise<void>((resolve) => { left = setTimeout(resolve, Math.max(0, deadlineMs - (Date.now() - started))) })])
-      clearTimeout(left)
-      return outcome
-    },
-  }
+  return { port: listening, stop }
 }
 
 /* v8 ignore next 4 -- entry-point guard: the process boots unless Vitest imported it; startServer() is driven in-process by test/server-start.test.ts and the signal handling by test/graceful-shutdown.test.ts */
 if (readVariable('NODE_ENV') !== 'test') {
-  const { stop } = await startServer()
-  exitOnShutdownSignal(process, stop)
+  await startServer(undefined, (stop) => exitOnShutdownSignal(process, stop))
 }

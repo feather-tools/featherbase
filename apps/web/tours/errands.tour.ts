@@ -103,8 +103,11 @@ tour('Asha goes through her errands', async ({ story, request }) => {
 
   await s.chapter('She asks for help in another app, and comes back', 25_000, async () => {
     await s.step('While she writes, the keys that raise the ticket stand beside its button, over nothing', async () => {
-      await s.session.visit('/tickets/').clickButton('+ New ticket').fillIn('Subject', 'The gate needs a welder')
-        .fillIn('Original message', 'The lower hinge is broken').assertHas('[data-testid=finish-hint]', { text: 'Enter to create ticket' })
+      await s.session.visit('/tickets/')
+      await s.page.getByTestId('raise-box').fill('The gate needs a welder')
+      await s.page.getByTestId('raise-box').press('Enter')
+      await s.page.getByTestId('new-message').fill('The lower hinge is broken')
+      await s.session.assertHas('[data-testid=finish-hint]', { text: 'Enter to raise ticket' })
       const hint = (await s.page.getByTestId('finish-hint').boundingBox())!
       const covered = await s.page.locator('dialog button, [role=dialog] button, form button').evaluateAll((buttons, at) => buttons.filter((button) => {
         const box = button.getBoundingClientRect()
@@ -113,8 +116,8 @@ tour('Asha goes through her errands', async ({ story, request }) => {
       expect(covered).toEqual([])
     })
     await s.step('They raise it', async () => {
-      await s.page.locator('textarea[name=original]').press('Control+Enter')
-      await s.session.refuteHas('[data-testid=finish-hint]').assertHas('.ticket-list', { text: 'The gate needs a welder' })
+      await s.page.getByTestId('new-message').press('Control+Enter')
+      await s.session.refuteHas('[data-testid=finish-hint]').assertHas('[data-testid=row]', { text: 'The gate needs a welder' })
     })
     await s.step('Her errands are one press away, from the top of this sidebar too', async () => {
       const top = s.page.locator('featherbase-sidebar').getByTestId('sidebar-personal')

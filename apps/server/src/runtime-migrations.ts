@@ -174,7 +174,7 @@ export const migrationSchema = z.object({
 export type PackageMigration = z.infer<typeof migrationSchema>
 // #1694: `written` marks an entry taken over the step as written (this platform's); an entry without it was
 // made by an older platform, from the step as its parser took it.
-type MigrationEntry = { id: string; checksum: string; written?: true }
+export type MigrationEntry = { id: string; checksum: string; written?: true }
 
 // #1694: a step's checksum is taken over the step as its featherbase.json
 // writes it, not as the parser takes it, so a field the parser learns later

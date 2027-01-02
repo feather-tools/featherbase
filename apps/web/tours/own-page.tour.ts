@@ -11,6 +11,8 @@ import tickets from '../../../example-apps/tickets/featherbase.json' with { type
 import { ADMIN, ensureApp, ensurePerson, expect, tour, type Person } from './tour'
 
 const LEELA: Person = { user: 'leela@tickets.example', password: 'tour-leela-pw', fullName: 'Leela Das' }
+/** The open ticket: beside the list, or the whole page. */
+const open = (page: Page) => page.getByTestId('beside').or(page.getByTestId('full-page'))
 const TITLE = 'The freezer alarm rings all night', ACCESS = 'Access to the gate camera'
 
 tour('Leela follows a ticket from wherever she finds it', async ({ story, request, context }) => {
@@ -27,12 +29,13 @@ tour('Leela follows a ticket from wherever she finds it', async ({ story, reques
   }
   const ticket = await raise(TITLE, 'freshness', { complaint: TITLE })
   const access = await raise(ACCESS, 'access', { email: 'gate@tickets.example', scope: 'The gate camera' })
-  const page = `/tickets/?ticket=${ticket}`, inTheAdmin = `/featherbase/admin/table/tickets.ticket/row/${ticket}`
+  // A link to a ticket opens it on the whole page; closed, every ticket is listed.
+  const page = `/tickets/?ticket=${ticket}`, opened = `/tickets/?all&ticket=${ticket}&full`, inTheAdmin = `/featherbase/admin/table/tickets.ticket/row/${ticket}`
 
   const s = await story(LEELA)
   const inTickets = async (tab: Page = s.page) => {
-    await expect(tab).toHaveURL(page)
-    await expect(tab.locator('.ticket-header h2')).toHaveText(TITLE)
+    await expect(tab).toHaveURL(opened)
+    await expect(open(tab).getByRole('heading', { name: TITLE })).toBeVisible()
   }
   const inAdmin = async (tab: Page = s.page) => {
     await expect(tab.getByTestId('form-view').getByRole('heading', { level: 1 })).toContainText(TITLE)
@@ -58,6 +61,7 @@ tour('Leela follows a ticket from wherever she finds it', async ({ story, reques
 
   await s.chapter('She asks for the Admin', 30_000, async () => {
     await s.step('Open in Featherbase leads to the form, and a reload keeps her there', async () => {
+      await s.page.getByTestId('more').click()
       await s.page.getByRole('link', { name: 'Open in Featherbase' }).click()
       await inAdmin()
       await s.page.reload()
@@ -86,7 +90,7 @@ tour('Leela follows a ticket from wherever she finds it', async ({ story, reques
   await s.chapter('She follows a link with a wrong number', 20_000, async () => {
     const wrong = 'FT-99999'
     const noTicket = async () => {
-      await expect(s.page.locator('.ticket-header')).toHaveCount(0)
+      await expect(open(s.page)).toHaveCount(0)
       await expect(s.page.getByTestId('comment-input')).toHaveCount(0)
     }
     await s.step('The Admin says it has no such ticket, and she stays there', async () => {
@@ -94,21 +98,18 @@ tour('Leela follows a ticket from wherever she finds it', async ({ story, reques
       await expect(s.page.getByText(`No Ticket has the ID “${wrong}”`)).toBeVisible()
       await expect(s.page).toHaveURL(inTheAdmin.replace(ticket, wrong))
     })
-    await s.step("Tickets says it isn't here, beside a queue that has another", async () => {
+    await s.step("Tickets says it isn't here, and shows no other", async () => {
       await s.page.goto(`/tickets/?ticket=${wrong}`)
-      await expect(s.page.getByRole('heading', { name: "This Ticket Isn't Here" })).toBeVisible()
-      await expect(s.page.locator('.ticket-list')).toContainText(TITLE)
+      await expect(s.page.getByRole('heading', { name: 'This ticket is not here' })).toBeVisible()
       await noTicket()
       await expect(s.page).toHaveURL(`/tickets/?ticket=${wrong}`)
       await s.page.reload()
-      await expect(s.page.getByRole('heading', { name: "This Ticket Isn't Here" })).toBeVisible()
+      await expect(s.page.getByRole('heading', { name: 'This ticket is not here' })).toBeVisible()
       await noTicket()
     })
     await s.step('She goes back to the list', async () => {
-      // The tours share one site, so the list may begin with another tour's ticket.
-      const first = await s.page.locator('.ticket-list .ticket-title').first().innerText()
-      await s.page.getByRole('button', { name: 'Back To The List' }).click()
-      await expect(s.page.locator('.ticket-header h2')).toHaveText(first)
+      await s.page.getByRole('link', { name: 'Go to All Tickets' }).click()
+      await expect(s.page.getByTestId('row').filter({ hasText: TITLE })).toBeVisible()
     })
   })
 
@@ -120,53 +121,41 @@ tour('Leela follows a ticket from wherever she finds it', async ({ story, reques
     const restsOn = async (address: string, title: string | null) => {
       const look = async () => {
         await expect(s.page).toHaveURL(address)
-        await (title ? expect(s.page.locator('.ticket-header h2')).toHaveText(title) : expect(s.page.locator('.ticket-header')).toHaveCount(0))
+        await (title ? expect(open(s.page).getByRole('heading', { name: title })).toBeVisible() : expect(open(s.page)).toHaveCount(0))
       }
       await look()
       await s.page.waitForTimeout(450)
       await look()
     }
     for (const [named, title] of [[ticket, TITLE], [access, ACCESS], [wrong, null]] as const) {
-      const linked = `/tickets/?ticket=${named}#view=all`
+      const linked = `/tickets/?ticket=${named}`, shown = title ? `/tickets/?all&ticket=${named}&full` : linked
       await s.step(`From ${title ?? 'a wrong number'} to a list with nothing in it, and Back`, async () => {
         await s.page.goto('/featherbase/starred')
         await s.page.goto(linked)
-        await restsOn(linked, title)
-        await list('My Requests').click()
-        await restsOn('/tickets/#view=mine', null)
+        await restsOn(shown, title)
+        await list('Raised By Me').click()
+        await restsOn('/tickets/?raised', null)
         await s.page.goBack()
-        await restsOn(linked, title)
+        await restsOn(shown, title)
       })
       await s.step('Forward is the empty list, and Back the ticket again', async () => {
         await s.page.goForward()
-        await restsOn('/tickets/#view=mine', null)
+        await restsOn('/tickets/?raised', null)
         await s.page.goBack()
-        await restsOn(linked, title)
+        await restsOn(shown, title)
       })
     }
     await s.step('The same with a list that has another ticket in it', async () => {
-      for (const [named, title] of [[ticket, TITLE], [wrong, null]] as const) {
-        const linked = `/tickets/?ticket=${named}#view=all`, others = `/tickets/?ticket=${access}#view=all&type=access`
-        await s.page.goto('/featherbase/starred')
-        await s.page.goto(linked)
-        await restsOn(linked, title)
-        await list('Access Request').click()
-        await restsOn(others, ACCESS)
-        await s.page.goBack()
-        await restsOn(linked, title)
-        await s.page.goForward()
-        await restsOn(others, ACCESS)
-      }
-    })
-    await s.step('A link to a ticket the list beside it leaves out keeps it, Back too', async () => {
-      const linked = `/tickets/?ticket=${ticket}#view=all&type=access`
+      const linked = `/tickets/?ticket=${ticket}`, others = `/tickets/?type=access&ticket=${access}`
       await s.page.goto('/featherbase/starred')
       await s.page.goto(linked)
-      await restsOn(linked, TITLE)
-      await list('Access Request').click() // the chosen type's own row clears it
-      await restsOn(`/tickets/?ticket=${ticket}#view=all`, TITLE)
+      await restsOn(opened, TITLE)
+      await list('Access Request').click()
+      await restsOn(others, ACCESS)
       await s.page.goBack()
-      await restsOn(linked, TITLE)
+      await restsOn(opened, TITLE)
+      await s.page.goForward()
+      await restsOn(others, ACCESS)
     })
   })
 
@@ -179,8 +168,8 @@ tour('Leela follows a ticket from wherever she finds it', async ({ story, reques
       await inTickets()
     })
     await s.step('From her stars and what she opened lately', async () => {
-      await s.page.locator('.ticket-header').getByRole('button', { name: `Star: ${TITLE}` }).click()
-      await expect(s.page.locator('.ticket-header').getByRole('button', { name: `Star: ${TITLE}` })).toHaveAttribute('aria-pressed', 'true')
+      await open(s.page).getByRole('button', { name: `Star: ${TITLE}` }).click()
+      await expect(open(s.page).getByRole('button', { name: `Star: ${TITLE}` })).toHaveAttribute('aria-pressed', 'true')
       await s.page.goto('/featherbase/starred')
       await expect(s.page.getByTestId('sidebar-recent').filter({ hasText: TITLE })).toHaveAttribute('href', page)
       await s.page.getByTestId('starred-page').getByRole('link', { name: TITLE }).click()

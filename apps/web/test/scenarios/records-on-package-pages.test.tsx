@@ -10,7 +10,7 @@ import { ADMINISTRATOR, pinning, Tickets } from 'server/test/tickets-world'
 import { grantRole, makeTable } from 'server/test/fixtures'
 import { test as base } from '../pg-test'
 import { forgetOpens } from '@featherbase/ui-kit'
-import { openTickets, ticketOpens } from '../tickets-page'
+import { chooseMore, openTicket, openTickets, ticketOpens } from '../tickets-page'
 import { barOver, closeBar, left, noRecordOpen, onTheWholePage, paneRoot, recordOpen } from '../app-with-bar'
 
 const test = base.extend(pinning)
@@ -20,7 +20,7 @@ const APP = { name: 'tickets', title: 'Tickets' }
 afterEach(() => { closeBar(); vi.restoreAllMocks(); forgetOpens(); window.history.replaceState(null, '', '/') })
 
 /** The requester's name as the open ticket draws it. */
-const requester = (t: Tickets) => document.querySelector<HTMLElement>(`#root [data-table="Person"][data-row="${t.ids.Anjali}"]`)
+const requester = (t: Tickets) => openTicket()?.querySelector<HTMLElement>(`[data-table="Person"][data-row="${t.ids.Anjali}"]`) ?? null
 const link = (t: Tickets) => waitFor(() => { expect(requester(t)).toHaveAttribute('data-record-link', 'link'); return requester(t)! })
 async function open(t: Tickets, actor: string, address = `?ticket=${t.ticket.row_id}`) {
   const { session } = await openTickets(t.people[actor]!, address)
@@ -36,7 +36,7 @@ async function openHerRecord(t: Tickets) {
 function stillInTickets() {
   expect(window.location.pathname).toBe('/tickets/')
   expect(left).toEqual([])
-  expect(document.querySelector('.ticket-kicker')).toBeInTheDocument()
+  expect(openTicket()).toBeInTheDocument()
 }
 const back = () => act(async () => { window.history.back(); await new Promise((r) => setTimeout(r, 50)) })
 
@@ -61,7 +61,11 @@ scenario('Close the record', async ({ admin, createUser }, step) => {
   await step("a System Manager has opened Anjali's record from her ticket in Tickets", async () => { await t.complaint(); record = await openHerRecord(t) })
   await step('they close the record', () => userEvent.click(record.getByRole('button', { name: 'Close' })))
   await step('only the ticket is shown', async () => { await noRecordOpen(); stillInTickets(); expect(openRecordIn(window.location.search)).toBeNull() })
-  await step("the keyboard is back on Anjali's name", () => waitFor(() => expect(document.activeElement).toBe(requester(t))))
+  await step("the keyboard is back on Anjali's name", () => waitFor(() => {
+    // Her name stands in the ticket's history too, which may come after it was opened.
+    expect(openTicket()).toContainElement(document.activeElement as HTMLElement)
+    expect(document.activeElement).toHaveAttribute('data-row', t.ids.Anjali)
+  }))
 }, 60_000)
 
 scenario("Someone who can't use the Admin opens a person from a ticket", async ({ admin, createUser }, step) => {
@@ -131,7 +135,7 @@ scenario('Read a person on the whole page', async ({ admin, createUser }, step) 
   const t = new Tickets(admin, createUser)
   let record!: Awaited<ReturnType<typeof recordOpen>>
   await step("a System Manager has opened Anjali's record from her ticket in Tickets", async () => { await t.complaint(); record = await openHerRecord(t) })
-  const ticket = document.querySelector('.ticket-kicker')
+  const ticket = openTicket()
   await step('they give the record the whole page', async () => { await userEvent.click(await record.findByRole('button', { name: 'Full Page' })) })
   await step("Anjali's record has the page, still in Tickets", async () => {
     await waitFor(() => expect(onTheWholePage()).toBe(true))
@@ -143,7 +147,7 @@ scenario('Read a person on the whole page', async ({ admin, createUser }, step) 
     await noRecordOpen()
     expect(onTheWholePage()).toBe(false)
     stillInTickets()
-    expect(document.querySelector('.ticket-kicker')).toBe(ticket)
+    expect(openTicket()).toBe(ticket)
   })
 }, 60_000)
 
@@ -245,25 +249,22 @@ test("opening a sub-ticket puts its own id in Tickets' address", async ({ admin,
   const parent = t.ticket.row_id
   await t.action('create', { title: 'Order the part', original: 'Order the part', kind: 'freshness', details: {}, parent_ticket: parent }, 'Anjali')
   await open(t, 'Anjali', `?ticket=${parent}`)
-  fireEvent.click(await screen.findByRole('link', { name: /Order the part/ }))
-  await waitFor(() => expect(document.querySelector('.ticket-header h2')).toHaveTextContent('Order the part'))
+  fireEvent.click(within(await within(openTicket()!).findByTestId('sub-tickets')).getByRole('link', { name: /Order the part/ }))
+  await waitFor(() => expect(within(openTicket()!).getByTestId('title')).toHaveTextContent('Order the part'))
   expect(new URLSearchParams(window.location.search).get('ticket')).toBe(t.ticket.row_id)
 }, 60_000)
 
-test("going back to another of Tickets' views shows that view's list", async ({ admin, createUser }) => {
+test("going back to another of Tickets' lists shows that list", async ({ admin, createUser }) => {
   const t = new Tickets(admin, createUser)
   await t.complaint()
-  const { session } = await openTickets(t.people.Support!, `?ticket=${t.ticket.row_id}#view=all`)
+  const { session } = await openTickets(t.people.Support!, `?all&ticket=${t.ticket.row_id}`)
   await ticketOpens(session)
-  const heading = () => document.querySelector('.toolbar-name')!.textContent
-  act(() => { window.location.hash = '#view=mine' })
-  await waitFor(() => expect(heading()).toBe('My Requests'))
-  // This view has no ticket of theirs, so Tickets has rewritten its address: Back changes more than the "#…", and then
-  // Chrome says popstate alone, where jsdom says hashchange too.
-  window.addEventListener('hashchange', (event) => event.stopImmediatePropagation(), { capture: true, once: true })
-  await waitFor(() => expect(window.location.search).toBe(''))
+  const heading = () => within(screen.getByRole('main')).getAllByRole('heading')[0]!.textContent
+  expect(heading()).toContain('All Tickets')
+  act(() => { window.history.pushState(null, '', '/tickets/?raised'); window.dispatchEvent(new PopStateEvent('popstate')) })
+  await waitFor(() => expect(heading()).toContain('Raised By Me'))
   await back()
-  await waitFor(() => expect(heading()).toBe('All Tickets'))
+  await waitFor(() => expect(heading()).toContain('All Tickets'))
 }, 60_000)
 
 test("opening a person from a ticket's Share box puts the box away", async ({ admin, createUser }) => {
@@ -274,7 +275,9 @@ test("opening a person from a ticket's Share box puts the box away", async ({ ad
   vi.spyOn(globalThis, 'fetch').mockImplementation((input, init) => (input === '/api/navigable_tables' ? admin.fetch(input) : bridge(input, init)))
   forgetOpens()
   await open(t, ADMINISTRATOR)
-  fireEvent.click(await screen.findByTestId('share-button'))
+  // "…" offers Share once the platform has said that they may.
+  await waitFor(() => expect(openTicket()!.querySelector('[data-testid=share-button]')).not.toBeNull())
+  await chooseMore('Share')
   fireEvent.click(await within(await screen.findByTestId('share-panel')).findByRole('link', { name: /^Anjali/ }))
   await recordOpen('Anjali')
   expect(screen.queryByTestId('share-panel')).toBeNull()

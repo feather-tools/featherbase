@@ -1,13 +1,13 @@
 // #1301: the people on a ticket are links for a viewer who may open them and plain text for one who
 // may not (#1230), and finding out never costs that viewer a refused request. Tickets' own page in jsdom
 // against the in-process server.
-import { fireEvent, screen, waitFor } from '@testing-library/react'
+import { waitFor } from '@testing-library/react'
 import { afterEach, vi } from 'vitest'
 import { pinning, Tickets } from 'server/test/tickets-world'
 import { grantRole } from 'server/test/fixtures'
 import { scenarioFor } from 'server/test/scenario'
 import { test as base, expect } from './pg-test'
-import { openTickets, selectTicket, ticketOpens } from './tickets-page'
+import { openTicket, openTickets, selectTicket, ticketOpens, unfold } from './tickets-page'
 
 const test = base.extend(pinning)
 const scenario = scenarioFor(test, 'tickets-workspace')
@@ -41,7 +41,7 @@ async function personReader(t: Tickets, admin: Tickets['admin']) {
 
 /** How the ticket draws its requester: 'link' or 'text'. */
 const requester = (t: Tickets) =>
-  document.querySelector(`[data-table="Person"][data-row="${t.ids.Anjali}"]`)?.getAttribute('data-record-link')
+  openTicket()?.querySelector(`[data-table="Person"][data-row="${t.ids.Anjali}"]`)?.getAttribute('data-record-link')
 
 test('a requester who may not read Person opens their ticket with no failing request', async ({ admin, createUser }) => {
   const t = new Tickets(admin, createUser)
@@ -77,20 +77,20 @@ test('the people on a ticket are links for a System Manager', async ({ admin, cr
   await waitFor(() => expect(requester(t)).toBe('link'))
 })
 
-/** A ticket assigned to Bala by Support, who also wrote a note on it: what its Activity tab says of each. */
+/** A ticket assigned to Bala by Support, who also wrote a note on it: what the work done on it says of each. */
 async function noteAndEdit(t: Tickets) {
   await t.complaint()
   await t.action('edit', { assigned_to: t.ids.Bala }, 'Support')
   await t.action('note', { text: 'Rang the store.' }, 'Support')
 }
-/** How the Activity tab draws a person each time it names them: 'link' or 'text'. */
+/** How the work done on the ticket draws a person each time it names them: 'link' or 'text'. */
 const inActivity = (t: Tickets, name: string) =>
-  [...document.querySelectorAll(`.timeline [data-table="Person"][data-row="${t.ids[name]}"]`)].map((el) => el.getAttribute('data-record-link'))
+  [...document.querySelectorAll(`[data-testid=timeline] [data-table="Person"][data-row="${t.ids[name]}"]`)].map((el) => el.getAttribute('data-record-link'))
 
 const HISTORY = "Support assigned Anjali's ticket to Bala and wrote a note on it"
 async function lookAtHistory(t: Tickets, actor: string) {
   await open(t, actor)
-  fireEvent.click(screen.getByRole('tab', { name: 'Activity' }))
+  await unfold('support-only')
 }
 
 scenario('Open whoever wrote a note', async ({ admin, createUser }, step) => {
@@ -125,9 +125,10 @@ test('the people on a ticket are links again after one failed read of who the vi
   const t = new Tickets(admin, createUser)
   await t.complaint()
   const real = globalThis.fetch
-  let failed = 0
+  let asked = 0, failed = 0
+  // The first read decides whether the page opens at all; the one after it is the page's own.
   vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) =>
-    input === '/api/whoami' && !failed++ ? new Response('{}', { status: 503 }) : real(input, init))
+    input === '/api/whoami' && ++asked === 2 && ++failed ? new Response('{}', { status: 503 }) : real(input, init))
   await open(t, 'Administrator')
   await waitFor(() => expect(requester(t)).toBe('link'))
   expect(failed).toBeGreaterThan(0)

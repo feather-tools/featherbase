@@ -1,36 +1,16 @@
-// #1397: a ticket may sit under a parent ticket, one level deep. The parent's page lists
-// its sub-tickets; each sub-ticket names its parent. Every ticket is a link that opens it here.
+// A ticket may sit under a parent ticket, one level deep. The parent lists its sub-tickets, and each opens here.
 import { RecordLink } from '@featherbase/ui-kit'
-import type { Ticket } from './api'
-import { StatePill, isDone } from './ticket-state'
-import { short } from './ticket-words'
+import { TICKET, type Ticket } from './api'
+import { isFinished, statusOf } from './layouts/logic'
+import { StatusOf, type Screen } from './layouts/parts'
+import { Part } from './layouts/TicketView'
 
-const TICKET_TABLE = 'tickets.ticket'
-export const ticketHref = (id: string) => `/tickets/?ticket=${encodeURIComponent(id)}`
-
-/** One ticket as a link that opens it in place; a modified click opens its own address. */
-export function TicketLink({ ticket, open }: { ticket: Pick<Ticket, 'row_id' | 'title'>; open: (id: string) => void }) {
-  return <RecordLink table={TICKET_TABLE} rowId={ticket.row_id} name={`${short(ticket.row_id)} ${ticket.title}`}
-    href={ticketHref(ticket.row_id)} onNavigate={() => open(ticket.row_id)} />
-}
-
-/** "M open of N", the header's fact for a parent. */
-export const subTicketsFact = (children: Ticket[]) =>
-  `${children.filter((child) => !isDone(child)).length} open of ${children.length}`
-
-export function SubTicketsCard({ children, open }: { children: Ticket[]; open: (id: string) => void }) {
-  if (!children.length) return null
+export function SubTickets({ s, tickets }: { s: Screen; tickets: Ticket[] }) {
+  if (!tickets.length) return null
   return (
-    <section className="card sub-tickets" id="sub-tickets" aria-label="Sub-tickets">
-      <h3>Sub-tickets</h3>
-      <ul className="sub-ticket-list">
-        {children.map((child) => (
-          <li key={child.row_id}>
-            <TicketLink ticket={child} open={open} />
-            <StatePill ticket={child} />
-          </li>
-        ))}
-      </ul>
-    </section>
+    <Part title="Sub-Tickets" note={`${tickets.filter((t) => !isFinished(t)).length} open of ${tickets.length}`} testid="sub-tickets">
+      <ul className="m-0 grid list-none p-0">{tickets.map((t) => <li key={t.row_id} className="flex min-h-9 items-center gap-2 text-sm">
+        <span className="min-w-0 flex-1 truncate [&_a]:text-ink [&_a:hover]:text-action"><RecordLink table={TICKET} rowId={t.row_id} name={t.title} onNavigate={() => s.move({ ticket: t.row_id })} /></span><StatusOf status={statusOf(t)} /></li>)}</ul>
+    </Part>
   )
 }

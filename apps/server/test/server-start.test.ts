@@ -49,6 +49,23 @@ describe('booting the server', () => {
 // socket is told the server is restarting (1012), so the page reconnects to
 // the new server, and the socket does not hold the old one open.
 describe('stopping the server', () => {
+  test('a stop that comes while the server is still setting up its jobs, and already answers, is a drain too', async () => {
+    vi.stubEnv('JOB_POLL_MS', '600000')
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {})
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      let done = false, early: Promise<'drained' | 'cut'> | undefined
+      const starting = startServer(0, (stop) => { expect(done).toBe(false); early = stop() }).then((started) => { done = true; return started })
+      const { port } = await starting
+      expect(await early).toBe('drained')
+      await expect(fetch(`http://127.0.0.1:${port}/api/ping`)).rejects.toThrow()
+    } finally {
+      log.mockRestore()
+      warn.mockRestore()
+      vi.unstubAllEnvs()
+    }
+  })
+
   test('an open realtime socket is closed with 1012 and the stop does not wait on it', async ({ admin }) => {
     vi.stubEnv('JOB_POLL_MS', '600000')
     const log = vi.spyOn(console, 'log').mockImplementation(() => {})

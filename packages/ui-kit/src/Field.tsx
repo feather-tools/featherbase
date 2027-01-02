@@ -88,7 +88,7 @@ export function Field({
   )
 }
 
-export function TextInput({ className, type = 'text', ...rest }: InputHTMLAttributes<HTMLInputElement>) {
+export function TextInput({ className, type = 'text', ...rest }: InputHTMLAttributes<HTMLInputElement> & { ref?: Ref<HTMLInputElement> }) {
   return <input type={type} className={inputClasses(className)} {...rest} />
 }
 
