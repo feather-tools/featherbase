@@ -6,7 +6,7 @@ import { useTableLabel } from './meta'
 import { useSavedPageTitle } from './home-pages'
 import { displayEntry, type RecentAction } from './recents'
 import { APP_ROOT_PATTERN } from 'shared'
-import { fetchAppCatalog } from './app-catalog'
+import { CATALOG_ASKED_LATELY, fetchAppCatalog } from './app-catalog'
 import { useCapabilities } from './session'
 
 // Home cleanup: a referenced row reads as its title — the Table's title
@@ -96,7 +96,7 @@ const appOf = (path: string) => (APP_ADDRESS.test(path) ? path.split(/[/?#]/)[1]
 export function useLiveDestinations(entries: Destination[]): Set<string> | null {
   const caps = useCapabilities()
   const inApps = entries.some((e) => appOf(e.path))
-  const catalog = useQuery({ queryKey: ['app-catalog'], queryFn: fetchAppCatalog, enabled: inApps })
+  const catalog = useQuery({ queryKey: ['app-catalog'], queryFn: fetchAppCatalog, enabled: inApps, staleTime: CATALOG_ASKED_LATELY })
   const rows = [...new Map(entries.flatMap((e) => {
     const row = displayEntry(e).row
     return row ? [[e.key, { key: e.key, ...row }] as const] : []

@@ -1,5 +1,8 @@
 -- #1922: a MotherDuck login is reviewed before it is linked. The email domains that count as the group's own, what a login
 -- nobody in the company uses is, and which MotherDuck roles are for staff.
+--
+-- Changes: A MotherDuck login is reviewed before it is linked to a person: the group's own email domains, and what kind of login nobody in the company uses.
+-- Can be undone: yes. It only adds the domains and the kind of login.
 create table if not exists featherbase.group_email_domain (
   row_id character varying(140) not null primary key,
   created_by character varying(140) default 'Administrator' not null,

@@ -32,3 +32,4 @@ overrides:
 
 patchedDependencies:
   '@fission-ai/openspec@2.0.0': patches/@fission-ai__openspec@2.0.0.patch
+  postgres@4.0.0: patches/postgres@4.0.0.patch

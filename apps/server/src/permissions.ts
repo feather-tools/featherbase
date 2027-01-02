@@ -167,17 +167,8 @@ export async function permissionGrants(user: string, table: string, action: Perm
 
 async function permissionGrantsHolding(roles: string[], table: string, action: PermAction, parentPermission?: string, parentColumn?: string): Promise<PermissionGrant[]> {
   // Every operation's at once (#2013): a save asks about reading and writing the same Table.
-  const key = JSON.stringify(['grants', roles, table])
-  const everyOperation = await readOnce(key, () => rightsOnce(key, () => sql`
-    select p.row_id, p.operation, p.scope_mode, p.column_rule, p.owner_app, p.requires_permission, p.parent_permission, p.parent_column,
-      coalesce(array_agg(c.target_column) filter (where c.target_column is not null), '{}') as columns,
-      -- Checked on every read: a column that no longer links to a person of this Table counts for nobody.
-      array(select d.column_name from featherbase.permission_column n join column_def d on d.row_id = n.target_column
-        where n.parent = p.row_id and n.parentfield = 'person_columns' and d.parent = p.ref_table
-          and d.column_type = 'Reference' and d.reference_table = 'Person' order by d.column_name) as people
-    from permission p left join featherbase.permission_column c on c.parent = p.row_id and c.parentfield = 'columns'
-    where p.ref_table = ${table} and p.role in ${sql(roles)}
-    group by p.row_id`))
+  const key = grantsKey(roles, table)
+  const everyOperation = await readOnce(key, () => rightsOnce(key, () => grantRows(roles, [table])))
   const rows = everyOperation.filter((row) => row.operation === (action === 'write' ? 'update' : action))
   const active = new Map(rows.filter((row) => row.owner_app == null || activeApps.has(String(row.owner_app)))
     .map((row) => [String(row.row_id), row]))
@@ -209,6 +200,33 @@ export async function permissionScope(
   action: PermAction,
 ): Promise<PermScope> {
   return permissionScopeHolding(user, await getRoles(user), table, action)
+}
+
+const grantsKey = (roles: string[], table: string) => JSON.stringify(['grants', roles, table])
+
+/** Every grant the roles have on the Tables, whatever its operation. */
+function grantRows(roles: string[], tables: string[]) {
+  return sql`
+    select p.row_id, p.ref_table, p.operation, p.scope_mode, p.column_rule, p.owner_app, p.requires_permission, p.parent_permission, p.parent_column,
+      coalesce(array_agg(c.target_column) filter (where c.target_column is not null), '{}') as columns,
+      -- Checked on every read: a column that no longer links to a person of this Table counts for nobody.
+      array(select d.column_name from featherbase.permission_column n join column_def d on d.row_id = n.target_column
+        where n.parent = p.row_id and n.parentfield = 'person_columns' and d.parent = p.ref_table
+          and d.column_type = 'Reference' and d.reference_table = 'Person' order by d.column_name) as people
+    from permission p left join featherbase.permission_column c on c.parent = p.row_id and c.parentfield = 'columns'
+    where p.ref_table in ${sql(tables)} and p.role in ${sql(roles)}
+    group by p.row_id`
+}
+
+/** #1975: the grants these roles have on many Tables, read in one round trip and remembered for the pass in hand
+ *  (permission-reads.ts), so that asking about each Table afterwards (permissionScope, permissionGrants) sends
+ *  nothing. Outside such a pass it does nothing: each is asked when needed. */
+export async function rememberGrantsOn(roles: string[], tables: string[]): Promise<void> {
+  const asked = [...new Set(tables)]
+  if (!remembering() || !asked.length) return
+  const rows = await grantRows(roles, asked)
+  for (const table of asked)
+    void readOnce(grantsKey(roles, table), async () => rows.filter((row) => row.ref_table === table))
 }
 
 /** permissionScope for a principal whose roles were read already (#1254: once for many people). */

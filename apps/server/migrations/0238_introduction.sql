@@ -1,5 +1,8 @@
 -- #1213: what someone new says of themselves at their first sign-in, for whoever gives them access. It is their own word:
 -- a consultant's or vendor's goes onto their Person only once somebody has given them access. Only the server writes it.
+--
+-- Changes: What someone new says of themselves at their first sign-in is kept for whoever gives them access.
+-- Can be undone: yes. It only adds what they said.
 create table if not exists featherbase.introduction (
   row_id character varying(140) not null primary key,
   created_by character varying(140) default 'Administrator' not null,

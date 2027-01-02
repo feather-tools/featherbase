@@ -1,7 +1,7 @@
 // #1536: one client for an app's page to talk to the platform, in Shop Floor, instead of one written per app.
 // The platform is played by a stand-in `fetch`; the app is a made-up one, "orders".
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { pageCalls, signPageCallsAs } from '@featherbase/ui-kit'
+import { forgetPlatformReads, pageCalls, signPageCallsAs } from '@featherbase/ui-kit'
 import { ApiError, VIEWING_AS_ATTRIBUTE, VIEWING_ONLY, appClient, myPlaces, runningApp, startViewAs, viewAsOffer } from '@featherbase/sdk'
 
 type Answer = { status: number; body?: unknown }
@@ -114,12 +114,27 @@ describe('another app on the same instance', () => {
   it("is null when it isn't running here, or the platform can't say", async () => {
     stub({ '/api/runtime_app_versions': { status: 200, body: ['orders@1.2.0', 'helpdesk-archive@2.0.0'] } })
     expect(await runningApp('helpdesk')).toBeNull()
+    // Each of the rest is asked on a page that has no answer yet (#2026): the one above is that page's, for as long as it is open.
+    forgetPlatformReads()
     stub({ '/api/runtime_app_versions': { status: 200, body: { not: 'a list' } } })
     expect(await runningApp('helpdesk')).toBeNull()
+    expect(sent()).toHaveLength(1)
     stub({})
     expect(await runningApp('helpdesk')).toBeNull()
+    expect(sent()).toHaveLength(1)
     vi.stubGlobal('fetch', vi.fn(async () => { throw new Error('offline') }))
     expect(await runningApp('helpdesk')).toBeNull()
+    expect(fetch).toHaveBeenCalledTimes(1)
+  })
+
+  it('the versions are asked once for a page, however many apps it calls, and again only after an answer that did not come (#2026)', async () => {
+    stub({})
+    expect(await runningApp('helpdesk')).toBeNull()
+    stub({ '/api/runtime_app_versions': { status: 200, body: ['orders@1.2.0', 'helpdesk@0.4.1', 'stock@3.0.0'] } })
+    expect((await runningApp('helpdesk'))!.headers).toEqual({ 'X-Featherbase-App-Version': 'helpdesk@0.4.1' })
+    expect((await runningApp('stock'))!.headers).toEqual({ 'X-Featherbase-App-Version': 'stock@3.0.0' })
+    expect(await runningApp('billing')).toBeNull()
+    expect(sent().map(({ path }) => path)).toEqual(['/api/runtime_app_versions'])
   })
 })
 

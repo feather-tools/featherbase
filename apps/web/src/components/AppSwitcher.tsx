@@ -3,6 +3,7 @@ import { useNavigate } from '@tanstack/react-router'
 import { useQuery } from '@tanstack/react-query'
 import { FEATHERBASE_ADMIN_DESTINATION, appHref, type AppTabIcon } from 'shared'
 import { api } from '../lib/api'
+import { CATALOG_ASKED_LATELY } from '../lib/app-catalog'
 import { useGoTo } from './go-to'
 import { useBarAddress } from '../lib/bar-address'
 import { useWhoAmI } from '../lib/session'
@@ -74,6 +75,7 @@ export function AppSwitcher({ app, compact = false, place = 'bar' }: {
     queryKey: ['app-catalog'],
     queryFn: () => api.get<CatalogApp[]>('/api/app_catalog'),
     enabled: Boolean(whoami),
+    staleTime: CATALOG_ASKED_LATELY,
   })
   const { open: openAdmin, busy } = useOpenAdmin()
   const go = useGoTo()

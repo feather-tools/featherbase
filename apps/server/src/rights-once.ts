@@ -34,6 +34,13 @@ export async function rememberingRights<T>(work: () => Promise<T>): Promise<T> {
   finally { own.holds = false }
 }
 
+/** #2023: for work that is sometimes a request of its own and sometimes part of one that remembers already (an app's
+ *  read). On its own it remembers for as long as it runs. Inside a request it is part of that one, whose memory stays as
+ *  it stands: it is not started again where the request has changed a right. */
+export function rememberingRightsHere<T>(work: () => Promise<T>): Promise<T> {
+  return request.getStore() ? work() : rememberingRights(work)
+}
+
 /** For work that checks again on purpose without a lock of its own in between (a lock is noticed below): what was
  *  answered before is dropped, and the request remembers from here. */
 export function askRightsAgain(): void {
