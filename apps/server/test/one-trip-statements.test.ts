@@ -103,13 +103,14 @@ describe('trips to the database for one statement', () => {
 
   it('a statement whose value depends on the type being right still takes two trips', async () => {
     const { sql, sends, second } = await counted(true)
-    // A value given as JSON, a date, a number written as text (it could be JSON), a list that is not of text, text as JSON.
+    // A value given as JSON, a number written as text (it could be JSON), a list that is not of text, text as JSON.
     expect(await second(() => sql`select ${{ a: 1 } as never}::jsonb as v`)).toBe(2)
-    expect(await second(() => sql`select ${new Date(0)}::timestamptz as v`)).toBe(2)
     expect(await second(() => sql`select ${'12.50'}::numeric as v`)).toBe(2)
     expect(await second(() => sql`select ${[1, 2]}::bigint[] as v`)).toBe(2)
     expect(await second(() => sql`select ${'hello'}::jsonb as v`)).toBe(2)
-    // The same kinds where nothing depends on it: text, a number, a true or false, a date as text, nothing.
+    // The same kinds where nothing depends on it: text, a number, a true or false, a date, a date as text, nothing.
+    expect(await second(() => sql`select ${new Date(0)}::timestamptz as v`)).toBe(1)
+    expect(await second(() => sql`select ${new Date(0)}::date as v`)).toBe(1)
     expect(await second(() => sql`select ${'hello'}::text as v`)).toBe(1)
     expect(await second(() => sql`select ${12}::numeric as v`)).toBe(1)
     expect(await second(() => sql`select ${true}::boolean as v`)).toBe(1)
@@ -208,6 +209,11 @@ const BEHIND_ITS_BACK: [was: string, now: string, value: unknown, warm?: unknown
   ['double precision', 'text', 1.5],
   ['timestamptz', 'text', '2027-01-02T10:00:00.000Z'],
   ['timestamptz', 'text', new Date(0)],
+  ['timestamptz', 'jsonb', new Date(0)],
+  ['timestamptz', 'date', new Date('2027-01-02T23:30:00Z')],
+  ['date', 'timestamptz', new Date('2027-01-02T23:30:00Z')],
+  ['timestamptz', 'bigint', new Date(0)],
+  ['timestamptz', 'timestamptz[]', new Date(0)],
   ['date', 'text', '2027-01-02'],
   ['uuid', 'text', 'a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11'],
   ['text', 'bigint', '7'],

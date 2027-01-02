@@ -43,8 +43,8 @@ describe('the server\'s own statements', () => {
     const counts = { list: await during(list), row: await during(() => clerk.get(row)), save: await during(await save(101)) }
     for (const { sent, asked } of Object.values(counts)) {
       expect(sent).toBeGreaterThan(0)
-      // Most go in one trip. What still asks: a value whose text depends on its type (a date, JSON, a number as text).
-      expect(asked / sent).toBeLessThan(0.25)
+      // Nearly all go in one trip. What still asks: a value whose text depends on its type (JSON, a number as text).
+      expect(asked / sent).toBeLessThan(0.1)
     }
   }, 120_000)
 
