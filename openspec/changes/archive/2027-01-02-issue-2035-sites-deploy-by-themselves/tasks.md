@@ -11,5 +11,5 @@
 
 ## 3. Check
 
-- [ ] 3.1 A trial in a client's repository on branches nobody deploys
-- [ ] 3.2 A code review by an agent that did not build it
+- [x] 3.1 A trial in a client's repository on branches nobody deploys
+- [x] 3.2 A code review by an agent that did not build it

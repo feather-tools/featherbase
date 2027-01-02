@@ -423,7 +423,7 @@ The job runs on each merge into the client's `main`, every morning, and by hand 
 | Another merge arrived while it tested | Nothing: the run of that merge takes everything up |
 
 A merge in the platform alone starts nothing: it comes with the client's next merge, or in the morning. The test is the
-client's own image build, so it takes as long as that does. After the deploy branch moves, the job waits for the host's
+client's own image build, on GitHub's machine, which can be much slower than the host's: time one run before promising anyone a number. After the deploy branch moves, the job waits for the host's
 word on that commit, and opens an issue (label `featherbase-deploy`) when the host says it failed or says nothing.
 
 **What waits for the owner** is the client's choice, `ask`: `always`; `what-cannot-be-undone`, for a live site, where

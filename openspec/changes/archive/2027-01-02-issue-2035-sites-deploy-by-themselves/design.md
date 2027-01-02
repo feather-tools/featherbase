@@ -31,5 +31,6 @@ flowchart TD
 
 ## Risks
 
-- GitHub's own token may not push a commit that changes a workflow file. Such a merge would then not be sent out, and the run says so; a person moves the deploy branch. Seen in the trial, not decided here.
+- GitHub's own token pushed a commit that adds a workflow file to the deploy branch in the trial (02-Jan-2027). One that changes an existing workflow file was not tried; should it be refused, the run fails and a person moves the deploy branch.
+- The test is the client's own image build on GitHub's machine, which can be several times slower than on the host: 17 minutes for one client in the trial, against 4 on its host.
 - "Can be undone: yes" is the author's word (#1887). With the owner's choice "none waits" not even a "no" stops an update: that choice is for a site with nothing to lose.
