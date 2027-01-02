@@ -1,4 +1,4 @@
-> **Status of every decision below:** recommended by the author and adopted for now by the manager session in the owner's absence (11-Dec-2026). The owner reads them one at a time and confirms or reverses each. Slice 1 depends only on D1, D3, D5 and D6.
+> **Status of the decisions below:** D1 to D6 and D8 were approved by the owner on 15-Dec-2026 (as relayed by the manager session). D7 was rewritten on 22-Dec-2026, after the owner decided that Business Roles belong to the platform ([ADR 0030](../../../adr/0030-packages-and-modules.md), section 2). Three choices under "Open, for the owner" wait for his answer; nothing that depends on them is built.
 
 ## Context
 
@@ -81,14 +81,43 @@ Slice 1 moves only the mapping. The app's reads still exist, and an app's server
 
 Rejected for this slice: the app imports the mapping from the app SDK package and passes places itself. It would stack this work on a third unmerged line, and a plain import cannot bind the reader's places: the app could pass any.
 
-### D7. Grants: open, the owner decides after slice 3
+### D7. A report is given to a person, a Featherbase role or a Business Role, and the platform answers for all three
 
-Reports are given to a person, a role, a job or through a bundle. Two ways to hold that:
+Owner, 22-Dec-2026: "Business Roles belong to the platform", and the aim of ADR 0030: "move all sorts of permission ideas, role-based access control, role-level filtering, all of that into the platform, and every app should use this." So the platform works out who was given which report with nothing asked of a package.
 
-- **A report-grant Table of the feature** (as today). For: it carries who gave it, when, and why a person sees a report. Against: a second permission system beside the platform's.
-- **The platform's row access** (#1459: every Table says who reads which of its rows). For: one system. Against: it has no bundles and no "given by", and it is not merged.
+```
+  Asha opens her reports
+        |
+        v
+  platform: who is Asha?
+    - the person Asha             (the platform knows)
+    - her Featherbase roles       (the platform knows)
+    - her Business Roles + areas  (the platform works out, once they move in)
+        |
+        v
+  platform: which grants name one of those?  ->  her reports, each with why
+```
 
-No recommendation yet: it depends on where #1459 lands. Slices 1 to 3 do not need it.
+- **For:** one rule, in one place, for every package; "why does she see this report" is answered by the platform; a package with reports writes no grant code.
+- **Against:** giving to a Business Role works only after Business Roles have moved into the platform. Today their rows and their working-out are a client package's code, and they read that client's own Tables (titles, merchandise assignments, clusters).
+
+What the platform can answer today, checked on `packages-and-modules`:
+
+| Receiver | Can the platform say who holds it? |
+|---|---|
+| A person | Yes |
+| A Featherbase role | Yes |
+| A Business Role | Not yet: nothing of Business Roles is in the platform |
+| A job (an HR title), as the old rules give | No: titles are a client's Tables |
+
+**Not carried over** from the unmerged draft of this slice (PRs #1584, #1585, #1586):
+- "A group the package answers for" as a receiver. It existed because the platform could not say who holds a job or a Business Role, so the package was asked. With Business Roles in the platform, nothing is asked of the package.
+- A separate small door in the SDK for the grant rule. Its only user was the client package evaluating the rule itself.
+- Reading grant rows through a reader the package hands over. ADR 0030 took down the wall that made it necessary: the platform reads the rows itself, as the person or as the platform.
+
+**Carried over** from that draft, since it is platform code and has its tests: the rule for a report reaching someone directly or through a bundle, "already given" spotted before a second grant is written, a grant that names no clear receiver giving nothing, and grants read fresh on every request.
+
+Rejected: keep asking the package which groups a person is in. It keeps a second place that decides access, which is what the owner's aim removes.
 
 ### D8. The slices are reordered: the engine before the reads, grants before the list
 
@@ -101,8 +130,57 @@ No recommendation yet: it depends on where #1459 lands. Slices 1 to 3 do not nee
 
 Rejected: the platform's read asks the app "may this person open this report?" through a hook. It unblocks the reads now, but the hook is exactly what the grants slice deletes.
 
+## Open, for the owner
+
+Each is his to decide. Nothing that depends on one is built until he answers.
+
+### O1. Do grants to a job stay?
+
+Under the old rules a report can be given to a job, such as the HR title "Store Manager". Under Business Roles it is given to the Business Role "Store Manager", which a person holds through their title, a merchandise assignment or a hand change.
+
+```
+  Old rules:        Vendor Sales  ->  job "Store Manager"            (HR title)
+  Business Roles:   Vendor Sales  ->  Business Role "Store Manager"  (title, assignment or by hand)
+```
+
+- **A. No job receiver.** A report is given to a person, a Featherbase role or a Business Role. A grant to a job reaches nobody in the platform's rule; it is given again to a Business Role first. For: one idea of "position". Against: an instance still deciding by the old rules must switch to Business Roles before its reports move to the platform's rule.
+- **B. Keep the job as a fourth receiver.** The platform asks Business Roles' Title Map who holds a title. For: the old rules keep working unchanged. Against: two ideas of "position" live on in the platform, and the old rules never retire.
+
+Recommended: A. It needs one fact from the owner: whether the live instance already decides by Business Roles.
+
+### O2. Where are grants kept?
+
+```
+  A. Platform Table          B. The package's Table         C. Row access (#1459)
+     report grant               (as today, named in            each Table says who
+     (one, for every             the package's manifest)       reads which rows
+      package)
+```
+
+- **A. A platform Table for report grants.** For: a grant is a permission, and the owner's aim puts permissions in the platform; it points at platform rows (person, role, Business Role); one "who has what and why" across packages. Against: the client's existing grant rows are copied over once, by a step in the client repository, rehearsed on a restored snapshot.
+- **B. The package's own Table, named in its manifest.** For: no rows move. Against: the platform reads a Table whose shape a client owns, through a column map, and a client Table has to point at platform Business Roles.
+- **C. The platform's row access (#1459).** For: one permission system. Against: not merged; no bundles, no "given by", no "why".
+
+Recommended: A. Report rows themselves stay where D2 put them (the package's Table); this choice is about grants only.
+
+### O3. Which comes first: reports, or Business Roles' move?
+
+```
+  A.  reports now (person, Featherbase role)  ->  Business Roles move  ->  + Business Role receiver
+  B.  Business Roles move  ->  then all of reports
+  C.  both in this change
+```
+
+- **A. Reports first.** This change builds giving to a person and to a Featherbase role, on the platform's rule. Business Roles move in their own change and issue; giving to a Business Role is added when they arrive. For: each piece is small and whole. Against: until then the client package keeps its own grant rule, because its grants to Business Roles cannot be answered by the platform.
+- **B. Business Roles first.** For: reports are then built once, complete. Against: reports wait on a large move (about 1,860 lines of server code in the client package, reading 14 of that client's Tables).
+- **C. Both here.** For: one hand-over. Against: a very large change, across permissions that #1632 and #1634 are changing now.
+
+Recommended: A.
+
+Not asked now: how the platform learns each person's title, merchandise assignment and cluster for Business Roles. That is the first question of the Business Roles change.
+
 ## Risks
 
 - **Throwaway seam (D6).** When slice 2 lands, the app stops calling the helper. It stays for apps with their own report page; if none appears, it is removed.
-- **A second copy of the prefix rule.** The client app's Business Roles screen shortens codes for its own summary with the app's copy of the rule (34 lines). It stays until the owner decides where Business Roles go.
+- **A second copy of the prefix rule.** The client package's Business Roles screen shortens codes for its own summary with its own copy of the rule (34 lines). It goes when Business Roles move into the platform.
 - **Words stored in rows.** The client app's rows store its own names for shapes and its refusals are read by its page. Slice 1 keeps a small adapter in the app that maps them; slice 2 replaces it with the manifest's column map (D2).
