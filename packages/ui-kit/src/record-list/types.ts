@@ -33,10 +33,31 @@ export interface RecordColumn<R> {
   /** A column of one control, such as a tick: its heading is only for a screen reader. */
   bare?: boolean
   kind?: ColumnKind
+  /** A heading over this column and those next to it that say the same, such as Quantity over Target and Actual. */
+  over?: string
+  /** What the column says for several rows together: a group's, beside its name, and the whole list's in `totalRow`. Work
+   *  a rate out from the rows, never from their rates. The first column has the name there, and no total. */
+  total?: (rows: R[], room: ListRoom) => ReactNode
   /** What a sort goes by. Without it the column does not sort. */
   sort?: (row: R) => SortKey
   newestFirst?: boolean
   cell: (row: R, room: ListRoom) => ReactNode
+}
+
+/** One side of a grid: what it is, and where a row belongs on it. */
+export interface GridSide<R> { label: string; by: (row: R) => string; /** Unsaid, by name. */ order?: readonly string[] }
+/** The list as a grid. Keep it the same object between renders. */
+export interface RecordGrid<R> {
+  down: GridSide<R>
+  across: GridSide<R>
+  /** What a box says for its rows. Work a rate out from the rows, never from their rates. */
+  says: (rows: R[]) => ReactNode
+  /** The box's colour. What it says has to say the same without it. */
+  tone?: (rows: R[]) => 'positive' | 'caution' | 'negative' | undefined
+  /** The name of the last row and column, for everything together. Without it there is none. */
+  total?: string
+  /** What pressing a box, or a name on either side, does: the page shows those rows, say. */
+  onPick?: (at: { down?: string; across?: string }) => void
 }
 
 /** One group: a band in the table, a column on the board. */
@@ -159,6 +180,19 @@ export interface RecordListPieces<R extends RecordRow> {
   /** The first is what the list starts with, unless `start` says. */
   groupings?: RecordGrouping<R>[]
   layouts?: readonly RecordLayout[]
+  /** Its rows two ways at once, such as stores by category. With it the grid is one of the layouts. */
+  grid?: RecordGrid<R>
+  /** More rows than this are not drawn one by one, and `instead` is said: a browser slows down with thousands. A grid, and
+   *  a search or filter that leaves fewer, still show. */
+  most?: { rows: number; instead: EmptyDescriptor }
+  /** Rows closer together, for a long table of figures. */
+  closeRows?: boolean
+  /** What the table's last row is called, such as "Total": the totals of every row shown. Without it there is none. */
+  totalRow?: string
+  /** The least width of the first column, as CSS says it. With it the table scrolls sideways where its columns need more
+   *  room than there is, and the first stays. That one takes what the others leave, so it has no width of its own; one of
+   *  the others without a width has 6rem. */
+  holdsFirst?: string
   /** Its groups keep an order of their own, such as what happened last: nothing sorts it. */
   fixedOrder?: boolean
   /** How the list opens for whoever has chosen nothing, where the site has no default for this page. */

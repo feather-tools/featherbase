@@ -1,7 +1,7 @@
 // #1654: a record's comments and history, the same conversation in the Admin and on any app's page. It reads and
 // writes through the page's PlatformCalls (platform.ts), as Tags does; the server decides who sees what, and what the
 // person may do. Conversation.tsx draws it.
-import { useEffect, useMemo, useRef } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Conversation, type ConversationComment, type ConversationPeople, type FollowMode } from './Conversation'
 import { changesOf, plainFormat, type ChangeFormat, type ChangeWords, type RecordVersion } from './ConversationChanges'
 import type { FoundMention, FoundPerson } from './ConversationParts'
@@ -76,8 +76,37 @@ export function useCommentActions() {
 
 /** One record's comments and history. `changedAt`: the record's updated_at where the page has it, so a change made
  *  elsewhere on the page shows here at once. `words`: a column or value
- *  the page has its own name for. `format`: how the page writes every value, where it has its own way. */
-export function Comments({ table, row, changedAt, words: own, format }: { table: string; row: string; changedAt?: string | null; words?: ChangeWords; format?: ChangeFormat }) {
+ *  the page has its own name for. `format`: how the page writes every value, where it has its own way.
+ *  `start`: for a page whose record is made by the first thing said about it (#2009). While `row` is null there is
+ *  nothing to read, and `start` makes the record and answers its id. Give each such record a `key` of its own. */
+export function Comments({ row, start, ...rest }: CommentsOf & { row: string | null; start?: () => Promise<string> }) {
+  const [started, setStarted] = useState<string | null>(null)
+  const id = row ?? started
+  return id === null ? <NothingSaid table={rest.table} start={start} onStarted={setStarted} /> : <RecordComments {...rest} row={id} />
+}
+interface CommentsOf { table: string; changedAt?: string | null; words?: ChangeWords; format?: ChangeFormat }
+
+/** The panel of a record not made yet. What a person is writing stays until it is saved, so the record's own comments
+ *  take its place only then; one made for words that were refused is used for the next try. */
+function NothingSaid({ table, start, onStarted }: { table: string; start?: () => Promise<string>; onStarted: (row: string) => void }) {
+  const commentActions = useCommentActions()
+  const made = useRef<Promise<string> | null>(null)
+  const on = async () => {
+    const row_id = await (made.current ??= start!().catch((err) => { made.current = null; throw err }))
+    return { row_id, ...commentActions({ table, row_id }) }
+  }
+  const first = async (act: (record: Awaited<ReturnType<typeof on>>) => Promise<unknown>) => { const record = await on(); await act(record); onStarted(record.row_id) }
+  const none = async () => undefined
+  return (
+    <Conversation comments={[]} changes={[]} follow="Only When Named" mayComment={start !== undefined}
+      onComment={(comment) => first((record) => record.onComment(comment))} onFollow={(mode) => first((record) => record.onFollow(mode))}
+      findPeople={async (query) => (await on()).findPeople(query)} findMentions={async (query) => (await on()).findMentions(query)}
+      onReply={none} onEdit={none} onPassOn={none} onClose={none} onMakeTicket={none}
+    />
+  )
+}
+
+function RecordComments({ table, row, changedAt, words: own, format }: CommentsOf & { row: string }) {
   const commentActions = useCommentActions()
   useRecordChanged(table, row, changedAt)
   // Its tags are part of its history: whoever changes one, this page's own included, is heard live.

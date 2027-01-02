@@ -108,6 +108,9 @@ export function fmtDate(iso: string | null | undefined): string {
   return month ? `${d}-${month}-${y}` : iso
 }
 
+/** Today (YYYY-MM-DD) in a time zone such as Asia/Kolkata. */
+export const todayIn = (timeZone: string, now = new Date()) => new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(now)
+
 // `DD-Mon-YYYY HH:MM IST`: one definition, shared with the server (#465).
 export { fmtInstantIST } from 'shared'
 

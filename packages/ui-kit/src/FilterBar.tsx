@@ -105,9 +105,21 @@ export function useFilterBar<Row, Key extends string>(rows: Row[], levels: Filte
   return { ...result, choose }
 }
 
-/** The dropdowns, in one row; nothing at all when the person has no choice to make. */
-export function FilterBar<Key extends string>({ state }: { state: Pick<FilterBarState<unknown, Key>, 'dropdowns' | 'choose'> }) {
+/** The dropdowns, in one row; nothing at all when the person has no choice to make. `inline`: each says by itself what it
+ *  is ("All stores"), with its name for a screen reader and when pointed at, and they take one low line of a page. */
+export function FilterBar<Key extends string>({ state, inline }: { state: Pick<FilterBarState<unknown, Key>, 'dropdowns' | 'choose'>; inline?: boolean }) {
   if (!state.dropdowns.length) return null
+  if (inline) return (
+    <div className="flex min-w-0 flex-wrap items-center gap-1.5" data-testid="filter-bar">
+      {state.dropdowns.map(d => (
+        <div key={d.key} className="w-40 min-w-0 shrink" title={d.name}>
+          <Select className="min-h-8 text-[13px] pointer-coarse:min-h-control" aria-label={d.name} value={d.value ?? ''} data-testid={`filter-${d.key}`} onChange={e => state.choose(d.key, e.target.value || null)}>
+            {d.all && <option value="">{d.all}</option>}
+            {d.options.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
+          </Select>
+        </div>))}
+    </div>
+  )
   return (
     <div className="mt-1 mb-3 flex flex-wrap items-end gap-x-3 gap-y-2" data-testid="filter-bar">
       {state.dropdowns.map(d => (

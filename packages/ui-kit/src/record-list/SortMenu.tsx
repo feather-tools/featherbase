@@ -7,7 +7,7 @@ import type { ListSort } from '../list-columns'
 import { isNumberKind } from '../TableLook'
 import { smallButtonClasses } from './parts'
 import { ChoiceMenu, anchorOf, type PickOption } from './PickMenu'
-import { nextListSort } from './rules'
+import { fullLabel, nextListSort } from './rules'
 import type { Anchor, ListRoom, RecordColumn, RecordRow } from './types'
 
 type Sortable<R> = Pick<RecordColumn<R>, 'name' | 'label' | 'icon' | 'kind' | 'newestFirst' | 'shows'> & { sort: NonNullable<RecordColumn<R>['sort']> }
@@ -20,7 +20,7 @@ const STAMPS = [['created_at', 'Created'], ['updated_at', 'Last Updated']] as co
 export function sortables<R extends RecordRow>(columns: RecordColumn<R>[], rows: R[]): Sortable<R>[] {
   const own = columns.filter((column): column is RecordColumn<R> & Sortable<R> => Boolean(column.sort))
   if (!own.length) return []
-  return [...own, ...STAMPS.filter(([name]) => !columns.some((column) => column.name === name) && rows.some((row) => stamp(row, name)))
+  return [...own.map((column) => ({ ...column, label: fullLabel(column) })), ...STAMPS.filter(([name]) => !columns.some((column) => column.name === name) && rows.some((row) => stamp(row, name)))
     .map(([name, label]): Sortable<R> => ({ name, label, newestFirst: true, sort: (row) => stamp(row, name) }))]
 }
 

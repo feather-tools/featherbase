@@ -372,3 +372,54 @@ test('the people offered after an @ are chosen with the arrows, or put away with
   expect(screen.queryByTestId('mention-list')).toBeNull()
   expect(box).toHaveValue('@[Ravi Nair] and @z')
 })
+
+describe('a record made by the first thing said about it (#2009)', () => {
+  /** A page whose record does not exist until `start` makes it. */
+  function unmade({ refuse = 0 } = {}) {
+    const said: { ref_name: string; content: string }[] = []
+    const get = vi.fn(async (path: string) => {
+      if (path.startsWith('/api/activity/')) return { comments: said.map((c, i) => comment(`C${i}`, [], { content: c.content })), versions: [], follow: 'Following', people: {} }
+      if (path.endsWith(':capabilities')) return { comment: true }
+      if (path.includes('/people?')) return { people: [{ row_id: 'psn_b', label: 'Ravi Nair' }] }
+      return { enable_discussion: true, columns: [] }
+    })
+    const post = vi.fn(async (_: string, body: { row: { ref_name: string; content: string } }) => {
+      if (refuse-- > 0) throw new PlatformRefusal('Not now', 403)
+      said.push(body.row)
+      return {}
+    })
+    const start = vi.fn(async () => 'made-1')
+    const show = (may = true) => render(<PlatformProvider calls={{ get, post } as unknown as PlatformCalls}><Comments table="Order" row={null} start={may ? start : undefined} /></PlatformProvider>)
+    return { get, post, start, show }
+  }
+  const send = async (words: string) => { await userEvent.type(await commentBox(), words); await userEvent.click(screen.getByTestId('comment-submit')) }
+
+  test('reading it makes nothing and asks nothing; the first comment makes it, and is then shown', async () => {
+    const { get, post, start, show } = unmade()
+    show()
+    expect(await screen.findByText('Nothing of this kind here yet.')).toBeInTheDocument()
+    expect(get).not.toHaveBeenCalled()
+    expect(start).not.toHaveBeenCalled()
+    await send('Stock is late')
+    expect(await screen.findByTestId('activity-comment')).toHaveTextContent('Stock is late')
+    expect(start).toHaveBeenCalledTimes(1)
+    expect(post).toHaveBeenCalledWith('/api/save_row', { table: 'Comment', row: expect.objectContaining({ ref_table: 'Order', ref_name: 'made-1' }) })
+  })
+
+  test('words that were refused stay, and the next try uses the record already made', async () => {
+    const { post, start, show } = unmade({ refuse: 1 })
+    show()
+    await send('Stock is late')
+    expect(await screen.findByText('Not now')).toBeInTheDocument()
+    expect(nothingWritten()).toBe(false)
+    await userEvent.click(screen.getByTestId('comment-submit'))
+    await waitFor(() => expect(post).toHaveBeenCalledTimes(2))
+    expect(start).toHaveBeenCalledTimes(1)
+  })
+
+  test('where nothing may be started there is no box to write in', async () => {
+    unmade().show(false)
+    expect(await screen.findByText('Nothing of this kind here yet.')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Comment' })).toBeNull()
+  })
+})

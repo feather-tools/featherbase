@@ -3,14 +3,14 @@ import { useState } from 'react'
 import type { RecordLayout } from 'shared'
 import { cx } from '../cx'
 import { inputClasses } from '../Field'
-import { ChevronDown, LayoutDashboard, PanelLeft, Rows3, Search, X, type LucideIcon } from '../icons'
+import { ChevronDown, LayoutDashboard, LayoutGrid, PanelLeft, Rows3, Search, X, type LucideIcon } from '../icons'
 import { IconButton, Named, smallButtonClasses } from './parts'
 import { ChoiceMenu, anchorOf } from './PickMenu'
 import { SortMenu } from './SortMenu'
 import type { Anchor, ListAt, RecordGrouping, RecordListPieces, RecordRow } from './types'
 
 const LAYOUTS: Record<RecordLayout, { label: string; icon: LucideIcon }> = {
-  table: { label: 'Table', icon: Rows3 }, board: { label: 'Board', icon: LayoutDashboard }, cards: { label: 'Cards', icon: PanelLeft },
+  table: { label: 'Table', icon: Rows3 }, board: { label: 'Board', icon: LayoutDashboard }, cards: { label: 'Cards', icon: PanelLeft }, grid: { label: 'Grid', icon: LayoutGrid },
 }
 const LayoutIcon = ({ of }: { of: RecordLayout }) => {
   const { icon: Drawn } = LAYOUTS[of]
@@ -32,7 +32,8 @@ export function Header<R extends RecordRow>({ list, at, groupings, group, words,
   const { short, thin, room } = at, { phone } = room, layouts = list.layouts ?? []
   const parts = typeof list.header === 'function' ? list.header(at) : list.header ?? {}
   const [menu, setMenu] = useState<Anchor | null>(null)
-  const sorts = Boolean(sorting.by.length || sorting.starred)
+  // A grid has no lines to sort or group.
+  const lines = room.layout !== 'grid' || phone, sorts = lines && Boolean(sorting.by.length || sorting.starred)
   const grouped = groupings.find((g) => g.name === group), H = list.inner ? 'h2' : 'h1'
   // A line with nothing but a name and a box to add to stays one line on any page.
   const full = Boolean(list.search || parts.controls || groupings.length > 1 || layouts.length > 1 || sorts)
@@ -48,8 +49,8 @@ export function Header<R extends RecordRow>({ list, at, groupings, group, words,
         {list.search && <SearchBox label={list.searchLabel ?? 'Search this list'} words={words} short={short} phone={phone} onChange={onWords} />}
         {layouts.length > 1 && !room.phone && <LayoutSwitch layouts={layouts} layout={room.layout} short={short} onChange={onLayout} />}
         {parts.controls}
-        <SortMenu {...sorting} room={room} short={short} className={cx(phone && 'ml-auto', thin && 'order-1')} />
-        {groupings.length > 1 && grouped && <button type="button" className={smallButtonClasses(cx('shrink-0 gap-1.5 !px-2.5', phone && !sorts && 'ml-auto', thin && 'order-1'))} aria-haspopup="menu" aria-label={`Group by ${grouped.label}`} data-testid="group-by" onClick={(e) => setMenu(anchorOf(e.currentTarget))}>
+        {lines && <SortMenu {...sorting} room={room} short={short} className={cx(phone && 'ml-auto', thin && 'order-1')} />}
+        {lines && groupings.length > 1 && grouped && <button type="button" className={smallButtonClasses(cx('shrink-0 gap-1.5 !px-2.5', phone && !sorts && 'ml-auto', thin && 'order-1'))} aria-haspopup="menu" aria-label={`Group by ${grouped.label}`} data-testid="group-by" onClick={(e) => setMenu(anchorOf(e.currentTarget))}>
           {!short && <span className="text-ink-subtle">Group:</span>}{grouped.icon}{(!thin || !grouped.icon) && grouped.label}<ChevronDown size={14} aria-hidden /></button>}
         {parts.more}
       </header>
