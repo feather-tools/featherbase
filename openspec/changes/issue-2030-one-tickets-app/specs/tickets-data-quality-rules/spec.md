@@ -4,7 +4,7 @@
 
 ### Requirement: The ticket page shows its rules
 
-**Reason**: Its rules were drawn as a list, a table or tiles, and its warning stood on every step. The list stays; the warning is said where it matters, on the step that finishes the ticket.
+**Reason**: Its warning stood on every step. It is said where it matters, on the step that finishes the ticket. The rest stays, in the requirement below.
 **Migration**: None.
 
 ## ADDED Requirements
@@ -12,8 +12,7 @@
 ### Requirement: A ticket's rules are shown on its page
 A ticket with rules SHALL show them on its page: open rules first, then by severity, each with its title,
 Table and how many rows are left of how many matched when it was added, or all clear. Each counted rule SHALL
-link to its Table's list showing exactly the matching rows. A step that finishes the ticket SHALL first say how many
-rows its rules still have to fix, as far as the person may read them, without stopping the step.
+link to its Table's list showing exactly the matching rows.
 
 #### Scenario: Bala sees the open rule first
 
@@ -41,6 +40,21 @@ When Bala picks "Buyer Assignment", role is "Buyer" and person is blank on the t
 Then the page says it matches 3 rows
 And when Bala saves it as "Buyer is blank", the Rules card shows it
 ```
+
+### Requirement: Rules are laid out as the person likes
+The rules on a ticket SHALL be shown as a list, a table or tiles, chosen on the page and kept for the person.
+
+#### Scenario: The rules can be shown as a table or tiles
+
+```gherkin
+Given a ticket with the rule "Buyer is blank" and 3 of 3 rows left
+When Bala switches the Rules card to "Tiles"
+Then the rule is shown as a tile
+And the ticket page opens with tiles for Bala on another device
+```
+
+### Requirement: Finishing a ticket warns of rules with rows to fix
+A step that finishes the ticket SHALL first say how many rows its rules still have to fix, as far as the person may read them, without stopping the step.
 
 #### Scenario: Finishing a ticket says that its rules have rows to fix
 

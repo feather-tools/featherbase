@@ -61,12 +61,12 @@ function Actions({ s, ticket, open, at }: { s: Screen; ticket: Ticket; open: Ope
     if (!detail) return
     const t = detail.ticket, plain = 'text-ink-subtle', shares = share.current?.querySelector('button'), all: Doing[] = []
     if (detail.involved) all.push([t.urgent ? 'Not Urgent' : 'Mark Urgent', () => void work.urgent([t], !t.urgent), { icon: <Icon of={t.urgent ? 'notUrgent' : 'urgent'} /> }])
-    if (support && t.assigned_to !== s.me) all.push(['Take It', () => void work.giveTo([t], s.me, nameOf(s.me)), { icon: <Icon of="person" /> }])
+    if (support && t.assigned_to !== s.me) all.push(['Take It', () => void work.giveTo([t], s.me, nameOf(s.me), from), { icon: <Icon of="person" /> }])
     if (!support && t.assigned_to === s.me) all.push(['Hand Over', () => void work.give([t], from), { icon: <Icon of="person" /> }])
     if (shares) all.push(['Share', () => shares.click(), { icon: <span className={plain}>{drawn('M8 10V2M5 4.8 8 2l3 2.8M3 9v4.5h10V9')}</span> }])
     if (detail.details) all.push(['Attach A File', open.attach, { icon: work.attachIcon }])
     if (mayWord(s, t, detail)) all.push(['Correct The Wording', () => open.setWriting('wording'), { icon: <span className={plain}>{drawn('M11 2.5 13.5 5 5.5 13H3v-2.5z')}</span> }])
-    if (raises) all.push(['Change Who Raised It', () => work.ask(from, { title: 'Change Who Raised It', button: 'Change', note: `It becomes their ticket: they read it, and see who changed it and why. ${open_ ? 'Everyone who opens Tickets can still read it.' : 'Besides support, whoever it is assigned to, is named on it, or it is shared with can still read it.'}`, fields: RAISER,
+    if (raises) all.push(['Change Who Raised It', () => work.ask(from, { title: 'Change Who Raised It', button: 'Change', note: `It becomes their ticket: they read it, and see who changed it${open_ ? ' and why. Everyone who opens Tickets can still read it.' : 'Why is kept for support. Besides support, whoever it is assigned to, is named on it, or it is shared with can still read it.'}`, fields: RAISER,
       onDone: one((v) => work.on(t, 'change_raiser', v), 'Who raised it changed') }), { icon: <Icon of="raiser" className="!text-ink-subtle" /> }])
     if (support) {
       if (detail.details) all.push(['Edit Request', () => open.setWriting('edit'), { icon: <Icon of="type" className="!text-ink-subtle" /> }])
@@ -106,8 +106,8 @@ function Title({ s, ticket, detail, className }: { s: Screen; ticket: Ticket; de
     : <h2 className={cx('m-0 min-w-0 flex-1 py-1 wrap-anywhere text-ink', look)} data-testid="title">{ticket.title}</h2>}
     <span className="flex h-8 shrink-0 items-center"><RecordStar table={TICKET} row={ticket.row_id} name={ticket.title} size="title" /></span></>
 }
-export function Part({ title, note, children, testid }: { title: string; note?: ReactNode; children: ReactNode; testid?: string }) {
-  return <section aria-label={title} data-testid={testid} className="grid shrink-0 gap-1.5"><h3 className="m-0 flex items-baseline gap-2 text-sm font-semibold text-ink">{title}{note && <span className="text-[13px] font-normal text-ink-subtle">{note}</span>}</h3>{children}</section>
+export function Part({ title, note, side, children, testid }: { title: string; note?: ReactNode; /** At the end of its heading's line. */ side?: ReactNode; children: ReactNode; testid?: string }) {
+  return <section aria-label={title} data-testid={testid} className="grid shrink-0 gap-1.5"><div className="flex min-w-0 flex-wrap items-center gap-2"><h3 className="m-0 flex items-baseline gap-2 text-sm font-semibold text-ink">{title}{note && <span className="text-[13px] font-normal text-ink-subtle">{note}</span>}</h3>{side && <span className="ml-auto">{side}</span>}</div>{children}</section>
 }
 const Fold = ({ title, note, children, testid }: { title: string; note: string; children: ReactNode; testid: string }) =>
   <details className="group/fold shrink-0" data-testid={testid}><summary className="flex cursor-pointer list-none items-center gap-2 py-1 text-sm font-semibold text-ink focus-visible:outline-2 focus-visible:outline-focus [&::-webkit-details-marker]:hidden"><ChevronDown size={14} aria-hidden className="-rotate-90 text-ink-subtle transition-transform group-open/fold:rotate-0" />{title}<span className="text-[13px] font-normal text-ink-subtle">{note}</span></summary><div className="grid gap-3 pt-1.5 pl-[1.375rem]">{children}</div></details>

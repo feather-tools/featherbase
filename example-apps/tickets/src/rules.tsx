@@ -1,7 +1,7 @@
 // #1196: a ticket's data quality rules. Each is one gap a filter describes,
-// counted live as the viewer.
-import { useEffect, useState } from 'react'
-import { PersonById, Select, StatusPill, TextArea, pageCalls, Button, TextInput } from '@featherbase/ui-kit'
+// counted live as the viewer; a person sees them as a list, a table or tiles.
+import { useEffect, useState, type ReactNode } from 'react'
+import { PersonById, Segmented, Select, StatusPill, TABLE_CLASSES, TextArea, TextInput, cellClasses, headCellClasses, pageCalls, useSavedChoice, Button } from '@featherbase/ui-kit'
 import { Part } from './layouts/TicketView'
 import { Small } from './layouts/parts'
 import { read, type RecordData } from './api'
@@ -56,20 +56,45 @@ function Remove({ rule, mutate }: { rule: Rule; mutate: Mutate }) {
     <TextInput required autoFocus value={reason} placeholder="Why remove it?" aria-label="Why remove it?" onChange={(e) => setReason(e.target.value)} className={boxSize} /><Small type="submit" variant="danger">Remove</Small><Small variant="quiet" onClick={() => setReason(null)}>Cancel</Small></form>
 }
 
+const Owner = ({ rule }: { rule: Rule }) => (rule.owner ? <span className="text-[13px] text-ink-subtle" data-testid="rule-owner">Owner: <PersonById id={rule.owner} given={person(rule.owner)} layout="inline" className="[container-type:normal]" /></span> : null)
+const About = ({ rule, table = true }: { rule: Rule; table?: boolean }) => <>
+  <span className="text-[13px] text-ink-subtle">{table ? `${rule.table}, where` : 'Where'} {describeFilters(rule.filters)}</span>
+  {rule.how_to_fix && <span className="text-[13px] text-ink-muted">{rule.how_to_fix}</span>}</>
+
+type Laid = { rules: Rule[]; /** What removes one, for those who may. */ remove?: (rule: Rule) => ReactNode }
+const AsList = ({ rules, remove }: Laid) => <div>{rules.map((rule) => <div key={rule.row_id} className="flex flex-wrap items-center gap-2 py-1 text-sm">
+  <Severity value={rule.severity} /><span className="grid min-w-0 flex-1"><b className="font-medium text-ink">{rule.title}</b><About rule={rule} /></span>
+  <Left rule={rule} /><Open rule={rule} />{remove?.(rule)}{rule.owner && <span className="basis-full"><Owner rule={rule} /></span>}</div>)}</div>
+const AsTable = ({ rules, remove }: Laid) => <table className={TABLE_CLASSES}>
+  <thead><tr>{['Severity', 'Rule', 'Rows'].map((name, i) => <th key={name} className={headCellClasses({ first: i === 0, last: i === 2 })}>{name}</th>)}</tr></thead>
+  <tbody>{rules.map((rule) => <tr key={rule.row_id} className="group">
+    <td className={cellClasses({ first: true })}><Severity value={rule.severity} /></td>
+    <td className={cellClasses({ className: 'w-full' })}><span className="grid"><b className="font-medium text-ink">{rule.title}</b><About rule={rule} /><Owner rule={rule} /></span></td>
+    <td className={cellClasses({ last: true })}><span className="grid justify-items-start gap-1 whitespace-nowrap"><Left rule={rule} /><Open rule={rule} />{remove?.(rule)}</span></td></tr>)}</tbody></table>
+const AsTiles = ({ rules, remove }: Laid) => <div className="grid grid-cols-[repeat(auto-fill,minmax(15rem,1fr))] gap-2.5">{rules.map((rule) => {
+  const done = rule.rows_left === null ? null : Math.max(0, Math.min(100, Math.round(((rule.rows_when_raised - rule.rows_left) / rule.rows_when_raised) * 100)))
+  return <article key={rule.row_id} aria-label={rule.title} className="flex flex-col gap-1.5 rounded-lg border border-border p-3 text-sm">
+    <span className="flex items-center gap-2"><Severity value={rule.severity} /><span className="min-w-0 truncate text-[13px] text-ink-subtle">{rule.table}</span></span>
+    <b className="font-medium text-ink">{rule.title}</b><About rule={rule} table={false} /><Left rule={rule} />
+    {done !== null && <span role="progressbar" aria-label={`${rule.title} fixed`} aria-valuenow={done} aria-valuemin={0} aria-valuemax={100} className="h-1.5 overflow-hidden rounded-full bg-fill"><span className="block h-full rounded-full bg-action" style={{ width: `${done}%` }} /></span>}
+    <Owner rule={rule} /><span className="mt-auto flex flex-wrap items-center gap-2"><Open rule={rule} />{remove?.(rule)}</span></article>
+})}</div>
+const LAYOUTS = { List: AsList, Table: AsTable, Tiles: AsTiles }
+type Layout = keyof typeof LAYOUTS
+const NAMES = Object.keys(LAYOUTS) as Layout[]
+
 /** The rules on a ticket; `tables` is given to those who may add and remove them. */
 export function RulesCard({ rules, tables, owners, me, mutate, busy }: { rules: Rule[]; tables?: string[]; owners: { row_id: string; full_name: string }[]; me: string; mutate: Mutate; busy: boolean }) {
   const [adding, setAdding] = useState(false), editable = Array.isArray(tables)
+  const [layout, setLayout] = useSavedChoice<Layout>('rules.layout', 'List', { valid: NAMES }), Shown = LAYOUTS[layout]
   if (!rules.length && !editable) return null
   const left = rules.reduce((sum, rule) => sum + (rule.rows_left ?? 0), 0)
   // All clear only when every rule was counted: an uncounted one may still have rows.
   const summary = !rules.length ? 'none yet' : left ? `${rows(left)} still to fix` : rules.every((rule) => rule.rows_left === 0) ? 'all clear' : String(rules.length)
   return (
-    <Part title="Rules" note={summary} testid="rules">
+    <Part title="Rules" note={summary} testid="rules" side={rules.length > 0 && <Segmented label="Rules layout" value={layout} onChange={setLayout} options={NAMES.map((name) => ({ value: name, label: name }))} />}>
       {!rules.length && <p className="m-0 text-[13px] text-ink-subtle">A rule counts the rows one filter describes, such as every buyer whose person is blank.</p>}
-      {rules.map((rule) => <div key={rule.row_id} className="flex flex-wrap items-center gap-2 py-1 text-sm">
-        <Severity value={rule.severity} />
-        <span className="grid min-w-0 flex-1"><b className="font-medium text-ink">{rule.title}</b><span className="text-[13px] text-ink-subtle">{rule.table}, where {describeFilters(rule.filters)}</span>{rule.how_to_fix && <span className="text-[13px] text-ink-muted">{rule.how_to_fix}</span>}</span>
-        <Left rule={rule} /><Open rule={rule} />{editable && <Remove rule={rule} mutate={mutate} />}{rule.owner && <span className="basis-full text-[13px] text-ink-subtle" data-testid="rule-owner">Owner: <PersonById id={rule.owner} given={person(rule.owner)} layout="inline" className="[container-type:normal]" /></span>}</div>)}
+      {rules.length > 0 && <Shown rules={rules} remove={editable ? (rule) => <Remove rule={rule} mutate={mutate} /> : undefined} />}
       {editable && (adding ? <AddRule tables={tables} owners={owners} me={me} mutate={mutate} busy={busy} close={() => setAdding(false)} /> : <Small className="justify-self-start" onClick={() => setAdding(true)}>Add A Rule</Small>)}
     </Part>
   )

@@ -95,6 +95,31 @@ describe('tickets-data-quality-rules', () => {
     })
   })
 
+  scenario('The rules can be shown as a table or tiles', async ({ admin, createUser }, step) => {
+    const x = new TicketRules(new Tickets(admin, createUser)), layout = (name: string) => within(card()).getByRole('button', { name })
+    await step(WITH_RULE, () => x.withRule())
+    await step('Bala switches the Rules card to "Tiles"', async () => {
+      await openAs(x, 'Bala')
+      expect(layout('List')).toHaveAttribute('aria-pressed', 'true')
+      fireEvent.click(layout('Table'))
+      expect(within(card()).getByRole('table')).toHaveTextContent('Buyer is blank')
+      fireEvent.click(layout('Tiles'))
+    })
+    await step('the rule is shown as a tile', () => {
+      expect(within(card()).getByRole('article', { name: 'Buyer is blank' })).toHaveTextContent('3 of 3 left')
+      expect(within(card()).getByRole('progressbar', { name: 'Buyer is blank fixed' })).toHaveAttribute('aria-valuenow', '0')
+    })
+    await step('the ticket page opens with tiles for Bala on another device', async () => {
+      // Another device: nothing in this browser but her sign-in, which openAs stores.
+      await waitFor(async () => expect((await x.t.people.Bala!.get<{ choices: Record<string, unknown> }>('/api/app_choices/tickets')).choices).toMatchObject({ 'rules.layout': 'Tiles' }))
+      localStorage.clear()
+      sessionStorage.clear()
+      await openAs(x, 'Bala')
+      await waitFor(() => expect(layout('Tiles')).toHaveAttribute('aria-pressed', 'true'))
+      expect(within(card()).getByRole('article', { name: 'Buyer is blank' })).toBeInTheDocument()
+    })
+  })
+
   scenario('Finishing a ticket says that its rules have rows to fix', async ({ admin, createUser }, step) => {
     const x = new TicketRules(new Tickets(admin, createUser))
     await step(WITH_RULE, () => x.withRule())
