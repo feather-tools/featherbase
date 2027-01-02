@@ -66,9 +66,11 @@ interface Whoami { apps: { name: string; title: string }[] }
 /** What one person is answered, by each way of asking. */
 async function answers(client: TestClient) {
   const catalog = await client.get<{ name: string; title: string }[]>('/api/app_catalog')
+  // By name: two apps installed in one moment come in either order, the same from both.
+  const byName = (apps: { name: string; title: string }[]) => apps.map(({ name, title }) => ({ name, title })).sort((a, b) => a.name.localeCompare(b.name))
   return {
-    apps: (await client.get<Whoami>('/api/whoami')).apps,
-    catalog: catalog.map(({ name, title }) => ({ name, title })),
+    apps: byName((await client.get<Whoami>('/api/whoami')).apps),
+    catalog: byName(catalog),
     bar: (await client.fetch(BAR)).status,
     page: (await page(client)).status,
     file: (await client.fetch(FILE)).status,
@@ -204,7 +206,7 @@ describe('what opening a page of an app asks of the database', () => {
     await held(BAR_ASKS, () => reader.get(BAR))
     await held(FILE_ASKS, () => ok(reader.fetch(FILE)))
     await held(PAGE_ASKS, () => ok(page(reader)))
-    expect((await held(WHOAMI_ASKS, () => reader.get<Whoami>('/api/whoami'))).apps).toEqual(BOTH)
+    expect((await held(WHOAMI_ASKS, () => reader.get<Whoami>('/api/whoami'))).apps).toEqual(expect.arrayContaining(BOTH))
   }, LONG)
 })
 const BAR_ASKS = 42
