@@ -3,7 +3,8 @@
 // reads through the UI kit's page client and the SDK. What is counted is every request that leaves the page.
 import { readFileSync, readdirSync } from 'node:fs'
 import { join, resolve } from 'node:path'
-import { act, waitFor, within } from '@testing-library/react'
+import { act, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { afterEach, vi } from 'vitest'
 import { SHORTCUT_SETTINGS } from 'shared'
 import { discoverPackages } from 'server/src/runtime-packages'
@@ -13,7 +14,8 @@ import { appClient, runningApp } from '@featherbase/sdk'
 import { api, clearSession, setSession } from '../src/lib/api'
 import { mountBar } from '../src/bar/mount'
 import { FeatherbaseSidebar } from '../src/bar/sidebar'
-import { test, expect } from './pg-test'
+import { test, expect, renderApp } from './pg-test'
+import { appChoices } from './app-switcher'
 
 if (!customElements.get('featherbase-sidebar')) customElements.define('featherbase-sidebar', FeatherbaseSidebar)
 
@@ -158,6 +160,31 @@ test("nothing of what the page asked once is kept for the next person: after sig
   expect(times(asked, '/api/app_bar/barproof')).toBe(2)
   expect(times(asked, '/api/app_catalog')).toBe(2)
   expect(times(asked, `/api/user_settings/${SHORTCUT_SETTINGS}`)).toBe(2)
+})
+
+// The catalog is kept for half a minute, and it says which apps a person can open: so the person who signs in on the same
+// page within that half minute must be shown their own, never the one before's.
+test("in the Admin, somebody who signs in straight after another is shown their own apps, asked for afresh", async ({ admin, createUser }) => {
+  await readerOf(admin, createUser)
+  const next = await createUser({ email: 'asks-once-next@example.test' })
+  await admin.post('/api/set_password', { user: next.user, password: 'asks-once-next-pw-1' })
+  const asked = countRequests()
+  await renderApp('/featherbase/no-such-page', admin)
+  await waitFor(async () => expect(await appChoices(screen)).toContain('Bar proof'))
+  const before = times(asked, '/api/app_catalog')
+  await userEvent.click(await screen.findByTestId('session-user'))
+  await userEvent.click(await screen.findByTestId('logout'))
+  const email = await waitFor(() => {
+    const field = document.querySelector<HTMLInputElement>('input[name=email]')
+    if (!field) throw new Error('no sign-in form yet')
+    return field
+  })
+  await userEvent.type(email, 'asks-once-next@example.test')
+  await userEvent.type(document.querySelector<HTMLInputElement>('input[name=password]')!, 'asks-once-next-pw-1')
+  await userEvent.click(document.querySelector<HTMLButtonElement>('button[type=submit]')!)
+  await screen.findByTestId('no-access')
+  await waitFor(() => expect(times(asked, '/api/app_catalog')).toBeGreaterThan(before))
+  expect(await appChoices(screen)).not.toContain('Bar proof')
 })
 
 // why pretend server: no app the tests install declares a picker whose options depend on the address, and the count is
