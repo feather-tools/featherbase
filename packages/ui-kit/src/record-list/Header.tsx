@@ -4,6 +4,7 @@ import type { RecordLayout } from 'shared'
 import { cx } from '../cx'
 import { inputClasses } from '../Field'
 import { ChevronDown, LayoutDashboard, PanelLeft, Rows3, Search, X, type LucideIcon } from '../icons'
+import { PAGE_TITLE_CLASSES } from '../PageHeader'
 import { IconButton, Named, smallButtonClasses } from './parts'
 import { ChoiceMenu, anchorOf } from './PickMenu'
 import { SortMenu } from './SortMenu'
@@ -40,7 +41,7 @@ export function Header<R extends RecordRow>({ list, at, groupings, group, words,
     <>
       <header className={cx('flex min-h-[3.25rem] shrink-0 items-center px-3.5 py-2', ((full && phone) || thin || Boolean(parts.entry)) && 'flex-wrap', short ? 'gap-2' : 'gap-3')} data-testid="head">
         {list.back && <button type="button" className={smallButtonClasses('!px-1.5 shrink-0', 'quiet')} data-testid="back" onClick={list.back.go}>‹ {list.back.label}</button>}
-        {parts.heading ?? <H className={cx('m-0 min-w-0 text-base font-semibold text-ink', thin && 'flex-1')}><Named icon={list.icon} className="!flex !gap-2">{list.label}</Named></H>}
+        {parts.heading ?? <H className={cx('m-0 min-w-0', list.inner ? 'text-base font-semibold text-ink' : PAGE_TITLE_CLASSES, thin && 'flex-1')}><Named icon={list.icon} className="!flex !gap-2">{list.label}</Named></H>}
         {parts.note}
         {thin && <span className="order-1 h-0 basis-full" />}
         {/* The box never gets narrower than this: beside a long name it would lie over the search. What doesn't fit goes on a second line. */}

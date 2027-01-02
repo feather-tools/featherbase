@@ -16,7 +16,7 @@ reach them, keeps their history and comments, and draws a list and a form in the
 | You need | Write |
 |---|---|
 | Something to record, listed and edited | A Table. No code, no endpoint, no form |
-| A screen people stay in all day | A page: `RecordList` from `@featherbase/ui-kit` shows a Table with search, filters, views and the open record |
+| A screen people stay in all day | A page: `RecordList` from `@featherbase/ui-kit` shows a Table with search, sort, groups, stars, the layouts Table, Board and Cards, changes in the row with Undo, and the open record beside it. It lists the first 500 rows, and has no filters or saved views yet: `where` gives it conditions it always keeps |
 | One thing a person does that checks or changes more than one value | An **action** |
 | A question one list cannot answer | A **read** |
 | A rule every save must pass, wherever it comes from | A **validator** in `src/server.ts` (`export const validators = { 'app.table': … }`) |

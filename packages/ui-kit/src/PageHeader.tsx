@@ -1,6 +1,9 @@
 import type { ReactNode } from 'react'
 import { cx } from './cx'
 
+/** A page's title, for the one list too, whose name is the title of its page (#1819). */
+export const PAGE_TITLE_CLASSES = 'text-xl font-semibold text-ink'
+
 /**
  * The top of a page (#1288), the same on every page: Quiet Canvas, so no border or rule; spacing alone sets it
  * apart from the content.
@@ -28,7 +31,7 @@ export function PageHeader({ breadcrumb, title, count, actions, status, classNam
       {breadcrumb && <div className="text-[13px] text-ink-subtle" data-testid="page-header-breadcrumb">{breadcrumb}</div>}
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
         <div className="flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-1">
-          <h1 className="text-xl font-semibold text-ink">{title}</h1>
+          <h1 className={PAGE_TITLE_CLASSES}>{title}</h1>
           {count && <div className="flex flex-wrap items-center gap-2 text-[13px] text-ink-subtle" data-testid="page-header-count">{count}</div>}
         </div>
         {actions && <div className="ml-auto flex flex-wrap items-center justify-end gap-2" data-testid="page-header-actions">{actions}</div>}

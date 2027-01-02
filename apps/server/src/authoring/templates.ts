@@ -189,8 +189,9 @@ import { RecordList, ToastProvider } from '@featherbase/ui-kit'
 import './client'
 import './style.css'
 
-// The platform's own list: search, filters, views, a board, and the open record beside it. The top bar and the sidebar
-// are the platform's too; the sidebar's rows are in featherbase.json.
+// The platform's own list: search, sort, groups and stars, as a table, a board or cards, with the open record beside it.
+// It lists the first 500 rows, and has no filters or saved views yet. The top bar and the sidebar are the platform's too;
+// the sidebar's rows are in featherbase.json.
 createRoot(document.getElementById('root')!).render(
   <ToastProvider>
     <RecordList table="${table}" />

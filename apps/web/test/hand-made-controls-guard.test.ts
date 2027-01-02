@@ -3,7 +3,7 @@
 // file and per kind, the controls still drawn by hand: the counts below may only go down, and no other file may have one.
 // Converting a file lowers its count here in the same commit. What is counted, and the kit's part for each, is in
 // apps/server/src/hand-made-controls.ts; `featherbase validate` shows a client's apps the same.
-// The kit itself is not read: it is where the controls are made.
+// The kit itself is not read: it is where the controls are made. Its tables are counted in screen-components-guard.test.ts.
 import { execFileSync } from 'node:child_process'
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -13,7 +13,8 @@ import { KIT_PARTS, handMadeControls, inPlaceOf, stockImports, type ControlKind 
 const ROOT = join(__dirname, '../../..')
 type Counts = Partial<Record<ControlKind, number>>
 
-/** The controls drawn by hand on 1-Jan-2027, when this check arrived: each file as main had it. */
+/** The controls drawn by hand on 1-Jan-2027, when this check arrived, and the tables on 2-Jan-2027 (#1819): each file as
+ *  main had it. */
 const ALLOWED: Record<string, Counts> = {
   'apps/web/src/components/AccountChooser.tsx': { button: 5 },
   'apps/web/src/components/AccountSwitcherSection.tsx': { button: 3 },
@@ -25,8 +26,9 @@ const ALLOWED: Record<string, Counts> = {
   'apps/web/src/components/ArchiveTable.tsx': { button: 4, window: 1 },
   'apps/web/src/components/BarControls.tsx': { button: 1, input: 1, menu: 2 },
   'apps/web/src/components/ChangePasswordModal.tsx': { button: 3, input: 2, window: 1 },
+  'apps/web/src/components/ChangeRecord.tsx': { table: 1 },
   'apps/web/src/components/ChecklistView.tsx': { button: 10, input: 1, window: 1 },
-  'apps/web/src/components/ChildGrid.tsx': { input: 2, button: 4 },
+  'apps/web/src/components/ChildGrid.tsx': { input: 2, button: 4, table: 1 },
   'apps/web/src/components/ColumnCards.tsx': { button: 4, input: 2 },
   'apps/web/src/components/ColumnParts.tsx': { button: 7, input: 1 },
   'apps/web/src/components/CommandPalette.tsx': { button: 4, input: 1, window: 1, menu: 1 },
@@ -37,13 +39,13 @@ const ALLOWED: Record<string, Counts> = {
   'apps/web/src/components/ImportOverview.tsx': { button: 2, input: 1 },
   'apps/web/src/components/ImportRunHistory.tsx': { button: 1 },
   'apps/web/src/components/ImportTargetPicker.tsx': { input: 2, button: 3 },
-  'apps/web/src/components/JobMonitor.tsx': { button: 1 },
+  'apps/web/src/components/JobMonitor.tsx': { button: 1, table: 1 },
   'apps/web/src/components/LayoutSwitch.tsx': { button: 1 },
   'apps/web/src/components/LinkControl.tsx': { button: 2 },
   'apps/web/src/components/LinkTickList.tsx': { button: 7, input: 2 },
-  'apps/web/src/components/ListRows.tsx': { button: 1 },
+  'apps/web/src/components/ListRows.tsx': { button: 1, table: 1 },
   'apps/web/src/components/ListTicks.tsx': { button: 1 },
-  'apps/web/src/components/ListView.tsx': { button: 4 },
+  'apps/web/src/components/ListView.tsx': { button: 4, table: 1 },
   'apps/web/src/components/MergePerson.tsx': { button: 2 },
   'apps/web/src/components/NamingControl.tsx': { input: 2 },
   'apps/web/src/components/OpenRecord.tsx': { button: 4 },
@@ -79,29 +81,31 @@ const ALLOWED: Record<string, Counts> = {
   'apps/web/src/components/WhyMap.tsx': { button: 1 },
   'apps/web/src/components/WorkedOut.tsx': { button: 1 },
   'apps/web/src/components/WorkflowActions.tsx': { button: 1 },
-  'apps/web/src/pages/AccessLayouts.tsx': { button: 2 },
+  'apps/web/src/gallery/RelationalExamples.tsx': { table: 1 },
+  'apps/web/src/pages/AccessLayouts.tsx': { button: 2, table: 1 },
   'apps/web/src/pages/AccessTokens.tsx': { button: 1, window: 1, tabs: 1 },
   'apps/web/src/pages/AdminLayout.tsx': { button: 1 },
   'apps/web/src/pages/AllTables.tsx': { button: 1 },
-  'apps/web/src/pages/Apps.tsx': { button: 1 },
+  'apps/web/src/pages/Apps.tsx': { button: 1, table: 1 },
   'apps/web/src/pages/ConnectSource.tsx': { button: 1 },
   'apps/web/src/pages/ImportBatches.tsx': { button: 3 },
-  'apps/web/src/pages/ImportWizard.tsx': { button: 18, input: 4 },
+  'apps/web/src/pages/ImportWizard.tsx': { button: 18, input: 4, table: 1 },
   'apps/web/src/pages/Jobs.tsx': { button: 1 },
   'apps/web/src/pages/Login.tsx': { input: 6, button: 5 },
-  'apps/web/src/pages/PrintView.tsx': { button: 1 },
+  'apps/web/src/pages/PrintView.tsx': { button: 1, table: 1 },
+  'apps/web/src/pages/RemoveApp.tsx': { table: 1 },
   'apps/web/src/pages/ResetPassword.tsx': { input: 2, button: 1 },
   'apps/web/src/pages/SetPassword.tsx': { input: 3, button: 1 },
-  'apps/web/src/pages/SourceBrowser.tsx': { input: 4, button: 3 },
+  'apps/web/src/pages/SourceBrowser.tsx': { input: 4, button: 3, table: 1 },
   'apps/web/src/pages/Starred.tsx': { button: 2 },
-  'apps/web/src/pages/TableBuilder.tsx': { button: 7, input: 5 },
-  'apps/web/src/pages/TableMerge.tsx': { button: 1 },
+  'apps/web/src/pages/TableBuilder.tsx': { button: 7, input: 5, table: 2 },
+  'apps/web/src/pages/TableMerge.tsx': { button: 1, table: 1 },
   'apps/web/src/pages/WaitingForAccess.tsx': { button: 1 },
   'example-apps/tickets/src/CaseFile.tsx': { button: 27, input: 1, textarea: 3, menu: 2, tabs: 1 },
   'example-apps/tickets/src/CreateTicket.tsx': { window: 1, button: 3, input: 1, textarea: 1 },
-  'example-apps/tickets/src/covered-rows.tsx': { button: 1 },
+  'example-apps/tickets/src/covered-rows.tsx': { button: 1, table: 1 },
   'example-apps/tickets/src/main.tsx': { button: 5, input: 1 },
-  'example-apps/tickets/src/rules.tsx': { button: 9, input: 3, textarea: 1 },
+  'example-apps/tickets/src/rules.tsx': { button: 9, input: 3, textarea: 1, table: 1 },
   'example-apps/tickets/src/ticket-fields.tsx': { textarea: 1, input: 3 },
 }
 

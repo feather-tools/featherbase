@@ -138,6 +138,10 @@ describe('tables: a grey header band and rows told apart by space, never a line'
     expect(classes(headCellClasses())).toEqual(expect.arrayContaining(['h-9', 'bg-subtle', 'px-3', 'text-[12.5px]', 'font-medium', 'text-ink-subtle']))
     expect(classes(headCellClasses({ first: true }))).toContain('rounded-l-lg')
     expect(classes(headCellClasses({ last: true }))).toContain('rounded-r-lg')
+    // Over a band of the same grey, only the top corners are round: a round one below would leave a notch between them.
+    const joined = classes(headCellClasses({ first: true, last: true, joined: true }))
+    expect(joined).toEqual(expect.arrayContaining(['rounded-tl-lg', 'rounded-tr-lg']))
+    expect(joined.filter((each) => ['rounded-l-lg', 'rounded-r-lg'].includes(each))).toEqual([])
   })
   test('Comfortable rows are 44px with 14px text; Compact Rows are 32px with 13px text and a faint zebra', () => {
     expect(classes(cellClasses())).toEqual(expect.arrayContaining(['h-11', 'text-sm', 'px-3']))
