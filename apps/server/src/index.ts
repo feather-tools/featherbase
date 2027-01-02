@@ -947,7 +947,8 @@ app.use('/api/*', async (c, next) => {
     const appRead = c.req.path.startsWith('/api/app_reads/') || c.req.path.startsWith('/api/app_bar/')
     // #971: a copy reads its source with no lifecycle lock and takes it to apply.
     // #2013: under the lock, so no app comes or goes while the caller's rights are remembered; and not for the two
-    // above, which may wait on an outside source for minutes.
+    // above, which may wait on an outside source for minutes: an app's read remembers for as long as it holds its own
+    // transaction (#2023, withAppAuthorization).
     const run = () => appRead || isCopyRequest(c.req.method, c.req.path) ? next() : appOperation(() => rememberingRights(next))
     // #1211: /mcp's own inner request (marked in-process, never by a header)
     // has no client to go stale; a browser's must name the version it loaded.

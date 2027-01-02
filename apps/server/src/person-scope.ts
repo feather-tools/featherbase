@@ -3,7 +3,7 @@ import { personScopeSchema, type AppScopeProvider, type AppScopeProviderContext,
 import { inAppTransaction, sql, withTransaction } from './db'
 import { getMeta } from './meta'
 import { getDoc } from './document'
-import { getList } from './query'
+import { getRows } from './query'
 import { withAppIdentity } from './app-lifecycle'
 import { AppError } from './errors'
 import { getRoles, getRolesMany } from './permissions'
@@ -97,7 +97,8 @@ async function resolveTogether(people: string[], binding: ScopeProviderBinding):
   const reads = sharedScopeReads(people.length, async (table, args) => {
     await assertReadable(binding, table)
     // #859: retiring a row never changes access, so scope sees retired rows.
-    return (await getList(table, { ...args, with_retired: true })).data as Record<string, unknown>[]
+    // #2023: only the rows: nobody reads how many there are in all.
+    return (await getRows(table, { ...args, with_retired: true })) as Record<string, unknown>[]
   })
   return Promise.all(people.map(async (id): Promise<[string, PersonScope | NoPersonScope]> => {
     let answer: unknown
