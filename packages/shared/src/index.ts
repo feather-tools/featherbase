@@ -71,12 +71,6 @@ export { RECORD_FACTS_LIMITS, RECORD_FACT_TONES, actionDoneSchema, actionPreview
 export { WORKED_OUT_LIMITS, workedOutRowSchema, workedOutSchema, type WorkedOut, type WorkedOutAnswer, type WorkedOutRow } from './worked-out'
 export { ADDRESS_MAX, UNAVAILABLE_PATH, askedAddress, unavailableHref } from './unavailable-address'
 export { ACTING_WORD, PERSON_STAMPS, actingTitle, needsEmail, OUTSIDE_WORDS, personLine, personName, personMeta, personMetaText, sameCode, type NamedPerson, type OutsideStanding, type PersonLabel, type PersonMetaPart, type RowPeople, type RowPerson } from './person-label'
-export {
-  LIST_PIECES, PAGE_FRAME, PAGE_NAME, PAGE_READY, PAGE_STATUSES, PAGE_TAGS, checkPageHtml, conditionFilters, editPageHtml, meets, pageHref,
-  pageTags, piecesOff, readConditions, readValues, words,
-  type ListPiece, type PageCheck, type PageColumnUse, type PageEdit, type PageFacts, type PageStatus,
-} from './page-html'
-export { PAGE_GUIDE, PAGE_STARTER } from './page-guide'
 export type { RecordShare, RecordShares, ShareMay, SharingEntry } from './shares'
 export { MOTHERDUCK_ACCOUNT } from './record-history'
 export type { BesideEntry, MergeEntry, MotherDuckAccountEntry, ReasonEntry, TagEntry } from './record-history'

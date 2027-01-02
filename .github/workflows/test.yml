@@ -214,14 +214,6 @@ jobs:
         if: ${{ needs.changes.outputs.nightly == 'true' }}
         run: pnpm check:app-imports
 
-      # #1410: the page look (packages/ui-kit/page-look) is the plain classes
-      # and icons a runtime page is drawn with. Its stylesheet is built from
-      # the components' icons and the classes; this fails when the committed
-      # file is stale.
-      - name: The page look is what its source builds
-        if: ${{ needs.changes.outputs.nightly == 'true' }}
-        run: pnpm check:page-look
-
       - name: The dev command's rules
         if: ${{ needs.changes.outputs.nightly == 'true' }}
         run: pnpm check:dev

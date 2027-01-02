@@ -1,7 +1,7 @@
 // #1894: Cmd+Enter in a text box presses the button that finishes what is written (packages/ui-kit/src/finish-key.ts).
 // Which button is a question about the page alone, so each case is a small page. That a real record saves this way, and
 // that an app sets nothing up, are the scenarios' (scenarios/keyboard-shortcuts.test.tsx). That each kind of page puts the
-// keys on is its entry's: bar-entry.test.tsx, page-frame-entry.test.ts, and for the Admin the tour of errands.
+// keys on is its entry's: bar-entry.test.tsx, and for the Admin the tour of errands.
 import { fireEvent } from '@testing-library/react'
 import { afterEach, describe, expect, test } from 'vitest'
 import { buttonClasses, installFinishKeys } from '@featherbase/ui-kit'

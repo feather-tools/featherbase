@@ -52,7 +52,7 @@ export const PAGE_WORDS = new Set((
   '$action $name $person $table access access-tokens account act-as-sessions admin all-tables apps calendar ' +
   'checklist connect connected-apps copy dashboard explore featherbase find-person first-sign-in gantt glossary ' +
   'home import imports instance-health jobs kanban leavers-who-can-sign-in link-motherduck-accounts login merge ' +
-  'naming new new-table oauth-callback page people person print remove report reset-password row run ' +
+  'naming new new-table oauth-callback people person print remove report reset-password row run ' +
   'script-report set-password settings setup sign-in-methods source table view waiting-for-access $app $bar ' +
   '$record questions-and-notes starred unavailable').split(' '))
 

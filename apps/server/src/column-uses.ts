@@ -2,7 +2,7 @@
 // columns it works on in a place of its own; this is the one place that reads them all. It refuses nothing: it shows,
 // and the person decides. It runs as the person: a use in a record they may not open is not named, only that there is
 // more. What a rename carries is table-rename.ts's renameColumn; each use here says whether it is carried.
-import { MAX_RELATED_DEPTH, RELATED_OPS, appHref, checkPageHtml, namingColumn, pageHref, rowHref, tableHref } from 'shared'
+import { MAX_RELATED_DEPTH, RELATED_OPS, appHref, namingColumn, rowHref, tableHref } from 'shared'
 import { policyColumns } from './access-policy'
 import { sql } from './db'
 import { AppError, orWhenRefused } from './errors'
@@ -337,15 +337,6 @@ async function inApps(asked: Asked): Promise<Found[]> {
     const checking = [...Object.entries(manifest.actions && 'operations' in manifest.actions ? manifest.actions.operations : {}), ...Object.entries(manifest.reads?.operations ?? {})]
       .filter(([, operation]) => factsIn(operation).some((fact) => names.has(fact.table) && has(fact.columns))).map(([name]) => name)
     if (checking.length) say(`checks who may run ${checking.join(', ')} by it`)
-  }
-  for (const page of await sql`select row_id, title, status, html, draft_html from page where retired_at is null`) {
-    const uses = (html: unknown) => typeof html === 'string' && checkPageHtml(html).columns.some((c) => names.has(c.table) && c.column === col)
-    const live = uses(page.html)
-    if (live || uses(page.draft_html))
-      found.push({ kind: 'Page', name: String(page.title), how: live ? 'places it on the page' : 'places it in its draft', after_rename: 'keeps',
-        // As pages.ts opens them: a published page for anyone, a draft for who may build.
-        seen: manages || (live && page.status === 'Published'),
-        record: { table: 'Page', row_id: String(page.row_id) }, href: pageHref(String(page.row_id)) })
   }
   return found
 }

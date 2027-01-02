@@ -296,7 +296,7 @@ describe('#2010: access', () => {
   })
 })
 
-describe('#2010: apps and pages', () => {
+describe('#2010: apps', () => {
   test('an app that reads the column of a Table not its own, and one whose own Table has it', async ({ admin }) => {
     await customers(admin)
     const dir = await rulePackage('cuapp', '', { title: 'Cu App', baseTables: { read: { [DT]: ['city'] } } })
@@ -305,15 +305,6 @@ describe('#2010: apps and pages', () => {
     expect((await usesOf(admin)).uses).toEqual([{ kind: 'App', name: 'Cu App', how: 'reads it', after_rename: 'keeps', record: null, href: '/featherbase/admin/apps' }])
     expect(lines(await usesOf(admin, 'nickname'))).toEqual([])
     expect(lines(await usesOf(admin, 'body', 'cuapp.note'))).toEqual(['App · Cu App · declares it, so its code may read it · keeps'])
-  })
-
-  test('a page that places the column, and a draft only who may build sees', async ({ admin, createUser }) => {
-    await customers(admin)
-    await grantRole(admin, { role: 'Cu Reader', table: DT, can_read: true })
-    const reader = await createUser({ roles: ['Cu Reader'] })
-    await admin.post('/api/table/Page', { row_id: 'cu-board', title: 'Cu board', module: 'Custom', draft_html: `<fb-list table="${DT}" where="city = Chennai"></fb-list>` })
-    expect((await usesOf(admin)).uses).toMatchObject([{ kind: 'Page', name: 'Cu board', how: 'places it in its draft', href: '/featherbase/admin/page/cu-board' }])
-    expect(await usesOf(reader)).toMatchObject({ uses: [], more: true })
   })
 })
 

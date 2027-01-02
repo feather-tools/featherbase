@@ -17,7 +17,6 @@ import { AppError } from './errors'
 import { getMeta } from './meta'
 import { LIST_OPERATORS } from './query'
 import { registerTableTools } from './mcp-table-tools'
-import { registerPageTools } from './mcp-page-tools'
 import { registerAppTools } from './mcp-app-tools'
 import { registerRecordTools } from './mcp-record-tools'
 import { ADDS, ALTERS, LAYOUT_TYPES, NESTED, READS, describeColumn, tablePath, type Api, type ColumnMeta, type Json, type RegisterTool } from './mcp-common'
@@ -197,7 +196,6 @@ function buildServer(api: Api, tokenId: string): McpServer {
     })
 
   registerTableTools(tool, api, tokenId)
-  registerPageTools(tool, api)
   registerAppTools(tool, api)
   registerRecordTools(tool, api)
   return server

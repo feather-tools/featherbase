@@ -19,8 +19,6 @@ import { CATEGORY_HUES } from '@featherbase/ui-kit'
 const WEB = join(__dirname, '..')
 // The tokens (theme.css) and the stylesheet that imports them (styles.css), as one text.
 const CSS = ['theme.css', 'styles.css'].map((file) => readFileSync(join(WEB, '../../packages/ui-kit/src', file), 'utf8')).join('\n')
-/** The page look's classes, which runtime pages are drawn with. */
-const PAGE_LOOK = readFileSync(join(WEB, '../../packages/ui-kit/page-look/classes.css'), 'utf8')
 
 // ---------------------------------------------------------------- tokens
 
@@ -197,9 +195,8 @@ describe.each(themes)('%s tokens', (_mode, t) => {
     expect(ratio(t.canvas, t.scrim)).toBeGreaterThanOrEqual(1.1)
   })
 
-  test('no two chips look the same, and the page look draws each', () => {
+  test('no two chips look the same', () => {
     expect(new Set(CHIP_HUES.map((hue) => t[`chip-${hue}`])).size).toBe(CHIP_HUES.length)
-    for (const hue of CHIP_HUES) expect(PAGE_LOOK).toContain(`.fb-chip--${hue} {`)
   })
 
   const textPairs: [string, string][] = [

@@ -26,16 +26,15 @@ const by = (...tools: string[]): Reach => ({ tools })
 const out = (reason: keyof typeof LEFT_OUT, instead?: string): Reach => ({ out: reason, ...(instead ? { instead } : {}) })
 
 const ROW_TOOLS = ['query_rows', 'describe_table', 'list_table_actions', 'run_table_action', 'list_imports']
-const PAGE_SAVES = ['save_page', 'edit_page', 'publish_page']
 
 export const REACH: Readonly<Record<string, Reach>> = {
   // Rows and Tables.
   'GET /api/navigable_tables': by('list_tables'),
   'GET /api/table/:table': by(...ROW_TOOLS),
-  'POST /api/table/:table': by('create_row', 'comment_on_row', 'run_table_action', 'check_import', 'run_import', 'undo_import', 'save_page'),
+  'POST /api/table/:table': by('create_row', 'comment_on_row', 'run_table_action', 'check_import', 'run_import', 'undo_import'),
   'GET /api/table/:table/:name': by('get_row', 'run_table_action', 'get_row_context'),
   'POST /api/table/:table/:name': by('run_table_action'),
-  'PATCH /api/table/:table/:name': by('update_row', ...PAGE_SAVES),
+  'PATCH /api/table/:table/:name': by('update_row'),
   'DELETE /api/table/:table/:name': by('delete_row'),
   'POST /api/save_row': out('later', 'create_row and update_row save a row; this is the same save for scripts that send no version.'),
   'GET /api/search': out('later', 'query_rows finds rows in one Table.'),
@@ -60,11 +59,6 @@ export const REACH: Readonly<Record<string, Reach>> = {
   'GET /api/import/batches': out('later', 'list_imports lists a Table\'s imports.'),
   'GET /api/import/batches/:id': out('later', 'list_imports lists a Table\'s imports.'),
   'POST /api/import/batches/:id/delete_tables': out('operator'),
-
-  // Pages.
-  'GET /api/pages': by('list_pages', 'save_page'),
-  'GET /api/pages/:name': by('get_page', 'edit_page', 'publish_page'),
-  'POST /api/pages/:name/problem': out('browser'),
 
   // An app's own actions and reads.
   'GET /api/app_operations': by('list_app_actions', 'describe_table'),
@@ -291,4 +285,4 @@ export const REACH: Readonly<Record<string, Reach>> = {
 }
 
 /** Tools that reach no route: they answer from the server's own text or work on what the agent sent. */
-export const TOOLS_WITHOUT_A_ROUTE: readonly string[] = ['about_this_site', 'page_guide', 'suggest_table']
+export const TOOLS_WITHOUT_A_ROUTE: readonly string[] = ['about_this_site', 'suggest_table']
