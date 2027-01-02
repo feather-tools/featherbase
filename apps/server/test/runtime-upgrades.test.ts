@@ -4,7 +4,7 @@ import { resolve } from 'node:path'
 import { test } from './pg-test'
 import { scenarioFor } from './scenario'
 import { committedTest } from './pg-test-shared'
-import { discoverPackages } from '../src/runtime-packages'
+import { discoverPackages, rehearseAppUpgrades } from '../src/runtime-packages'
 import { loadInstalledApps } from '../src/apps'
 import { sql, withTransaction } from '../src/db'
 import { registerController, unregisterController, type TableController } from '../src/controllers'
@@ -842,12 +842,12 @@ describe('An app an older platform installed upgrades', () => {
   const theirSteps = ['log_first_try', 'log_at_last'].map(id => ({ id, checksum: 'a'.repeat(64) }))
   async function reachedByTheirSteps(admin: TestClient, installed: string) {
     await installedByAnOlderPlatform(admin, installed)
+    await sql`insert into other.task (row_id, quantity) values ('kept', 3)`
     await sql`update installed_app set migration_ledger = ${sql.json(theirSteps)} where name = 'other'`
-    await admin.post('/api/save_row', { table: 'other.task', row: { row_id: 'kept', quantity: 3 } })
   }
   const recorded = async () => {
-    const [app] = await sql`select version, migration_ledger from installed_app where name = 'other'`
-    return { version: app!.version, steps: (app!.migration_ledger as { id: string }[]).map(step => step.id) }
+    const [app] = await sql`select package_version, migration_ledger from installed_app where name = 'other'`
+    return { version: app!.package_version, steps: (app!.migration_ledger as { id: string }[]).map(step => step.id) }
   }
   const rows = async () => (await sql`select row_id from other.task`).map(row => row.row_id)
 
@@ -876,6 +876,8 @@ describe('An app an older platform installed upgrades', () => {
     await step('the one app is deployed to the instance', () => { deploy = preflightRelease({ environment: 'test', instanceDeploy: true }); deploy.catch(() => {}) })
     await step('the deploy is refused before anything changes', async () => {
       await expect(deploy).rejects.toThrow('Nothing has changed yet.')
+      // A rehearsal says so too, and never that it went well.
+      expect(await rehearseAppUpgrades([installed, target])).toEqual(['app other 0.0.2 to 0.0.3: the upgrade would be refused: its steps log_first_try, log_at_last are not in this version\'s history as they were applied'])
       expect(await recorded()).toEqual({ version: '0.0.2', steps: ['log_first_try', 'log_at_last'] })
       expect(await rows()).toEqual(['kept'])
     })

@@ -515,9 +515,6 @@ export async function readPackageDeclaration(directory: string) {
   if ((RESERVED_APP_ROOTS as readonly string[]).includes(manifest.name))
     throw new Error(`App name ${manifest.name} is reserved for Featherbase`)
   validateMigrations(manifest.name, pkg.version, manifest.tables, manifest.migrations)
-  for (const other of manifest.otherHistories ?? [])
-    if (!manifest.migrations.some(step => step.toVersion === other.version))
-      refuse(`otherHistories names version ${other.version}, which no upgrade step reaches`)
   validateRoleDefaults(manifest.roleDefaults, manifest.roles)
   validateGlossary(manifest.glossary, manifest.tables, manifest.permissions)
   const names = new Set(manifest.tables.map((t) => t.name))
@@ -1013,6 +1010,9 @@ export function parseManifest(value: unknown) {
   const manifest = manifestSchema.parse(value)
   // #1694: each step's checksum is taken over it as written.
   recordWritten(manifest.migrations, (value as { migrations?: unknown }).migrations)
+  for (const other of manifest.otherHistories ?? [])
+    if (!manifest.migrations.some(step => step.toVersion === other.version))
+      throw new Error(`otherHistories names version ${other.version}, which no upgrade step reaches`)
   return manifest
 }
 
@@ -1345,6 +1345,10 @@ export async function rehearseAppUpgrades(paths: string[]): Promise<string[]> {
   const lines: string[] = []
   for (const upgrade of await shippedUpgrades(installed, paths)) {
     const label = `app ${upgrade.name} ${upgrade.from} to ${upgrade.to}`
+    if (upgrade.changedSteps.length) {
+      lines.push(`${label}: the upgrade would be refused: its steps ${upgrade.changedSteps.join(', ')} are not in this version's history as they were applied`)
+      continue
+    }
     try {
       const losses = (await sql.begin(() => discardingEffects(() => provisionApp(upgrade.name, async () => {
         const removed = await applyMigrations(upgrade.migrations, upgrade.name, 'Administrator', { ownsClient: upgrade.ownsClient, featherbase: upgrade.featherbase })
