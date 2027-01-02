@@ -1,5 +1,8 @@
 -- #1919: why a MotherDuck account came or went. MotherDuck's own list says only that it did; the daily sync writes one row
 -- here for each account it finds added, switched off, removed or back, and a person says who asked for it and why.
+--
+-- Changes: Each time a MotherDuck account is added, switched off or removed is kept, with who asked and why.
+-- Can be undone: yes. It only adds the list of changes.
 create table if not exists featherbase.motherduck_account_change (
   row_id character varying(140) not null primary key,
   created_by character varying(140) default 'Administrator' not null,
