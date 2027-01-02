@@ -15,7 +15,7 @@
  *     out: the update, or main as it is when the update does not go. It runs no code of the update. It needs GH_TOKEN,
  *     and GITHUB_REPOSITORY, which is the client's.
  *
- *   node tools/client-update.mjs watch --sha <commit> --tell <login>
+ *   node tools/client-update.mjs watch --sha <commit> --tell <login> [--deploy-branch <branch>]
  *     Waits for the host's word on a commit that was sent out, and tells the owner when the site did not take it.
  *
  * What is safe is in decide(). Both folders are git checkouts with their whole history; the platform is this one.
@@ -185,8 +185,10 @@ export async function prepare({ client, platform, out, tip = 'origin/main', isPu
   const dockerfile = join(client, 'Dockerfile')
   const from = pinOf(readFileSync(dockerfile, 'utf8'))
   const base = git(client, 'rev-parse', 'HEAD')
-  const to = await newestPublished(platform, from, tip, isPublished)
   const keep = (result) => { writeFileSync(join(out, 'result.json'), `${JSON.stringify(result, null, 2)}\n`); return result }
+  let to
+  // Not knowing whether something is newer must not hold an app change back: deliver sends main as it is, then fails the run.
+  try { to = await newestPublished(platform, from, tip, isPublished) } catch (error) { return keep({ base, from, to: null, trouble: String(error.message ?? error) }) }
   if (!to) return keep({ base, from, to: null })
 
   console.log(`From ${from} to ${to}`)
@@ -195,8 +197,9 @@ export async function prepare({ client, platform, out, tip = 'origin/main', isPu
   let built
   try {
     writeFileSync(dockerfile, readFileSync(dockerfile, 'utf8').replace(PIN, `ARG FEATHERBASE_SHA=${to}`))
-    await pack(client, source, out)
-    built = await build(client, out)
+    // An update that can't be packed is one that failed: the owner is told, and an app change goes out without it.
+    try { await pack(client, source, out) } catch (error) { built = { passed: false, failures: [], tail: `The platform's packages could not be packed for this repository.\n${error.message ?? error}` } }
+    built ??= await build(client, out)
   } finally { git(platform, 'worktree', 'remove', '--force', source) }
   git(client, 'add', '--', ...['Dockerfile', 'package-lock.json', '.featherbase', '.claude/skills'].filter((path) => existsSync(join(client, path))))
   // The patch as bytes: it holds the packed packages.
@@ -352,10 +355,16 @@ export async function deliver({ client, out, ask, login, branch = 'main', deploy
   const asItIs = () => (deployBranch && sendOut(client, deployBranch, result.base) ? result.base : null)
   if (decision === 'nothing') {
     const sent = asItIs()
+    if (result.trouble) throw Object.assign(new Error(`Whether a newer version is published could not be found out: ${result.trouble}`), { sent })
     // A message that the site did not take the last update stays until the host says it has.
     if (!sent && hostSays(gh, result.base) === 'success') { tell(gh, {}); tellOfDeploy(gh, login) }
     return { decision, sent }
   }
+  // An update that does not go never holds an app change: main goes out as it is before anything else can fail.
+  const sent = decision === 'goes live' ? null : asItIs()
+  try { return await update() } catch (error) { throw Object.assign(error, { sent: error.sent ?? sent }) }
+
+  async function update() {
   const words = message(result)
   git(client, 'config', 'user.name', BOT.name)
   git(client, 'config', 'user.email', BOT.email)
@@ -370,10 +379,13 @@ export async function deliver({ client, out, ask, login, branch = 'main', deploy
     if (deployBranch) sendOut(client, deployBranch, result.base, { onlyLook: true })
     git(client, 'push', 'origin', `HEAD:refs/heads/${branch}`)
     if (deployBranch) sendOut(client, deployBranch, sha)
-    // A push by a job starts no workflow, so the client's own checks are asked for.
-    if (checks) gh('workflow', 'run', checks, '--ref', branch)
+    try { return afterItWent() } catch (error) { throw Object.assign(error, { sent: sha }) }
+    function afterItWent() {
     tell(gh, {})
+    // A push by a job starts no workflow, so the client's own checks are asked for. Last, and never in the way.
+    if (checks) try { gh('workflow', 'run', checks, '--ref', branch) } catch (error) { console.log(`The checks ${checks} could not be started: ${error.message}`) }
     return { decision, sent: sha }
+    }
   }
 
   assertNobodysWork(client, gh)
@@ -381,13 +393,20 @@ export async function deliver({ client, out, ask, login, branch = 'main', deploy
   if (decision === 'failed') close(gh, 'pr', openOnes(gh, 'pr'))
   git(client, 'push', '--force', 'origin', `HEAD:refs/heads/${BRANCH}`)
   tell(gh, { login, base: branch, [decision === 'failed' ? 'issue' : 'pull']: words })
-  return { decision, sent: asItIs() }
+  return { decision, sent }
+  }
 }
 
-/** Waits for the host's word on a commit that was sent out: 'success', 'failure' or 'pending'. The owner is told of the last two. */
-export async function watch({ sha, login, gh = ghCli, wait = pause, minutes = 25 }) {
+/**
+ * Waits for the host's word on a commit that was sent out: 'success', 'failure' or 'pending', and the owner is told of
+ * the last two. 'replaced' when a newer commit went to the deploy branch meanwhile and the host said nothing good of
+ * this one: a host drops a build it no longer needs, and the newer commit has a watch of its own.
+ */
+export async function watch({ sha, login, deployBranch = '', gh = ghCli, wait = pause, minutes = 25 }) {
   let state = 'pending'
-  for (let i = 0; i < minutes && state === 'pending'; i++) { await wait(60); state = hostSays(gh, sha) }
+  const replaced = () => deployBranch && JSON.parse(gh('api', `repos/${process.env.GITHUB_REPOSITORY}/git/ref/heads/${deployBranch}`)).object.sha !== sha
+  for (let i = 0; i < minutes && state === 'pending'; i++) { await wait(60); state = hostSays(gh, sha); if (state === 'pending' && replaced()) return 'replaced' }
+  if (state !== 'success' && replaced()) return 'replaced'
   tellOfDeploy(gh, login, state === 'success' ? null : {
     title: 'The site did not take what was sent to it',
     body: `${sha.slice(0, 9)} was sent out. ${state === 'failure' ? 'The site\'s host says it failed to build or start' : `The site's host has not said in ${minutes} minutes that it started`}, so the site most likely still runs the version before. Look at the host's last deployment.\n\nThis closes by itself when the site takes a later one.`,
@@ -408,13 +427,16 @@ async function main([command, ...argv]) {
     return summary(`# ${title}\n\n${body}`)
   }
   if (command === 'deliver') {
+    const wasSent = (sent) => { if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `sent=${sent ?? ''}\n`) }
+    // What went to the host is watched also when the run fails after sending it.
     const { decision, sent } = await deliver({ client: resolve(need('client')), out: resolve(need('out')), ask: need('ask'), login: need('tell'), branch: option.branch || 'main', deployBranch: option['deploy-branch'] ?? '', checks: option.checks ?? '' })
-    if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `sent=${sent ?? ''}\n`)
+      .catch((error) => { wasSent(error.sent); throw error })
+    wasSent(sent)
     return summary(`Decision: ${decision}. ${sent ? `Sent to the host: ${sent}` : 'Nothing new went to the host.'}`)
   }
   if (command === 'watch') {
-    const state = await watch({ sha: need('sha'), login: need('tell') })
-    return summary(state === 'success' ? 'The site took it.' : 'The site did not take it: its owner is told.')
+    const state = await watch({ sha: need('sha'), login: need('tell'), deployBranch: option['deploy-branch'] ?? '' })
+    return summary(state === 'success' ? 'The site took it.' : state === 'replaced' ? 'A newer commit was sent meanwhile: its own run watches it.' : 'The site did not take it: its owner is told.')
   }
   throw new Error('usage: client-update.mjs prepare|deliver|watch (see the top of this file)')
 }

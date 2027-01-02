@@ -432,14 +432,16 @@ only a platform database change that says "Can be undone: no" waits ([below](#sa
 merges one.
 
 **To hold deploys,** set the repository variable `FEATHERBASE_DEPLOYS` to `off` (Settings, Secrets and variables,
-Actions, Variables). Merges into `main` then send nothing to the site. Delete the variable, then start the job by hand:
-it sends everything that waited.
+Actions, Variables). Merges into `main` then send nothing to the site. A run that had already started still delivers:
+cancel it on the Actions page. Delete the variable, then start the job by hand: it sends `main` as it is then, so
+revert on `main` first whatever should not go out.
 
 **To go back,** revert the commit on `main`. That deploys like any merge, so the release step runs, which the host's
 own rollback button skips. When the pin goes back to an older platform, the job sees it and sends no newer platform by
-itself until the owner merges one. In a hurry: hold deploys, then move the deploy branch back by hand to an earlier
-commit of `main` (`git push --force origin <commit>:<deploy branch>`). Going back a version does not undo a database
-change that says it can't be undone: that needs the database restored.
+itself until the owner merges one. In a hurry: hold deploys, cancel any run in progress, then move the deploy branch
+back by hand to an earlier commit of `main` (`git push --force origin <commit>:<deploy branch>`); revert on `main`
+before the hold is lifted, or the next run sends it all again. Going back a version does not undo a database change
+that says it can't be undone: that needs the database restored.
 
 **To switch it on for a client:**
 
@@ -481,9 +483,14 @@ change that says it can't be undone: that needs the database restored.
 Without `deploy-branch` the job only keeps the pin current: an update that may go by itself is pushed to `main`, and
 the host deploys `main` as before.
 
-A run that itself breaks shows as failed on the Actions page, and GitHub emails whoever last changed the workflow file.
-One cause is the deploy branch holding a commit that `main` does not have: the job never throws that away. Merge it into
-`main`, or move the deploy branch back.
+**One call per repository.** The pin is on `main`, which every site of the repository shares, so they share one `ask`
+and one deploy branch. A site that must wait for its own yes (production behind a staging site) follows a branch of
+its own that a person moves, not this job.
+
+A run that itself breaks shows as failed on the Actions page, and GitHub emails whoever pushed, or for the timer
+whoever last changed the workflow file. An app change has gone out all the same wherever it could. One cause is the
+deploy branch holding a commit that `main` does not have: the job never throws that away. Merge it into `main`, or move
+the deploy branch back.
 
 ### Railway
 

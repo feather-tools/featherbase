@@ -48,6 +48,7 @@ function world() {
   let host = 'success', pullsAllowed = true, mergedTip = '', failOn = ''
   const gh = (...args: string[]) => {
     const [kind, action, number] = args, value = (name: string) => args[args.indexOf(`--${name}`) + 1]!
+    if (kind === 'api' && action!.includes('/git/ref/heads/')) return JSON.stringify({ object: { sha: git(remote, 'rev-parse', action!.split('/git/ref/heads/')[1]!) } })
     if (kind === 'api') return JSON.stringify({ state: host === 'silent' ? 'pending' : host, total_count: host === 'silent' ? 0 : 1 })
     if (kind === 'label') return ''
     if (kind === 'workflow') { asked.push(args); return '' }
@@ -58,6 +59,7 @@ function world() {
     if (action === 'close') found.open = false
     if (action === 'edit') Object.assign(found, { title: value('title'), body: value('body') })
     if (action === 'create') {
+      if (value('assignee') === 'nobody') throw new Error('could not assign user: nobody not found')
       if (kind === 'pr' && !pullsAllowed) throw new Error('GitHub Actions is not permitted to create or approve pull requests')
       messages.push({ kind: kind!, number: messages.length + 1, title: value('title'), body: value('body'), open: true, to: value('assignee'), label: args.includes('--label') ? value('label') : '' })
     }
@@ -65,7 +67,7 @@ function world() {
   }
   const acmePin = (ref: string) => pinOf(git(remote, 'show', `${ref}:Dockerfile`))
   return {
-    first, messages, unpublished, acmePin, asked,
+    first, messages, unpublished, acmePin, asked, gh,
     /** What a branch of Acme's holds: its commit, or '' when there is no such branch; and whether it has a file. */
     tip: (ref: string) => { try { return git(remote, 'rev-parse', '--verify', '-q', `refs/heads/${ref}`) } catch { return '' } },
     has: (ref: string, path: string) => { try { git(remote, 'cat-file', '-e', `${ref}:${path}`); return true } catch { return false } },
@@ -88,18 +90,18 @@ function world() {
     squashMerge: () => { mergedTip = git(remote, 'rev-parse', BRANCH) },
     refusePulls: () => { pullsAllowed = false },
     /** One run: a fresh checkout of Acme's main, as the workflow has it. */
-    async night({ ask = 'what-cannot-be-undone', built = { passed: true } as Built, between = () => {}, extra = '', deployBranch = '', checks = '' } = {}) {
+    async night({ ask = 'what-cannot-be-undone', built = { passed: true } as Built, between = () => {}, extra = '', deployBranch = '', checks = '', login = 'meena', published = (sha: string) => !unpublished.has(sha), pack = (at: string) => writeFileSync(join(at, '.featherbase/kit.tgz'), Buffer.from([0, 255, messages.length, 1])) } = {}) {
       git(client, 'fetch', '-q', 'origin'); git(client, 'checkout', '-qfB', 'main', 'origin/main')
       const result = await prepare({
-        client, platform, out, tip: 'main', isPublished: (sha) => !unpublished.has(sha), build: () => { if (extra) { writeFileSync(join(client, extra), 'more'); git(client, 'add', extra) } return built },
-        pack: (at) => writeFileSync(join(at, '.featherbase/kit.tgz'), Buffer.from([0, 255, messages.length, 1])),
+        client, platform, out, tip: 'main', isPublished: published, build: () => { if (extra) { writeFileSync(join(client, extra), 'more'); git(client, 'add', extra) } return built },
+        pack,
       })
       git(client, 'checkout', '-qf', 'HEAD')
       git(client, 'reset', '-q', '--hard')
       between()
-      const { decision, sent } = await deliver({ client, out, ask, login: 'meena', deployBranch, checks, gh })
+      const { decision, sent } = await deliver({ client, out, ask, login, deployBranch, checks, gh })
       // As the workflow does: the host's word is waited for only when something went to it.
-      if (sent) await watch({ sha: sent, login: 'meena', gh, wait: async () => {} })
+      if (sent) await watch({ sha: sent, login, deployBranch, gh, wait: async () => {} })
       return { result, decision, sent }
     },
     personAddsWork() {
@@ -452,6 +454,49 @@ describe('what is sent to the host', () => {
     acme.release({ 'apps/web/src/list.ts': '1' }, 'A list')
     await expect(acme.night({ deployBranch: DEPLOY })).rejects.toThrow('nothing was sent')
     expect(acme.acmePin('main')).toBe(acme.first)
+  })
+  it('a message about the update that can’t be written does not hold the app change', async () => {
+    const acme = world()
+    acme.release({ 'apps/server/migrations/0002_notes.sql': PRIVATE_NOTES }, 'No private notes')
+    acme.ownerCommits({ 'projects/new.ts': '1' })
+    const said = await acme.night({ deployBranch: DEPLOY, login: 'nobody' }).catch((error) => error)
+    expect(said).toMatchObject({ message: expect.stringContaining('could not assign'), sent: acme.tip('main') })
+    expect(acme.has(DEPLOY, 'projects/new.ts')).toBe(true)
+  })
+  it('somebody’s work on the waiting update does not hold the app change', async () => {
+    const acme = world()
+    acme.release({ 'apps/web/src/list.ts': '1' }, 'A list')
+    await acme.night({ ask: 'always', deployBranch: DEPLOY })
+    acme.personAddsWork()
+    acme.ownerCommits({ 'projects/new.ts': '1' })
+    await expect(acme.night({ ask: 'always', deployBranch: DEPLOY })).rejects.toThrow('Somebody added their own work')
+    expect(acme.has(DEPLOY, 'projects/new.ts')).toBe(true)
+  })
+  it('an update that can’t be packed is one that failed: the owner is told, and the app change goes out', async () => {
+    const acme = world()
+    acme.release({ 'apps/web/src/list.ts': '1' }, 'A list')
+    acme.ownerCommits({ 'projects/new.ts': '1' })
+    expect((await acme.night({ deployBranch: DEPLOY, pack: () => { throw new Error('ERR_PNPM_OUTDATED_LOCKFILE') } })).decision).toBe('failed')
+    expect(acme.open()).toMatchObject([{ kind: 'issue', title: 'Featherbase update stopped: the site could not be built', body: expect.stringContaining('ERR_PNPM_OUTDATED_LOCKFILE') }])
+    expect([acme.has(DEPLOY, 'projects/new.ts'), acme.acmePin(DEPLOY)]).toEqual([true, acme.first])
+  })
+  it('when it can’t be found out whether something is newer, the app change goes out and the run fails', async () => {
+    const acme = world()
+    acme.release({ 'apps/web/src/list.ts': '1' }, 'A list')
+    acme.ownerCommits({ 'projects/new.ts': '1' })
+    const said = await acme.night({ deployBranch: DEPLOY, published: () => { throw new Error('ghcr.io answered 503') } }).catch((error) => error)
+    expect(said).toMatchObject({ message: expect.stringContaining('ghcr.io answered 503'), sent: acme.tip('main') })
+    expect(acme.has(DEPLOY, 'projects/new.ts')).toBe(true)
+  })
+  it('a commit that a newer one replaced on the deploy branch raises no alarm when the host says nothing of it', async () => {
+    const acme = world()
+    acme.ownerCommits({ 'projects/new.ts': '1' })
+    const { sent } = await acme.night({ deployBranch: DEPLOY })
+    acme.ownerCommits({ 'projects/new.ts': '2' })
+    await acme.night({ deployBranch: DEPLOY })
+    acme.hostIs('silent')
+    expect(await watch({ sha: sent!, login: 'meena', deployBranch: DEPLOY, gh: acme.gh, wait: async () => {} })).toBe('replaced')
+    expect(acme.open()).toEqual([])
   })
   it('a morning with nothing new sends nothing, and the host is not waited for', async () => {
     const acme = world()

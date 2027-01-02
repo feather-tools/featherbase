@@ -130,10 +130,12 @@ jobs:
   # Its own job, outside the one-at-a-time delivery: the next merge is not held back while the host builds.
   watch:
     needs: deliver
-    if: needs.deliver.outputs.sent != ''
+    # Also when the delivery failed after it sent something.
+    if: always() && needs.deliver.outputs.sent != ''
     runs-on: ubuntu-latest
     timeout-minutes: 35
     permissions:
+      contents: read
       issues: write
       statuses: read
     steps:
@@ -152,4 +154,5 @@ jobs:
           GH_REPO: ${{ github.repository }}
           SENT: ${{ needs.deliver.outputs.sent }}
           TELL: ${{ inputs.tell }}
-        run: node featherbase/tools/client-update.mjs watch --sha "$SENT" --tell "$TELL"
+          DEPLOY_BRANCH: ${{ inputs.deploy-branch }}
+        run: node featherbase/tools/client-update.mjs watch --sha "$SENT" --tell "$TELL" --deploy-branch "$DEPLOY_BRANCH"
