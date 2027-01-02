@@ -16,10 +16,11 @@ const SUGGESTED: Record<NonNullable<DatasetDeclaration['loads']>, Loads> = {
 const HOUR = 60 * 60_000
 const EVERY: Partial<Record<Loads, number>> = { 'Every Hour': HOUR, 'Every 4 Hours': 4 * HOUR }
 
-/** When a dataset loads until somebody chooses: its app's suggestion, or what its kind always did. */
-function suggested(dataset: DatasetDeclaration): { loads: Loads; runs_at: string } {
+/** When a dataset loads until somebody chooses: its app's suggestion, or what
+ *  its kind always did. A set loads as one, by the clock if any of it did. */
+function suggested(dataset: DatasetDeclaration, set: readonly DatasetDeclaration[]): { loads: Loads; runs_at: string } {
   return {
-    loads: dataset.loads ? SUGGESTED[dataset.loads] : dataset.store === 'json' ? 'Every 4 Hours' : 'By Hand',
+    loads: dataset.loads ? SUGGESTED[dataset.loads] : set.some((d) => d.store === 'json') ? 'Every 4 Hours' : 'By Hand',
     runs_at: dataset.loadsAt ?? DAILY_RUNS_AT,
   }
 }
@@ -43,8 +44,8 @@ export async function syncDatasetRows(app: string, appTitle: string, datasets: r
   await sql`delete from dataset where app = ${app} and row_id <> all(${keys})`
   for (const dataset of datasets) {
     const key = datasetKey(app, dataset.name)
-    const about = { app_title: appTitle, title: words(dataset.name), data_source: dataset.source, kept_as: dataset.store === 'table' ? 'Table' : 'JSON', new_run_check: Boolean(dataset.runKey) }
-    const schedule = suggested(dataset)
+    const about = { app_title: appTitle, title: words(dataset.name), data_source: dataset.source, kept_as: dataset.store === 'table' ? 'Table' : 'JSON', new_run_check: Boolean(dataset.runKey), switches_with: dataset.set ?? null }
+    const schedule = suggested(dataset, dataset.set ? datasets.filter((d) => d.set === dataset.set) : [dataset])
     const [have] = await sql`select chosen, loads, runs_at, kept_as from dataset where row_id = ${key}`
     if (!have) {
       await sql`insert into dataset ${sql({ row_id: key, app, ...about, ...schedule, next_load_at: await nextLoad(schedule.loads, schedule.runs_at) })}`
@@ -56,6 +57,11 @@ export async function syncDatasetRows(app: string, appTitle: string, datasets: r
     await sql`update dataset set ${sql({ ...about, ...empty, ...(moves ? { ...schedule, next_load_at: await nextLoad(schedule.loads, schedule.runs_at) } : {}) })}, updated_at = now()
       where row_id = ${key}`
   }
+  // #2031: a dataset that joins a set loads when a System Manager chose for the set.
+  await sql`update dataset d set loads = c.loads, runs_at = c.runs_at, next_load_at = c.next_load_at, chosen = true
+    from (select distinct on (switches_with) switches_with, loads, runs_at, next_load_at from dataset
+      where app = ${app} and switches_with is not null and chosen order by switches_with, updated_at desc, row_id) c
+    where d.app = ${app} and d.switches_with = c.switches_with`
 }
 
 const NOTHING_LOADED = { run_key: null, last_loaded_at: null, row_count: null, last_tried_at: null, last_outcome: null, last_problem: null, problem_alerted: false }

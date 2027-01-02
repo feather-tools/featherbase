@@ -50,7 +50,7 @@ const digest = (value: unknown) => createHash('sha256').update(JSON.stringify(va
 function versionOf(dataset: DatasetDeclaration): string {
   return dataset.store === 'table'
     ? digest({ columns: dataset.columns.map((c) => [c.name, c.type]), rowKey: dataset.rowKey })
-    : digest({ ...dataset, guard: undefined, loads: undefined, loadsAt: undefined, loadRoles: undefined })
+    : digest({ ...dataset, guard: undefined, loads: undefined, loadsAt: undefined, loadRoles: undefined, set: undefined })
 }
 
 /** The selected version of `app`'s datasets, replacing what it had. */
@@ -66,6 +66,14 @@ export function forgetDatasets(): void {
 
 export function declaredDataset(key: string): DeclaredDataset | undefined {
   return registry.get(key)
+}
+
+/** #2031: the datasets that switch to a new run at the same moment as `key`,
+ *  itself among them: its set's, or only itself. */
+export function switchingWith(key: string): string[] {
+  const entry = registry.get(key)
+  if (!entry?.dataset.set) return entry ? [key] : []
+  return [...registry].filter(([, other]) => other.app === entry.app && other.dataset.set === entry.dataset.set).map(([name]) => name).sort()
 }
 
 export function declaredDatasets(): string[] {

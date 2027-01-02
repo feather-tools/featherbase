@@ -315,7 +315,8 @@ async function findBlockers(name: string, going: string[], staying: string[], bl
         where k.contype = 'f' and k.confrelid in (select oid from ours) and k.conrelid not in (select oid from ours where oid is not null) order by 1`)
     blockers.push([`${d.what}, made in the database itself, stands on one of its Tables. Remove it first`])
   // A load or a build holds its lock for as long as it runs, outside the lifecycle lock; an ordinary job can't be running now.
-  const atWork = (await sql`select row_id from dataset where app = ${name} order by 1`).map((d) => [`dataset-load:${d.row_id}`, String(d.row_id)])
+  const atWork = (await sql`select row_id, switches_with from dataset where app = ${name} order by 1`)
+    .map((d) => [d.switches_with ? `dataset-set-load:${name}.${d.switches_with}` : `dataset-load:${d.row_id}`, String(d.row_id)])
   for (const [lock, what] of atWork) {
     const [{ free }] = await sql`select pg_try_advisory_xact_lock(hashtext(${lock})) as free`
     if (!free) blockers.push([`${what} is being loaded now. Try again when that has finished`])

@@ -209,6 +209,9 @@ const datasetSchema = z.object({
   // #1977: when it loads until a System Manager chooses. Without one, a copy
   // loads by hand and a JSON dataset every 4 hours.
   loads: z.enum(DATASET_SCHEDULES).optional(),
+  // #2031: datasets of the app that name the same set switch to a new run at
+  // the same moment, or none of them does.
+  set: identifier.optional(),
   // With `loads: daily`, the time of day by the site's clock.
   loadsAt: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'A dataset loads at a time of day, as HH:MM on the 24-hour clock').optional(),
 }).strict().superRefine((dataset, context) => {
@@ -265,6 +268,15 @@ const datasetSchema = z.object({
 /** The manifest's `datasets`. */
 export const datasetsDeclaration = z.array(datasetSchema)
   .refine(datasets => distinct(datasets.map(dataset => dataset.name)), 'Dataset names must be distinct')
+  .superRefine((datasets, context) => {
+    for (const set of new Set(datasets.flatMap(dataset => dataset.set ?? []))) {
+      const members = datasets.filter(dataset => dataset.set === set)
+      if (members.length < 2) context.addIssue({ code: 'custom', message: `Only ${members[0].name} is in the set ${set}: a set is two datasets or more` })
+      // One load makes them all, so one suggestion says when.
+      if (new Set(members.map(({ loads, loadsAt }) => `${loads} ${loadsAt}`)).size > 1)
+        context.addIssue({ code: 'custom', message: `The datasets of the set ${set} load together, so each suggests the same time to load` })
+    }
+  })
 
 export type DatasetDeclaration = z.infer<typeof datasetSchema>
 
