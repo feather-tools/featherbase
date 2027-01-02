@@ -14,7 +14,8 @@ import type { TestClient } from 'feather-testing-postgres'
 import { expectRefused, expectStatus, grantRole } from './fixtures'
 import { appFolder, codeGone, counts, install, link, preview, remove, said, save, switchOff, table, text } from './app-removal-world'
 import { conversationWorld, say } from './conversation-world'
-import { APP as COPIES, LINES, Warehouse, forecastLines, install as installCopies, load, removeFolders, writeApp } from './read-only-copy-app'
+import { APP as COPIES, LINES, SALES, Warehouse, dailySales, forecastLines, install as installCopies, load, removeFolders, writeApp } from './read-only-copy-app'
+import { loadLock } from '../src/dataset-loads'
 import { pinned, TICKETS_DIRECTORY } from './tickets-world'
 
 describe('an installation remembers which Tables it took over', () => {
@@ -548,6 +549,17 @@ describe('what else is at work', () => {
     expect(await rowsOf('table_copy')).toBe(0)
     expect(await rowsOf('scheduled_job', `method ~ 'copyproof' or row_id ~ 'copyproof'`)).toBe(0)
     expect(await sql`select to_regnamespace(${COPIES}) as left`).toEqual([{ left: null }])
+  })
+
+  test('#2031: a load of datasets that switch together stops the removal too', async ({ admin }) => {
+    await installCopies(admin, await writeApp([forecastLines(warehouse.schema, { set: 'daily' }), dailySales(warehouse.schema, { set: 'daily' })]))
+    await switchOff(admin, COPIES)
+    await other`select pg_advisory_lock(hashtext(${loadLock(LINES)}))`
+    try {
+      expect((await preview(admin, COPIES)).blockers.map(said)).toEqual([LINES, SALES].map((t) => `${t} is being loaded now. Try again when that has finished`))
+    } finally {
+      await other`select pg_advisory_unlock_all()`
+    }
   })
 
   test('a removal waits for the requests that are running', async ({ admin }) => {

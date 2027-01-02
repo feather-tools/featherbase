@@ -57,10 +57,11 @@ export async function syncDatasetRows(app: string, appTitle: string, datasets: r
     await sql`update dataset set ${sql({ ...about, ...empty, ...(moves ? { ...schedule, next_load_at: await nextLoad(schedule.loads, schedule.runs_at) } : {}) })}, updated_at = now()
       where row_id = ${key}`
   }
-  // #2031: a dataset that joins a set loads when a System Manager chose for the set.
-  await sql`update dataset d set loads = c.loads, runs_at = c.runs_at, next_load_at = c.next_load_at, chosen = true
-    from (select distinct on (switches_with) switches_with, loads, runs_at, next_load_at from dataset
-      where app = ${app} and switches_with is not null and chosen order by switches_with, updated_at desc, row_id) c
+  // #2031: a set loads at one time: what a System Manager chose for any of it,
+  // and else the earliest, so one that joins it does not load it twice.
+  await sql`update dataset d set loads = c.loads, runs_at = c.runs_at, next_load_at = c.next_load_at, chosen = c.chosen
+    from (select distinct on (switches_with) switches_with, loads, runs_at, next_load_at, chosen from dataset
+      where app = ${app} and switches_with is not null order by switches_with, chosen desc, next_load_at, row_id) c
     where d.app = ${app} and d.switches_with = c.switches_with`
 }
 

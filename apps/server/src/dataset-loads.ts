@@ -61,6 +61,8 @@ export interface LoadOptions {
   trigger?: string
   /** Load whatever the run check says ("Load now"). */
   force?: boolean
+  /** Told which dataset stopped the load: of a set, not always the one asked for. */
+  onStopped?: (dataset: string) => void
 }
 
 const q = (name: string) => `"${name.replace(/"/g, '""')}"`
@@ -135,7 +137,10 @@ export async function loadDataset(target: string, opts: LoadOptions = {}): Promi
   if (!entry) throw new AppError('NotFoundError', `${target} is not a dataset any installed app declares`)
   const { app } = entry
   if (!(await appServing(app))) return { status: 'not_due', reason: `the app ${app} is off or mid-upgrade` }
-  return whileLocked(loadLock(target), async () => {
+  // Thrown once the lock is let go: where the lock is a transaction's, throwing
+  // inside it would undo the record of the failure.
+  let failure: { error: unknown } | undefined
+  const outcome = await whileLocked<LoadOutcome | undefined>(loadLock(target), async () => {
     // Recorded before anything is read: an upgrade after this is caught at the swap.
     const identity = await servingIdentity(app)
     const members: Member[] = []
@@ -191,6 +196,7 @@ export async function loadDataset(target: string, opts: LoadOptions = {}): Promi
       if (activated) throw error
       const refused = error instanceof Refusal
       const reason = errorMessage(error)
+      opts.onStopped?.(at.target)
       const withIt = `${at.dataset.name} did not load, and they switch together: ${reason}`
       for (const m of members) {
         const why = m === at ? reason : withIt
@@ -206,9 +212,11 @@ export async function loadDataset(target: string, opts: LoadOptions = {}): Promi
         await recordAttempt(m.target, { outcome: refused ? 'Refused' : 'Failed', problem: why })
       }
       if (refused) return { status: 'refused', snapshot: mine.snapshot, reason: `${at.dataset.name}: ${reason}` }
-      throw error
+      failure = { error }
     }
   })
+  if (!outcome) throw failure!.error
+  return outcome
 }
 
 /** The dataset's source, when it can be read as a dataset is. */
@@ -319,7 +327,7 @@ async function checkGuards(store: DatasetStore, dataset: DatasetDeclaration, sna
  *  it or all after it. Those already at the run are only told it was looked at. */
 async function activate(members: readonly Member[], made: readonly Member[]): Promise<void> {
   await withTransaction(async () => {
-    // One moment for them all, so an app can tell by it that two answers belong together.
+    // One moment for all that switch here.
     const [{ at }] = await sql`select clock_timestamp()::text as at`
     for (const m of members) {
       if (!made.includes(m)) {
@@ -327,8 +335,9 @@ async function activate(members: readonly Member[], made: readonly Member[]): Pr
         continue
       }
       await sql`update dataset_snapshot set state = 'superseded', updated_at = now() where dataset = ${m.target} and state = 'active'`
-      await sql`update dataset_snapshot set state = 'active', activated_at = ${at as string}::timestamptz, row_count = ${m.rows}, bytes = ${m.bytes},
-        load_ms = ${m.loadMs}, updated_at = now() where row_id = ${m.snapshot!}`
+      const [live] = await sql`update dataset_snapshot set state = 'active', activated_at = ${at as string}::timestamptz, row_count = ${m.rows}, bytes = ${m.bytes},
+        load_ms = ${m.loadMs}, updated_at = now() where row_id = ${m.snapshot!} and state = 'building' returning row_id`
+      if (!live) throw new Error('the load was given up before it could switch')
       await m.store.activated?.(m.target, m.snapshot!)
       await recordAttempt(m.target, { outcome: 'Loaded', rows: m.rows, runKey: m.runKeyText })
     }
@@ -426,16 +435,17 @@ registerJob(LOAD_JOB, async (payload, ctx) => {
   if (!declaredDataset(target)) throw new FinalJobFailure(`${target} is not a dataset any installed app declares`)
   const { alertDatasetProblem } = await import('./dataset-alerts')
   let outcome: LoadOutcome
+  let stopped = target
   try {
     // Who asked, or that the clock did, is what the registry records as having caused the load.
-    outcome = await loadDataset(target, { trigger: payload.requested_by ? String(payload.requested_by) : ctx.job.trigger, force: payload.force === true })
+    outcome = await loadDataset(target, { trigger: payload.requested_by ? String(payload.requested_by) : ctx.job.trigger, force: payload.force === true, onStopped: (dataset) => { stopped = dataset } })
   } catch (error) {
-    if (ctx.job.lastTry) await alertDatasetProblem(target, errorMessage(error))
+    if (ctx.job.lastTry) await alertDatasetProblem(stopped, errorMessage(error))
     throw error
   }
   if (outcome.status === 'refused') {
     ctx.refuse(`Load refused: ${outcome.reason}`)
-    await alertDatasetProblem(target, outcome.reason!)
+    await alertDatasetProblem(stopped, outcome.reason!)
   } else if (outcome.status === 'loaded') ctx.setResult(`Loaded ${outcome.rows} rows as load ${outcome.snapshot}`)
   // The clock looked and there was nothing to do: no record is left (#1978).
   else if (ctx.job.trigger === 'schedule') ctx.leaveNoRecord()
