@@ -8,5 +8,6 @@
     "dev": { "settings": {} },
     "staging": { "settings": {} },
     "production": { "settings": {} }
-  }
+  },
+  "madeUpData": "made-up-data.mts"
 }
