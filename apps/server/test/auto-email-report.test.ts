@@ -143,6 +143,15 @@ describe('EML-007: Auto Email Report', () => {
     expect(later).toContain(AER)
   })
 
+  // #1978: the pass runs at the same time each day and stamps last_sent a moment after it starts.
+  test('a Daily report sent a moment under a day ago, at yesterday\'s pass, is due at today\'s', async ({ admin }) => {
+    await setup(admin)
+    await sql`update auto_email_report set last_sent = clock_timestamp() - interval '23 hours 59 minutes 50 seconds' where row_id = ${AER}`
+    expect(await runDueAutoEmailReports(new Date())).toContain(AER)
+    await sql`update auto_email_report set last_sent = clock_timestamp() - interval '20 hours' where row_id = ${AER}`
+    expect(await runDueAutoEmailReports(new Date())).not.toContain(AER)
+  })
+
   test('only a System Manager may run a report now, and the schedule must be named', async ({ admin, createUser }) => {
     await setup(admin)
     await expectApiError(admin.post('/api/run_auto_email_report', {}), {

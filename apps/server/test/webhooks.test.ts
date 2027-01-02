@@ -5,6 +5,7 @@ import { test } from './pg-test'
 import type { TestClient } from 'feather-testing-postgres'
 import { sql } from '../src/db'
 import { drainJobs, enqueue } from '../src/jobs'
+import { makeRetriesDue } from './jobs-due'
 
 // PLAT-005: a lifecycle event enqueues a webhook delivery that POSTs the doc
 // JSON with a valid HMAC signature; non-2xx responses are retried.
@@ -92,7 +93,10 @@ async function drainDueJobs() {
   await sql`
     update background_job set run_at = now()
     where job_status = 'queued' and run_at > now() and run_at <= clock_timestamp()`
-  return await drainJobs()
+  const ran = await drainJobs()
+  // #1978: a failed delivery waits a minute before its next try; the wait is skipped here, as time passing would.
+  await makeRetriesDue()
+  return ran + await drainJobs()
 }
 
 // Failed deliveries are re-queued immediately due, but poll a drain loop

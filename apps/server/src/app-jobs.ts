@@ -177,9 +177,14 @@ function runAppJob(app: string, job: JobDeclaration, handler: RuntimeJobHandler,
       await logAccess(actor, 'app_access_denied', { method: refusedMethod, required: true })
       throw new FinalJobFailure(refusedGrant)
     }
+    // #1978: a run that disabled or told someone did something, whether or not it says so.
+    let acted = false
+    const ACTS: readonly AppJobGrant[] = ['disable_people', 'notify_people', 'email_system_managers']
     const need = async <T>(grant: AppJobGrant, fn: () => Promise<T>): Promise<T> => {
       if (!grants.has(grant)) await refuseAccess(`the grant ${grant}`, grant)
-      return fn()
+      const answer = await fn()
+      if (ACTS.includes(grant)) acted = true
+      return answer
     }
     // A dataset the job does not declare is refused the same way (Codex
     // standard review round 3 on #701): recorded, final, and the run fails
@@ -269,7 +274,7 @@ function runAppJob(app: string, job: JobDeclaration, handler: RuntimeJobHandler,
           return (await everyRow(await readableTable(table), { filters: [['row_id', '=', rowId]], limit: 1 }))[0] ?? null
         },
       }),
-      job: Object.freeze({ name: actor, run: ctx.job.row_id, trigger: ctx.job.trigger }),
+      job: Object.freeze({ name: actor, run: ctx.job.run, trigger: ctx.job.trigger }),
       settings: ready.settings,
       secrets: ready.secrets,
       newLoad,
@@ -334,6 +339,8 @@ function runAppJob(app: string, job: JobDeclaration, handler: RuntimeJobHandler,
         // saves themselves cause, such as a mail to send, is written inside the transaction, so it can't be lost.
         for (const table of changedTables) publishTableEvent(table)
       } else await run()
+      // #1978: what the platform saw the run do counts as work, so the run is recorded though it reports no result.
+      if (changedTables.size || acted) ctx.didWork()
     } catch (error) {
       if (refusedGrant) {
         // The owner transaction rolled back its writes, including the first

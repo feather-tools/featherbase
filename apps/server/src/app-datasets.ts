@@ -10,7 +10,7 @@ import { sql, type Sql } from './db'
 import { platformRelation } from './platform-schema'
 import { RESERVED_COLUMNS } from './table-engine'
 import type { PersonScope, ScopePlace } from 'shared'
-import { activeSnapshot, recordMiss, registerDataset, unregisterDataset } from './dataset-snapshot'
+import { activeSnapshot, recordMiss, registerDataset, registeredDatasets, unregisterDataset } from './dataset-snapshot'
 import { AppError, errorMessage } from './errors'
 import { logAccess } from './audit'
 import { getDriver, getSource } from './sources/registry'
@@ -447,6 +447,35 @@ export async function appDatasetServing(dataset: string): Promise<boolean> {
   if (!app) return true
   const [installed] = await sql`select enabled, activation_pending from installed_app where name = ${app}`
   return !!installed?.enabled && !installed.activation_pending
+}
+
+/**
+ * #1978: remove the stored JSON copy of a dataset no installed app declares any more. An upgrade that drops or
+ * renames a dataset leaves its last copy behind, and nothing read or pruned it again. Decided from the database
+ * alone (every installed app's manifest, switched on or off), never from what this server has loaded, and not at
+ * all while an app's new version waits to be activated. A read-only copy keeps its rows in its own table, not in
+ * `app_dataset_row`, and is left to its own job. One snapshot a statement. Answers the datasets removed.
+ */
+export async function removeUndeclaredDatasets(): Promise<string[]> {
+  const [pending] = await sql`select 1 from installed_app where activation_pending limit 1`
+  if (pending) return []
+  const orphans = await sql`
+    select s.row_id, s.dataset from dataset_snapshot s
+    where exists (select 1 from app_dataset_row r where r.snapshot_id = s.row_id)
+      and not exists (
+        select 1 from installed_app a, jsonb_array_elements(case when jsonb_typeof(a.manifest->'datasets') = 'array' then a.manifest->'datasets' else '[]'::jsonb end) d
+        where a.name || '.' || (d->>'name') = s.dataset)
+    order by s.dataset`
+  // Whatever this server serves is live, declared by a manifest or not.
+  const live = new Set(registeredDatasets())
+  const gone = new Set<string>()
+  for (const orphan of orphans) {
+    if (live.has(String(orphan.dataset))) continue
+    await sql`delete from dataset_snapshot where row_id = ${String(orphan.row_id)}`
+    gone.add(String(orphan.dataset))
+  }
+  for (const dataset of gone) await sql`delete from dataset_miss where dataset = ${dataset}`
+  return [...gone]
 }
 
 /** Forget every app's datasets (discovery starts again from nothing). */

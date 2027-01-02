@@ -1,16 +1,18 @@
-import { enqueue, registerJob } from '../jobs'
-import { LEAVER_SIGN_IN_JOB } from '../leaver-sign-in'
+import { registerJob } from '../jobs'
+import { queueLeaverSignInRefresh } from '../leaver-sign-in'
 import { ROSTER_LINK_JOB, formatRosterLink, runAllRosterLinks } from '../roster-link'
 
 // #1157: link every current roster row before anyone signs in, and end a
-// leaver's link (roster-link.ts). Its cadence and on/off switch are the
+// leaver's link (roster-link.ts). Daily since #1978: someone new who signs in
+// before the next run is linked by that sign-in. Its cadence and on/off switch are the
 // `link_roster` Scheduled Job row, seeded OFF by migration 0157; an instance
 // with a roster switches it on in its settings. A run that would end too many
 // links ends none: refused, alerted, and the schedule carries on.
 registerJob(ROSTER_LINK_JOB, async (_payload, ctx) => {
   const runs = await runAllRosterLinks()
-  // #1271: who can still sign in may have changed; the report is rebuilt after every run.
-  await enqueue(LEAVER_SIGN_IN_JOB, {}, { maxAttempts: 1 })
+  // #1271: who can still sign in may have changed. #1978: only a run that changed someone has the report rebuilt;
+  // the morning's own rebuild follows this job anyway.
+  if (runs.some((r) => r.created + r.linked + r.completed + r.ended > 0)) await queueLeaverSignInRefresh()
   const summary = runs.map((r) => formatRosterLink(r.plan, r)).join('\n')
   console.log(summary)
   const failed = runs.flatMap((r) => r.failed)

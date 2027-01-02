@@ -6,6 +6,7 @@ import path from 'node:path'
 import { SMTPServer, type SMTPServerOptions } from 'smtp-server'
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { test } from './pg-test'
+import { makeRetriesDue } from './jobs-due'
 import { runMain } from './command-io'
 import { main as cliMain } from '../src/cli'
 import { sql } from '../src/db'
@@ -324,7 +325,14 @@ async function drainDue(limit?: number) {
   await sql`
     update background_job set run_at = now()
     where job_status = 'queued' and run_at > now() and run_at <= clock_timestamp()`
-  return await drainJobs(limit)
+  // #1978: a failed run waits before its next try; the wait is skipped here, as time passing would.
+  let ran = 0
+  for (;;) {
+    ran += await drainJobs(limit)
+    const [waiting] = await sql`select 1 from background_job where job_status = 'queued' and attempts > 0 limit 1`
+    if (!waiting || limit !== undefined) return ran
+    await makeRetriesDue()
+  }
 }
 
 describe('#395: delivery through a real SMTP server', () => {
