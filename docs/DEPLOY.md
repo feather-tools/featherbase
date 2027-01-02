@@ -408,38 +408,82 @@ client image exactly as described above.
 
 ### Keeping a client up to date
 
-One shared job (`.github/workflows/client-update.yml`, `tools/client-update.mjs`) moves a client's repository to the
-newest published platform: it changes the pin, repacks `.featherbase/`, and builds the client's image, which runs its
-apps' tests. The promises are in the `client-updates` spec. To switch it on for a client:
+One shared job (`.github/workflows/client-update.yml`, `tools/client-update.mjs`) keeps a client's site on the newest
+published platform and sends it what is merged into its apps. The promises are in the `client-updates` spec.
+
+**How a deploy happens.** The client's host deploys a branch of its own, the deploy branch, which only the job moves.
+The job runs on each merge into the client's `main`, every morning, and by hand from the Actions page:
+
+| What the job finds | What it does |
+|---|---|
+| The site already runs the newest published platform | Moves the deploy branch to `main`, at once |
+| A newer platform, and the apps' tests pass on it | Writes the new pin to `main` (with the repacked `.featherbase/`) and moves the deploy branch to that commit: one deploy with both |
+| A newer platform that has to wait for the owner | Opens a pull request assigned to the owner, whose Merge is the yes, and moves the deploy branch to `main` as it is |
+| A newer platform on which the apps' tests fail | Opens an issue that says what failed, and moves the deploy branch to `main` as it is |
+| Another merge arrived while it tested | Nothing: the run of that merge takes everything up |
+
+A merge in the platform alone starts nothing: it comes with the client's next merge, or in the morning. The test is the
+client's own image build, so it takes as long as that does. After the deploy branch moves, the job waits for the host's
+word on that commit, and opens an issue (label `featherbase-deploy`) when the host says it failed or says nothing.
+
+**What waits for the owner** is the client's choice, `ask`: `always`; `what-cannot-be-undone`, for a live site, where
+only a platform database change that says "Can be undone: no" waits ([below](#say-whether-it-can-be-undone)); or
+`never`, for a site only for testing. After somebody went back from an update, every update waits until the owner
+merges one.
+
+**To hold deploys,** set the repository variable `FEATHERBASE_DEPLOYS` to `off` (Settings, Secrets and variables,
+Actions, Variables). Merges into `main` then send nothing to the site. Delete the variable, then start the job by hand:
+it sends everything that waited.
+
+**To go back,** revert the commit on `main`. That deploys like any merge, so the release step runs, which the host's
+own rollback button skips. When the pin goes back to an older platform, the job sees it and sends no newer platform by
+itself until the owner merges one. In a hurry: hold deploys, then move the deploy branch back by hand to an earlier
+commit of `main` (`git push --force origin <commit>:<deploy branch>`). Going back a version does not undo a database
+change that says it can't be undone: that needs the database restored.
+
+**To switch it on for a client:**
 
 1. Its repository is laid out like every client's: `featherbase-repo.json`, `sites/`, `.featherbase/`, one
    `package-lock.json`, and a `Dockerfile` with the line `ARG FEATHERBASE_SHA=<commit>`, whose build runs the apps' tests.
 2. In its GitHub Settings, Actions, General, switch on "Allow GitHub Actions to create and approve pull requests". There
    is no secret to create. (If it is greyed out, switch it on in the organization's settings first.)
-3. Add this file as `.github/workflows/featherbase-update.yml` on its `main`:
+3. Add this file as `.github/workflows/featherbase-update.yml` on its `main`. GitHub starts a timer only from the
+   repository's default branch, so that has to be `main` too.
 
    ```yaml
    name: Featherbase update
    on:
+     push:
+       branches: [main] # each merge into the apps
      schedule:
-       - cron: '30 20 * * *' # every night at 2:00 in India; '30 20 * * 6' is Sundays only
+       - cron: '30 2 * * *' # every morning at 8:00 in India
      workflow_dispatch: # and by hand, from the Actions page
    permissions:
      contents: write
      issues: write
      pull-requests: write
      statuses: read
+     actions: write
    jobs:
      update:
+       if: vars.FEATHERBASE_DEPLOYS != 'off'
        uses: feather-tools/featherbase/.github/workflows/client-update.yml@main
        with:
-         safe-updates: wait # or go-live: one that passes its tests and can be undone goes live by itself
+         ask: what-cannot-be-undone # or always, or never
          tell: some-github-login
+         deploy-branch: deploy/live
+         # checks: checks.yml # the client's own checks, when it has a workflow for them with a workflow_dispatch trigger
    ```
 
-An update that waits is a pull request assigned to that person; merging it is the yes. One that fails its tests is an
-issue instead. A run that itself breaks shows as failed on the Actions page, and GitHub emails whoever last changed the
-schedule.
+4. Once a run has made the deploy branch, set the host to deploy it in place of `main` (Railway: the service's
+   Settings, Source, Branch). Until then the host deploys each merge as before, and the job's own commits as well.
+
+Without `deploy-branch` the job only keeps the pin current: an update that may go by itself is pushed to `main`, and
+the host deploys `main` as before.
+
+A run that itself breaks shows as failed on the Actions page, and GitHub emails whoever last changed the workflow file.
+One cause is the deploy branch holding a commit that `main` does not have: the job never throws that away. Merge it into
+`main`, or move the deploy branch back.
 
 ### Railway
 
@@ -548,7 +592,7 @@ Each new migration says two things among the comments at its top, in words the o
 ```
 
 "yes" means the version before still works on the changed database, and nothing is lost. Judge it by what the version
-before reads and writes, not by whether the SQL only adds. **A "yes" can go live on a client's site at night with nobody
+before reads and writes, not by whether the SQL only adds. **A "yes" can go live on a client's site with nobody
 asked**; a "no" costs its owner one press of a button. When in doubt, write "no".
 
 ### The baseline

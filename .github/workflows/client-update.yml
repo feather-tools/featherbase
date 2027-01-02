@@ -1,31 +1,36 @@
-# Brings a client's apps repository to the newest published Featherbase version
-# (#1887). A client's own workflow calls it; docs/DEPLOY.md, "Keeping a client
-# up to date", has the whole file a client needs. What it does and decides is
-# tools/client-update.mjs.
+# Keeps a client's site on the newest published Featherbase version (#1887), and sends what is to go out to the branch
+# its host deploys (#2035). A client's own workflow calls it; docs/DEPLOY.md, "Keeping a client up to date", has the
+# whole file a client needs. What it does and decides is tools/client-update.mjs.
 #
-# Two jobs: `prepare` builds and tests the update, so it runs other people's
-# code and may only read. `deliver` may write to the client's repository, and
-# runs none of the update.
+# Three jobs. `prepare` builds and tests the update, so it runs other people's code and may only read. `deliver` may
+# write to the client's repository, and runs none of the update. `watch` waits for the host's word on what was sent.
 name: client-update
 
 on:
   workflow_call:
     inputs:
-      safe-updates:
-        description: "'wait': every update waits for the owner. 'go-live': one that passes its tests and can be undone goes to main by itself."
+      ask:
+        description: "Which updates wait for the owner. 'always': every one. 'what-cannot-be-undone': only one with a database change that can't be undone (a live site). 'never': none (a site only for testing)."
         type: string
         required: true
       tell:
-        description: The GitHub login of the site's owner, who gets the message when an update waits.
+        description: The GitHub login of the site's owner, who gets the message when an update waits or the site does not take one.
         type: string
         required: true
+      branch:
+        description: The branch the client's apps are merged into.
+        type: string
+        default: main
+      deploy-branch:
+        description: The branch the client's host deploys, which only this job moves. Empty when the host deploys the branch above.
+        type: string
+        default: ''
+      checks:
+        description: The client's own checks, as a workflow file with a workflow_dispatch trigger. Asked for on an update this job writes, since a job's push starts none. Empty for none.
+        type: string
+        default: ''
 
 permissions: {}
-
-concurrency:
-  # One run at a time per client: two would write the same branch.
-  group: featherbase-update-${{ github.repository }}
-  cancel-in-progress: false
 
 jobs:
   prepare:
@@ -34,10 +39,10 @@ jobs:
     permissions:
       contents: read
     steps:
-      - name: The client's apps, as its main has them
+      - name: The client's apps, as its branch has them
         uses: actions/checkout@v4
         with:
-          ref: main
+          ref: ${{ inputs.branch }}
           fetch-depth: 0
           path: client
           persist-credentials: false
@@ -77,16 +82,24 @@ jobs:
   deliver:
     needs: prepare
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 15
+    # One delivery at a time per client: two would write the same branches. Updates are prepared side by side, and a
+    # delivery that finds the client's branch moved on since leaves everything to the run of that newer merge.
+    concurrency:
+      group: featherbase-update-${{ github.repository }}-${{ inputs.branch }}
+      cancel-in-progress: false
     permissions:
       contents: write
       issues: write
       pull-requests: write
       statuses: read
+      actions: write
+    outputs:
+      sent: ${{ steps.deliver.outputs.sent }}
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: main
+          ref: ${{ inputs.branch }}
           fetch-depth: 0
           path: client
       - uses: actions/checkout@v4
@@ -102,10 +115,41 @@ jobs:
         with:
           name: featherbase-update
           path: update
-      - name: Go live, or tell the owner
+      - name: Send out, or tell the owner
+        id: deliver
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          SAFE_UPDATES: ${{ inputs.safe-updates }}
+          ASK: ${{ inputs.ask }}
           TELL: ${{ inputs.tell }}
-        run: node featherbase/tools/client-update.mjs deliver --client client --out update --safe-updates "$SAFE_UPDATES" --tell "$TELL"
+          BRANCH: ${{ inputs.branch }}
+          DEPLOY_BRANCH: ${{ inputs.deploy-branch }}
+          CHECKS: ${{ inputs.checks }}
+        run: node featherbase/tools/client-update.mjs deliver --client client --out update --ask "$ASK" --tell "$TELL" --branch "$BRANCH" --deploy-branch "$DEPLOY_BRANCH" --checks "$CHECKS"
+
+  # Its own job, outside the one-at-a-time delivery: the next merge is not held back while the host builds.
+  watch:
+    needs: deliver
+    if: needs.deliver.outputs.sent != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    permissions:
+      issues: write
+      statuses: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: featherbase
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '26.13.0'
+      - name: Wait for the host's word
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          SENT: ${{ needs.deliver.outputs.sent }}
+          TELL: ${{ inputs.tell }}
+        run: node featherbase/tools/client-update.mjs watch --sha "$SENT" --tell "$TELL"

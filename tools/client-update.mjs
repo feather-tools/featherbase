@@ -1,16 +1,22 @@
 #!/usr/bin/env node
 /**
- * Brings a client's apps repository to a newer Featherbase version (#1887). Run by the reusable workflow
- * .github/workflows/client-update.yml, in two jobs:
+ * Brings a client's apps repository to a newer Featherbase version (#1887), and sends what is to go out to the branch
+ * its host deploys (#2035). Run by the reusable workflow .github/workflows/client-update.yml, in three jobs:
  *
  *   node tools/client-update.mjs prepare --client <folder> --out <folder>
  *     Picks the newest version whose server image is published, moves the client's pin, repacks the platform's
  *     packages, and builds each site's image, which runs the apps' tests. It needs no secret and changes nothing
  *     outside its folders: what it found is <out>/result.json, <out>/update.patch and <out>/message.md.
  *
- *   node tools/client-update.mjs deliver --client <folder> --out <folder> --safe-updates <wait|go-live> --tell <login>
- *     Acts on it: pushes a safe update to the client's main, or opens or updates the one message its owner gets.
- *     It runs no code of the update. It needs GH_TOKEN, and GITHUB_REPOSITORY, which is the client's.
+ *   node tools/client-update.mjs deliver --client <folder> --out <folder> --ask <always|what-cannot-be-undone|never> --tell <login>
+ *       [--branch <main>] [--deploy-branch <branch>] [--checks <workflow file>]
+ *     Acts on it: pushes an update that may go by itself to the client's main, or opens or updates the one message its
+ *     owner gets. With --deploy-branch, the branch the client's host deploys, it then moves that branch to what is to go
+ *     out: the update, or main as it is when the update does not go. It runs no code of the update. It needs GH_TOKEN,
+ *     and GITHUB_REPOSITORY, which is the client's.
+ *
+ *   node tools/client-update.mjs watch --sha <commit> --tell <login>
+ *     Waits for the host's word on a commit that was sent out, and tells the owner when the site did not take it.
  *
  * What is safe is in decide(). Both folders are git checkouts with their whole history; the platform is this one.
  */
@@ -26,6 +32,9 @@ const PLATFORM = 'feather-tools/featherbase'
 const MIGRATIONS = 'apps/server/migrations'
 /** The one branch an update waits on, and the label of the one issue that says it can't. */
 export const BRANCH = 'featherbase-update'
+/** The label of the one issue that says the site did not take what was sent. */
+export const DEPLOY_LABEL = 'featherbase-deploy'
+const ASK = ['always', 'what-cannot-be-undone', 'never']
 const PIN = /^ARG FEATHERBASE_SHA=([0-9a-f]{40})$/m
 const BOT = { name: 'github-actions[bot]', email: '41898282+github-actions[bot]@users.noreply.github.com' }
 
@@ -200,14 +209,16 @@ export async function prepare({ client, platform, out, tip = 'origin/main', isPu
 // ---- Decide, and say so ---------------------------------------------------------------------------------------------
 
 /**
- * 'nothing' | 'failed' | 'waits' | 'goes live'. Safe: every test passed, every database change can be undone, and nobody
- * took an update back. Until the owner says yes to one again, the job would only bring back what they took out.
+ * 'nothing' | 'failed' | 'waits' | 'goes live'. `ask` is the owner's choice of what waits for them: 'always',
+ * 'what-cannot-be-undone' (a live site) or 'never' (a site only for testing). Whatever they chose, an update waits once
+ * somebody took one back: until the owner says yes to one again, the job would only bring back what they took out.
  */
-export function decide(result, safeUpdates) {
-  if (!['wait', 'go-live'].includes(safeUpdates)) throw new Error(`safe-updates is "wait" or "go-live", not "${safeUpdates}"`)
+export function decide(result, ask) {
+  if (!ASK.includes(ask)) throw new Error(`ask is one of ${ASK.join(', ')}, not "${ask}"`)
   if (!result.to) return 'nothing'
   if (!result.built.passed) return 'failed'
-  return safeUpdates === 'go-live' && !result.wentBack && result.database.every((change) => change.undo) ? 'goes live' : 'waits'
+  if (ask === 'always' || result.wentBack) return 'waits'
+  return ask === 'never' || result.database.every((change) => change.undo) ? 'goes live' : 'waits'
 }
 
 const capital = (word) => word[0].toUpperCase() + word.slice(1)
@@ -240,7 +251,7 @@ export function message({ from, to, built, wentBack = false, database, news }) {
     ...(news.titles.length > NEWS ? [`- and ${news.titles.length - NEWS} more`] : []),
     ...(news.unseen ? [`- ${plural(news.unseen, 'change')} to tests, documents and tools, which nobody meets on the site`] : []),
   ].join('\n'))
-  if (built.passed) parts.push('## To say yes', `Press **Merge**. The site updates by itself some minutes later.${forGood.length ? ' Check first that today\'s backup is there.' : ''} To wait, do nothing: this message is brought up to date with each new version.`)
+  if (built.passed) parts.push('## To say yes', `Press **Merge**. The site updates by itself some minutes later.${forGood.length ? ' Check first that the database can be put back: a backup from today, or a restore to a chosen moment.' : ''} To wait, do nothing: this message is brought up to date with each new version.`)
   else parts.push('## For whoever fixes it', `The update is on the branch \`${BRANCH}\`. The next run replaces it, so work on a branch of your own.`)
   parts.push(`<sub>From [${from.slice(0, 9)}](https://github.com/${PLATFORM}/commit/${from}) to [${to.slice(0, 9)}](https://github.com/${PLATFORM}/commit/${to}).</sub>`)
   return { title, body: parts.join('\n\n') }
@@ -251,14 +262,14 @@ export function message({ from, to, built, wentBack = false, database, news }) {
 const ghCli = (...args) => run('gh', args, undefined).trim()
 const pause = (seconds) => new Promise((done) => setTimeout(done, seconds * 1000))
 
-const openOnes = (gh, kind) => JSON.parse(gh(kind, 'list', '--state', 'open', ...(kind === 'pr' ? ['--head', BRANCH] : ['--label', BRANCH]), '--json', 'number'))
+const openOnes = (gh, kind, label = BRANCH) => JSON.parse(gh(kind, 'list', '--state', 'open', ...(kind === 'pr' ? ['--head', BRANCH] : ['--label', label]), '--json', 'number'))
 const close = (gh, kind, found) => { for (const { number } of found) gh(kind, 'close', String(number), '--comment', 'A newer run replaced this.') }
 
 /**
  * One open message at most: `pull`, which the owner can say yes to, or `issue`, which they can't.
  * Opening one closes the other. null for both closes what is open.
  */
-function tell(gh, { pull = null, issue = null, login }) {
+function tell(gh, { pull = null, issue = null, login, base = 'main' }) {
   const pulls = openOnes(gh, 'pr'), issues = openOnes(gh, 'issue')
   const say = (kind, found, words, ...create) => {
     if (!words) close(gh, kind, found)
@@ -266,7 +277,7 @@ function tell(gh, { pull = null, issue = null, login }) {
     else gh(kind, 'create', '--title', words.title, '--body', words.body, '--assignee', login, ...create)
   }
   if (issue && !issues.length) gh('label', 'create', BRANCH, '--description', 'What the Featherbase update job says', '--color', 'fbca04', '--force')
-  try { say('pr', pulls, pull, '--head', BRANCH, '--base', 'main') } catch (error) {
+  try { say('pr', pulls, pull, '--head', BRANCH, '--base', base) } catch (error) {
     // The repository does not let its jobs open pull requests: the owner still hears of the update, and why there is no button.
     if (!pull || pulls.length) throw error
     return tell(gh, { login, issue: { title: pull.title, body: `**There is no Merge button yet.** Switch on, once, in this repository's Settings, Actions, General: "Allow GitHub Actions to create and approve pull requests". The next run then brings the button.\n\n${pull.body}` } })
@@ -301,16 +312,51 @@ function assertNobodysWork(client, gh) {
   throw new Error(`Somebody added their own work to the branch ${BRANCH}: nothing was replaced. Merge it, or move the work to another branch`)
 }
 
-export async function deliver({ client, out, safeUpdates, login, gh = ghCli, wait = pause }) {
+/**
+ * Moves the branch the client's host deploys to `sha`, forward only. True when it moved. A deploy branch that holds
+ * something main does not is left alone: the job would have to throw a person's work away to go on.
+ */
+function sendOut(client, deployBranch, sha, { onlyLook = false } = {}) {
+  const now = lines(git(client, 'ls-remote', 'origin', `refs/heads/${deployBranch}`))[0]?.split('\t')[0]
+  if (now === sha) return false
+  if (now) {
+    git(client, 'fetch', '--quiet', 'origin', `refs/heads/${deployBranch}`)
+    if (spawnSync('git', ['merge-base', '--is-ancestor', now, sha], { cwd: client, stdio: 'ignore' }).status !== 0) {
+      throw new Error(`The deploy branch ${deployBranch} holds ${now.slice(0, 9)}, which is not part of what would go out: nothing was sent. Merge it, or move the branch back to a commit that is`)
+    }
+  }
+  if (onlyLook) return false
+  git(client, 'push', 'origin', `${sha}:refs/heads/${deployBranch}`)
+  return true
+}
+
+/** The one issue that says the site did not take what was sent: opened or brought up to date with `words`, closed with none. */
+function tellOfDeploy(gh, login, words = null) {
+  const found = openOnes(gh, 'issue', DEPLOY_LABEL)
+  if (!words) return close(gh, 'issue', found)
+  if (found.length) return gh('issue', 'edit', String(found[0].number), '--title', words.title, '--body', words.body)
+  gh('label', 'create', DEPLOY_LABEL, '--description', 'The site did not take what was sent to it', '--color', 'd93f0b', '--force')
+  gh('issue', 'create', '--title', words.title, '--body', words.body, '--assignee', login, '--label', DEPLOY_LABEL)
+}
+
+/**
+ * { decision, sent }. `decision` is decide()'s, or 'main moved on' when the client's main is no longer what was
+ * prepared: the run of that newer merge takes everything up, so this one sends nothing. `sent` is the commit the host
+ * now builds, for watch(); null when nothing new went to it.
+ */
+export async function deliver({ client, out, ask, login, branch = 'main', deployBranch = '', checks = '', gh = ghCli }) {
   const result = JSON.parse(readFileSync(join(out, 'result.json'), 'utf8'))
-  const decision = decide(result, safeUpdates)
+  const decision = decide(result, ask)
+  if (git(client, 'rev-parse', 'HEAD') !== result.base) return { decision: 'main moved on', sent: null }
+  /** What the host gets when the update does not go: the client's main as it is. */
+  const asItIs = () => (deployBranch && sendOut(client, deployBranch, result.base) ? result.base : null)
   if (decision === 'nothing') {
+    const sent = asItIs()
     // A message that the site did not take the last update stays until the host says it has.
-    if (hostSays(gh, result.base) === 'success') tell(gh, {})
-    return decision
+    if (!sent && hostSays(gh, result.base) === 'success') { tell(gh, {}); tellOfDeploy(gh, login) }
+    return { decision, sent }
   }
   const words = message(result)
-  if (git(client, 'rev-parse', 'HEAD') !== result.base) throw new Error('The client\'s main has moved on since the update was prepared: the next run takes it up')
   git(client, 'config', 'user.name', BOT.name)
   git(client, 'config', 'user.email', BOT.email)
   git(client, 'checkout', '-B', BRANCH)
@@ -319,23 +365,34 @@ export async function deliver({ client, out, safeUpdates, login, gh = ghCli, wai
   git(client, 'commit', '-m', `Featherbase ${result.to.slice(0, 9)}: ${plural(result.news.titles.length + result.news.unseen, 'change')}\n\n${result.news.titles.map((title) => `- ${title}`).join('\n')}`)
 
   if (decision === 'goes live') {
-    git(client, 'push', 'origin', 'HEAD:main')
     const sha = git(client, 'rev-parse', 'HEAD')
-    let state = 'pending'
-    for (let i = 0; i < 40 && state === 'pending'; i++) { await wait(60); state = hostSays(gh, sha) }
-    tell(gh, state === 'success' ? {} : { login, issue: {
-      title: 'Featherbase update went out, but the site did not take it',
-      body: `The update passed its tests and went to \`main\` by itself. ${state === 'failure' ? 'The site\'s host says it failed to start' : 'The site\'s host has not said that it started'}, so the site most likely still runs the version before. Look at the host's last deployment.\n\n${words.body}`,
-    } })
-    return decision
+    // The deploy branch is looked at before main moves: an update on main that can't be sent out helps nobody.
+    if (deployBranch) sendOut(client, deployBranch, result.base, { onlyLook: true })
+    git(client, 'push', 'origin', `HEAD:refs/heads/${branch}`)
+    if (deployBranch) sendOut(client, deployBranch, sha)
+    // A push by a job starts no workflow, so the client's own checks are asked for.
+    if (checks) gh('workflow', 'run', checks, '--ref', branch)
+    tell(gh, {})
+    return { decision, sent: sha }
   }
 
   assertNobodysWork(client, gh)
   // Before the branch moves: a Merge button must never stand over an update that failed.
   if (decision === 'failed') close(gh, 'pr', openOnes(gh, 'pr'))
   git(client, 'push', '--force', 'origin', `HEAD:refs/heads/${BRANCH}`)
-  tell(gh, { login, [decision === 'failed' ? 'issue' : 'pull']: words })
-  return decision
+  tell(gh, { login, base: branch, [decision === 'failed' ? 'issue' : 'pull']: words })
+  return { decision, sent: asItIs() }
+}
+
+/** Waits for the host's word on a commit that was sent out: 'success', 'failure' or 'pending'. The owner is told of the last two. */
+export async function watch({ sha, login, gh = ghCli, wait = pause, minutes = 25 }) {
+  let state = 'pending'
+  for (let i = 0; i < minutes && state === 'pending'; i++) { await wait(60); state = hostSays(gh, sha) }
+  tellOfDeploy(gh, login, state === 'success' ? null : {
+    title: 'The site did not take what was sent to it',
+    body: `${sha.slice(0, 9)} was sent out. ${state === 'failure' ? 'The site\'s host says it failed to build or start' : `The site's host has not said in ${minutes} minutes that it started`}, so the site most likely still runs the version before. Look at the host's last deployment.\n\nThis closes by itself when the site takes a later one.`,
+  })
+  return state
 }
 
 // ---- The command ----------------------------------------------------------------------------------------------------
@@ -350,8 +407,16 @@ async function main([command, ...argv]) {
     const { title, body } = message(result)
     return summary(`# ${title}\n\n${body}`)
   }
-  if (command === 'deliver') return summary(`Decision: ${await deliver({ client: resolve(need('client')), out: resolve(need('out')), safeUpdates: need('safe-updates'), login: need('tell') })}`)
-  throw new Error('usage: client-update.mjs prepare|deliver (see the top of this file)')
+  if (command === 'deliver') {
+    const { decision, sent } = await deliver({ client: resolve(need('client')), out: resolve(need('out')), ask: need('ask'), login: need('tell'), branch: option.branch || 'main', deployBranch: option['deploy-branch'] ?? '', checks: option.checks ?? '' })
+    if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `sent=${sent ?? ''}\n`)
+    return summary(`Decision: ${decision}. ${sent ? `Sent to the host: ${sent}` : 'Nothing new went to the host.'}`)
+  }
+  if (command === 'watch') {
+    const state = await watch({ sha: need('sha'), login: need('tell') })
+    return summary(state === 'success' ? 'The site took it.' : 'The site did not take it: its owner is told.')
+  }
+  throw new Error('usage: client-update.mjs prepare|deliver|watch (see the top of this file)')
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) await main(process.argv.slice(2))

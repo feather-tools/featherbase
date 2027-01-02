@@ -1,4 +1,5 @@
-// #1887: a client's site is kept on a current Featherbase version. The job runs for real on made-up repositories in a
+// #1887, #2035: a client's site is kept on a current Featherbase version, and what is to go out is sent to the branch its
+// host deploys. The job runs for real on made-up repositories in a
 // temp folder: Featherbase, and Acme's apps with their GitHub remote. Made up here: whether an image is published, the
 // packing and the image build (a dry run on a client's repository covers those), and GitHub's own answers.
 import { execFileSync } from 'node:child_process'
@@ -7,7 +8,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterEach, describe, expect, it, test, vi } from 'vitest'
-import { BRANCH, buildSites, deliver, message, pinOf, plainTitle, prepare, whatFailed, type Built } from '../../../tools/client-update.mjs'
+import { BRANCH, buildSites, deliver, message, pinOf, plainTitle, prepare, watch, whatFailed, type Built } from '../../../tools/client-update.mjs'
 import { checkFolder, noteProblem, readNote } from '../../../tools/migration-notes.mjs'
 import { scenarioFor } from './scenario'
 
@@ -19,6 +20,8 @@ afterEach(() => { for (const folder of temps.splice(0)) rmSync(folder, { recursi
 
 const UNDOABLE = '-- Changes: A task can have a colour.\n-- Can be undone: yes. It only adds the colour.\nalter table task add column colour text;\n'
 const PRIVATE_NOTES = '-- Changes: Private notes become readable by everyone who can open the record.\n-- Can be undone: no. Which notes were private is not kept.\nalter table comment drop column only_me;\n'
+/** The branch Acme's host deploys. */
+const DEPLOY = 'deploy/live'
 const FAILED: Built = { passed: false, failures: [{ app: 'projects', tests: 155, failed: 12, names: ['a comment is written'] }], tail: '' }
 
 function world() {
@@ -40,27 +43,39 @@ function world() {
   git(client, 'push', '-q', 'origin', 'main')
 
   const unpublished = new Set<string>()
-  const messages: { kind: string; number: number; title: string; body: string; open: boolean; to: string }[] = []
+  const messages: { kind: string; number: number; title: string; body: string; open: boolean; to: string; label: string }[] = []
+  const asked: string[][] = []
   let host = 'success', pullsAllowed = true, mergedTip = '', failOn = ''
   const gh = (...args: string[]) => {
     const [kind, action, number] = args, value = (name: string) => args[args.indexOf(`--${name}`) + 1]!
     if (kind === 'api') return JSON.stringify({ state: host === 'silent' ? 'pending' : host, total_count: host === 'silent' ? 0 : 1 })
     if (kind === 'label') return ''
+    if (kind === 'workflow') { asked.push(args); return '' }
     if (action === 'list' && value('state') === 'merged') return JSON.stringify(mergedTip ? [{ headRefOid: mergedTip }] : [])
     if (failOn && action === 'list' && kind === failOn) throw new Error('HTTP 502')
-    if (action === 'list') return JSON.stringify(messages.filter((m) => m.open && m.kind === kind).map((m) => ({ number: m.number })))
+    if (action === 'list') return JSON.stringify(messages.filter((m) => m.open && m.kind === kind && (kind === 'pr' || m.label === value('label'))).map((m) => ({ number: m.number })))
     const found = messages.find((m) => String(m.number) === number)!
     if (action === 'close') found.open = false
     if (action === 'edit') Object.assign(found, { title: value('title'), body: value('body') })
     if (action === 'create') {
       if (kind === 'pr' && !pullsAllowed) throw new Error('GitHub Actions is not permitted to create or approve pull requests')
-      messages.push({ kind: kind!, number: messages.length + 1, title: value('title'), body: value('body'), open: true, to: value('assignee') })
+      messages.push({ kind: kind!, number: messages.length + 1, title: value('title'), body: value('body'), open: true, to: value('assignee'), label: args.includes('--label') ? value('label') : '' })
     }
     return ''
   }
   const acmePin = (ref: string) => pinOf(git(remote, 'show', `${ref}:Dockerfile`))
   return {
-    first, messages, unpublished, acmePin,
+    first, messages, unpublished, acmePin, asked,
+    /** What a branch of Acme's holds: its commit, or '' when there is no such branch; and whether it has a file. */
+    tip: (ref: string) => { try { return git(remote, 'rev-parse', '--verify', '-q', `refs/heads/${ref}`) } catch { return '' } },
+    has: (ref: string, path: string) => { try { git(remote, 'cat-file', '-e', `${ref}:${path}`); return true } catch { return false } },
+    /** Somebody pushes a commit to the deploy branch that Acme's main does not have. */
+    moveDeployBack: () => { git(remote, 'update-ref', `refs/heads/${DEPLOY}`, git(remote, 'rev-parse', 'main~1')) },
+    strayOnDeploy() {
+      git(client, 'fetch', '-q', 'origin'); git(client, 'checkout', '-qfB', 'stray', 'origin/main')
+      const sha = commit(client, { 'projects/hotfix.ts': '1' }, 'Straight to the site'); git(client, 'push', '-q', 'origin', `HEAD:refs/heads/${DEPLOY}`)
+      return sha
+    },
     release: (files: Record<string, string>, words: string) => commit(platform, files, words),
     open: () => messages.filter((m) => m.open),
     hostIs: (state: string) => { host = state },
@@ -73,7 +88,7 @@ function world() {
     squashMerge: () => { mergedTip = git(remote, 'rev-parse', BRANCH) },
     refusePulls: () => { pullsAllowed = false },
     /** One run: a fresh checkout of Acme's main, as the workflow has it. */
-    async night({ safeUpdates = 'go-live', built = { passed: true } as Built, between = () => {}, extra = '' } = {}) {
+    async night({ ask = 'what-cannot-be-undone', built = { passed: true } as Built, between = () => {}, extra = '', deployBranch = '', checks = '' } = {}) {
       git(client, 'fetch', '-q', 'origin'); git(client, 'checkout', '-qfB', 'main', 'origin/main')
       const result = await prepare({
         client, platform, out, tip: 'main', isPublished: (sha) => !unpublished.has(sha), build: () => { if (extra) { writeFileSync(join(client, extra), 'more'); git(client, 'add', extra) } return built },
@@ -82,7 +97,10 @@ function world() {
       git(client, 'checkout', '-qf', 'HEAD')
       git(client, 'reset', '-q', '--hard')
       between()
-      return { result, decision: await deliver({ client, out, safeUpdates, login: 'meena', gh, wait: async () => {} }) }
+      const { decision, sent } = await deliver({ client, out, ask, login: 'meena', deployBranch, checks, gh })
+      // As the workflow does: the host's word is waited for only when something went to it.
+      if (sent) await watch({ sha: sent, login: 'meena', gh, wait: async () => {} })
+      return { result, decision, sent }
     },
     personAddsWork() {
       git(client, 'fetch', '-q', 'origin'); git(client, 'checkout', '-qfB', 'mine', `origin/${BRANCH}`)
@@ -104,7 +122,7 @@ describe('client-updates', () => {
       acme.unpublished.add(acme.release({ 'apps/web/src/list.ts': '2' }, 'Later'))
     })
     let run!: Awaited<ReturnType<typeof acme.night>>
-    await step('the update runs', async () => { run = await acme.night({ safeUpdates: 'wait' }) })
+    await step('the update runs', async () => { run = await acme.night({ ask: 'always' }) })
     await step("Acme's apps are prepared for the published one", () => {
       expect(acme.acmePin(BRANCH)).toBe(published)
       expect(run.result).toMatchObject({ news: { titles: ['Find records by their tags'], unseen: 0 } })
@@ -133,11 +151,21 @@ describe('client-updates', () => {
     const acme = world()
     await step("Acme's owner chose that every update waits")
     await step('the update changes nothing in the database', () => { acme.release({ 'apps/web/src/list.ts': '1' }, 'A list') })
-    await step('its tests pass', async () => { await acme.night({ safeUpdates: 'wait' }) })
+    await step('its tests pass', async () => { await acme.night({ ask: 'always' }) })
     await step('the update waits for the owner', () => {
       expect(acme.acmePin('main')).toBe(acme.first)
       expect(acme.open()).toMatchObject([{ kind: 'pr', to: 'meena', title: 'Featherbase update waiting: no database change' }])
     })
+  })
+
+  scenario('A site only for testing takes everything', async (_, step) => {
+    const acme = world()
+    let to = ''
+    await step("Acme's owner chose that no update waits")
+    await step("the update makes every private note readable by all, which can't be undone", () => { to = acme.release({ 'apps/server/migrations/0002_notes.sql': PRIVATE_NOTES }, 'No private notes') })
+    await step('its tests pass', async () => { expect((await acme.night({ ask: 'never' })).decision).toBe('goes live') })
+    await step('the update goes live', () => expect(acme.acmePin('main')).toBe(to))
+    await step('the owner is not asked anything', () => expect(acme.messages).toEqual([]))
   })
 
   scenario('The owner went back', async (_, step) => {
@@ -156,7 +184,7 @@ describe('client-updates', () => {
     await step("a safe update of Acme's went live by itself", () => { acme.release({ 'apps/web/src/list.ts': '1' }, 'A list') })
     await step("Acme's site fails to start on it", async () => { acme.hostIs('failure'); expect((await acme.night()).decision).toBe('goes live') })
     await step('the owner is told that the site still runs the version before', async () => {
-      expect(acme.open()).toMatchObject([{ kind: 'issue', title: 'Featherbase update went out, but the site did not take it', body: expect.stringContaining('still runs the version before') }])
+      expect(acme.open()).toMatchObject([{ kind: 'issue', title: 'The site did not take what was sent to it', body: expect.stringContaining('still runs the version before') }])
       // Nothing newer the next night, and the site has still not taken it: the message stays.
       expect((await acme.night()).decision).toBe('nothing')
       expect(acme.open()).toHaveLength(1)
@@ -226,9 +254,121 @@ describe('client-updates', () => {
   scenario('Somebody worked on the waiting update', async (_, step) => {
     const acme = world()
     let theirs = ''
-    await step('a person added their own work to the waiting update', async () => { acme.release({ 'apps/web/src/list.ts': '1' }, 'A list'); await acme.night({ safeUpdates: 'wait' }); theirs = acme.personAddsWork() })
-    await step('the update runs again', async () => { acme.release({ 'apps/web/src/list.ts': '2' }, 'More'); await expect(acme.night({ safeUpdates: 'wait' })).rejects.toThrow('Somebody added their own work') })
+    await step('a person added their own work to the waiting update', async () => { acme.release({ 'apps/web/src/list.ts': '1' }, 'A list'); await acme.night({ ask: 'always' }); theirs = acme.personAddsWork() })
+    await step('the update runs again', async () => { acme.release({ 'apps/web/src/list.ts': '2' }, 'More'); await expect(acme.night({ ask: 'always' })).rejects.toThrow('Somebody added their own work') })
     await step('their work is still there', () => expect(acme.branchTip()).toBe(theirs))
+  })
+
+  scenario('Only the apps changed', async (_, step) => {
+    const acme = world()
+    let run!: Awaited<ReturnType<typeof acme.night>>
+    await step("Acme's host deploys a branch that only the job moves")
+    await step("Acme's site runs the newest published version")
+    await step("a change to Acme's apps is merged", async () => { acme.ownerCommits({ 'projects/new.ts': '1' }); run = await acme.night({ deployBranch: DEPLOY }) })
+    await step('the change is sent to the host', () => {
+      expect(run).toMatchObject({ decision: 'nothing', sent: acme.tip('main') })
+      expect(acme.tip(DEPLOY)).toBe(acme.tip('main'))
+      expect(acme.has(DEPLOY, 'projects/new.ts')).toBe(true)
+    })
+    await step('nobody is told anything', () => expect(acme.messages).toEqual([]))
+  })
+
+  scenario('The apps and Featherbase both changed', async (_, step) => {
+    const acme = world()
+    let to = ''
+    await step("Acme's host deploys a branch that only the job moves")
+    await step('a newer version is published, which can be undone', () => { to = acme.release({ 'apps/server/migrations/0002_colour.sql': UNDOABLE }, 'Colours') })
+    await step("a change to Acme's apps is merged", async () => { acme.ownerCommits({ 'projects/new.ts': '1' }); expect((await acme.night({ deployBranch: DEPLOY })).decision).toBe('goes live') })
+    await step('the change and the newer version are sent to the host together', () => {
+      expect(acme.has(DEPLOY, 'projects/new.ts')).toBe(true)
+      expect(acme.acmePin(DEPLOY)).toBe(to)
+      // What the host runs is what main holds: the version is written there too.
+      expect(acme.tip(DEPLOY)).toBe(acme.tip('main'))
+    })
+  })
+
+  scenario("The newer version fails the apps' tests", async (_, step) => {
+    const acme = world()
+    await step("Acme's host deploys a branch that only the job moves")
+    await step("Acme's Projects app fails its tests on the newer version", () => { acme.release({ 'apps/web/src/comments.ts': '1' }, 'Comments, rebuilt') })
+    await step("a change to Acme's apps is merged", async () => { acme.ownerCommits({ 'projects/new.ts': '1' }); expect((await acme.night({ built: FAILED, deployBranch: DEPLOY })).decision).toBe('failed') })
+    await step('the change is sent to the host on the version the site has', () => {
+      expect(acme.has(DEPLOY, 'projects/new.ts')).toBe(true)
+      expect(acme.acmePin(DEPLOY)).toBe(acme.first)
+    })
+    await step('the owner is told that Projects failed', () => expect(acme.open()).toMatchObject([{ kind: 'issue', title: 'Featherbase update stopped: Projects fails its tests' }]))
+  })
+
+  scenario('The newer version waits for the owner', async (_, step) => {
+    const acme = world()
+    await step("Acme's host deploys a branch that only the job moves")
+    await step("the update makes every private note readable by all, which can't be undone", () => { acme.release({ 'apps/server/migrations/0002_notes.sql': PRIVATE_NOTES }, 'No private notes') })
+    await step("a change to Acme's apps is merged", async () => { acme.ownerCommits({ 'projects/new.ts': '1' }); await acme.night({ deployBranch: DEPLOY }) })
+    await step('the change is sent to the host on the version the site has', () => {
+      expect(acme.has(DEPLOY, 'projects/new.ts')).toBe(true)
+      expect(acme.acmePin(DEPLOY)).toBe(acme.first)
+    })
+    await step('the update waits for the owner', () => {
+      expect(acme.acmePin('main')).toBe(acme.first)
+      expect(acme.open()).toMatchObject([{ kind: 'pr', title: "Featherbase update waiting: 1 change can't be undone" }])
+    })
+  })
+
+  scenario('Another change is merged while the first is tested', async (_, step) => {
+    const acme = world()
+    let to = ''
+    let first!: Awaited<ReturnType<typeof acme.night>>
+    await step("Acme's host deploys a branch that only the job moves")
+    await step('a newer version is published, which can be undone', () => { to = acme.release({ 'apps/server/migrations/0002_colour.sql': UNDOABLE }, 'Colours') })
+    await step('a second change is merged while the first is tested', async () => {
+      acme.ownerCommits({ 'projects/first.ts': '1' })
+      first = await acme.night({ deployBranch: DEPLOY, between: () => acme.ownerCommits({ 'projects/second.ts': '1' }) })
+    })
+    await step('the run of the first sends nothing to the host', () => {
+      expect(first).toMatchObject({ decision: 'main moved on', sent: null })
+      expect(acme.tip(DEPLOY)).toBe('')
+      expect(acme.acmePin('main')).toBe(acme.first)
+    })
+    await step('the run of the second sends both changes and the newer version', async () => {
+      await acme.night({ deployBranch: DEPLOY })
+      expect([acme.has(DEPLOY, 'projects/first.ts'), acme.has(DEPLOY, 'projects/second.ts'), acme.acmePin(DEPLOY)]).toEqual([true, true, to])
+    })
+  })
+
+  scenario('The deploy branch holds something main does not', async (_, step) => {
+    const acme = world()
+    let stray = ''
+    await step("Acme's host deploys a branch that only the job moves")
+    await step("somebody put a commit there that is not on Acme's main", () => { stray = acme.strayOnDeploy() })
+    let said: unknown
+    await step("a change to Acme's apps is merged", async () => { acme.ownerCommits({ 'projects/new.ts': '1' }); said = await acme.night({ deployBranch: DEPLOY }).catch((error) => error) })
+    await step('nothing is sent to the host, and the run says why', () => {
+      expect(String(said)).toContain(`The deploy branch ${DEPLOY} holds ${stray.slice(0, 9)}`)
+      expect(acme.tip(DEPLOY)).toBe(stray)
+    })
+  })
+
+  scenario('The site does not take an app change', async (_, step) => {
+    const acme = world()
+    await step("Acme's host deploys a branch that only the job moves")
+    await step("an update waits for Acme's owner", async () => { acme.release({ 'apps/server/migrations/0002_notes.sql': PRIVATE_NOTES }, 'No private notes'); await acme.night({ deployBranch: DEPLOY }) })
+    await step("a change to Acme's apps is sent to the host and the site fails to start on it", async () => {
+      acme.hostIs('failure'); acme.ownerCommits({ 'projects/new.ts': '1' })
+      expect((await acme.night({ deployBranch: DEPLOY })).sent).toBe(acme.tip('main'))
+    })
+    await step('the owner is told that the site still runs what it ran before', () =>
+      expect(acme.open().filter((m) => m.kind === 'issue')).toMatchObject([{ to: 'meena', title: 'The site did not take what was sent to it', body: expect.stringContaining('failed to build or start') }]))
+    await step('the update still waits for the owner', () => expect(acme.open().filter((m) => m.kind === 'pr')).toHaveLength(1))
+  })
+
+  scenario('The site takes the next one', async (_, step) => {
+    const acme = world()
+    await step("the owner was told that Acme's site did not take a change", async () => {
+      acme.hostIs('failure'); acme.ownerCommits({ 'projects/new.ts': '1' }); await acme.night({ deployBranch: DEPLOY })
+      expect(acme.open()).toHaveLength(1)
+    })
+    await step('the next change is sent to the host and the site starts on it', async () => { acme.hostIs('success'); acme.ownerCommits({ 'projects/new.ts': '2' }); await acme.night({ deployBranch: DEPLOY }) })
+    await step('that message is closed', () => expect(acme.open()).toEqual([]))
   })
 
   scenario('A change that says nothing', async (_, step) => {
@@ -273,7 +413,7 @@ describe('what must not go wrong between two nights', () => {
   it('an update that goes live closes the one that waited', async () => {
     const acme = world()
     acme.release({ 'apps/web/src/list.ts': '1' }, 'A list')
-    await acme.night({ safeUpdates: 'wait' })
+    await acme.night({ ask: 'always' })
     expect((await acme.night()).decision).toBe('goes live')
     expect(acme.open()).toEqual([])
   })
@@ -282,12 +422,12 @@ describe('what must not go wrong between two nights', () => {
     acme.release({ 'apps/web/src/list.ts': '1' }, 'A list')
     acme.hostIs('silent')
     await acme.night()
-    expect(acme.open()).toMatchObject([{ kind: 'issue', body: expect.stringContaining('has not said that it started') }])
+    expect(acme.open()).toMatchObject([{ kind: 'issue', body: expect.stringContaining('has not said in 25 minutes that it started') }])
   })
-  it('a change to the apps while the update was tested stops it', async () => {
+  it('a change to the apps while the update was tested leaves it to the run of that change', async () => {
     const acme = world()
     acme.release({ 'apps/web/src/list.ts': '1' }, 'A list')
-    await expect(acme.night({ between: () => acme.ownerCommits({ 'projects/new.ts': '1' }) })).rejects.toThrow('moved on')
+    expect(await acme.night({ between: () => acme.ownerCommits({ 'projects/new.ts': '1' }) })).toMatchObject({ decision: 'main moved on', sent: null })
     expect(acme.acmePin('main')).toBe(acme.first)
   })
   it('a person’s work that was merged as one squashed commit no longer holds the branch', async () => {
@@ -302,6 +442,38 @@ describe('what must not go wrong between two nights', () => {
     acme.release({ 'apps/web/src/list.ts': '1' }, 'A list')
     await expect(acme.night({ extra: 'evil.ts' })).rejects.toThrow('The update changes evil.ts')
     expect(acme.acmePin('main')).toBe(acme.first)
+  })
+})
+
+describe('what is sent to the host', () => {
+  it('an update that can’t be sent out is not written to main either', async () => {
+    const acme = world()
+    acme.strayOnDeploy()
+    acme.release({ 'apps/web/src/list.ts': '1' }, 'A list')
+    await expect(acme.night({ deployBranch: DEPLOY })).rejects.toThrow('nothing was sent')
+    expect(acme.acmePin('main')).toBe(acme.first)
+  })
+  it('a morning with nothing new sends nothing, and the host is not waited for', async () => {
+    const acme = world()
+    acme.ownerCommits({ 'projects/new.ts': '1' })
+    await acme.night({ deployBranch: DEPLOY })
+    expect(await acme.night({ deployBranch: DEPLOY })).toMatchObject({ decision: 'nothing', sent: null })
+  })
+  it('a deploy branch somebody moved back goes forward again with the next run', async () => {
+    const acme = world()
+    acme.ownerCommits({ 'projects/new.ts': '1' })
+    await acme.night({ deployBranch: DEPLOY })
+    acme.moveDeployBack()
+    expect((await acme.night({ deployBranch: DEPLOY })).sent).toBe(acme.tip('main'))
+    expect(acme.tip(DEPLOY)).toBe(acme.tip('main'))
+  })
+  it('the client’s own checks are asked for on an update the job wrote to main, since a job’s push starts none', async () => {
+    const acme = world()
+    acme.release({ 'apps/web/src/list.ts': '1' }, 'A list')
+    await acme.night({ checks: 'checks.yml' })
+    expect(acme.asked).toEqual([['workflow', 'run', 'checks.yml', '--ref', 'main']])
+    await acme.night({ checks: 'checks.yml' })
+    expect(acme.asked).toHaveLength(1)
   })
 })
 
@@ -327,13 +499,13 @@ describe('the owner is told, whatever GitHub allows', () => {
     const acme = world()
     acme.refusePulls()
     acme.release({ 'apps/web/src/list.ts': '1' }, 'A list')
-    await acme.night({ safeUpdates: 'wait' })
+    await acme.night({ ask: 'always' })
     expect(acme.open()).toMatchObject([{ kind: 'issue', body: expect.stringContaining('Allow GitHub Actions to create and approve pull requests') }])
   })
-  it('an owner’s choice that is neither of the two is refused, and nothing goes out', async () => {
+  it('an owner’s choice that is none of the three is refused, and nothing goes out', async () => {
     const acme = world()
     acme.release({ 'apps/web/src/list.ts': '1' }, 'A list')
-    await expect(acme.night({ safeUpdates: 'yes' })).rejects.toThrow('safe-updates is "wait" or "go-live"')
+    await expect(acme.night({ ask: 'yes' })).rejects.toThrow('ask is one of always, what-cannot-be-undone, never')
     expect(acme.acmePin('main')).toBe(acme.first)
   })
 })
