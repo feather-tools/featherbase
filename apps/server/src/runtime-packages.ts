@@ -1459,6 +1459,17 @@ export async function canOpenApp(user: string, app: string, installed?: Installe
   return !!item && !!pkg && opensApp(item, pkg, user)
 }
 
+/** #2024: the apps `user` may open, by name and title, in the catalog's order: exactly the apps `appCatalog` lists,
+ *  with none of an entry's other parts worked out (areas, tabs, sidebar). */
+export async function openableApps(user: string): Promise<{ name: string; title: string }[]> {
+  const apps = []
+  for (const item of await listInstalledApps()) {
+    const pkg = packages.get(item.name)
+    if (pkg && await opensApp(item, pkg, user)) apps.push({ name: pkg.name, title: pkg.title })
+  }
+  return apps
+}
+
 /** #1282: the names of the apps `user` may open, as the app switcher lists them. */
 export async function appsUserMayOpen(user: string, installed?: InstalledApps): Promise<Set<string>> {
   const names = new Set<string>()
@@ -1589,8 +1600,8 @@ export async function appBar(name: string, user: string, address: Readonly<Recor
   // The request holds no lifecycle lock (index.ts), so the check takes its
   // own; each read below takes it again only while it authorizes.
   const pkg = await appOperation(async () => {
-    if (!(await appCatalog(user)).some((entry) => entry.name === name))
-      throw new AppError('NotFoundError', 'App is unavailable')
+    // #2024: asked about this app only; no other app's gate runs for it.
+    if (!(await canOpenApp(user, name))) throw new AppError('NotFoundError', 'App is unavailable')
     return packages.get(name)!
   })
   const controls = []
@@ -1613,10 +1624,18 @@ export async function appBar(name: string, user: string, address: Readonly<Recor
   return { controls }
 }
 
+/** #2024: whether a file of an app's page carries a hash of its content in its name, as its build writes them:
+ *  under `assets/`, eight characters before the extension (`assets/index-Ddkyu00a.js`). Such a file never changes
+ *  under its name, so a browser may keep it. A name of eight plain lower-case letters is taken for a word. */
+export function hasContentHash(file: string): boolean {
+  const hash = /^assets\/(?:.*\/)?[^/]+[-.]([A-Za-z0-9_-]{8})\.[A-Za-z0-9]+$/.exec(file.split(sep).join('/'))?.[1]
+  return !!hash && /[A-Z0-9_]/.test(hash)
+}
+
+/** One of an app's own files, for someone who may open the app. The check is made on every call and is about this app
+ *  only (#2024): whatever a browser keeps of an earlier answer, nothing is read here for someone it refuses. */
 export async function appAsset(name: string, asset: string, user: string, clientNavigation = false) {
-  const catalog = await appCatalog(user)
-  if (!catalog.some((entry) => entry.name === name))
-    throw new AppError('NotFoundError', 'App is unavailable')
+  if (!(await canOpenApp(user, name))) throw new AppError('NotFoundError', 'App is unavailable')
   const pkg = packages.get(name)!
   try {
     let file: string
@@ -1629,7 +1648,10 @@ export async function appAsset(name: string, asset: string, user: string, client
     }
     // A fallback index.html that is not a file fails readFile below: not found.
     const clientEntry = file === await contained(pkg.clientRoot!, 'index.html')
-    return { file, bytes: await readFile(file), catalog, clientEntry, frameOrigins: pkg.manifest.frameOrigins ?? [], accent: pkg.manifest.accent }
+    return { file, bytes: await readFile(file), clientEntry, hashed: hasContentHash(relative(pkg.clientRoot!, file)),
+      // What the page's frame says of the app, as its catalog entry does.
+      title: pkg.title, tabs: Boolean(pkg.manifest.tabs?.items.length),
+      frameOrigins: pkg.manifest.frameOrigins ?? [], accent: pkg.manifest.accent }
   } catch {
     throw new AppError('NotFoundError', 'App asset not found')
   }

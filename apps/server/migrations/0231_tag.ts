@@ -1,6 +1,9 @@
 // #1656: a tag is a row of its own, so that it is renamed once and can say when to use it. Each Table has its own tags;
 // tag_link says which rows carry one. Only System Managers read or change the rows (Tag), unless someone is given the
 // right; everyone else meets a tag through /api/tags, on rows they may read.
+//
+// Changes: Each tag is kept once, so it can be renamed on every record at once. Tags left over from deleted records go.
+// Can be undone: no. The version before can't show or add tags any more.
 import { sql } from '../src/db'
 import { physicalRowKey } from '../src/meta'
 import { quoteRelation, storedRelation } from '../src/table-engine'

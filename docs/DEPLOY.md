@@ -76,6 +76,7 @@ only a source using `MOTHERDUCK_URL` or marked as holding a read-scaling token.
 | `NODE_ENV` | no | no | `development` | read only when `FEATHERBASE_ENV` is unset (Vitest sets it to `test`) |
 | `DATABASE_URL` | **yes**, outside development and test | yes | local `featherbase` (`featherbase_test` under test) | Postgres connection string. `db.ts` sets `prepare: false`, which transaction-mode poolers (such as Supabase on port 6543) require (must differ across environments) |
 | `DATABASE_POOL_SIZE` | no | no | `20` | the most Postgres connections this process keeps for its work, 8 or more; it may open as many again that only hold locks. Tests set 8, so that several test processes fit on one Postgres |
+| `DATABASE_REMEMBER_TYPES` | no | no | `true` | a statement this process has sent before goes to Postgres in one trip instead of two, where the result is sure to be the same (#2025). `false` sends every statement as before: the switch to try first if a statement starts failing with a type error |
 | `PORT` | no | no | `8000` | HTTP and WebSocket port |
 | `WEB_ORIGINS` | no | no | `http://localhost:5173,http://127.0.0.1:5173` | comma-separated CORS allowlist; needed only when the SPA is served from another origin |
 | `INSTANCE_ADDRESSES` | **yes**, outside development and test | no |  | a JSON array saying what each web address of this instance opens (`admin` or an app) and which one emailed links use. See [Instance addresses](#instance-addresses). Unset (development and test only), the server falls back to the request, trusting the first `x-forwarded-proto` hop |
@@ -406,12 +407,91 @@ release. The start command, `NODE_ENV` and port come
 from the platform image; the release step and `cli boot-check` run in the
 client image exactly as described above.
 
-**Moving an instance to a newer platform.** Bump the SHA in the `FROM` line in
-a pull request on the client's repository, and let its host rebuild on merge.
-The pull request is the record of which platform each instance runs. Before
-bumping, check that the new image's `dev.featherbase.platform-versions` label
-still lists the app's `platformVersion`
-(`docker inspect --format '{{ index .Config.Labels "dev.featherbase.platform-versions" }}' <image>`).
+### Keeping a client up to date
+
+One shared job (`.github/workflows/client-update.yml`, `tools/client-update.mjs`) keeps a client's site on the newest
+published platform and sends it what is merged into its apps. The promises are in the `client-updates` spec.
+
+**How a deploy happens.** The client's host deploys a branch of its own, the deploy branch, which only the job moves.
+The job runs on each merge into the client's `main`, every morning, and by hand from the Actions page:
+
+| What the job finds | What it does |
+|---|---|
+| The site already runs the newest published platform | Moves the deploy branch to `main`, at once |
+| A newer platform, and the apps' tests pass on it | Writes the new pin to `main` (with the repacked `.featherbase/`) and moves the deploy branch to that commit: one deploy with both |
+| A newer platform that has to wait for the owner | Opens a pull request assigned to the owner, whose Merge is the yes, and moves the deploy branch to `main` as it is |
+| A newer platform on which the apps' tests fail | Opens an issue that says what failed, and moves the deploy branch to `main` as it is |
+| Another merge arrived while it tested | Nothing: the run of that merge takes everything up |
+
+A merge in the platform alone starts nothing: it comes with the client's next merge, or in the morning. The test is the
+client's own image build, on GitHub's machine, which can be much slower than the host's: time one run before promising anyone a number. After the deploy branch moves, the job waits for the host's
+word on that commit, and opens an issue (label `featherbase-deploy`) when the host says it failed or says nothing.
+
+**What waits for the owner** is the client's choice, `ask`: `always`; `what-cannot-be-undone`, for a live site, where
+only a platform database change that says "Can be undone: no" waits ([below](#say-whether-it-can-be-undone)); or
+`never`, for a site only for testing. After somebody went back from an update, every update waits until the owner
+merges one.
+
+**To hold deploys,** set the repository variable `FEATHERBASE_DEPLOYS` to `off` (Settings, Secrets and variables,
+Actions, Variables). Merges into `main` then send nothing to the site. A run that had already started still delivers:
+cancel it on the Actions page. Delete the variable, then start the job by hand: it sends `main` as it is then, so
+revert on `main` first whatever should not go out.
+
+**To go back,** revert the commit on `main`. That deploys like any merge, so the release step runs, which the host's
+own rollback button skips. When the pin goes back to an older platform, the job sees it and sends no newer platform by
+itself until the owner merges one. In a hurry: hold deploys, cancel any run in progress, then move the deploy branch
+back by hand to an earlier commit of `main` (`git push --force origin <commit>:<deploy branch>`); revert on `main`
+before the hold is lifted, or the next run sends it all again. Going back a version does not undo a database change
+that says it can't be undone: that needs the database restored.
+
+**To switch it on for a client:**
+
+1. Its repository is laid out like every client's: `featherbase-repo.json`, `sites/`, `.featherbase/`, one
+   `package-lock.json`, and a `Dockerfile` with the line `ARG FEATHERBASE_SHA=<commit>`, whose build runs the apps' tests.
+2. In its GitHub Settings, Actions, General, switch on "Allow GitHub Actions to create and approve pull requests". There
+   is no secret to create. (If it is greyed out, switch it on in the organization's settings first.)
+3. Add this file as `.github/workflows/featherbase-update.yml` on its `main`. GitHub starts a timer only from the
+   repository's default branch, so that has to be `main` too.
+
+   ```yaml
+   name: Featherbase update
+   on:
+     push:
+       branches: [main] # each merge into the apps
+     schedule:
+       - cron: '30 2 * * *' # every morning at 8:00 in India
+     workflow_dispatch: # and by hand, from the Actions page
+   permissions:
+     contents: write
+     issues: write
+     pull-requests: write
+     statuses: read
+     actions: write
+   jobs:
+     update:
+       if: vars.FEATHERBASE_DEPLOYS != 'off'
+       uses: feather-tools/featherbase/.github/workflows/client-update.yml@main
+       with:
+         ask: what-cannot-be-undone # or always, or never
+         tell: some-github-login
+         deploy-branch: deploy/live
+         # checks: checks.yml # the client's own checks, when it has a workflow for them with a workflow_dispatch trigger
+   ```
+
+4. Once a run has made the deploy branch, set the host to deploy it in place of `main` (Railway: the service's
+   Settings, Source, Branch). Until then the host deploys each merge as before, and the job's own commits as well.
+
+Without `deploy-branch` the job only keeps the pin current: an update that may go by itself is pushed to `main`, and
+the host deploys `main` as before.
+
+**One call per repository.** The pin is on `main`, which every site of the repository shares, so they share one `ask`
+and one deploy branch. A site that must wait for its own yes (production behind a staging site) follows a branch of
+its own that a person moves, not this job.
+
+A run that itself breaks shows as failed on the Actions page, and GitHub emails whoever pushed, or for the timer
+whoever last changed the workflow file. An app change has gone out all the same wherever it could. One cause is the
+deploy branch holding a commit that `main` does not have: the job never throws that away. Merge it into `main`, or move
+the deploy branch back.
 
 ### Railway
 
@@ -508,6 +588,20 @@ variables:**
    has none.
 5. `pnpm --filter server release` on the copy, then check the data the
    migration rewrites.
+
+### Say whether it can be undone
+
+Each new migration says two things among the comments at its top, in words the owner of a site can read
+(`tools/migration-notes.mjs`; the server's tests refuse one that doesn't):
+
+```sql
+-- Changes: Private notes become readable by everyone who can open the record.
+-- Can be undone: no. Which notes were private is not kept.
+```
+
+"yes" means the version before still works on the changed database, and nothing is lost. Judge it by what the version
+before reads and writes, not by whether the SQL only adds. **A "yes" can go live on a client's site with nobody
+asked**; a "no" costs its owner one press of a button. When in doubt, write "no".
 
 ### The baseline
 

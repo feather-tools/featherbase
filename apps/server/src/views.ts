@@ -5,7 +5,7 @@
 // more than its base allows.
 import { NO_STORED_VALUE_TYPES } from 'shared'
 import { sql } from './db'
-import { readOnce } from './permission-reads'
+import { readOnce, remembering } from './permission-reads'
 import { AppError } from './errors'
 import { assertRowsWritable } from './system-written'
 import { getMeta, ROW_KEY, type ColumnDef, type TableMeta } from './meta'
@@ -42,9 +42,23 @@ export function resolvedFrom(meta: TableMeta): ResolvedTable {
  *  would not otherwise load. */
 export async function storedTable(name: string): Promise<string> {
   // #1970: remembered where a Table's other facts are (permission-reads.ts): one list read asked this twice.
-  const [row] = await readOnce(JSON.stringify(['view of', name]), () => sql<{ base: string | null }[]>`
+  const [row] = await readOnce(viewOfKey(name), () => sql<{ base: string | null }[]>`
     select to_jsonb(d)->>'view_of' as base from table_def d where name = ${name}`)
   return row?.base ?? name
+}
+
+const viewOfKey = (name: string) => JSON.stringify(['view of', name])
+
+/** #1975: whose view each of many names is, read in one round trip and remembered for the pass in hand
+ *  (permission-reads.ts), so that asking about each afterwards (storedTable) sends nothing. Outside such a pass it
+ *  does nothing: each is asked when needed. */
+export async function rememberStoredTables(names: string[]): Promise<void> {
+  const asked = [...new Set(names)]
+  if (!remembering() || !asked.length) return
+  const rows = await sql<{ name: string; base: string | null }[]>`
+    select name, to_jsonb(d)->>'view_of' as base from table_def d where name in ${sql(asked)}`
+  for (const name of asked)
+    void readOnce(viewOfKey(name), async () => rows.filter((row) => row.name === name).map(({ base }) => ({ base })))
 }
 
 /** The stored Table a link column's values are rows of. */
