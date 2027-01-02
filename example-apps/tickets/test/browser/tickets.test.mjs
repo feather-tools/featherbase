@@ -459,6 +459,9 @@ it('a new ticket half written is kept; a comment half written is asked about', a
   await writeComment(page, 'Half a thought')
   page.once('dialog', (d) => d.dismiss()); await row(page, b.title).getByRole('link').click()
   await opened(page, a.title); assert.equal(await page.getByPlaceholder(/Write a comment/).inputValue(), 'Half a thought')
+  // The shared sidebar asks as well, though the platform could move the page by itself.
+  page.once('dialog', (d) => d.dismiss()); await page.locator('featherbase-sidebar [data-sidebar-item=mine]').click()
+  await opened(page, a.title); assert.equal(await page.getByPlaceholder(/Write a comment/).inputValue(), 'Half a thought')
   page.once('dialog', (d) => d.accept()); await row(page, b.title).getByRole('link').click(); await opened(page, b.title)
 })
 it('someone who has left is not offered, given a ticket or taken by a field, and stays where a ticket already names them', async (page, other) => {

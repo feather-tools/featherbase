@@ -129,6 +129,8 @@ test('who raised a ticket is changed with a reason, and the new one reads the ti
   const d = await read('kavya', 'detail', { row_id: t.row_id })
   assert.deepEqual([d.ticket.owner, d.ticket.created_by, d.details.original], ['kavya', 'boss', 'Its left arm came off'])
   assert.deepEqual(d.moveHistory.map((e: Row) => e.operation), ['change_raiser'])
+  // On a private ticket the reason stays with support.
+  assert.doesNotMatch(JSON.stringify(d), /It is hers/)
   assert.deepEqual((await read('sup', 'queue')).tickets.map((x: Row) => [x.owner, x.created_by]), [['kavya', 'boss']])
 })
 test('only a System Manager is offered either, and the server refuses everyone else', async () => {

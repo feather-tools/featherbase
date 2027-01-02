@@ -384,7 +384,9 @@ async function sharedMoves(ctx: ReadContext, ticket: Row): Promise<Row[]> {
   const rows: Row[] = []
   for (const id of moveIds(ticket)) if (await ctx.documents.isReader(PRIVATE.event, id)) {
     const row = await ctx.documents.get(PRIVATE.event, id)
-    rows.push(Object.fromEntries(eventFields.map(key => [key, row[key]])))
+    // #963: why a System Manager changed the raiser stays with support; that it changed, and to whom, is shared.
+    const { reason: _, ...changed } = row.operation === 'change_raiser' ? parse(row.text) : {}
+    rows.push(Object.fromEntries(eventFields.map(key => [key, key === 'text' && row.operation === 'change_raiser' ? JSON.stringify(changed) : row[key]])))
   }
   return rows.sort((a, b) => String(a.row_id).localeCompare(String(b.row_id)))
 }

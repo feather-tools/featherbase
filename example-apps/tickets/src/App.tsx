@@ -53,7 +53,8 @@ function Page() {
   const move = (to: Partial<Route>, replace = false) => { if (to.ticket !== undefined) setRaising(null); show({ ...at, ...to }, replace) }
   useEffect(() => { if (at !== route) show(at, true) }, [route, ticket])
   // A click in the shared sidebar on a place in this app goes there in the page. Left to the browser it would load the
-  // whole page again, and the sidebar with it. What others did meanwhile is still read again.
+  // whole page again, and the sidebar with it. What others did meanwhile is still read again. Heard on the way down,
+  // before the platform's own move, which knows nothing of half-written words; it leaves alone a click handled here.
   useEffect(() => {
     const click = (e: MouseEvent) => {
       const link = e.composedPath().find((x): x is HTMLAnchorElement => x instanceof HTMLAnchorElement)
@@ -68,8 +69,8 @@ function Page() {
       showNow.current(readRoute(to.search, to.hash), false)
       void store.reload()
     }
-    document.addEventListener('click', click)
-    return () => document.removeEventListener('click', click)
+    document.addEventListener('click', click, true)
+    return () => document.removeEventListener('click', click, true)
   }, [])
 
   // The shared sidebar: the lists, then a row for each type there are tickets of. It is given its rows only once they are

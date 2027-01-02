@@ -29,7 +29,8 @@ export function movesOf(detail: Detail, session: Session): Move[] {
   const sign = (state: string) => signOf({ kind: ticket.kind, ticket_state: state }), all: Move[] = []
   const left = ((detail.rules ?? []) as { rows_left: number | null }[]).reduce((sum, r) => sum + (r.rows_left ?? 0), 0)
   const warn = left ? `Its rules still have ${left} ${left === 1 ? 'row' : 'rows'} to fix.` : undefined
-  const add = (label: string, to: string, act: string, fields: ConfiguredField[] = [], more: Partial<Move> = {}) => all.push({ label, to, sign: sign(to), fields, act, payload: given, ...(warn && signOf({ kind: ticket.kind, ticket_state: to }) === 'Done' ? { note: warn } : {}), ...more })
+  const ends = (to: string) => ['Done', 'Closed'].includes(signOf({ kind: ticket.kind, ticket_state: to }))
+  const add = (label: string, to: string, act: string, fields: ConfiguredField[] = [], more: Partial<Move> = {}) => all.push({ label, to, sign: sign(to), fields, act, payload: given, ...(warn && ends(to) ? { note: warn } : {}), ...more })
 
   // A type with its own actions moves only through them.
   if (type?.transitions) {
