@@ -86,10 +86,11 @@ export function fmtColumn(kind: ColumnKind, value: unknown): string {
   }
 }
 
-/** A header cell: 36px, quiet fill, a 12.5/500 grey label, the band's ends rounded. It sits on the bottom edge. */
-export function headCellClasses({ kind, first = false, last = false, className }: { kind?: ColumnKind; first?: boolean; last?: boolean; className?: string } = {}): string {
+/** A header cell: 36px, quiet fill, a 12.5/500 grey label, the band's ends rounded. It sits on the bottom edge.
+ *  `joined`: a band of the same grey, such as a group's, is right under it, so only its top corners are round. */
+export function headCellClasses({ kind, first = false, last = false, joined = false, className }: { kind?: ColumnKind; first?: boolean; last?: boolean; joined?: boolean; className?: string } = {}): string {
   return recipe(
-    cx('h-9 bg-subtle px-3 pb-2 align-bottom text-[12.5px] font-medium whitespace-nowrap text-ink-subtle', columnAlignClasses(kind), first && 'rounded-l-lg', last && 'rounded-r-lg'),
+    cx('h-9 bg-subtle px-3 pb-2 align-bottom text-[12.5px] font-medium whitespace-nowrap text-ink-subtle', columnAlignClasses(kind), first && (joined ? 'rounded-tl-lg' : 'rounded-l-lg'), last && (joined ? 'rounded-tr-lg' : 'rounded-r-lg')),
     className,
   )
 }

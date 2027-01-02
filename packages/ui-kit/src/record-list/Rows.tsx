@@ -101,14 +101,15 @@ function CardsLine<R extends RecordRow>({ list, groups, selection }: Pick<DrawnL
 const cell = (className?: string, kind?: RecordColumn<never>['kind']) =>
   // One line high. The table's own zebra is left out: the bands here are the groups.
   cellClasses({ density: 'compact', kind, className: cx('h-[2.375rem] !align-middle !py-0 text-sm group-even:bg-transparent', className) })
-/** Which ends of the band of headings a cell is: those are round. */
-interface Ends { first?: boolean; last?: boolean }
+/** Which ends of the band of headings a cell is: those are round. `joined`: a group's band is right under it. */
+interface Ends { first?: boolean; last?: boolean; joined: boolean }
 const head = (className?: string, kind?: RecordColumn<never>['kind'], ends?: Ends) => headCellClasses({ ...ends, kind, className: cx('h-9 !py-0 !align-middle', className) })
 
 export function TableRows<R extends RecordRow>({ list, room, groups, open, added, onOpen, searching, sort, onSort, selection }: DrawnList<R> & { searching: boolean } & RowsInHand) {
   const columns = list.columns.filter((c) => c.shows?.(room) ?? true), picks = Boolean(list.picked), stars = Boolean(list.table)
   const across = columns.length + (picks ? 1 : 0) + (stars ? 1 : 0), empty = saysNothing(groups, searching)
   const picked = picks && selection.selected.size > 0, more = useMoreMenu()
+  const joined = !empty && Boolean(groups[0]?.title)
   // The first column keeps the list's own margin where there is no box to pick a row before it.
   const edge = (i: number) => !picks && !stars && i === 0 && '!pl-3.5'
   // Without groups there may be no row at all to hang the words on; a list of cards has no headings to show either.
@@ -123,12 +124,12 @@ export function TableRows<R extends RecordRow>({ list, room, groups, open, added
         </colgroup>
         <thead className="sticky top-0 z-10 bg-surface">
           <tr>
-            {picks && <th className={head('!pr-0 !pl-3.5', undefined, { first: true })}>
+            {picks && <th className={head('!pr-0 !pl-3.5', undefined, { first: true, joined })}>
               <PickAll selection={selection} />
             </th>}
-            {stars && <th className={head(cx('!pr-0', picks ? '!pl-2' : '!pl-3.5'), undefined, { first: !picks })}><span className="sr-only">Starred</span></th>}
-            {picked ? <th colSpan={columns.length} className={head('!pl-2 text-left', undefined, { last: true })}><PickedBar list={list} groups={groups} selection={selection} onMore={more.onMore} /></th>
-              : columns.map((c, i) => <Heading key={c.name} column={c} room={room} sort={sort} onSort={() => onSort(nextListSort(sort, c.name, c.newestFirst))} className={cx(edge(i))} ends={{ first: !picks && !stars && i === 0, last: i === columns.length - 1 }} />)}
+            {stars && <th className={head(cx('!pr-0', picks ? '!pl-2' : '!pl-3.5'), undefined, { first: !picks, joined })}><span className="sr-only">Starred</span></th>}
+            {picked ? <th colSpan={columns.length} className={head('!pl-2 text-left', undefined, { last: true, joined })}><PickedBar list={list} groups={groups} selection={selection} onMore={more.onMore} /></th>
+              : columns.map((c, i) => <Heading key={c.name} column={c} room={room} sort={sort} onSort={() => onSort(nextListSort(sort, c.name, c.newestFirst))} className={cx(edge(i))} ends={{ first: !picks && !stars && i === 0, last: i === columns.length - 1, joined }} />)}
           </tr>
         </thead>
         {empty ? <tbody data-testid={groups[0]?.testid}><tr><td colSpan={across}>{nothing(list, searching)}</td></tr></tbody> : groups.map((g) => (
