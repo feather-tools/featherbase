@@ -60,6 +60,7 @@ const COVERAGE: Record<string, string> = {
   '/featherbase/admin/dashboard/$name': 'scoped readable Dashboards',
   // #1410: a runtime page, reached from its module's Home page (the Pages card).
   '/featherbase/admin/page/$name': 'the pages a person may open, listed on their module\'s Home page',
+  '/featherbase/admin/prototype/$name': 'development only (#2034): a prototype is opened by the address `pnpm prototype` prints, and no deployed site has one',
   '/featherbase/admin/table/$table/naming': 'requires a selected Table',
   // #1340: an app's action previewed before it runs, reached from that Table's Record actions.
   '/featherbase/admin/table/$table/run/$action': 'requires a selected Table and an action its app offers',

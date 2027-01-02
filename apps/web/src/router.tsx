@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useMemo, useState, type ComponentType } from 'react'
+import { Suspense, createContext, lazy, useContext, useEffect, useMemo, useState, type ComponentType } from 'react'
 import {
   Link,
   Outlet,
@@ -288,9 +288,9 @@ const adminRoute = createRoute({
 
 function AdminRouteLayout() {
   // #1253 (Siraj, 17-Nov): every page fills the panel's width; the shell sets it.
-  // Three pages also fill its height: the source browser, copy setup and the MotherDuck accounts.
+  // These pages also fill its height: the source browser, copy setup, the MotherDuck accounts and a prototype.
   const fillHeight = useRouterState({ select: (state) => state.matches.some((match) =>
-    match.routeId === sourceBrowserRoute.id || match.routeId === copySetupRoute.id || match.routeId === linkMotherDuckRoute.id,
+    match.routeId === sourceBrowserRoute.id || match.routeId === copySetupRoute.id || match.routeId === linkMotherDuckRoute.id || match.routeId === prototypeRoute.id,
   ) })
   // #1954: from here on the person is working in the Admin, and its links to its own pages of records stay in it.
   useEffect(adminIsShown, [])
@@ -839,6 +839,18 @@ const leaversRoute = createRoute({
   component: LeaversPage,
 })
 
+// #2034: a prototype of a platform screen, in the Admin's frame. In development only, and in the one-file copy made of
+// it (`pnpm prototype --file`): the condition is known at build time, so a production build holds no prototype.
+const PrototypePage = import.meta.env.DEV || import.meta.env.MODE === 'prototype' ? lazy(() => import('./prototype/PrototypePage')) : null
+const prototypeRoute = createRoute({
+  getParentRoute: () => adminRoute,
+  path: 'prototype/$name',
+  component: function Prototype() {
+    const { name } = prototypeRoute.useParams()
+    return PrototypePage ? <Suspense><PrototypePage name={name} /></Suspense> : <AdminPageNotFound />
+  },
+})
+
 // #1396: MotherDuck accounts to link to the people who use them (System Manager only).
 const linkMotherDuckRoute = createRoute({
   getParentRoute: () => adminRoute,
@@ -1279,5 +1291,5 @@ export const routeTree = rootRoute.addChildren([
   firstSignInRoute,
   accountRoute.addChildren([signInMethodsRoute, connectedAppsRoute, actAsSessionsRoute, accessExplanationRoute]),
   printRoute,
-  adminRoute.addChildren([adminIndexRoute, newTableRoute, importRoute, importBatchesRoute, mergeRoute, exploreRoute, reportRoute, kanbanRoute, calendarRoute, ganttRoute, checklistRoute, scriptReportRoute, namingRoute, tableSettingsRoute, settingsRoute, actionPreviewRoute, dashboardRoute, pageRoute, homePageRoute, allTablesRoute, sourceBrowserRoute, copySetupRoute, jobsRoute, accessTokensRoute, findPersonRoute, waitingForAccessRoute, leaversRoute, linkMotherDuckRoute, instanceHealthRoute, appsRoute, removeAppRoute, glossaryRoute, setupRoute, setupPersonRoute, setupPeopleRoute, tableRoute, docRoute, newRowRoute]),
+  adminRoute.addChildren([adminIndexRoute, newTableRoute, importRoute, importBatchesRoute, mergeRoute, exploreRoute, reportRoute, kanbanRoute, calendarRoute, ganttRoute, checklistRoute, scriptReportRoute, namingRoute, tableSettingsRoute, settingsRoute, actionPreviewRoute, dashboardRoute, pageRoute, homePageRoute, allTablesRoute, sourceBrowserRoute, copySetupRoute, jobsRoute, accessTokensRoute, findPersonRoute, waitingForAccessRoute, leaversRoute, linkMotherDuckRoute, prototypeRoute, instanceHealthRoute, appsRoute, removeAppRoute, glossaryRoute, setupRoute, setupPersonRoute, setupPeopleRoute, tableRoute, docRoute, newRowRoute]),
 ])
