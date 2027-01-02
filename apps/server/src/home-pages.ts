@@ -22,8 +22,10 @@ import { randomUUID } from 'node:crypto'
 import { sql } from './db'
 import { AppError } from './errors'
 import { getMeta } from './meta'
-import { getRoles, permissionScope } from './permissions'
-import { storedTable } from './views'
+import { getRoles, permissionScope, rememberGrantsOn } from './permissions'
+import { rememberAccessPolicies } from './mandatory-access'
+import { withStablePermissionReads } from './permission-reads'
+import { rememberStoredTables, storedTable } from './views'
 import { pagesFor } from './pages'
 
 // Legacy UI-027 shortcut shape, kept working: [{ label, type, link_to }].
@@ -148,7 +150,12 @@ async function systemTableLabel(name: string): Promise<string> {
 
 // The caller's visible Home Pages with their permission-filtered card links —
 // the one endpoint the sidebar (and the page view) consume.
-export async function getVisibleHomePages(user: string): Promise<VisibleHomePage[]> {
+export function getVisibleHomePages(user: string): Promise<VisibleHomePage[]> {
+  // It writes nothing, so what it is told of a Table holds until it ends (#1975).
+  return withStablePermissionReads(() => visibleHomePages(user))
+}
+
+async function visibleHomePages(user: string): Promise<VisibleHomePage[]> {
   const pages = await sql`
     select row_id, label, icon, module, shortcuts from home_page
     order by coalesce(sequence, 50) asc, label asc, row_id asc`
@@ -206,6 +213,17 @@ export async function getVisibleHomePages(user: string): Promise<VisibleHomePage
       existing.add(r.name as string)
       if (r.label) tableLabels.set(r.name as string, r.label as string)
     }
+  }
+
+  // #1975: whose view each linked Table is, its policy and the person's grants on it are read for all of them
+  // together, so the number of statements does not grow with the links. Each Table is then judged as anywhere else
+  // (permissionScope), from what was read.
+  if (!isAdmin) {
+    const linked = [...existing]
+    await rememberStoredTables(linked)
+    const stored = await Promise.all(linked.map(storedTable))
+    await rememberAccessPolicies(stored)
+    await rememberGrantsOn(roles, stored)
   }
 
   // A user who cannot read a Table does not

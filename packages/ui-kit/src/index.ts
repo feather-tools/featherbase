@@ -127,7 +127,7 @@ export { AddFilterRow, FilterChips, FilterWords, filterValueLabel, type FilterWo
 export { Tags, rowCapabilitiesPath, tagsPath } from './Tags'
 export { NameAndTags, tagClick, usePresentTags } from './RowTags'
 export { RecordPdf, recordPdfPath } from './RecordPdf'
-export { PlatformProvider, PlatformRefusal, forgetPlatformReads, onPlatformChange, pageCalls, pageClient, platformCallsForThisPage, platformCallsOf, platformChanged, signPageCallsAs, usePlatform, usePlatformChange, usePlatformLive, usePlatformRead, type PageSignIn, type PlatformCalls, type PlatformFile, type PlatformLive, type PlatformUpload } from './platform'
+export { PlatformProvider, PlatformRefusal, appVersionsOfThisPage, forgetPlatformReads, onPlatformChange, pageCalls, pageClient, platformCallsForThisPage, platformCallsOf, platformChanged, signPageCallsAs, usePlatform, usePlatformChange, usePlatformLive, usePlatformRead, type PageSignIn, type PlatformCalls, type PlatformFile, type PlatformLive, type PlatformUpload } from './platform'
 
 // The shared sidebar
 export { mergeSidebarSections, readSidebarRows, setSidebarRows, useSidebarRows, type SidebarChildItem, type SidebarIcon, type SidebarItem, type SidebarRows, type SidebarSection } from './sidebar'

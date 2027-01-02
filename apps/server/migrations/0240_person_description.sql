@@ -1,6 +1,9 @@
 -- #1951: a line or two, in plain words, about who a person is ("Brother of the managing director; based in the Kochi
 -- office"). Optional. It describes only: no rule reads it, it grants nothing, and it is no part of the line a person is
 -- chosen or listed by. It sits after the names on the form.
+--
+-- Changes: A person can have a line or two about who they are.
+-- Can be undone: yes. It only adds the description.
 alter table featherbase.person add column if not exists description text;
 
 update featherbase.column_def set position = position + 1

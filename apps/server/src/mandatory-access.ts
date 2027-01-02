@@ -3,11 +3,11 @@ import { sql } from './db'
 import { AppError } from './errors'
 import { getMeta, type TableMeta } from './meta'
 import { getRoles } from './permissions'
-import { readOnce } from './permission-reads'
+import { readOnce, remembering } from './permission-reads'
 import { rightsOnce } from './rights-once'
 import { tableRelation } from './table-engine'
 import { ROW_ATTACHED_TABLES } from './row-readers'
-import { linkBase, storedTable } from './views'
+import { linkBase, rememberStoredTables, storedTable } from './views'
 
 const recordedReferences: Record<string, readonly [string, string]> = {
   Share: ['share_table', 'share_name'],
@@ -27,9 +27,25 @@ export async function tableAccessPolicy(table: string): Promise<AccessPolicy | u
   // Permission probes also name unavailable or absent Tables. Read only the
   // persisted ceiling here; metadata loading applies app availability later.
   // to_jsonb also works while older bootstrap migrations precede this column.
-  const key = JSON.stringify(['access policy', table])
+  const key = policyKey(table)
   const [row] = await readOnce(key, () => rightsOnce(key, async () => sql`select to_jsonb(d)->'access_policy' as policy from table_def d where name = ${await policyHolder(table)}`))
   return row?.policy == null ? undefined : accessPolicySchema.parse(row.policy)
+}
+
+const policyKey = (table: string) => JSON.stringify(['access policy', table])
+
+/** #1975: the access policies of many Tables, read in one round trip and remembered for the pass in hand
+ *  (permission-reads.ts), so that asking about each afterwards (tableAccessPolicy) sends nothing. Each is its policy
+ *  holder's, as there. Outside such a pass it does nothing: each is asked when needed. */
+export async function rememberAccessPolicies(tables: string[]): Promise<void> {
+  const asked = [...new Set(tables)]
+  if (!remembering() || !asked.length) return
+  await rememberStoredTables(asked)
+  const holders = new Map<string, string>()
+  for (const table of asked) holders.set(table, await policyHolder(table))
+  const rows = await sql`select name, to_jsonb(d)->'access_policy' as policy from table_def d where name in ${sql([...new Set(holders.values())])}`
+  for (const table of asked)
+    void readOnce(policyKey(table), async () => rows.filter((row) => row.name === holders.get(table)).map(({ policy }) => ({ policy })))
 }
 
 /** #1021: a view has no policy of its own; its base's governs it. Read from

@@ -1,6 +1,9 @@
 -- #1656: two spellings of a tag are one tag. The word stays as it was typed, for showing; tag_key is its plain version
 -- (tagKey, packages/shared), which every comparison uses and of which a row holds one. A row that carried two spellings
 -- keeps the one it had first.
+--
+-- Changes: Two spellings of one tag count as the same tag. A record that carried both keeps the one it had first.
+-- Can be undone: no. The second spelling is not kept, and the version before can't add a tag any more.
 alter table featherbase.tag_link add column tag_key text;
 
 update featherbase.tag_link

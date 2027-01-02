@@ -265,6 +265,11 @@ let saveTimer: ReturnType<typeof setTimeout> | undefined
 // One chain, so a slower earlier save never lands after a newer one, and a
 // read waits for the saves before it.
 let chain: Promise<unknown> = Promise.resolve()
+/** #2026: the last read of the person's learning, whose sign-in asked, and when. A teaching mounted again within half
+ *  a minute (the bar moving into a sidebar the app has just drawn) takes it, not a second read. It goes with every
+ *  save, so it is never older than what this page sent, and with a read that failed. In memory only. */
+let asked: { token: string; at: number; stored: Promise<{ settings: unknown }> } | undefined
+const ASKED_LATELY = 30_000
 
 function scheduleSave() {
   dirty = true
@@ -279,6 +284,7 @@ export function flushShortcutLearning(): Promise<unknown> {
   dirty = false
   const body = state.learning
   const token = getToken()
+  asked = undefined
   chain = chain
     .then(() => (token && getToken() === token ? api.put(`/api/user_settings/${SHORTCUT_SETTINGS}`, body) : undefined))
     .catch(() => {})
@@ -289,8 +295,13 @@ function load() {
   const token = getToken()
   if (!token || !getSessionUser()) return
   const mine = generation
+  if (asked?.token !== token || Date.now() - asked.at >= ASKED_LATELY) {
+    const read = asked = { token, at: Date.now(), stored: chain.then(() => api.get<{ settings: unknown }>(`/api/user_settings/${SHORTCUT_SETTINGS}`)) }
+    read.stored.catch(() => { if (asked === read) asked = undefined })
+  }
+  const { stored: answer } = asked
   chain = chain
-    .then(() => api.get<{ settings: unknown }>(`/api/user_settings/${SHORTCUT_SETTINGS}`))
+    .then(() => answer)
     .then((stored) => {
       if (getToken() !== token || mine !== generation) return
       let learning = readLearning(stored.settings)
@@ -322,6 +333,7 @@ function load() {
 function saveWaiting(waiting: PendingUse[]) {
   const token = getToken()
   if (!token) return
+  asked = undefined
   chain = chain
     .then(() => api.get<{ settings: unknown }>(`/api/user_settings/${SHORTCUT_SETTINGS}`))
     .then((stored) => {

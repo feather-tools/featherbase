@@ -1,5 +1,8 @@
 -- #1978: background jobs record only what happened, daily jobs have a time of
 -- day, and a run whose server has gone is found.
+--
+-- Changes: A scheduled run with nothing to do leaves no record, a daily job has a time of day, and the ticket deadline check runs every 15 minutes instead of every minute.
+-- Can be undone: yes. It adds what a job remembers; the version before runs the jobs at the new times.
 
 -- A scheduled run with nothing to do writes no record; the job counts them.
 alter table featherbase.scheduled_job add column if not exists quiet_runs bigint not null default 0;

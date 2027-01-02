@@ -1,5 +1,8 @@
 -- #1997: what a call cost the database, on its Request Log row: how many queries it made, and how long it waited for
 -- them. Empty on a row written before this, and on a click, which asks nothing.
+--
+-- Changes: The Request Log says how many database queries each call made, and how long it waited for them.
+-- Can be undone: yes. It only adds the two numbers.
 alter table featherbase.request_log add column if not exists queries integer, add column if not exists database_ms integer;
 
 -- Beside "Took (ms)".
