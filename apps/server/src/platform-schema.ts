@@ -24,8 +24,6 @@ const PLATFORM_RELATIONS = new Set([
   'motherduck_account', 'motherduck_account_change',
   // #1922: the email domains that count as the group's own.
   'group_email_domain',
-  // #1410: screens saved as HTML.
-  'page',
   'identifier_system', 'person_identifier', 'person_identifier_fingerprint',
   'person_match', 'person_match_member', 'person_merge',
   'org_chart_role_rule',
