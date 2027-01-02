@@ -11,5 +11,5 @@
 
 ## 3. Close
 
-- [ ] 3.1 Independent review, findings triaged
-- [ ] 3.2 Archive the change
+- [x] 3.1 Independent review, findings triaged
+- [x] 3.2 Archive the change
