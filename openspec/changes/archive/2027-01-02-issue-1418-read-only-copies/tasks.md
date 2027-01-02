@@ -29,6 +29,6 @@
 
 ## 6. Hand-off
 
-- [ ] 6.1 Gates (both typechecks, touched suites, coverage, `check:scenarios`, `check:specs`), the review, the PR body with the warehouse's part and the renamed-column demo
+- [x] 6.1 Gates (both typechecks, touched suites, coverage, `check:scenarios`, `check:specs`), the review, the PR body with the warehouse's part and the renamed-column demo
 - [x] 6.2 Siraj ratified the design decisions (28-Nov-2026, D5 changed)
-- [ ] 6.3 Archive this change
+- [x] 6.3 Archive this change
