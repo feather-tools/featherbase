@@ -1,5 +1,9 @@
 -- #1977: one row per dataset an installed app declares, both kinds: when it
 -- loads, and how its last try ended.
+--
+-- Changes: Every dataset an app declares is listed with when it loads, and one job loads both kinds in place of Refresh Datasets.
+-- Can be undone: no. It removes the Refresh Datasets job and the columns the version before reads and writes.
+
 create table if not exists featherbase.dataset (
   row_id character varying(140) not null primary key,
   created_by character varying(140) default 'Administrator' not null,
