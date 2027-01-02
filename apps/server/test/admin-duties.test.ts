@@ -458,9 +458,6 @@ describe('no road round a job (review, round two)', () => {
   test('the health job does not count the check kept for System Managers, so its result tells a watcher nothing more (review, round two)', async ({ admin }) => {
     const { enqueue, drainJobs } = await import('../src/jobs')
     const { HEALTH_CHECK_JOB } = await import('../src/instance-health')
-    const full = await admin.get<{ checks: { key: string; ok: boolean }[] }>('/api/instance-health')
-    const open = full.checks.filter((c) => c.key !== 'administrator-password')
-    const failing = open.filter((c) => !c.ok).length
     /** What the job says once these checks have changed since it last looked: a check with no history is a change. */
     const says = async (changed: string[]) => {
       await sql`delete from health_check_event where check_key in ${sql(changed)}`
@@ -470,6 +467,12 @@ describe('no road round a job (review, round two)', () => {
       await drainJobs()
       return (await sql`select result from job_execution where method = ${HEALTH_CHECK_JOB} order by started_at desc limit 1`)[0].result
     }
+    // Settle first: the prepared test database may be over an hour old, and then the job itself is overdue until it has run.
+    await says(['administrator-password'])
+    await says(['administrator-password'])
+    const full = await admin.get<{ checks: { key: string; ok: boolean }[] }>('/api/instance-health')
+    const open = full.checks.filter((c) => c.key !== 'administrator-password')
+    const failing = open.filter((c) => !c.ok).length
     const count = failing ? `${failing} of ${open.length} checks fail` : `all ${open.length} checks pass`
     expect(await says([open[0]!.key, 'administrator-password'])).toBe(`${count}; 1 change recorded`)
     // Since #1978 the job speaks only when something changed, so speaking at all would tell a watcher of the kept one.
