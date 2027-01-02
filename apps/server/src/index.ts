@@ -112,7 +112,7 @@ import { clientAddress, publicLimit, passwordAttempt, forgive } from './pre-auth
 import { deliverAutoEmailReport } from './auto-email-report'
 import { pinChartToDashboard } from './report-chart'
 import { registerApp, loadInstalledApps, isInstalled, installedAppNames } from './apps'
-import { packageTitle, appCatalog, appAsset, appsUpdating } from './runtime-packages'
+import { packageTitle, openableApps, appAsset, appsUpdating } from './runtime-packages'
 import { discoverAppLibrary } from './app-library'
 import { appPathsFromEnvironment, deliverApp, deliveryKeyMatches } from './app-delivery'
 import { documentActivity } from './document-activity'
@@ -262,7 +262,7 @@ app.get('/api/brand', async (c) => {
 // on this address, or a hand-off URL to another (landing.ts).
 async function withLanding(c: Context, session: { token: string; user: SessionUser }, opts?: { handOff?: boolean }) {
   // The apps they can open, so the sign-in page sends a return path they can't open to the landing.
-  const apps = (await appCatalog(session.user.row_id)).map(({ name }) => name)
+  const apps = (await openableApps(session.user.row_id)).map(({ name }) => name)
   return { ...session, ...(await landingAfterSignIn(session, requestHost(c.req.url), opts)), apps }
 }
 
@@ -1048,7 +1048,7 @@ app.get('*', async (c, next) => {
       // #1328 (audit F09): the shared page, under the top bar, in the person's theme.
       return c.redirect(unavailableHref(url.pathname), 302)
     }
-    const { file, bytes, catalog, clientEntry, frameOrigins, accent } = resource
+    const { file, bytes, clientEntry, hashed, title, tabs, frameOrigins, accent } = resource
     if (path.extname(file) === '.html') c.set('frameOrigins', frameOrigins)
     const types: Record<string, string> = {
       '.html': 'text/html',
@@ -1060,13 +1060,15 @@ app.get('*', async (c, next) => {
       '.woff2': 'font/woff2',
     }
     const html = bytes.toString('utf8')
-    const shellOf = (entry: (typeof catalog)[number]) => ({ name, title: entry.title, tabs: Boolean(entry.tabs?.length), accent, bar: barAddress(webDist) })
     const body = path.extname(file) !== '.html' || !clientEntry ? new Uint8Array(bytes)
-      : new TextEncoder().encode(withPlatformModules(composeRuntimeShell(html, shellOf(catalog.find((entry) => entry.name === name)!))))
+      : new TextEncoder().encode(withPlatformModules(composeRuntimeShell(html, { name, title, tabs, accent, bar: barAddress(webDist) })))
     return new Response(body, {
       headers: {
         'Content-Type': types[path.extname(file)] ?? 'application/octet-stream',
-        'Cache-Control': 'no-store',
+        // #2024: a file named after its own content is kept by the one browser that asked, never by anything shared
+        // on the way. This answer was still given only after the person was found to open the app. The page itself
+        // and any other file are asked for again each time.
+        'Cache-Control': hashed && path.extname(file) !== '.html' ? 'private, max-age=31536000, immutable' : 'no-store',
         'X-Content-Type-Options': 'nosniff',
       },
     })
@@ -1101,7 +1103,7 @@ app.get('/api/whoami', async (c) => {
     capabilities: { manage, admin: access.admin, own_grant: access.ownGrant, tables: access.readable, creatable: access.creatable, deletable: access.deletable, archived },
     // #671: the installed apps this person can open, so the shared top bar can
     // lead to and name them without asking an Admin endpoint.
-    apps: (await appCatalog(user.row_id)).map(({ name, title }) => ({ name, title })),
+    apps: await openableApps(user.row_id),
     // Every installed app, open or not (disabled, pending): where the bar's
     // name leads follows the installation, as the address routing does.
     installed_apps: await installedAppNames(),
