@@ -199,13 +199,14 @@ async function carryOut(name: string, user: string): Promise<{ preview: RemovalP
   await takeRecords('scheduled_job', sql`owner_app = ${name}
     or row_id in (select scheduled_job from featherbase.copy_refresh_schedule where target_table = any(${going}))`)
   await takeRecords('background_job', sql`method = any(${methods}) or starts_with(method, ${`${name}.`})
-    or (job_status = 'queued' and (payload->>'table' = any(${going}) or payload->>'webhook' = any(${webhooks})))`)
+    or (job_status = 'queued' and (payload->>'table' = any(${going}) or starts_with(payload->>'dataset', ${`${name}.`}) or payload->>'webhook' = any(${webhooks})))`)
   await take('job_execution', sql`method = any(${methods}) or starts_with(method, ${`${name}.`})`)
 
   for (const [relation, column] of NAMING_APP) await takeRecords(relation, sql`${sql(column)} = ${name}`)
 
   // Its cached reads. The loads of a read-only copy go with the copy, which finds their storage by these records.
   await take('dataset_snapshot', sql`starts_with(dataset, ${`${name}.`}) and dataset <> all(${await appCopies(name)})`)
+  await take('dataset', sql`app = ${name}`)
   await take('dataset_miss', sql`starts_with(dataset, ${`${name}.`})`)
 
   // What people opened lately: not counted, since it moves whenever someone looks at a page.
@@ -314,8 +315,7 @@ async function findBlockers(name: string, going: string[], staying: string[], bl
         where k.contype = 'f' and k.confrelid in (select oid from ours) and k.conrelid not in (select oid from ours where oid is not null) order by 1`)
     blockers.push([`${d.what}, made in the database itself, stands on one of its Tables. Remove it first`])
   // A load or a build holds its lock for as long as it runs, outside the lifecycle lock; an ordinary job can't be running now.
-  const atWork = [...(await appCopies(name)).map((copy) => [`read-only-copy:${copy}`, copy]),
-    ...(await sql`select distinct dataset from dataset_snapshot where starts_with(dataset, ${`${name}.`}) order by 1`).map((d) => [`dataset-snapshot:${d.dataset}`, String(d.dataset)])]
+  const atWork = (await sql`select row_id from dataset where app = ${name} order by 1`).map((d) => [`dataset-load:${d.row_id}`, String(d.row_id)])
   for (const [lock, what] of atWork) {
     const [{ free }] = await sql`select pg_try_advisory_xact_lock(hashtext(${lock})) as free`
     if (!free) blockers.push([`${what} is being loaded now. Try again when that has finished`])

@@ -19,9 +19,11 @@ import { actionDeclaration, readDeclaration, scopeProviderDeclaration, validateO
 import type { ScopeProviderBinding } from './person-scope'
 import { loadAppSetup, secretEntries, secretsDeclaration, settingsDeclaration } from './app-settings'
 import { roleDefaultsDeclaration, validateRoleDefaults } from './app-role-bindings'
-import { datasetsDeclaration, forgetAppDatasets, registerAppDatasets } from './app-datasets'
+import { datasetsDeclaration } from './app-datasets'
+import { forgetDatasets, registerDatasets } from './dataset-snapshot'
+import { syncDatasetRows } from './datasets'
 import { scopedTablesDeclaration, validateScopedTables } from './app-scoped-tables'
-import { appCopyTables, forgetAppCopies, registerAppCopies, syncAppCopies, validateAppCopies } from './read-only-copy'
+import { appCopyTables, syncAppCopies, validateAppCopies } from './read-only-copy'
 import { glossaryDeclaration, syncAppGlossary, validateGlossary } from './glossary'
 import { sql, withTransaction, usingTransaction } from './db'
 import { logActivity } from './audit'
@@ -364,8 +366,7 @@ function selectPackage(pkg: RuntimePackage) {
   registerApp(pkg.app)
   registerAppTables(pkg.name, pkg.manifest.tables.map((t) => t.name))
   packages.set(pkg.name, pkg)
-  registerAppDatasets(pkg.name, pkg.manifest.datasets)
-  registerAppCopies(pkg.name, pkg.manifest.datasets)
+  registerDatasets(pkg.name, pkg.manifest.datasets)
 }
 
 /** #703: whether an installed app still is the folder on the app path; if only
@@ -870,8 +871,7 @@ export async function whyUnshipped(row: Record<string, unknown>, paths: string[]
 export function discoverPackages(paths: string[]) {
   return appOperation(async () => {
     forgetRuntimePackages()
-    forgetAppDatasets()
-    forgetAppCopies()
+    forgetDatasets()
     packages.clear()
     artifacts.clear()
     packageFailures.length = 0
@@ -1206,6 +1206,7 @@ export function upgradeApp(name: string, version: string, planId: string, actor 
         const losses = await applyMigrations(prepared.pending, name, actor, { ownsClient: typeof prepared.target.manifest.client === 'string', featherbase: Object.keys(prepared.target.manifest.records ?? {}), adopted })
         for (const adoption of adopted) await logActivity(actor, adoptionLine(name, version, adoption))
         // #1418: its read-only copies follow its declaration, before its grants, so a grant may name one.
+        await syncDatasetRows(name, prepared.target.manifest.title, prepared.target.manifest.datasets)
         await syncAppCopies(name, prepared.target.manifest.datasets)
         // Counts only, never values: what each destructive step removed.
         for (const loss of losses)

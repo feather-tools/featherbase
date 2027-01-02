@@ -52,6 +52,7 @@ import { useNavigation } from '../lib/navigation'
 import { GlossaryHelp } from './GlossaryHelp'
 import { ReadingPresentation } from './ReadingPresentation'
 import { ChangeRecord } from './ChangeRecord'
+import { DatasetLoads } from './DatasetLoads'
 import { refreshWaitingAfterSave } from '../pages/WaitingForAccess'
 import { INSTANCE_HEALTH_QUERY_KEY } from '../pages/InstanceHealth'
 import { ArchivedBanner } from './ArchiveTable'
@@ -1166,6 +1167,7 @@ export function FormView({
       )}
       {reading && <ReadingPresentation presentation={reading} meta={m} values={values} />}
       {changeRecord && <ChangeRecord values={values} />}
+      {!isNew && table === 'Dataset' && <DatasetLoads dataset={name} />}
       {!isNew && table === 'Access Log' && <AccessLogSession values={values} />}
       <RawDetails data-testid={reading || changeRecord ? 'raw-details' : undefined}>
       {(reading || changeRecord) && <summary className="mb-4 cursor-pointer rounded-md px-1 py-2 text-sm font-medium text-ink-muted focus-visible:outline-2 focus-visible:outline-accent">{t(changeRecord ? 'Raw JSON' : 'Raw details')}</summary>}

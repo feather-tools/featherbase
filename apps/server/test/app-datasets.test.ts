@@ -20,14 +20,15 @@ import { committedTest as pgCommittedTest } from './pg-test-shared'
 import { EXTERNAL_DATABASE_URL } from './external-database'
 import { availableRuntimeVersions, discoverPackages } from '../src/runtime-packages'
 import { invalidateSources } from '../src/sources/registry'
-import { activeSnapshot, buildSnapshot, pendingMisses, recordMiss } from '../src/dataset-snapshot'
+import { activeSnapshot, pendingMisses, recordMiss } from '../src/dataset-snapshot'
+import { LOAD_JOB, loadDataset } from '../src/dataset-loads'
 import { expectApiError, expectRefused, expectStatus } from './fixtures'
 import { datasetQueryText } from '../src/sources/dataset-query'
 import type { RuntimeReadContext } from 'shared'
 import { withNamedVariable } from '../src/env'
 import { appSetupState } from '../src/app-settings'
 import { drainJobs, enqueue, loadJobs } from '../src/jobs'
-import { datasetsDue } from '../src/jobs/refresh-datasets'
+import { datasetsDue } from '../src/jobs/load-datasets'
 import { datasetWhere, guardRefusal, recordPlaceDrops, shapeRows, storedRowJson, type DatasetDeclaration, type DatasetGuard, type PlaceDrop } from '../src/app-datasets'
 import { _getRootSql, inAppTransaction, sql } from '../src/db'
 import { assertStillServing, servingIdentity } from '../src/app-lifecycle'
@@ -84,6 +85,9 @@ afterAll(async () => {
   await warehouse.end({ timeout: 2 })
 })
 
+/** Loads a dataset as its load job does, and answers what it did. */
+const load = (key: string) => loadDataset(key, { trigger: 'test' })
+
 async function fixtureModule(name: string, directory: string) {
   const digest = availableRuntimeVersions().find(p => p.name === name)!.digest
   return import(`${pathToFileURL(resolve(directory, 'server.mjs')).href}?artifact=${digest}`)
@@ -102,27 +106,36 @@ async function setup(admin: TestClient, createUser: CreateUserFn, { roles = ['Da
   return { reader, app }
 }
 
+/** Runs the dataset jobs due now, and the loads they queue. The sandbox's
+ *  now() is the test's start; a queued job's run_at is the clock's. */
+async function runDueJobs() {
+  for (let i = 0; i < 2; i++) {
+    await sql`update background_job set run_at = now() where method in ('load_datasets', ${LOAD_JOB}) and job_status = 'queued'`
+    await drainJobs()
+  }
+}
+
 describe('the snapshot of an app dataset', () => {
   test('a refresh builds and activates it from the declared query', async ({ admin, createUser }) => {
     await setup(admin, createUser)
-    const built = await buildSnapshot('datasetproof.sales')
-    expect(built).toMatchObject({ status: 'activated', rowCount: 4 })
-    expect((await activeSnapshot('datasetproof.sales'))?.row_id).toBe(built.snapshotId)
+    const built = await load('datasetproof.sales')
+    expect(built).toMatchObject({ status: 'loaded', rows: 4 })
+    expect((await activeSnapshot('datasetproof.sales'))?.row_id).toBe(built.snapshot)
   })
 
   test('a refresh that fails keeps the last good copy active', async ({ admin, createUser }) => {
     await setup(admin, createUser)
-    const good = await buildSnapshot('datasetproof.sales')
+    const good = await load('datasetproof.sales')
     await withNamedVariable(SOURCE_ENV, undefined, async () => {
       invalidateSources()
-      expect(await buildSnapshot('datasetproof.sales')).toMatchObject({ status: 'failed' })
+      await expect(load('datasetproof.sales')).rejects.toThrow()
     })
-    expect((await activeSnapshot('datasetproof.sales'))?.row_id).toBe(good.snapshotId)
+    expect((await activeSnapshot('datasetproof.sales'))?.row_id).toBe(good.snapshot)
   })
 
   test('a real CSV source cannot run a dataset SQL query and leaves the last snapshot active', async ({ admin, createUser }) => {
     await setup(admin, createUser)
-    const good = await buildSnapshot('datasetproof.sales')
+    const good = await load('datasetproof.sales')
     const folder = await mkdtemp(resolve('test/.dataset-seeds-'))
     try {
       await writeFile(resolve(folder, 'sales.csv'), 'plant_code,section_code,business_day,amount,units,note\nN1,kids,2026-10-01,5,1,CSV\n')
@@ -131,26 +144,24 @@ describe('the snapshot of an app dataset', () => {
         row_id: 'datasetproof-warehouse', updated_at: source.updated_at, engine: 'csv-folder', root_path: folder, url_env: null,
       } })
       invalidateSources()
-      expect(await buildSnapshot('datasetproof.sales')).toMatchObject({
-        status: 'failed', reason: 'Data source datasetproof-warehouse (csv-folder) cannot run a dataset query',
-      })
-      expect((await activeSnapshot('datasetproof.sales'))?.row_id).toBe(good.snapshotId)
+      await expect(load('datasetproof.sales')).rejects.toThrow('Data source datasetproof-warehouse (csv-folder) cannot load a dataset')
+      expect((await activeSnapshot('datasetproof.sales'))?.row_id).toBe(good.snapshot)
       expect(await warehouse`select count(*)::int as count from b4_dataset.sales`).toEqual([{ count: 4 }])
     } finally { await rm(folder, { recursive: true, force: true }) }
   })
 
   test('an empty candidate is refused, so the last good copy keeps serving', async ({ admin, createUser }) => {
     await setup(admin, createUser)
-    const good = await buildSnapshot('datasetproof.sales')
+    const good = await load('datasetproof.sales')
     await fillWarehouse([])
-    expect(await buildSnapshot('datasetproof.sales')).toMatchObject({ status: 'refused' })
-    expect((await activeSnapshot('datasetproof.sales'))?.row_id).toBe(good.snapshotId)
+    expect(await load('datasetproof.sales')).toMatchObject({ status: 'refused' })
+    expect((await activeSnapshot('datasetproof.sales'))?.row_id).toBe(good.snapshot)
   })
 
   // The rows hold every place's figures; the scope-checked read is the only way out.
   test('is not a Table, so no generic read or export reaches its rows', async ({ admin, createUser }) => {
     await setup(admin, createUser)
-    await buildSnapshot('datasetproof.sales')
+    await load('datasetproof.sales')
     for (const name of ['app_dataset_row', 'App Dataset Row', 'datasetproof.sales'])
       await expectStatus(await admin.fetch(`/api/table/${encodeURIComponent(name)}`), 404)
     const exported = await admin.fetch('/api/instance-settings/export')
@@ -199,78 +210,78 @@ describe('the guard on an app dataset', () => {
 
   test('a refresh that fails it keeps the last good copy active', async ({ admin }) => {
     await setupGuarded(admin, dropGuard)
-    const good = await buildSnapshot('datasetproof.sales')
+    const good = await load('datasetproof.sales')
     await fillWarehouse(withUnits(3, 0, 0, null))
-    expect(await buildSnapshot('datasetproof.sales')).toMatchObject({
+    expect(await load('datasetproof.sales')).toMatchObject({
       status: 'refused', reason: 'sales: units values dropped 75% (4 → 1), limit 50%' })
-    expect((await activeSnapshot('datasetproof.sales'))?.row_id).toBe(good.snapshotId)
+    expect((await activeSnapshot('datasetproof.sales'))?.row_id).toBe(good.snapshot)
   })
 
   test('a refresh that passes it activates', async ({ admin }) => {
     await setupGuarded(admin, dropGuard)
-    await buildSnapshot('datasetproof.sales')
+    await load('datasetproof.sales')
     await fillWarehouse(withUnits(3, 0, 5, null))
-    const next = await buildSnapshot('datasetproof.sales')
-    expect(next).toMatchObject({ status: 'activated' })
-    expect((await activeSnapshot('datasetproof.sales'))?.row_id).toBe(next.snapshotId)
+    const next = await load('datasetproof.sales')
+    expect(next).toMatchObject({ status: 'loaded' })
+    expect((await activeSnapshot('datasetproof.sales'))?.row_id).toBe(next.snapshot)
   })
 
   test('counts empty and zero values alike as missing', async ({ admin }) => {
     await setupGuarded(admin, [{ kind: 'not_all_zero', column: 'units' }])
     await fillWarehouse(withUnits(0, null, 0, null))
-    expect(await buildSnapshot('datasetproof.sales')).toMatchObject({
+    expect(await load('datasetproof.sales')).toMatchObject({
       status: 'refused', reason: 'sales: every units value is empty or zero (4 rows)' })
   })
 
   test('a row-only guard accepts its boundary and refuses a smaller nonempty refresh', async ({ admin }) => {
     await setupGuarded(admin, [{ kind: 'min_rows', value: 4 }])
-    const good = await buildSnapshot('datasetproof.sales')
-    expect(good).toMatchObject({ status: 'activated', rowCount: 4 })
+    const good = await load('datasetproof.sales')
+    expect(good).toMatchObject({ status: 'loaded', rows: 4 })
     await fillWarehouse(SALES.slice(0, 2))
-    expect(await buildSnapshot('datasetproof.sales')).toMatchObject({
+    expect(await load('datasetproof.sales')).toMatchObject({
       status: 'refused', reason: 'sales: 2 rows, at least 4 required' })
-    expect((await activeSnapshot('datasetproof.sales'))?.row_id).toBe(good.snapshotId)
+    expect((await activeSnapshot('datasetproof.sales'))?.row_id).toBe(good.snapshot)
   })
 
-  test('a refusal is a failed refresh run that names the guard and its numbers', async ({ admin }) => {
+  test('a refusal is a refused run that names the guard and its numbers', async ({ admin }) => {
     await loadJobs()
     await setupGuarded(admin, dropGuard)
-    await buildSnapshot('datasetproof.sales')
+    await load('datasetproof.sales')
     await fillWarehouse(withUnits(3, 0, 0, null))
-    await enqueue('refresh_datasets')
-    await sql`update background_job set run_at = now() where method = 'refresh_datasets' and job_status = 'queued'`
-    await drainJobs()
-    const [run] = await sql`select outcome, error from job_execution where method = 'refresh_datasets'`
-    expect(run.outcome).toBe('error')
-    expect(run.error).toContain('datasetproof.sales: refused — sales: units values dropped 75% (4 → 1), limit 50%')
+    await sql`update dataset set next_load_at = now() where row_id = 'datasetproof.sales'`
+    await enqueue('load_datasets')
+    await runDueJobs()
+    const [run] = await sql`select outcome, result from job_execution where method = ${LOAD_JOB}`
+    expect(run.outcome).toBe('refused')
+    expect(run.result).toContain('sales: units values dropped 75% (4 → 1), limit 50%')
   })
 
   // A guard decides which refresh may replace the copy, not what the copy
   // holds: an upgrade that adds or tunes one keeps the copy it guards.
   test('an upgrade that adds one keeps the last good copy, and guards it', async ({ admin, createUser }) => {
     await setup(admin, createUser)
-    const good = await buildSnapshot('datasetproof.sales')
+    const good = await load('datasetproof.sales')
     await upgradeSales(admin, fixture, { guard: dropGuard })
-    expect((await activeSnapshot('datasetproof.sales'))?.row_id).toBe(good.snapshotId)
+    expect((await activeSnapshot('datasetproof.sales'))?.row_id).toBe(good.snapshot)
     await fillWarehouse(withUnits(3, 0, 0, null))
-    expect(await buildSnapshot('datasetproof.sales')).toMatchObject({ status: 'refused' })
-    expect((await activeSnapshot('datasetproof.sales'))?.row_id).toBe(good.snapshotId)
+    expect(await load('datasetproof.sales')).toMatchObject({ status: 'refused' })
+    expect((await activeSnapshot('datasetproof.sales'))?.row_id).toBe(good.snapshot)
   })
 
   test('an upgrade that tunes one compares against the same copy', async ({ admin }) => {
     const installed = await setupGuarded(admin, dropGuard)
-    const good = await buildSnapshot('datasetproof.sales')
+    const good = await load('datasetproof.sales')
     await upgradeSales(admin, installed, { guard: [{ kind: 'max_drop_pct', column: 'units', value: 30 }] })
-    expect((await activeSnapshot('datasetproof.sales'))?.row_id).toBe(good.snapshotId)
+    expect((await activeSnapshot('datasetproof.sales'))?.row_id).toBe(good.snapshot)
     // 50% passes the old limit and fails the new one.
     await fillWarehouse(withUnits(3, 0, 5, null))
-    expect(await buildSnapshot('datasetproof.sales')).toMatchObject({
+    expect(await load('datasetproof.sales')).toMatchObject({
       status: 'refused', reason: 'sales: units values dropped 50% (4 → 2), limit 30%' })
   })
 
   test('an upgrade that changes the query still retires the copy', async ({ admin }) => {
     const installed = await setupGuarded(admin, dropGuard)
-    await buildSnapshot('datasetproof.sales')
+    await load('datasetproof.sales')
     await upgradeSales(admin, installed, { query: 'select plant_code, section_code, business_day, amount, units, note from b4_dataset.sales where units > 0' })
     expect(await activeSnapshot('datasetproof.sales')).toBeNull()
   })
@@ -278,9 +289,9 @@ describe('the guard on an app dataset', () => {
   // Without a guard only an empty refresh is refused, as before #669.
   test('a dataset without one activates a refresh that drops most of its values', async ({ admin, createUser }) => {
     await setup(admin, createUser)
-    await buildSnapshot('datasetproof.sales')
+    await load('datasetproof.sales')
     await fillWarehouse(withUnits(3, 0, 0, null))
-    expect(await buildSnapshot('datasetproof.sales')).toMatchObject({ status: 'activated' })
+    expect(await load('datasetproof.sales')).toMatchObject({ status: 'loaded' })
   })
 })
 
@@ -297,19 +308,19 @@ describe('the sum guard on an app dataset', () => {
   test('a refresh whose total drops exactly its limit activates', async ({ admin }) => {
     await setupGuarded(admin, sumGuard)
     await fillWarehouse(withFigures(...month('2026-10', '0.10', '0.20', '0', null)))
-    await buildSnapshot('datasetproof.sales')
+    await load('datasetproof.sales')
     await fillWarehouse(withFigures(...month('2026-10', '0.15', '0', '0', null)))
-    expect(await buildSnapshot('datasetproof.sales')).toMatchObject({ status: 'activated' })
+    expect(await load('datasetproof.sales')).toMatchObject({ status: 'loaded' })
   })
 
   test('a refresh whose total drops just over its limit keeps the last good copy', async ({ admin }) => {
     await setupGuarded(admin, sumGuard)
     await fillWarehouse(withFigures(...month('2026-10', '0.10', '0.20', '0', null)))
-    const good = await buildSnapshot('datasetproof.sales')
+    const good = await load('datasetproof.sales')
     await fillWarehouse(withFigures(...month('2026-10', '0.14', '0', '0', null)))
-    expect(await buildSnapshot('datasetproof.sales')).toMatchObject({
+    expect(await load('datasetproof.sales')).toMatchObject({
       status: 'refused', reason: 'sales: amount total dropped 53.3% (0.3 → 0.14), limit 50%' })
-    expect((await activeSnapshot('datasetproof.sales'))?.row_id).toBe(good.snapshotId)
+    expect((await activeSnapshot('datasetproof.sales'))?.row_id).toBe(good.snapshot)
   })
 })
 
@@ -324,10 +335,10 @@ describe('the sum guard on high-precision values', () => {
   ] as const)('refuses a one-unit drop in %s at a limit of 0', async ([, before, now, reason], { admin }) => {
     await setupGuarded(admin, [{ kind: 'max_sum_drop_pct', column: 'amount', value: 0 }])
     await fillWarehouse(withFigures(...month('2026-10', before, '0', '0', '0')))
-    const good = await buildSnapshot('datasetproof.sales')
+    const good = await load('datasetproof.sales')
     await fillWarehouse(withFigures(...month('2026-10', now, '0', '0', '0')))
-    expect(await buildSnapshot('datasetproof.sales')).toMatchObject({ status: 'refused', reason })
-    expect((await activeSnapshot('datasetproof.sales'))?.row_id).toBe(good.snapshotId)
+    expect(await load('datasetproof.sales')).toMatchObject({ status: 'refused', reason })
+    expect((await activeSnapshot('datasetproof.sales'))?.row_id).toBe(good.snapshot)
   })
 })
 
@@ -342,9 +353,9 @@ describe('a drop guard within a period', () => {
   test('activates the first refresh of a new period, however small', async ({ admin }) => {
     await setupGuarded(admin, guards)
     await fillWarehouse(withFigures(...month('2026-10', '100', '200', '300', '400')))
-    await buildSnapshot('datasetproof.sales')
+    await load('datasetproof.sales')
     await fillWarehouse(withFigures(...month('2026-11', '5', '0', '0', '0')))
-    expect(await buildSnapshot('datasetproof.sales')).toMatchObject({ status: 'activated' })
+    expect(await load('datasetproof.sales')).toMatchObject({ status: 'loaded' })
   })
 
   test.for([
@@ -353,10 +364,10 @@ describe('a drop guard within a period', () => {
   ] as const)('refuses %s dropping over its limit in the same period', async ([, guard, figures, reason], { admin }) => {
     await setupGuarded(admin, [...guard])
     await fillWarehouse(withFigures(...month('2026-10', '100', '200', '300', '400')))
-    const good = await buildSnapshot('datasetproof.sales')
+    const good = await load('datasetproof.sales')
     await fillWarehouse(withFigures(...figures))
-    expect(await buildSnapshot('datasetproof.sales')).toMatchObject({ status: 'refused', reason })
-    expect((await activeSnapshot('datasetproof.sales'))?.row_id).toBe(good.snapshotId)
+    expect(await load('datasetproof.sales')).toMatchObject({ status: 'refused', reason })
+    expect((await activeSnapshot('datasetproof.sales'))?.row_id).toBe(good.snapshot)
   })
 
   test.for([
@@ -365,7 +376,7 @@ describe('a drop guard within a period', () => {
   ] as const)('refuses a candidate holding %s', async ([, figures, reason], { admin }) => {
     await setupGuarded(admin, [guards[1]])
     await fillWarehouse(withFigures(...figures))
-    expect(await buildSnapshot('datasetproof.sales')).toMatchObject({ status: 'refused', reason })
+    expect(await load('datasetproof.sales')).toMatchObject({ status: 'refused', reason })
   })
 
   // Codex round 1: a blank period is a missing one, not a new one, so a
@@ -378,11 +389,11 @@ describe('a drop guard within a period', () => {
   ] as const)('refuses a candidate holding %s on every row', async ([, blank], { admin }) => {
     await setupGuarded(admin, [guards[1]])
     await fillWarehouse(withFigures(...month('2026-10', '100', '200', '300', '400')))
-    const good = await buildSnapshot('datasetproof.sales')
+    const good = await load('datasetproof.sales')
     await fillWarehouse(withFigures(...month(blank, '1', '0', '0', '0')))
-    expect(await buildSnapshot('datasetproof.sales')).toMatchObject({
+    expect(await load('datasetproof.sales')).toMatchObject({
       status: 'refused', reason: 'sales: note holds 0 values and 4 empty, but amount is compared within one note' })
-    expect((await activeSnapshot('datasetproof.sales'))?.row_id).toBe(good.snapshotId)
+    expect((await activeSnapshot('datasetproof.sales'))?.row_id).toBe(good.snapshot)
   })
 
   // A padded period (a source's char(n) column, say) is the period it pads,
@@ -390,20 +401,20 @@ describe('a drop guard within a period', () => {
   test('compares a padded period as the period it pads', async ({ admin }) => {
     await setupGuarded(admin, [guards[1]])
     await fillWarehouse(withFigures(...month('2026-10', '100', '200', '300', '400')))
-    const good = await buildSnapshot('datasetproof.sales')
+    const good = await load('datasetproof.sales')
     await fillWarehouse(withFigures(...month(' 2026-10\t', '1', '0', '0', '0')))
-    expect(await buildSnapshot('datasetproof.sales')).toMatchObject({
+    expect(await load('datasetproof.sales')).toMatchObject({
       status: 'refused', reason: 'sales: amount total dropped 99.9% (1,000 → 1), limit 50%' })
-    expect((await activeSnapshot('datasetproof.sales'))?.row_id).toBe(good.snapshotId)
+    expect((await activeSnapshot('datasetproof.sales'))?.row_id).toBe(good.snapshot)
   })
 
   test('compares nothing against an active snapshot of more than one period', async ({ admin, createUser }) => {
     await setup(admin, createUser)
     await fillWarehouse(withFigures(...month('2026-10', '100', '100'), ...month('2026-11', '100', '100')))
-    await buildSnapshot('datasetproof.sales')
+    await load('datasetproof.sales')
     await upgradeSales(admin, fixture, { guard: [guards[1]] })
     await fillWarehouse(withFigures(...month('2026-11', '1', '0', '0', '0')))
-    expect(await buildSnapshot('datasetproof.sales')).toMatchObject({ status: 'activated' })
+    expect(await load('datasetproof.sales')).toMatchObject({ status: 'loaded' })
   })
 
   // Like the guard it belongs to, a period decides which refresh may replace
@@ -411,11 +422,11 @@ describe('a drop guard within a period', () => {
   test('an upgrade that adds one keeps the last good copy, and guards it', async ({ admin }) => {
     const installed = await setupGuarded(admin, [{ kind: 'max_drop_pct', column: 'amount', value: 50 }])
     await fillWarehouse(withFigures(...month('2026-10', '100', '200', '300', '400')))
-    const good = await buildSnapshot('datasetproof.sales')
+    const good = await load('datasetproof.sales')
     await upgradeSales(admin, installed, { guard: guards })
-    expect((await activeSnapshot('datasetproof.sales'))?.row_id).toBe(good.snapshotId)
+    expect((await activeSnapshot('datasetproof.sales'))?.row_id).toBe(good.snapshot)
     await fillWarehouse(withFigures(...month('2026-10', '100', '100', '100', '100')))
-    expect(await buildSnapshot('datasetproof.sales')).toMatchObject({
+    expect(await load('datasetproof.sales')).toMatchObject({
       status: 'refused', reason: 'sales: amount total dropped 60% (1,000 → 400), limit 50%' })
   })
 })
@@ -509,7 +520,7 @@ describe('a cached dataset read', () => {
   test('returns only the rows the caller\'s places cover', async ({ admin, createUser }) => {
     const { reader, app } = await setup(admin, createUser)
     await position(admin, reader.user!, 'North / Kids', 'N1', 'kids')
-    await buildSnapshot('datasetproof.sales')
+    await load('datasetproof.sales')
     app.hooks.run = (context: Context) => context.datasets.active('sales')
     const answer = await reader.post<{ result: { served: string; rows: unknown[] } }>(read + 'inside', { payload: {} })
     expect(answer.result).toMatchObject({ dataset: 'sales', served: 'cached', rows: [
@@ -522,7 +533,7 @@ describe('a cached dataset read', () => {
     const { reader, app } = await setup(admin, createUser)
     const roster = await fixtureModule('placeroster', provider)
     roster.faults.result = [{ label: 'North floor 1', filters: { store: ['N1'], floor: ['1'] } }, { label: 'South', filters: { store: ['S1'] } }]
-    await buildSnapshot('datasetproof.sales')
+    await load('datasetproof.sales')
     app.hooks.run = (context: Context) => context.datasets.active('sales')
     const answer = await reader.post<{ result: { rows: unknown[] } }>(read + 'inside', { payload: {} })
     delete roster.faults.result
@@ -532,7 +543,7 @@ describe('a cached dataset read', () => {
   test('a filter on a declared key narrows the rows', async ({ admin, createUser }) => {
     const { reader, app } = await setup(admin, createUser)
     await position(admin, reader.user!, 'North / Kids', 'N1', 'kids')
-    await buildSnapshot('datasetproof.sales')
+    await load('datasetproof.sales')
     app.hooks.run = (context: Context) => context.datasets.active('sales', { business_day: ['2026-10-02'] })
     const answer = await reader.post<{ result: { rows: unknown[] } }>(read + 'inside', { payload: {} })
     expect(answer.result.rows).toEqual([row('N1', 'kids', '2026-10-02', 20.25, 1, 'north kids')])
@@ -541,14 +552,14 @@ describe('a cached dataset read', () => {
   test('a filter on a column that is not a declared key is refused', async ({ admin, createUser }) => {
     const { reader, app } = await setup(admin, createUser)
     await position(admin, reader.user!, 'North / Kids', 'N1', 'kids')
-    await buildSnapshot('datasetproof.sales')
+    await load('datasetproof.sales')
     app.hooks.run = (context: Context) => context.datasets.active('sales', { note: 'north kids' })
     await expectApiError(reader.post(read + 'inside', { payload: {} }), { status: 417, message: expect.stringMatching(/cannot be filtered on note/) })
   })
 
   test('a read whose policy carries no places gets no rows', async ({ admin, createUser }) => {
     const { reader, app } = await setup(admin, createUser)
-    await buildSnapshot('datasetproof.sales')
+    await load('datasetproof.sales')
     app.hooks.run = (context: Context) => context.datasets.active('sales')
     const answer = await reader.post<{ result: { rows: unknown[] } }>(read + 'unscoped', { payload: {} })
     expect(answer.result.rows).toEqual([])
@@ -564,7 +575,7 @@ describe('a cached dataset read', () => {
       manifest.datasets[0] = { ...sales, unscoped: true }
       await writeFile(resolve(copy, 'featherbase.json'), JSON.stringify(manifest))
       const { reader, app } = await setup(admin, createUser, { directory: copy })
-      await buildSnapshot('datasetproof.sales')
+      await load('datasetproof.sales')
       app.hooks.run = (context: Context) => context.datasets.active('sales')
       const answer = await reader.post<{ result: { rows: unknown[] } }>(read + 'unscoped', { payload: {} })
       expect(answer.result.rows).toHaveLength(SALES.length)
@@ -617,7 +628,7 @@ describe('a live dataset read', () => {
     await position(admin, reader.user!, 'North kids', 'N1', 'kids')
     await position(admin, reader.user!, 'North kids overlap', 'N1', 'kids')
     await position(admin, reader.user!, 'South mens', 'S1', 'mens')
-    expect(await buildSnapshot('datasetproof.sales')).toMatchObject({ status: 'activated', rowCount: 5 })
+    expect(await load('datasetproof.sales')).toMatchObject({ status: 'loaded', rows: 5 })
     app.hooks.run = async (context: Context) => ({
       cached: await context.datasets.active('sales'),
       live: await context.datasets.live('sales'),
@@ -644,7 +655,7 @@ describe('a live dataset read', () => {
     ] as const
     await fillWarehouse(figures.map(([amount, units, note]) => ['N1', 'kids', '2026-10-01', amount, units, note]))
     await position(admin, reader.user!, 'North kids', 'N1', 'kids')
-    expect(await buildSnapshot('datasetproof.sales')).toMatchObject({ status: 'activated', rowCount: 6 })
+    expect(await load('datasetproof.sales')).toMatchObject({ status: 'loaded', rows: 6 })
     app.hooks.run = async (context: Context) => ({ cached: await context.datasets.active('sales'), live: await context.datasets.live('sales') })
     const { result } = await reader.post<{ result: Record<'cached' | 'live', { rows: unknown[] }> }>(read + 'outside', { payload: {} })
     const expected = [
@@ -663,7 +674,7 @@ describe('a live dataset read', () => {
     const { reader, app } = await setup(admin, createUser)
     await fillWarehouse([SALES[0], SALES[0], SALES[1]])
     await position(admin, reader.user!, 'North', 'N1', 'kids')
-    await buildSnapshot('datasetproof.sales')
+    await load('datasetproof.sales')
     app.hooks.run = async (context: Context) => ({ cached: await context.datasets.active('sales'), live: await context.datasets.live('sales') })
     const { result } = await reader.post<{ result: Record<'cached' | 'live', { rows: unknown[] }> }>(read + 'outside', { payload: {} })
     const expected = [row('N1', 'kids', '2026-10-01', 100.50, 3, 'north kids'), row('N1', 'kids', '2026-10-01', 100.50, 3, 'north kids'), row('N1', 'kids', '2026-10-02', 20.25, 1, 'north kids')]
@@ -675,7 +686,7 @@ describe('a live dataset read', () => {
     const { reader, app } = await setup(admin, createUser)
     await position(admin, reader.user!, 'North', 'N1', 'kids')
     await position(admin, reader.user!, 'North', 'N1', 'mens')
-    await buildSnapshot('datasetproof.sales')
+    await load('datasetproof.sales')
     app.hooks.run = async (context: Context) => ({ cached: await context.datasets.active('sales'), live: await context.datasets.live('sales') })
     const { result } = await reader.post<{ result: Record<'cached' | 'live', { served: string; rows: { amount: number }[] }> }>(read + 'outside', { payload: {} })
     const total = (rows: { amount: number }[]) => rows.reduce((sum, r) => sum + r.amount, 0)
@@ -704,7 +715,7 @@ describe('exact keys and days', () => {
     const { reader, app } = await setup(admin, createUser)
     const roster = await fixtureModule('placeroster', provider)
     roster.faults.result = [{ label: 'One account', filters: { account: [id] } }]
-    await buildSnapshot('datasetproof.accounts')
+    await load('datasetproof.accounts')
     app.hooks.run = async (context: Context) => ({ cached: await context.datasets.active('accounts'), live: await context.datasets.live('accounts') })
     const { result } = await reader.post<{ result: Record<'cached' | 'live', { rows: unknown[] }> }>(read + 'outside', { payload: {} })
     delete roster.faults.result
@@ -716,7 +727,7 @@ describe('exact keys and days', () => {
     const { reader, app } = await setup(admin, createUser)
     const roster = await fixtureModule('placeroster', provider)
     roster.faults.result = [{ label: 'Both accounts', filters: { account: Object.keys(ACCOUNTS) } }]
-    await buildSnapshot('datasetproof.accounts')
+    await load('datasetproof.accounts')
     app.hooks.run = async (context: Context) => ({ cached: await context.datasets.active('accounts', { booked_at: '2026-10-01' }),
       live: await context.datasets.live('accounts', { booked_at: '2026-10-01' }) })
     const { result } = await reader.post<{ result: Record<'cached' | 'live', { rows: unknown[] }> }>(read + 'outside', { payload: {} })
@@ -814,7 +825,7 @@ describe('an outbound read', () => {
   test('recordView writes one Access Log row for the viewing person, saying what was served', async ({ admin, createUser }) => {
     const { reader, app } = await setup(admin, createUser)
     await position(admin, reader.user!, 'North / Kids', 'N1', 'kids')
-    const built = await buildSnapshot('datasetproof.sales')
+    const built = await load('datasetproof.sales')
     app.hooks.run = async (context: Context) => {
       await context.datasets.active('sales')
       await context.recordView({ dataset: 'sales' })
@@ -822,7 +833,7 @@ describe('an outbound read', () => {
     }
     await reader.post(read + 'outside', { payload: {} })
     const rows = await sql`select ref_table, reference_name, method, scope from access_log where "user" = ${reader.user} and operation = 'view_report'`
-    expect(rows.map(r => ({ ...r }))).toEqual([{ ref_table: 'datasetproof.sales', reference_name: built.snapshotId, method: 'cached', scope: 'North / Kids' }])
+    expect(rows.map(r => ({ ...r }))).toEqual([{ ref_table: 'datasetproof.sales', reference_name: built.snapshot, method: 'cached', scope: 'North / Kids' }])
   })
 })
 
@@ -1145,10 +1156,7 @@ describe('the refresh job', () => {
     await position(admin, reader.user!, 'North / Kids', 'N1', 'kids')
     app.hooks.run = (context: Context) => context.datasets.active('sales')
     await reader.post(read + 'inside', { payload: {} })
-    expect(await datasetsDue()).toContain('datasetproof.sales')
-    // The sandbox's now() is the test's start; the queued job's run_at is the clock's.
-    await sql`update background_job set run_at = now() where method = 'refresh_datasets' and job_status = 'queued'`
-    await drainJobs()
+    await runDueJobs()
     expect(await activeSnapshot('datasetproof.sales')).toMatchObject({ row_count: 4 })
   })
 
@@ -1178,9 +1186,9 @@ describe('the refresh job', () => {
       await admin.post('/api/upgrade_app', { name: 'datasetproof', version: '1.1.0', planId: plan.planId })
       await admin.post('/api/activate_app_upgrade', { name: 'datasetproof', version: '1.1.0' })
       expect(await datasetsDue()).not.toContain('datasetproof.accounts')
-      await sql`update background_job set run_at = now() where method = 'refresh_datasets' and job_status = 'queued'`
-      await drainJobs()
-      const runs = await sql`select outcome from job_execution where method = 'refresh_datasets'`
+      await enqueue('load_datasets')
+      await runDueJobs()
+      const runs = await sql`select outcome from job_execution where method = 'load_datasets'`
       expect(runs.map(r => r.outcome)).toEqual(['success'])
     } finally {
       await rm(upgraded, { recursive: true, force: true })
@@ -1285,7 +1293,7 @@ describe('a place a dataset cannot apply', () => {
   test.for([['cached', 'inside', 'active'], ['live', 'outside', 'live']] as const)(
     'a %s read still gets nothing from the dropped place', async ([, operation, method], { admin, createUser }) => {
       const { reader, app } = await setup(admin, createUser)
-      await buildSnapshot('datasetproof.sales')
+      await load('datasetproof.sales')
       app.hooks.run = (context: Context) => context.datasets[method]('sales')
       const answer = await withPlaces(FLOOR_PLACES, () => reader.post<{ result: { rows: unknown[] } }>(read + operation, { payload: {} }))
       expect(answer.result.rows).toEqual([row('S1', 'kids', '2026-10-01', 40, 2, 'south kids')])
@@ -1385,7 +1393,7 @@ describe('a place a dataset cannot apply', () => {
 
   test('a read whose drop cannot be recorded still answers its rows', async ({ admin, createUser }) => {
     const { reader, app } = await setup(admin, createUser)
-    await buildSnapshot('datasetproof.sales')
+    await load('datasetproof.sales')
     await sql`alter table dataset_place_drop rename to dataset_place_drop_away`
     app.hooks.run = (context: Context) => context.datasets.active('sales')
     const answer = await withPlaces(FLOOR_PLACES, () => reader.post<{ result: { rows: unknown[] } }>(read + 'inside', { payload: {} }))
@@ -1394,7 +1402,7 @@ describe('a place a dataset cannot apply', () => {
 
   test('a writer holding the drop\'s row does not hold up the read', async ({ admin, createUser }) => {
     const { reader, app } = await setup(admin, createUser)
-    await buildSnapshot('datasetproof.sales')
+    await load('datasetproof.sales')
     app.hooks.run = (context: Context) => context.datasets.active('sales')
     const held = stall()
     // Another connection, outside the sandbox, holds the row uncommitted.
@@ -1450,7 +1458,7 @@ describe('a place a dataset cannot apply', () => {
   // Built, so there are figures it could leak; the whole answer is pinned.
   test('the explanation holds the provider, place labels and filter keys, and nothing else', async ({ admin, createUser }) => {
     const { reader } = await setup(admin, createUser)
-    await buildSnapshot('datasetproof.sales')
+    await load('datasetproof.sales')
     const explained = await withPlaces(FLOOR_PLACES, () => scopeOf(admin, reader.user!))
     expect(explained).toEqual({
       provider: { app: 'placeroster', title: 'Place roster proof' },

@@ -81,7 +81,7 @@ const SIGNED_IN_NOT_DECLARED = [
   'GET /api/whoami',
   'GET /api/whoami/account',
   'POST /api/open_admin',
-  'POST /api/copy_load',
+  'POST /api/load_dataset',
   'POST /api/events',
   'POST /api/request_trail',
   'POST /api/app_views',

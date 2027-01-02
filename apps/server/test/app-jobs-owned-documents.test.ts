@@ -337,7 +337,7 @@ test('a saved job handler refuses execution after its app is disabled', async ({
     })
     await admin.post('/api/set_app_enabled', { name: 'ownerjobs', enabled: false })
     await expect(registered.handler({}, {
-      job: { row_id: 'stale-bound-job', trigger: 'schedule', run: 'stale-bound-job' }, didWork: () => {},
+      job: { row_id: 'stale-bound-job', trigger: 'schedule', run: 'stale-bound-job', lastTry: true }, didWork: () => {}, leaveNoRecord: () => {},
       setProgress: () => {}, setResult: () => {}, refuse: () => {},
     })).rejects.toThrow('The app ownerjobs is disabled or unavailable, so its job advance did not run')
     expect(ran).toBe(false)

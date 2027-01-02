@@ -15,7 +15,7 @@ import {
   APP, LINES, Warehouse, forecastLines, install, jobCalls, load, loadState, readLines, removeFolders, requestAndRun, rows, upgrade, withRosterPlaces, writeApp,
   type Line,
 } from '../read-only-copy-app'
-import type { LoadOutcome } from '../../src/read-only-copy'
+import type { LoadOutcome } from '../../src/dataset-loads'
 
 const scenario = scenarioFor(test, 'read-only-copies')
 const warehouse = new Warehouse('b4_copy_scenarios')
@@ -190,7 +190,7 @@ describe('read-only-copies', () => {
     })
     await step('the warehouse still names run "Dec-1" as the official run', () => warehouse.publish('Dec-1', [LKS_GJ01]))
     await step('the user loads the copy now', async () => {
-      expect((await requestAndRun(admin, LINES, true)).asked).toEqual({ queued: true, message: 'The copy is loading' })
+      expect((await requestAndRun(admin, LINES, true)).asked).toEqual({ queued: true, message: 'The dataset is loading' })
     })
     await step('the forecast lines show run "Dec-1" from a new load', async () => {
       expect(await runs()).toEqual(['Dec-1'])
@@ -224,9 +224,9 @@ describe('read-only-copies', () => {
         expect(await reader.get(`/api/table/${encodeURIComponent(LINES)}/${encodeURIComponent('LKS·GJ01·2026-12-01')}`)).toMatchObject({ run_id: 'Dec-1' }))
     })
     await step('the user asks to load the copy', () =>
-      expectRefused(reader.post('/api/copy_load', { table: LINES, force: true }), 403, `Not permitted to load ${LINES}`))
+      expectRefused(reader.post('/api/load_dataset', { dataset: LINES, force: true }), 403, `Not permitted to load ${LINES}`))
     await step('the request is refused and nothing is loaded', async () => {
-      expect(await sql`select 1 from background_job where method = 'read_only_copy_load'`).toEqual([])
+      expect(await sql`select 1 from background_job where method = 'load_dataset'`).toEqual([])
       expect(await loadState(reader, LINES)).toBeNull()
     })
   })

@@ -43,7 +43,7 @@ describe('Scheduled Job: the queue is derived from the rows', () => {
     expect(seeded).toMatchObject({
       auto_email_reports: 'daily',
       check_sla: 'every 15 minutes',
-      refresh_datasets: 'every 4 hours',
+      load_datasets: 'every 15 minutes',
     })
 
     await syncScheduledJobs()
