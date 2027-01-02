@@ -13,7 +13,8 @@ import { enabledPeople } from '../src/people-directory'
 import { sql } from '../src/db'
 import { tablesBefore } from './tickets-world'
 
-// #963: a System Manager corrects who raised a ticket; nothing else can.
+// #963, #1193, #1961: what naming and changing a ticket's raiser stores, refuses and leaves alone. Who may, and naming by
+// email address, are in tickets-names-the-raiser.test.ts.
 const directory = resolve('../..', 'example-apps/tickets')
 const { version } = JSON.parse(readFileSync(resolve(directory, 'featherbase.json'), 'utf8')) as { version: string }
 const pinned = (client: TestClient) => makeClient({ request: (path, init) => client.fetch(String(path), {
@@ -69,7 +70,7 @@ const eventsOf = async (id: string, table = 'tickets.open_event') =>
   sql`select operation, text, by, at from ${sql(table)} where ticket = ${id} and operation = 'change_raiser'`
 
 describe('Tickets: changing who raised a ticket (#963)', () => {
-  test('a System Manager changes only the raiser, with the who, when and why in history', async ({ admin, createUser }) => {
+  test('a change of raiser changes only the raiser, with the who, when and why in history', async ({ admin, createUser }) => {
     const w = await world(admin, createUser)
     const ticket = await raise_assigned(w)
     const before = await stored(ticket.row_id)
@@ -104,15 +105,6 @@ describe('Tickets: changing who raised a ticket (#963)', () => {
     const w = await world(admin, createUser)
     const ticket = await w.raise()
     expect((await change(admin, ticket, w.next.user)).ticket.owner).toBe(w.next.user)
-  })
-
-  test('Tickets support, the raiser and anyone else without System Manager are refused', async ({ admin, createUser }) => {
-    const w = await world(admin, createUser)
-    const ticket = await w.raise()
-    for (const client of [w.support, w.raiser, w.next, w.colleague])
-      await refused(change(client, ticket, w.next.user), /Only a System Manager/)
-    expect((await stored(ticket.row_id)).owner).toBe(w.raiser.user)
-    expect(await eventsOf(ticket.row_id)).toEqual([])
   })
 
   test('an unknown, disabled, merged-away, built-in or service account raiser is refused', async ({ admin, createUser }) => {
@@ -169,7 +161,7 @@ describe('Tickets: changing who raised a ticket (#963)', () => {
     expect(queue.names[w.next.user]).toBe('Next Raiser')
   })
 
-  test('a private ticket: the event stays with support, and the raiser never sees it publicly', async ({ admin, createUser }) => {
+  test('a private ticket: the change is read by those who read its moves, and by nobody else', async ({ admin, createUser }) => {
     const w = await world(admin, createUser, 'private')
     const ticket = await w.raise()
     await change(w.manager, ticket, w.next.user, 'A private reason')
@@ -177,9 +169,14 @@ describe('Tickets: changing who raised a ticket (#963)', () => {
     expect(await eventsOf(ticket.row_id, 'tickets.event')).toHaveLength(1)
     const detail = await read(w.support, 'detail', { row_id: ticket.row_id })
     expect(detail.privateEvents.some((e: any) => e.operation === 'change_raiser')).toBe(true)
-    expect(detail.names).toMatchObject({ [w.raiser.user]: 'Raiser', [w.next.user]: 'Next Raiser' })
-    for (const viewer of [w.next, w.raiser, w.colleague])
-      expect(JSON.stringify(await read(viewer, 'detail', { row_id: ticket.row_id }))).not.toContain('A private reason')
+    // The new raiser, and whoever typed it in.
+    for (const viewer of [w.next, w.raiser]) {
+      const seen = await read(viewer, 'detail', { row_id: ticket.row_id })
+      expect(seen.moveHistory.map((e: any) => [e.operation, JSON.parse(e.text).reason])).toEqual([['change_raiser', 'A private reason']])
+      expect(seen.names).toMatchObject({ [w.raiser.user]: 'Raiser', [w.next.user]: 'Next Raiser', [w.manager.user]: 'Manager' })
+      expect(seen.privateEvents).toBeUndefined()
+    }
+    expect(JSON.stringify(await read(w.colleague, 'detail', { row_id: ticket.row_id }))).not.toContain('A private reason')
   })
 
   for (const visibility of ['everyone', 'private'] as const)
@@ -202,19 +199,21 @@ describe('Tickets: changing who raised a ticket (#963)', () => {
       expect((await read(w.next, 'detail', { row_id: ticket.row_id })).details).toMatchObject({ answer: 'Plant 1100', current_value: '78/499/1' })
     })
 
-  test('a private ticket: the request moves to the new raiser, through the app and the generic API alike', async ({ admin, createUser }) => {
+  test('a private ticket: the request moves to the new raiser, and whoever typed it in only reads it, through the app and the generic API alike', async ({ admin, createUser }) => {
     const w = await world(admin, createUser, 'private')
     let ticket = await w.raise()
     const secret = '78/499/1'
     expect(JSON.stringify((await read(w.raiser, 'detail', { row_id: ticket.row_id })).details)).toContain(secret)
     ticket = (await change(w.manager, ticket, w.next.user)).ticket
     expect((await read(w.next, 'detail', { row_id: ticket.row_id })).details).toMatchObject({ current_value: secret })
-    expect((await read(w.raiser, 'detail', { row_id: ticket.row_id })).details).toBeUndefined()
+    expect((await read(w.raiser, 'detail', { row_id: ticket.row_id })).details).toMatchObject({ current_value: secret })
     expect((await w.next.get<any>(`/api/table/tickets.request/${ticket.row_id}`)).row_id).toBe(ticket.row_id)
-    await refused(w.raiser.get(`/api/table/tickets.request/${ticket.row_id}`), undefined, [403, 404])
-    const listed = await (await w.raiser.fetch('/api/table/tickets.request?limit_page_length=500')).text()
+    expect((await sql`select created_by from tickets.request where row_id = ${ticket.row_id}`)[0]!.created_by).toBe(w.next.user)
+    // A colleague, who only sees the title, reads it neither way.
+    await refused(w.colleague.get(`/api/table/tickets.request/${ticket.row_id}`), undefined, [403, 404])
+    const listed = await (await w.colleague.fetch('/api/table/tickets.request?limit_page_length=500')).text()
     expect(listed).not.toContain(secret)
-    // The new raiser may edit their request; the old raiser may not.
+    // The new raiser may edit their request; whoever typed it in may not.
     ticket = (await act(w.next, 'edit', { ...revision(ticket), original: 'Corrected wording' })).ticket
     await refused(act(w.raiser, 'edit', { ...revision(ticket), original: 'Mine again' }), /Not authorized/)
   })
@@ -323,7 +322,7 @@ describe('Tickets: changing who raised a ticket (#963)', () => {
   })
 
   // #1523: a declared Table the app does not own is handed over the same way.
-  test('handOver is refused unless the caller is a System Manager', async ({ admin, createUser }) => {
+  test('outside the two actions that name a raiser, handOver is refused unless the caller is a System Manager', async ({ admin, createUser }) => {
     const w = await world(admin, createUser, 'private')
     const ticket = await w.raise()
     const creator = async () => (await sql`select created_by from tickets.request where row_id = ${ticket.row_id}`)[0].created_by
@@ -384,7 +383,7 @@ describe('Tickets: raising a ticket on someone\'s behalf (#1193)', () => {
     expect((await read(w.next, 'detail', { row_id: ticket.row_id })).details).toMatchObject({ current_value: '78/499/1' })
     expect((await w.next.get<any>(`/api/table/tickets.request/${ticket.row_id}`)).row_id).toBe(ticket.row_id)
     ticket = (await act(w.next, 'edit', { ...revision(ticket), original: 'Corrected wording' })).ticket
-    // Someone else, not support, still reads nothing private; the history stays with support, as on any private ticket.
+    // Someone else, not support, still reads nothing private; support's own log stays with support, as on any private ticket.
     expect((await read(w.colleague, 'detail', { row_id: ticket.row_id })).details).toBeUndefined()
     expect((await read(w.next, 'detail', { row_id: ticket.row_id })).privateEvents).toBeUndefined()
     expect((await read(w.support, 'detail', { row_id: ticket.row_id })).privateEvents.some((e: any) => e.operation === 'raise_on_behalf')).toBe(true)
@@ -396,12 +395,13 @@ describe('Tickets: raising a ticket on someone\'s behalf (#1193)', () => {
     await save(admin, 'tickets.type_field', { ticket_type: type.row_id, field_name: 'raised_for', label: 'Raised for', field_type: 'person' })
     const create = (raised_for: string) => act(w.manager, 'create', { title: 'Plant address is wrong', original: 'Two plants carry both door numbers',
       kind: 'data_quality_issue', details: { current_value: '78/499/1', raised_for }, raiser: w.next.user })
-    const shares = async (id: string) => (await sql`select person from share where share_table = 'tickets.request' and share_name = ${id}`).map(r => r.person)
+    const shares = async (id: string) => (await sql`select person from share where share_table = 'tickets.request' and share_name = ${id} order by person`).map(r => r.person)
     const forColleague = (await create(w.colleague.user)).ticket
     expect((await read(w.colleague, 'detail', { row_id: forColleague.row_id })).details).toMatchObject({ raised_for: w.colleague.user })
-    expect(await shares(forColleague.row_id)).toEqual([w.colleague.user])
+    // #1961: and whoever typed it in.
+    expect(await shares(forColleague.row_id)).toEqual([w.colleague.user, w.manager.user].sort())
     const forRaiser = (await create(w.next.user)).ticket
-    expect(await shares(forRaiser.row_id)).toEqual([])
+    expect(await shares(forRaiser.row_id)).toEqual([w.manager.user])
     expect((await read(w.next, 'detail', { row_id: forRaiser.row_id })).details).toMatchObject({ current_value: '78/499/1' })
   })
 
@@ -413,14 +413,6 @@ describe('Tickets: raising a ticket on someone\'s behalf (#1193)', () => {
     await refused(act(w.manager, 'create', { title: 'Plant address is wrong', original: 'x', kind: 'no_such_type', raiser: w.next.user }))
     await refused(act(w.manager, 'create', { title: '', original: 'x', kind: 'data_quality_issue', raiser: w.next.user }), /Public summary is required/)
     expect(await counts()).toEqual(before)
-  })
-
-  test('only a System Manager names someone else; nothing is created when refused', async ({ admin, createUser }) => {
-    const w = await world(admin, createUser)
-    const before = await ticketCount()
-    for (const client of [w.support, w.raiser, w.colleague])
-      await refused(raiseFor(client, w.next.user), /Only a System Manager may raise a ticket for someone else/)
-    expect(await ticketCount()).toBe(before)
   })
 
   test('an unknown, disabled, merged-away, built-in or service account raiser, or an empty one, is refused', async ({ admin, createUser }) => {
@@ -444,17 +436,6 @@ describe('Tickets: raising a ticket on someone\'s behalf (#1193)', () => {
       expect(ticket.owner).toBe(client.user)
       expect(await onBehalf(ticket.row_id)).toEqual([])
     }
-  })
-
-  test('a caller whose roles are not given holds none, so may not name someone else', async () => {
-    const app = await import(resolve(directory, 'dist/server.mjs'))
-    const rejectWith = (message: string): never => { throw new Error(message) }
-    const documents = { list: async () => [], create: async (_: string, row: Record<string, unknown>) => ({ row_id: 'FT-2', ...row }), handOver: async () => {}, setReaders: async () => {} }
-    const context = (roles?: string[]) => ({ user: 'psn_actor', userName: 'Actor', roles, settings: { support_users: JSON.stringify(['psn_actor']) },
-      people: { names: async () => ({}), actorNames: async () => ({}), enabled: async (ids: string[]) => ids },
-      reject: rejectWith, documents, payload: { title: 't', original: 'o', raiser: 'psn_other' } })
-    expect((await app.actions.create(context(['All', 'System Manager']))).ticket.owner).toBe('psn_other')
-    await expect(app.actions.create(context())).rejects.toThrow('Only a System Manager may raise a ticket for someone else')
   })
 
   test('an idempotency key replays the first answer and writes one ticket', async ({ admin, createUser }) => {

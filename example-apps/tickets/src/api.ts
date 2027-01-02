@@ -14,6 +14,8 @@ export type Ticket = {
   public_update?: string
   updated_at: string
   owner: string
+  // Whoever typed it in (#1961); on a ticket's own page, not in the list.
+  created_by?: string
   retired_at?: string | null
   // #1397: the ticket it sits under, and (on a parent's queue row) how many sit under it.
   parent_ticket?: string | null

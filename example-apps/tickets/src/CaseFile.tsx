@@ -16,6 +16,7 @@ import { configuredTypes, display, fields, isPersonId, kindLabel, person, short,
 import { Label, Structured, TypeSelect } from './ticket-fields'
 import { REPORT_FEEDBACK } from './report-feedback'
 import { ReportFeedbackFacts } from './report-feedback-facts'
+import { RaisedBy, raiserPayload, type Raiser } from './raiser'
 import { StatePill, status } from './ticket-state'
 import { RulesCard, type Rule } from './rules'
 import { CoveredRowsCard, coveredFact, type Covered } from './covered-rows'
@@ -73,6 +74,20 @@ function EventBody({ value, openPeople }: { value: unknown; openPeople: Set<stri
   }
   return <p>{display(value)}</p>
 }
+/** #1961: who a ticket was raised for, or whom its raiser changed to, in a sentence; null for any other event. */
+function RaiserWords({ event, openPeople }: { event: RecordData; openPeople: Set<string> }) {
+  const said = (() => { try { return JSON.parse(String(event.text)) as RecordData } catch { return {} } })()
+  const now = said.raiser ?? said.new_raiser
+  const who = (id: unknown) => <Named id={id} openPeople={openPeople} />
+  return (
+    <>
+      <h4>{said.raiser ? <>Raised for {who(now)} by {who(event.by)}</> : <>Raiser changed from {who(said.old_raiser)} to {who(now)}</>}</h4>
+      {said.added === true && <p>{who(now)} was added to Featherbase.</p>}
+      {said.reason != null && <Facts values={{ reason: said.reason }} />}
+    </>
+  )
+}
+const NAMES_A_RAISER = ['raise_on_behalf', 'change_raiser']
 function History({
   events,
   privacy,
@@ -87,12 +102,16 @@ function History({
       {events.map((event, i) => (
         <div className="event" key={String(event.row_id ?? i)}>
           <span className="privacy">{privacy}</span>
-          <h4>
-            {stateLabel(
-              String(event.kind ?? event.operation ?? event.action ?? 'Update'),
-            )}
-          </h4>
-          {event.text != null && <EventBody value={event.text} openPeople={openPeople} />}
+          {NAMES_A_RAISER.includes(String(event.operation)) ? <RaiserWords event={event} openPeople={openPeople} /> : (
+            <>
+              <h4>
+                {stateLabel(
+                  String(event.kind ?? event.operation ?? event.action ?? 'Update'),
+                )}
+              </h4>
+              {event.text != null && <EventBody value={event.text} openPeople={openPeople} />}
+            </>
+          )}
           <small>
             <Named id={event.actor ?? event.by ?? event.owner} openPeople={openPeople} /> ·{' '}
             {time(event.at ?? event.created_at ?? event.creation)}
@@ -230,6 +249,8 @@ function availableActions(now: {
   // #1492: the moves the server lets this viewer make on a plain ticket, and whether they may hand it over.
   moves: Moves | undefined
   handOver: boolean
+  // #1961: whether the server lets this viewer change who raised it.
+  raiser: boolean
 }): HeaderAction[] {
   const actions: HeaderAction[] = (now.transitions ?? []).map((transition) => ({
     key: `transition:${transition.action}`,
@@ -252,8 +273,9 @@ function availableActions(now: {
   if (now.moves?.resolve) actions.push(workflow('resolve', 'Resolve ticket'))
   if (now.moves?.reopen) actions.push(workflow('reopen', 'Reopen ticket'))
   if (now.handOver) actions.push(workflow('hand_over', 'Hand over'))
+  const raiser = now.raiser ? [workflow('change_raiser', 'Change Raiser')] : []
   const last: HeaderAction[] = now.moves?.cancel ? [workflow('cancel', 'Cancel ticket')] : []
-  if (!now.support) return [...actions, ...wording, ...last]
+  if (!now.support) return [...actions, ...raiser, ...wording, ...last]
   if (now.access) {
     if (now.capabilities.verify && !now.resolved)
       actions.push(workflow('verify', 'Record verification'))
@@ -265,6 +287,7 @@ function availableActions(now: {
   if (now.editable)
     actions.push({ key: 'edit', label: 'Edit request', tab: 'Request', target: 'action-edit' })
   actions.push(
+    ...raiser,
     ...wording,
     { key: 'evidence', label: 'Record evidence', tab: 'Evidence', target: 'action-evidence' },
     { key: 'link', label: 'Link work', tab: 'Evidence', target: 'action-link' },
@@ -394,9 +417,9 @@ export function fitCount(widths: number[], more: number, available: number, gap:
   return Math.max(1, count)
 }
 // What any ticket offers beside its next state: working on it rather than moving it.
-const SIDE_ACTIONS = ['edit', 'wording', 'evidence', 'link', 'note', 'hand_over', 'cancel']
+const SIDE_ACTIONS = ['edit', 'wording', 'evidence', 'link', 'note', 'hand_over', 'change_raiser', 'cancel']
 // #1492: the moves whose form opens in the Workflow tab only when chosen.
-const MOVE_FORMS = ['resolve', 'reopen', 'cancel', 'hand_over']
+const MOVE_FORMS = ['resolve', 'reopen', 'cancel', 'hand_over', 'change_raiser']
 type Moves = { start: boolean; resolve: boolean; reopen: boolean; cancel?: boolean }
 type Person = { row_id: string; full_name: string }
 // #1492: the assignee hands the ticket to someone Tickets assigns work to; the server emails them.
@@ -410,6 +433,18 @@ function HandOver({ people, mutate, busy, close }: { people: Person[]; mutate: M
           {people.map((p) => <option key={p.row_id} value={p.row_id}>{p.full_name}</option>)}
         </Dropdown>
       </Label>
+    </ActionForm>
+  )
+}
+// #1961: somebody who reads the ticket's details says who really asked for it.
+function ChangeRaiser({ mutate, busy, close }: { mutate: Mutate; busy: boolean; close: () => void }) {
+  const [raiser, setRaiser] = useState<Raiser | null>(null)
+  return (
+    <ActionForm title="Change Raiser" name="change_raiser" disabled={busy} close={close}
+      mutate={(name, values) => mutate(name, { ...values, ...raiserPayload('new_raiser', raiser) })}
+      reason="The new raiser holds the ticket from now on. Whoever typed it in can still read it. The change stays in its history.">
+      <RaisedBy title="New Raiser" value={raiser} onChange={setRaiser} />
+      <Field name="reason" title="Why it changes" />
     </ActionForm>
   )
 }
@@ -509,9 +544,9 @@ function Reword({ original, mutate, busy, close }: { original: string; mutate: M
 /** #1661: a ticket's sharing, as the platform's history has it. */
 interface Sharing { action: 'shared' | 'changed' | 'stopped'; person: string; person_name: string; ends_on: string | null; by: string; at: string }
 const SHARING_WORDS = { shared: 'Shared with', changed: 'Share changed for', stopped: 'Share taken back from' }
-const shareWords = (ticket: Ticket): ShareWords => ({
+const shareWords = (ticket: Ticket, raisedFor: unknown): ShareWords => ({
   noun: 'Ticket', made: 'raised it', others: 'everyone in Tickets Support',
-  named: (id) => (id === ticket.assigned_to ? 'assigned to it' : 'raised for them'),
+  named: (id) => (id === ticket.assigned_to ? 'assigned to it' : id === raisedFor ? 'raised for them' : 'typed it in'),
   caution: (name) => `This ticket is private. ${name} will read its details, comments and files. Support’s internal notes stay hidden.`,
 })
 function SharingHistory({ entries }: { entries: Sharing[] }) {
@@ -605,6 +640,7 @@ export function CaseFile({
   const actions = availableActions({
     moves,
     handOver: !!handOverTo,
+    raiser: detail.may_change_raiser === true,
     support,
     rewordable: canReword,
     capabilities: session.capabilities,
@@ -644,7 +680,7 @@ export function CaseFile({
           <span className="ticket-star"><RecordStar table="tickets.ticket" row={ticket.row_id} name={ticket.title} size="title" /></span>
           <StatePill ticket={ticket} />
           {/* #1661: a private ticket is shared to be read; the platform says who may share it. */}
-          {detail.private === true && <div className="share-ticket"><ShareButton table="tickets.request" row={ticket.row_id} words={shareWords(ticket)} onChange={refresh} /></div>}
+          {detail.private === true && <div className="share-ticket"><ShareButton table="tickets.request" row={ticket.row_id} words={shareWords(ticket, structured?.raised_for)} onChange={refresh} /></div>}
         </div>
         {/* #1233 (UX spec 3): who raised it, who has it, when it last moved; people link to their record. */}
         <dl className="ticket-facts">
@@ -918,8 +954,8 @@ export function CaseFile({
               </>
             ) : (
               <Notice className="private-notice">
-                This ticket’s details are private. Only the person who raised it, the person it is assigned to, support, and people it is
-                shared with can read them.
+                This ticket’s details are private. Only the person who raised it, whoever typed it in, the person it is assigned to, support, and
+                people it is shared with can read them.
               </Notice>
             )}
             <SubTicketsCard children={children} open={open} />
@@ -1137,6 +1173,7 @@ export function CaseFile({
               </>
             )}
             {handOverTo && moveForm === 'hand_over' && <HandOver people={handOverTo} mutate={mutate} busy={busy} close={() => setMoveForm('')} />}
+            {detail.may_change_raiser === true && moveForm === 'change_raiser' && <ChangeRaiser key={ticket.owner} mutate={mutate} busy={busy} close={() => setMoveForm('')} />}
             {/* #1492: a ticket raised by accident or no longer needed closes as Cancelled, not Resolved. */}
             {moves?.cancel && moveForm === 'cancel' && (
               <ActionForm title="Cancel ticket" name="cancel" mutate={mutate} disabled={busy} close={() => setMoveForm('')} danger
@@ -1246,11 +1283,12 @@ export function CaseFile({
                 <SharingHistory entries={sharing} />
               </>
             )}
-            {/* #1492: a private ticket's starts, resolutions, reopenings and hand-overs, for its raiser and assignee. */}
+            {/* #1492: a private ticket's starts, resolutions, reopenings and hand-overs, and (#1961) who its raiser is, for its
+                raiser, its assignee and whoever typed it in. */}
             {!support && Array.isArray(detail.moveHistory) && (
               <>
-                <div className="section-label">Status changes</div>
-                <History events={detail.moveHistory as RecordData[]} privacy="Raiser, assignee and support" openPeople={openPeople} />
+                <div className="section-label">Raiser and status changes</div>
+                <History events={detail.moveHistory as RecordData[]} privacy="Raiser, whoever typed it in, assignee and support" openPeople={openPeople} />
               </>
             )}
             {support && (

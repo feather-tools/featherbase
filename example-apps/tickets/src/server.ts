@@ -43,6 +43,11 @@ interface Context extends ReadContext {
     mayRead(person: string, table: string, rowId: string): Promise<boolean>
     toPerson(person: string, message: { subject: string; body: string; path?: string; ref_table?: string; reference_name?: string }): Promise<void>
   }
+  people: ReadContext['people'] & {
+    /** #1961: the person whose address this is, added when nobody has it, and the ticket they were added for. */
+    findOrAdd(address: string, name?: string): Promise<{ person: string; added: boolean }>
+    addedFor(person: string, ticket: string): Promise<void>
+  }
   documents: ReadContext['documents'] & {
     create(table: string, row: Row): Promise<Row>
     update(table: string, row: Row): Promise<Row>
@@ -69,7 +74,7 @@ function validate(table: string, ctx: Validation) {
   // The wording is corrected only through the edit action, which keeps the earlier wording in history.
   if ((table === 'request' || table === 'open_request') && ctx.old && ctx.row.original !== ctx.old.original && allowed?.operation !== 'edit')
     ctx.reject('The original request is changed only by editing the ticket')
-  // #963: change_raiser checks its caller is a System Manager before it writes.
+  // #963, #1961: change_raiser checks that its caller reads the ticket's details before it writes.
   if (ctx.old && ctx.row.owner !== ctx.old.owner && !(table === 'ticket' && allowed?.operation === 'change_raiser')) ctx.reject('The requester is immutable')
 }
 const kinds = ['generic', 'access', 'freshness', 'quality', 'report', 'source', 'schema', 'pipeline', 'backfill', REPORT_FEEDBACK]
@@ -314,15 +319,24 @@ async function place(ctx: ReadContext, ticketId: unknown): Promise<Place> {
   const [row] = await ctx.documents.list(OPEN.request, { fields: ['row_id'], filters: [['row_id', '=', String(ticketId)]], limit_page_length: 1 })
   return row ? OPEN : PRIVATE
 }
+/** #1961: whether this viewer may read a ticket's details, as the platform decides: everyone where they are open; else its
+ *  raiser and support (their grants), and those it is shared with (its assignee, who it is raised for, who typed it in,
+ *  and people somebody shared it with). Never someone who sees only its title. */
+async function readsDetails(ctx: ReadContext, where: Place, ticketId: unknown): Promise<boolean> {
+  const id = String(ticketId)
+  return where.open || await ctx.documents.isReader(where.request, id)
+    || (await ctx.documents.list(where.request, { fields: ['row_id'], filters: [['row_id', '=', id]], limit_page_length: 1 })).length > 0
+}
 /** The earlier wordings of a request, oldest first. */
 function history_of(request: Row): Row[] {
   try { const list = JSON.parse(String(request.original_history ?? '[]')); return Array.isArray(list) ? list : [] } catch { return [] }
 }
 // #925: a private ticket's assignee and the person it is raised for read its
 // request as the raiser does, and stop when they are no longer named.
+// #1961: whoever typed it in always does, whoever its raiser is.
 async function keepReaders(ctx: Context, ticket: Row, structured: Row, type: TicketType | undefined) {
   const raisedFor = type?.fields.some(f => f.name === 'raised_for' && f.type === 'person') ? structured.raised_for : undefined
-  const people = [ticket.assigned_to, raisedFor].filter((p): p is string => typeof p === 'string' && !!p && p !== ticket.owner)
+  const people = [ticket.assigned_to, raisedFor, ticket.created_by].filter((p): p is string => typeof p === 'string' && !!p && p !== ticket.owner)
   await ctx.documents.setReaders(PRIVATE.request, String(ticket.row_id), people)
 }
 /** Who may take an action on a ticket: support, unless the action says otherwise. */
@@ -346,31 +360,32 @@ async function event(ctx: Context, ticket: Row, operation: string, data: Row) {
   return ctx.documents.create((await place(ctx, ticket.row_id)).event, { ticket: ticket.row_id, operation,
     text: JSON.stringify(data), by: ctx.user, at: new Date().toISOString() })
 }
-// #1492: a ticket's moves (its state changes and hand-overs). A private ticket's raiser and current
-// assignee read them as support does, never its internal notes or evidence. A shared row is opened
+// #1492: a ticket's moves (its state changes, hand-overs and, #1961, who its raiser is). A private ticket's raiser, its
+// current assignee and whoever typed it in read them as support does, never its internal notes or evidence. A shared row is opened
 // by its id, never listed, so the ticket keeps the ids of its moves (from 0.2.26).
 function moveIds(ticket: Row): string[] {
   try { const ids = JSON.parse(String(ticket.moves ?? '[]')); return Array.isArray(ids) ? ids.map(String) : [] } catch { return [] }
 }
-const readersOf = (ticket: Row) => [ticket.owner, ticket.assigned_to].filter((p): p is string => typeof p === 'string' && !!p)
+const readersOf = (ticket: Row) => [ticket.owner, ticket.assigned_to, ticket.created_by].filter((p): p is string => typeof p === 'string' && !!p)
 /** When a private ticket's raiser or assignee changes: its moves are theirs to read now, and no longer the earlier ones'.
- *  Only those who read every move change them: support, a System Manager, or the assignee handing over. */
+ *  Only those who read every move change them (support, a System Manager, the assignee handing over), or whoever has just
+ *  given the ticket another raiser (#1961). */
 async function shareMoves(ctx: Context, ticket: Row) {
   if ((await place(ctx, ticket.row_id)).open) return
   for (const id of moveIds(ticket)) await ctx.documents.setReaders(PRIVATE.event, id, readersOf(ticket))
 }
-/** Records a move in the ticket's history and saves the ticket; a private ticket's raiser and assignee read the move. */
+/** Records a move in the ticket's history and saves the ticket; those who read a private ticket's moves read it (readersOf). */
 async function recordMove(ctx: Context, ticket: Row, operation: string, data: Row, values: Row) {
   const where = await place(ctx, ticket.row_id)
   const recorded = await event(ctx, ticket, operation, data)
   const saved = await bump(ctx, ticket, { ...values, ...(where.open ? {} : { moves: JSON.stringify([...moveIds(ticket), String(recorded.row_id)]) }) })
   if (where.open) return saved
-  // A move that changes who is assigned shares every move anew; any other shares only itself, which its maker reads.
-  if (saved.assigned_to !== ticket.assigned_to) await shareMoves(ctx, saved)
+  // A move that changes who is assigned, or who raised it, shares every move anew; any other shares only itself, which its maker reads.
+  if (saved.assigned_to !== ticket.assigned_to || saved.owner !== ticket.owner) await shareMoves(ctx, saved)
   else await ctx.documents.setReaders(PRIVATE.event, String(recorded.row_id), readersOf(saved))
   return saved
 }
-/** A private ticket's moves this viewer reads by their share (the raiser and the assignee are always shared them). */
+/** A private ticket's moves this viewer reads by their share (readersOf are always shared them). */
 async function sharedMoves(ctx: ReadContext, ticket: Row): Promise<Row[]> {
   const rows: Row[] = []
   for (const id of moveIds(ticket)) if (await ctx.documents.isReader(PRIVATE.event, id)) {
@@ -450,12 +465,15 @@ async function liveNames(ctx: ReadContext, ids: string[]): Promise<Record<string
   for (let i = 0; i < rest.length; i += 500) add(await ctx.people.names(rest.slice(i, i + 500)))
   return out
 }
-// #963, #1193: a raiser named by a System Manager. Only that check reaches here; the
-// raiser must be an enabled person.
-async function namedRaiser(ctx: Context, raiser: string) {
-  if (!(await ctx.people.enabled([raiser])).includes(raiser)) ctx.reject('The raiser must be an enabled person')
+// #963, #1193, #1961: the raiser somebody names: an enabled person, or an email address, whose person is added when nobody has it.
+async function namedRaiser(ctx: Context, given: string, name: unknown): Promise<{ raiser: string; added: boolean }> {
+  if (given.includes('@')) {
+    const { person: raiser, added } = await ctx.people.findOrAdd(given, name === undefined || name === null ? undefined : String(name))
+    return { raiser, added }
+  }
+  if (given !== ctx.user && !(await ctx.people.enabled([given])).includes(given)) ctx.reject('The raiser must be an enabled person')
+  return { raiser: given, added: false }
 }
-const isSystemManager = (ctx: ReadContext) => (ctx.roles ?? []).includes('System Manager')
 function idsIn(value: unknown, out: Set<string>) {
   if (typeof value === 'string') out.add(value)
   else if (Array.isArray(value)) for (const item of value) idsIn(item, out)
@@ -597,12 +615,10 @@ async function rulesOf(ctx: ReadContext, ticketId: string) {
 }
 const handlers: Record<string, (ctx: Context) => Promise<unknown> | unknown> = {
   async create(ctx) {
-    const p = input(ctx, ['title', 'original', 'kind', 'details', 'raiser', 'parent_ticket'])
-    // #1193: a System Manager (an agent's service account, say) raises it for someone else.
-    const raiser = p.raiser === undefined ? ctx.user : text(ctx, p.raiser, 'Raiser')
+    const p = input(ctx, ['title', 'original', 'kind', 'details', 'raiser', 'raiser_name', 'parent_ticket'])
+    // #1193, #1961: anyone raises it for someone else.
+    const { raiser, added } = p.raiser === undefined ? { raiser: ctx.user, added: false } : await namedRaiser(ctx, text(ctx, p.raiser, 'Raiser'), p.raiser_name)
     const onBehalf = raiser !== ctx.user
-    if (onBehalf && !isSystemManager(ctx)) ctx.reject('Only a System Manager may raise a ticket for someone else')
-    if (onBehalf) await namedRaiser(ctx, raiser)
     const title = text(ctx, p.title, 'Public summary')
     const original = text(ctx, p.original, 'Original request')
     const types = await configuredTypes(ctx)
@@ -621,9 +637,10 @@ const handlers: Record<string, (ctx: Context) => Promise<unknown> | unknown> = {
       ...(type?.visibility === 'everyone' ? {} : { verification_key: randomUUID(), approval_key: randomUUID() }) })
     // A private request is reached through an own-rows grant, so it is the raiser's row.
     if (onBehalf && type?.visibility !== 'everyone') await ctx.documents.handOver(PRIVATE.request, String(ticket.row_id), raiser)
-    if (onBehalf) await event(ctx, ticket, 'raise_on_behalf', { raiser })
-    if (type?.visibility !== 'everyone') await keepReaders(ctx, ticket, structured, type)
-    return { ticket }
+    const raised = onBehalf ? await recordMove(ctx, ticket, 'raise_on_behalf', { raiser, ...(added ? { added } : {}) }, {}) : ticket
+    if (added) await ctx.people.addedFor(raiser, String(ticket.row_id))
+    if (type?.visibility !== 'everyone') await keepReaders(ctx, raised, structured, type)
+    return { ticket: raised }
   },
   async edit(ctx) {
     // A copy: the payload is frozen, and the open link is taken out of its details below.
@@ -887,24 +904,26 @@ const handlers: Record<string, (ctx: Context) => Promise<unknown> | unknown> = {
     for (const e of events) await ctx.documents.create(OPEN.event, { ticket: ticket.row_id, operation: e.operation, text: e.text, by: e.by, at: e.at })
     return { ticket, opened: true, events: events.length }
   },
-  // #963: the raiser protects the audit trail, so this is for a System Manager
-  // only, never Tickets support. A private request is reached through an
-  // own-rows grant, so it moves with the raiser; the rest of the ticket stays.
+  // #963, #1961: for whoever reads the ticket's details, never for someone who sees only a private ticket's title: the
+  // raiser reads them, so they could name themself and read it. A private request is reached through an own-rows grant,
+  // so it moves with the raiser; the rest of the ticket stays.
   async change_raiser(ctx) {
-    const p = input(ctx, ['row_id', 'updated_at', 'new_raiser', 'reason'])
-    if (!isSystemManager(ctx)) ctx.reject('Only a System Manager may change who raised a ticket')
+    const p = input(ctx, ['row_id', 'updated_at', 'new_raiser', 'new_raiser_name', 'reason'])
     const ticket = await ctx.documents.get('tickets.ticket', text(ctx, p.row_id, 'Ticket'))
+    const where = await place(ctx, ticket.row_id)
+    if (!await readsDetails(ctx, where, ticket.row_id)) ctx.reject('Only someone who can read this ticket\'s details may change who raised it')
     if (String(ticket.updated_at) !== text(ctx, p.updated_at, 'Revision')) ctx.reject('This ticket changed; reload before trying again')
     const reason = text(ctx, p.reason, 'Reason')
-    const raiser = text(ctx, p.new_raiser, 'New raiser')
+    const { raiser, added } = await namedRaiser(ctx, text(ctx, p.new_raiser, 'New raiser'), p.new_raiser_name)
     if (raiser === ticket.owner) ctx.reject('That person is already the raiser')
-    await namedRaiser(ctx, raiser)
-    const [kept] = await ctx.documents.list(PRIVATE.request, { fields: ['row_id'], filters: [['row_id', '=', String(ticket.row_id)]], limit_page_length: 1 })
-    if (kept) await ctx.documents.handOver(PRIVATE.request, String(kept.row_id), raiser)
-    await event(ctx, ticket, 'change_raiser', { old_raiser: ticket.owner, new_raiser: raiser, reason })
-    const saved = await bump(ctx, ticket, { owner: raiser })
-    if (kept) await keepReaders(ctx, saved, parse((await ctx.documents.get(PRIVATE.request, String(ticket.row_id))).details_json), (await configuredTypes(ctx)).get(String(ticket.kind)))
-    await shareMoves(ctx, saved)
+    // An open ticket raised before its type was open keeps a private copy too, which moves where the caller may read it.
+    // Read before it is handed over: whoever does that may not read it after.
+    const kept = !where.open || await readsDetails(ctx, PRIVATE, ticket.row_id)
+      ? parse((await ctx.documents.get(PRIVATE.request, String(ticket.row_id))).details_json) : null
+    if (kept) await ctx.documents.handOver(PRIVATE.request, String(ticket.row_id), raiser)
+    const saved = await recordMove(ctx, ticket, 'change_raiser', { old_raiser: ticket.owner, new_raiser: raiser, reason, ...(added ? { added } : {}) }, { owner: raiser })
+    if (added) await ctx.people.addedFor(raiser, String(ticket.row_id))
+    if (kept) await keepReaders(ctx, saved, kept, (await configuredTypes(ctx)).get(String(ticket.kind)))
     return { ticket: saved }
   },
   async add_rule(ctx) {
@@ -1067,11 +1086,13 @@ export const reads = {
         if (state.approval) answer.approval = state.approval
         answer.capabilities = { decide: ticket.kind === 'access' && state.verification?.active === true &&
           !restricted(ctx, parse(request.details_json)) && (routes(ctx)[String(state.verification?.region)]?.includes(ctx.user) ?? false) }
-      } else if (ticket.owner === ctx.user || isAssignee(ctx, ticket)) {
-        // #1492: the raiser and the assignee read a private ticket's moves; support's own log stays with support.
+      } else if (readersOf(ticket).includes(ctx.user)) {
+        // #1492: the raiser, the assignee and whoever typed it in read a private ticket's moves; support's own log stays with support.
         answer.moveHistory = await sharedMoves(ctx, ticket)
       }
     }
+    // #1961: whether this viewer may change who raised it, as the action checks it.
+    if (answer.details || await readsDetails(ctx, where, id)) answer.may_change_raiser = true
     const type = (await configuredTypes(ctx)).get(String(ticket.kind))
     const entered = (answer.details ?? {}) as Row
     const personValues: string[] = []

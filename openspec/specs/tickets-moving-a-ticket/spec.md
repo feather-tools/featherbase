@@ -39,7 +39,7 @@ The person a ticket is assigned to SHALL be able to hand it to another person Ti
 
 ### Requirement: Every move is in the ticket's history
 
-Each start, resolution, reopening and hand-over SHALL be recorded with who made it, when, the state it moved from and to, and the reason; a hand-over SHALL record from whom and to whom. The ticket's raiser, its current assignee and support SHALL be able to read these in the ticket's history (#1492).
+Each start, resolution, reopening and hand-over SHALL be recorded with who made it, when, the state it moved from and to, and the reason; a hand-over SHALL record from whom and to whom. Naming or changing the raiser SHALL be recorded beside them. The ticket's raiser, its current assignee, whoever typed the ticket in and support SHALL be able to read these in the ticket's history (#1492).
 
 #### Scenario: The raiser reads who resolved their ticket
 

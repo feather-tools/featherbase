@@ -134,6 +134,13 @@ export interface RuntimeActionContext {
     /** #963: which of these ids are enabled people, as the caller may see them:
      *  never a built-in or merged-away account, nor a service account. */
     enabled(ids: string[]): Promise<string[]>
+    /** #1961: the person whose email address this is, in any capitals, as the people search would find them; when nobody
+     *  has it, a person is added with that address and the name given (else the part before the @): no roles, no way to
+     *  sign in. Only in the two actions of Tickets that name a ticket's raiser; refused everywhere else. */
+    findOrAdd(address: string, name?: string): Promise<{ person: string; added: boolean }>
+    /** #1961: says in the history of a person this action added which ticket they were added for. The action fails if
+     *  it adds somebody and does not say. */
+    addedFor(person: string, ticket: string): Promise<void>
     /** #1046: the roles an enabled person holds now, read fresh; none for
      *  anyone else. For an app that gives things to roles, to say why. */
     rolesOf(person: string): Promise<readonly string[]>
@@ -183,7 +190,8 @@ export interface RuntimeActionContext {
     activity(table: string, rowId: string): Promise<{ comments: ActionRow[]; versions: ActionRow[] }>
     deletionState(table: string, rowId: string): Promise<{ comments: number; versions: number; references: number; files: number; shares: number }>
     /** #963: makes an enabled person the creator of one row of the app's own
-     *  Table, so an own-rows grant follows the row. Only for a System Manager. */
+     *  Table, so an own-rows grant follows the row. Only for a System Manager; #1961: and, in the two actions of
+     *  Tickets that name a ticket's raiser, a ticket's request for a caller who can read it. */
     handOver(table: string, rowId: string, person: string): Promise<void>
     /** #925: whether setReaders names the caller as a reader of this row
      *  (and it still reads for them). Never fails the handler. */
@@ -211,7 +219,8 @@ export interface DatasetAnswer {
   readonly rows: DatasetRow[]
 }
 
-export interface RuntimeReadContext extends Omit<RuntimeActionContext, 'documents' | 'mail' | 'changeProposals'> {
+export interface RuntimeReadContext extends Omit<RuntimeActionContext, 'people' | 'documents' | 'mail' | 'changeProposals'> {
+  readonly people: Omit<RuntimeActionContext['people'], 'findOrAdd' | 'addedFor'>
   readonly documents: Pick<RuntimeActionContext['documents'], 'get' | 'list' | 'count' | 'activity' | 'isReader'>
   /** #1829: a read may ask whether email leaves this site, or reaches a person; it sends none. */
   readonly mail: Pick<RuntimeActionContext['mail'], 'leavesSite' | 'reaches'>

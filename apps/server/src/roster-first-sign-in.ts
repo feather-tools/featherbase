@@ -16,12 +16,12 @@ import { tableRelation } from './table-engine'
 import { runAsSystemActor } from './system-actor'
 import { signInActor } from 'shared'
 import { ROSTER_LINK, ROSTER_LINKS, checkWithProvider, rosterFrom, type DelegatedLoginConfig, type RosterLink } from './delegated-login'
-import { auditIdentity, newIdentityId, type SignInMethod } from './identities'
+import { addressHolders, auditIdentity, newIdentityId, type SignInMethod } from './identities'
 import { addIdentifier, writeThroughIdentity } from './person-identifiers'
 import { normaliseValue, type IdentifierKind, type NormaliseRule } from './identifiers'
 import { completeSignIn } from './sign-in'
 
-type HeldReason = 'duplicate_id' | 'row_has_person' | 'no_record_number' | 'already_linked' | 'service_named_another_record' | 'link_failed'
+type HeldReason = 'duplicate_id' | 'row_has_person' | 'no_record_number' | 'already_linked' | 'address_held_elsewhere' | 'service_named_another_record' | 'link_failed'
 
 export interface Roster {
   link: RosterLink
@@ -119,6 +119,9 @@ async function heldElsewhere(method: SignInMethod, { recordSystem }: Roster, row
     select 1 from sign_in_identity
     where method = ${method.key} and (subject = ${row.record} or lower(sign_in_name) = lower(${row.sign_in_id})) limit 1`
   if (linked) return 'already_linked'
+  // #1961: an ID that is the address of a person already here is theirs, as the roster link says too (#1270): somebody
+  // added when a ticket was raised for them is not let in, nor made twice, because the staff list knows their address.
+  if ((await addressHolders([row.sign_in_id], method.key, 'sign_in_name')).size) return 'address_held_elsewhere'
   for (const [system, raw] of [[recordSystem, row.record], ...Object.entries(row.values)]) {
     const [s] = await sql`select normalise, kind from identifier_system where row_id = ${system}`
     let value: string
