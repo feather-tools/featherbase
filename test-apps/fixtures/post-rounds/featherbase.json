@@ -83,7 +83,9 @@
     }
   ],
   "roles": [
-    "Round Reader"
+    "Round Reader",
+    "Round Auditor",
+    "Round Inspector"
   ],
   "permissions": [
     {

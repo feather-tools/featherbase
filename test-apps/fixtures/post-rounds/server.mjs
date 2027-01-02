@@ -3,6 +3,7 @@
 export const platformVersion = '2026-10'
 export const calls = { provider: 0, handler: 0 }
 const mine = (person, fields) => ({ filters: [['person', '=', person.id]], fields, order_by: `${fields.at(-1)} asc`, limit_page_length: 500 })
+const BY_ROLE = { 'Round Auditor': 'A1', 'Round Inspector': 'I1' }
 export const scopeProviders = {
   // A store someone is posted at, a section of one, and a store they cover for somebody else: three Tables.
   async posts({ person, documents }) {
@@ -14,6 +15,8 @@ export const scopeProviders = {
       ...stores.map(row => ({ label: `Store ${row.store}`, filters: { store: [row.store] } })),
       ...sections.map(row => ({ label: `${row.store} / ${row.section}`, filters: { store: [row.store], section: [row.section] } })),
       ...covers.map(row => ({ label: `Cover ${row.store}`, filters: { store: [row.store] } })),
+      // A role may give a place too, with no row behind it.
+      ...Object.entries(BY_ROLE).filter(([role]) => person.roles.includes(role)).map(([role, store]) => ({ label: role, filters: { store: [store] } })),
     ]
   },
 }

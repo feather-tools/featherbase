@@ -5,6 +5,7 @@
 // `object` read locks an authorization fact.
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { tracingChannel } from 'node:diagnostics_channel'
+import { cp, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import postgres from 'postgres'
@@ -21,6 +22,7 @@ import { atMostQueries, grantRole } from './fixtures'
 
 const ROUNDS = resolve('../..', 'test-apps/fixtures/post-rounds')
 const SCOPE_PROOF = resolve('../..', 'test-apps/scope-proof')
+const PLACE_ROSTER = resolve('../..', 'test-apps/fixtures/place-roster')
 const read = '/api/app_reads/postrounds/'
 const LONG = 120_000
 const REFUSED = { error: { type: 'PermissionError', message: 'Application access refused' } }
@@ -33,13 +35,13 @@ const test = pgTest.extend<{ admin: TestClient; createUser: CreateUserFn }>({
 })
 
 interface Calls { provider: number; handler: number }
-async function rounds(admin: TestClient): Promise<Calls> {
-  expect(await discoverPackages([ROUNDS])).toEqual([])
+async function rounds(admin: TestClient, directory = ROUNDS): Promise<Calls> {
+  expect(await discoverPackages([directory])).toEqual([])
   await admin.post('/api/install_app', { name: 'postrounds' })
   for (const body of ['Morning', 'Evening']) await admin.post('/api/save_row', { table: 'postrounds.round', row: { row_id: body, body } })
   for (const body of ['Gate', 'Dock', 'Floor']) await admin.post('/api/save_row', { table: 'postrounds.stop', row: { row_id: body, body } })
   const digest = availableRuntimeVersions().find(p => p.name === 'postrounds')!.digest
-  const { calls } = await import(`${pathToFileURL(resolve(ROUNDS, 'server.mjs')).href}?artifact=${digest}`) as { calls: Calls }
+  const { calls } = await import(`${pathToFileURL(resolve(directory, 'server.mjs')).href}?artifact=${digest}`) as { calls: Calls }
   Object.assign(calls, { provider: 0, handler: 0 })
   return calls
 }
@@ -282,5 +284,105 @@ describe('what a read remembers of rights', () => {
       await rememberingRightsHere(async () => { await ask(); await ask() })
     })
     expect(times()).toBe(2)
+  })
+})
+
+// Review round 1 on #2023: places a role gives, so that the roles handed to the provider are seen in the answer.
+const places = (...labels: string[]) => ({ status: 200, body: { result: { places: labels, rounds: ['Evening', 'Morning'] } } })
+const retire = (admin: TestClient, role: string) => admin.post(`/api/table/Role/${encodeURIComponent(role)}:retire`, { reason: 'No longer used' })
+
+describe('people of different kinds, by the roles they hold', () => {
+  test.for<[string, string[], string | null, { status: number; body: unknown }, string | null]>([
+    ['one role that gives a place', ['Round Reader', 'Round Auditor'], null, places('Round Auditor'), null],
+    ['two roles that each give a place', ['Round Reader', 'Round Auditor', 'Round Inspector'], null, places('Round Auditor', 'Round Inspector'), null],
+    ['a role that admits to the read and gives no place', ['Round Reader'], null, { status: 403, body: REFUSED }, 'scope'],
+    ['a role that gives a place and does not admit to the read', ['Round Auditor'], null, { status: 403, body: REFUSED }, 'permission'],
+    ['no role at all', [], null, { status: 403, body: REFUSED }, 'permission'],
+    ['a role that gives a place, retired', ['Round Reader', 'Round Auditor'], 'Round Auditor', places('Round Auditor'), null],
+    ["the read's own role, retired", ['Round Reader', 'Round Auditor'], 'Round Reader', places('Round Auditor'), null],
+  ])('someone with %s', async ([, roles, retired, expected, reason], { admin, createUser }) => {
+    await rounds(admin)
+    const person = await createUser({ roles })
+    if (retired) await retire(admin, retired)
+    expect(await answer(person, 'rounds')).toEqual(expected)
+    expect(await refusals(person)).toEqual(reason ? [`postrounds.rounds:${reason}`] : [])
+  })
+})
+
+describe('a role taken away, seen by the places step and by the check after it', () => {
+  // The first statement of the places step: the first check is over, and the provider has not been asked yet.
+  test("the read's own role, right after the first check: the check after the places still refuses", async ({ admin, createUser }) => {
+    const calls = await rounds(admin)
+    const person = await watcher(admin, createUser)
+    expect(await answer(person, 'rounds')).toEqual({ status: 200, body: ROUNDS_READ })
+    await takenAwayAt((statement) => /manifest \? 'scopeProvider'/.test(statement), () => CASES[0][1](person.user!),
+      async () => expect(await answer(person, 'rounds')).toEqual({ status: 403, body: REFUSED }))
+    expect(calls.handler).toBe(1)
+    expect(await refusals(person)).toEqual(['postrounds.rounds:role'])
+  })
+
+  // The provider declares an identifier system, so the places step locks its row before it reads the person's roles.
+  // Another connection holds that row, takes the place-giving role away and commits: the provider gets the roles as
+  // they are after the wait.
+  committedTest('a role that gives a place, while the read waits for the identifier system: the place is gone', { timeout: LONG }, async ({ admin: unpinned, createUser }) => {
+    const copy = await mkdtemp(resolve('test/.b5-2023-rounds-'))
+    const holder = postgres(config.databaseUrl, { max: 1, onnotice: () => {} })
+    const watching = postgres(config.databaseUrl, { max: 1, onnotice: () => {} })
+    try {
+      await cp(ROUNDS, copy, { recursive: true })
+      const manifest = JSON.parse(await readFile(resolve(copy, 'featherbase.json'), 'utf8'))
+      await writeFile(resolve(copy, 'featherbase.json'), JSON.stringify({ ...manifest, scopeProvider: { ...manifest.scopeProvider, identifiers: ['round-badge'] } }))
+      const admin = pinned(unpinned, 'postrounds@1.0.0')
+      await admin.post('/api/save_row', { table: 'Identifier System', row: { row_id: 'round-badge', label: 'Round badge', kind: 'employee-record' } })
+      await rounds(admin, copy)
+      const person = pinned(await createUser({ roles: ['Round Reader', 'Round Auditor'] }), 'postrounds@1.0.0')
+      await post(admin, 'store_post', person.user!, 'N1')
+      expect(await answer(person, 'rounds')).toEqual(places('Store N1', 'Round Auditor'))
+      const readWaits = async () => {
+        for (let n = 0; n < 500; n++) {
+          const [{ waiting }] = await watching`select count(*)::int as waiting from pg_stat_activity
+            where datname = current_database() and wait_event_type = 'Lock' and query ilike '%identifier_system%for share%'`
+          if (waiting > 0) return
+          await new Promise((resolve) => setTimeout(resolve, 20))
+        }
+        throw new Error('the read never waited for the identifier system')
+      }
+      let asked: ReturnType<typeof answer> | undefined
+      await holder.begin(async (tx) => {
+        await tx`select 1 from featherbase.identifier_system where row_id = 'round-badge' for update`
+        asked = answer(person, 'rounds')
+        await readWaits()
+        await tx`delete from featherbase.has_role where parent = ${person.user!} and role = 'Round Auditor'`
+      })
+      expect(await asked).toEqual(places('Store N1'))
+    } finally {
+      await holder.end({ timeout: 5 })
+      await watching.end({ timeout: 5 })
+      await rm(copy, { recursive: true, force: true })
+    }
+  })
+})
+
+// The places step of an action runs as a pass too. Fixtures: test-apps/scope-proof's `place` action, and
+// test-apps/fixtures/place-roster, which gives the places.
+describe('an action scoped by places', () => {
+  pgTest('answers as before for someone with places, and is refused when its role goes between the first check and the handler', async ({ admin, createUser }) => {
+    expect(await discoverPackages([SCOPE_PROOF, PLACE_ROSTER])).toEqual([])
+    for (const name of ['scopeproof', 'placeroster']) await admin.post('/api/install_app', { name })
+    const person = await createUser({ roles: ['Scope Planner'] })
+    await admin.post('/api/save_row', { table: 'placeroster.position', row: { row_id: 'p1', person: person.user, place: 'North / Kids', store: 'N1', section: 'kids' } })
+    const act = async (effect: string) => {
+      const response = await person.fetch('/api/app_actions/scopeproof/place', { method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Featherbase-App-Version': 'scopeproof@1.0.0' },
+        body: JSON.stringify({ idempotencyKey: effect, payload: { effect } }) })
+      return { status: response.status, body: await response.json() }
+    }
+    expect(await act('effect-1')).toEqual({ status: 200, body: { result: { places: 'North / Kids' } } })
+    const [schema, relation] = (await tableRelation('placeroster.position')).split('.')
+    const list = new RegExp(`from "?${schema}"?\\."?${relation}"?`)
+    await takenAwayAt((statement) => list.test(statement), () => sql`delete from has_role where parent = ${person.user!} and role = 'Scope Planner'`.execute(),
+      async () => expect(await act('effect-2')).toEqual({ status: 403, body: REFUSED }))
+    expect(await sql`select row_id, value from scopeproof.effect order by row_id`).toEqual([{ row_id: 'effect-1', value: 'North / Kids' }])
+    expect(await refusals(person)).toEqual(['scopeproof.place:role'])
   })
 })
