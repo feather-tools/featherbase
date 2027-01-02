@@ -416,6 +416,27 @@ describe('a column this client changes itself', () => {
   })
 })
 
+// A refusal makes the client forget everything only when it shows that what it remembered was out of date. A caller's
+// own bad value is refused the same way, and must not cost every other statement its next trip.
+it('a bad value forgets nothing but its own statement', async () => {
+  const sql = client(true)
+  const remembered = (sql.options as unknown as { remembered: { asked: number } }).remembered
+  const known = () => Promise.all(Array.from({ length: 50 }, (_, i) => sql.unsafe(`select $1::text as v, $2::int as n /* known ${i} */`, ['x', i])))
+  const day = (value: string) => sql.unsafe('select $1::date as d, $2::uuid as u', [value, 'a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11'])
+  const whole = (value: string) => sql.unsafe('select $1::int as n, $2::text as t', [value, 'x'])
+  await known(); await day('2027-01-02'); await whole('abc').catch(() => {})
+  for (let round = 0; round < 3; round++) {
+    await expect(day('2027-99-99')).rejects.toMatchObject({ code: '22008' })
+    await expect(whole('abc')).rejects.toMatchObject({ code: '22P02' })
+    // Inside a transaction too, where nothing is asked again.
+    await expect(sql.begin((tx) => tx.unsafe('select $1::date as d, $2::uuid as u', ['2027-99-99', 'a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11']))).rejects.toMatchObject({ code: '22008' })
+    const before = remembered.asked
+    await known()
+    expect(remembered.asked - before).toBe(0)
+    await day('2027-01-02')
+  }
+})
+
 it('what is remembered is bounded', async () => {
   const sql = client(true)
   for (let i = 0; i < 2100; i++) await sql.unsafe(`select $1::text as v /* ${i} */`, ['x'])
