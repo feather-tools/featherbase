@@ -111,6 +111,10 @@ describe('a version reached by other steps', () => {
     expect(() => upgrade(steps, joined(named))).toThrow('Migration checksum history changed or was omitted')
   })
 
+  it('must be a version the app has a step to', () => {
+    expect(() => declared(joined(['log_first_try'], '0.9.9'))).toThrow('otherHistories names version 0.9.9, which no upgrade step reaches')
+  })
+
   it('is refused at another version than the one named', () => {
     expect(() => upgrade(taken, joined(['log_first_try', 'log_at_last'], '0.0.1'))).toThrow('Migration checksum history changed or was omitted')
   })
