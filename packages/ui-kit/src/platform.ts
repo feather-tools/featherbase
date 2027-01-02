@@ -120,6 +120,27 @@ export class PlatformRefusal extends Error {
   constructor(message: string, readonly status: number, readonly type = 'InternalError', readonly fields?: Record<string, string>, readonly row?: string) { super(message) }
 }
 
+const VERSIONS: unique symbol = Symbol.for('featherbase.app-versions-of-this-page')
+type PageVersions = { [VERSIONS]?: Promise<string[]> }
+
+/** #2026: which versions of its apps the instance runs, asked once for one load of the page, by whoever needs it first:
+ *  the platform's bar (a separate copy of this kit, with the Admin's client), this kit's own page client, or the SDK.
+ *  `ask` is how the caller asks by itself, and is called only when nobody has an answer.
+ *
+ *  The answer names apps and versions, the same for everyone signed in, and says nothing of what a person may do. It is
+ *  held on the window, in memory, and nowhere a later load of the page could read it: a new load asks again. So does
+ *  the first call after the page's person changed in place (forgetPlatformReads), and after an ask that failed, which
+ *  only its own caller is told of: everyone else then asks in their own way. */
+export function appVersionsOfThisPage(ask: () => Promise<string[]>): Promise<string[]> {
+  if (typeof window === 'undefined') return ask()
+  const page = window as unknown as PageVersions
+  const held = page[VERSIONS]
+  if (held) return held.catch(() => appVersionsOfThisPage(ask))
+  const asked = page[VERSIONS] = ask()
+  asked.catch(() => { if (page[VERSIONS] === asked) delete page[VERSIONS] })
+  return asked
+}
+
 /** The page loads afresh: a person's view must never hold two people's answers. */
 export const reloadPage = () => { if (typeof location !== 'undefined') location.reload() }
 
@@ -138,14 +159,17 @@ export function pageClient({ storedSignIn = false, app }: PageSignIn = {}): Plat
     return token ? { Authorization: `Bearer ${token}` } : {}
   }
   const pinned = (): Promise<string> => versions ??= (async () => {
-    const response = await fetch('/api/runtime_app_versions', { credentials: 'same-origin', headers: signIn() })
-    if (!response.ok) await refused(response)
-    const list = await response.json() as unknown
-    if (!Array.isArray(list)) throw new PlatformRefusal('The platform did not say which app versions it runs', response.status)
+    const list = await appVersionsOfThisPage(async () => {
+      const response = await fetch('/api/runtime_app_versions', { credentials: 'same-origin', headers: signIn() })
+      if (!response.ok) await refused(response)
+      const answer = await response.json() as unknown
+      if (!Array.isArray(answer)) throw new PlatformRefusal('The platform did not say which app versions it runs', response.status)
+      return answer.filter((v): v is string => typeof v === 'string')
+    })
     // The page's own app at the version its code was built for, as its own client sends it: a page loaded before an
     // upgrade stays the old version and is asked to reload, even if the kit's first call comes after the upgrade.
     const own = app?.slice(0, app.lastIndexOf('@'))
-    const named = list.filter((v): v is string => typeof v === 'string' && (!own || v.slice(0, v.lastIndexOf('@')) !== own))
+    const named = list.filter((v) => !own || v.slice(0, v.lastIndexOf('@')) !== own)
     return (app ? [app, ...named] : named).join(', ')
   })().catch((error: unknown) => { versions = undefined; throw error })
   /** The answer to one call the platform did not refuse. */
@@ -370,6 +394,9 @@ export function platformChanged(calls: PlatformCalls, ...topics: string[]): Prom
 export function forgetPlatformReads(): void {
   window.dispatchEvent(new Event(FORGET))
 }
+
+// #2026: the app versions asked for the person before are not the next person's to be told.
+if (typeof window !== 'undefined') window.addEventListener(FORGET, () => { delete (window as unknown as PageVersions)[VERSIONS] })
 
 /** For saved-choice.ts: calls `listener` when the page's person changed in place. */
 export function onForget(listener: () => void): void {

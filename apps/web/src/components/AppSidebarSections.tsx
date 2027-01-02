@@ -2,7 +2,7 @@ import { useEffect, useState, useSyncExternalStore } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { SIDEBAR_ROWS_EVENT, SIDEBAR_ROWS_GLOBAL, isSidebarAddress, mergeSidebarSections, withoutOpenRecord, type SidebarItem, type SidebarRows, type SidebarSection } from 'shared'
 import { List } from '@featherbase/ui-kit'
-import { fetchAppCatalog } from '../lib/app-catalog'
+import { CATALOG_ASKED_LATELY, fetchAppCatalog } from '../lib/app-catalog'
 import { getSessionUser } from '../lib/api'
 import { onHistoryWrite } from '../lib/bar-address'
 import { rememberRows, rememberedRows } from '../lib/frame-memory'
@@ -107,7 +107,7 @@ export function openRows(sections: readonly ShownSection[]): { label: string; ad
 }
 
 export function AppSidebarSections({ app, title = app }: { app: string; title?: string }) {
-  const catalog = useQuery({ queryKey: ['app-catalog'], queryFn: fetchAppCatalog })
+  const catalog = useQuery({ queryKey: ['app-catalog'], queryFn: fetchAppCatalog, staleTime: CATALOG_ASKED_LATELY })
   const declared = catalog.data?.find((entry) => entry.name === app)?.sidebar ?? []
   const given = useAppSidebarRows()
   // #1385 (slice 5): until the app gives its rows on this page, the ones it gave last in this tab.

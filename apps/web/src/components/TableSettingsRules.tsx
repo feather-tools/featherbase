@@ -1,7 +1,7 @@
 import { useQuery, type UseQueryResult } from '@tanstack/react-query'
 import { RecordLink, tagClasses } from '@featherbase/ui-kit'
 import { api } from '../lib/api'
-import { fetchAppCatalog } from '../lib/app-catalog'
+import { CATALOG_ASKED_LATELY, fetchAppCatalog } from '../lib/app-catalog'
 import { SettingsList } from './SettingsList'
 
 // #1623 (11a): Table Settings' Rules From Other Apps, the rules other apps add to this Table (ADR 0037 §1,
@@ -31,7 +31,7 @@ export function usePackageRules(table: string, enabled: boolean) {
 export function RulesList({ label, rules }: { label: string; rules: UseQueryResult<{ rules: PackageRule[] }> }) {
   // An app's pages open only where the app switcher lists it for this person (active, with pages of its own, and
   // open to them); anywhere else its name is plain text, never a link to "App is unavailable".
-  const catalog = useQuery({ queryKey: ['app-catalog'], queryFn: fetchAppCatalog })
+  const catalog = useQuery({ queryKey: ['app-catalog'], queryFn: fetchAppCatalog, staleTime: CATALOG_ASKED_LATELY })
   const opens = new Map((catalog.data ?? []).map((app) => [app.name, app.href]))
   // Left out while it loads and when there are none; a failure shows, never as "no rules".
   if (rules.isPending || (rules.data && !rules.data.rules.length)) return null

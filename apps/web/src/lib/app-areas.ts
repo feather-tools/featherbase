@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { areaAxes, areaFilters, areaLevels, areaLoader as declaredAreaLoader, type AreaAxis, type DeclaredArea, type DeclaredAreaLevel } from '@featherbase/ui-kit'
 import { api, listResource } from './api'
+import { CATALOG_ASKED_LATELY } from './app-catalog'
 import { useWhoAmI } from './session'
 
 // #1282 G1–G6: the areas the installed apps declare (Location, Merchandise …), as the
@@ -14,6 +15,7 @@ export function useAppAreas(): { axes: AreaAxis[]; levels: Map<string, DeclaredA
     queryKey: ['app-catalog'],
     queryFn: () => api.get<{ areas?: DeclaredArea[] }[]>('/api/app_catalog'),
     enabled: Boolean(whoami),
+    staleTime: CATALOG_ASKED_LATELY,
   })
   const declared = (catalog.data ?? []).flatMap((app) => app.areas ?? [])
   return { axes: areaAxes(declared, 'admin'), levels: areaLevels(declared) }

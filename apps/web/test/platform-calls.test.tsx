@@ -3,7 +3,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, expect, test, vi } from 'vitest'
 import {
-  PlatformProvider, PlatformRefusal, forgetPlatformReads, onPlatformChange, pageCalls, pageClient, platformCallsOf, signPageCallsAs, usePlatformChange,
+  PlatformProvider, PlatformRefusal, appVersionsOfThisPage, forgetPlatformReads, onPlatformChange, pageCalls, pageClient, platformCallsOf, signPageCallsAs, usePlatformChange,
   usePlatformRead, type PlatformCalls,
 } from '@featherbase/ui-kit'
 import { readRowTitles } from '../../../packages/ui-kit/src/platform-reads'
@@ -110,6 +110,51 @@ test("when the versions can't be read the call fails, nothing is sent without th
   await calls.get('/api/tags/shelves.bin/BIN-1')
   expect(fetch.mock.calls.map(([path]) => path)).toEqual([VERSIONS, VERSIONS, '/api/tags/shelves.bin/BIN-1'])
   expect(fetch.mock.calls[2][1]?.headers).toMatchObject({ 'X-Featherbase-App-Version': 'shelves@2.0.0' })
+})
+
+// #2026: one load of a page asks which app versions run once, whoever on it needs them.
+
+test("a second client on the page takes the versions the page already has, and each still names its own app", async () => {
+  const fetch = vi.fn(async (path: string, _init?: RequestInit) => path === VERSIONS ? json(['shelves@2.0.0', 'orders@1.4.0']) : json({}))
+  vi.stubGlobal('fetch', fetch)
+  await Promise.all([pageClient({ app: 'shelves@1.0.0' }).get('/api/table/shelves.bin'), pageClient().get('/api/table/orders.order')])
+  await pageClient({ app: 'orders@1.0.0' }).get('/api/table/orders.order')
+  expect(fetch.mock.calls.filter(([path]) => path === VERSIONS)).toHaveLength(1)
+  expect(fetch.mock.calls.filter(([path]) => path !== VERSIONS).map(([, init]) => (init?.headers as Record<string, string>)['X-Featherbase-App-Version']))
+    .toEqual(['shelves@1.0.0, orders@1.4.0', 'shelves@2.0.0, orders@1.4.0', 'orders@1.0.0, shelves@2.0.0'])
+})
+
+test("the versions another part of the page asked for (the platform's bar, the SDK) are the page client's too", async () => {
+  const fetch = vi.fn(async (_path: string, _init?: RequestInit) => json({}))
+  vi.stubGlobal('fetch', fetch)
+  expect(await appVersionsOfThisPage(async () => ['shelves@2.0.0'])).toEqual(['shelves@2.0.0'])
+  await pageClient().get('/api/table/shelves.bin')
+  expect(fetch.mock.calls.map(([path, init]) => [path, (init?.headers as Record<string, string>)['X-Featherbase-App-Version']])).toEqual([['/api/table/shelves.bin', 'shelves@2.0.0']])
+})
+
+test("an ask that failed is told to its own caller only: whoever was waiting asks in their own way, and that answer is the page's", async () => {
+  let fail!: (error: Error) => void
+  const first = appVersionsOfThisPage(() => new Promise<string[]>((_, reject) => { fail = reject }))
+  const fetch = vi.fn(async (path: string, _init?: RequestInit) => path === VERSIONS ? json(['shelves@2.0.0']) : json({}))
+  vi.stubGlobal('fetch', fetch)
+  const waiting = pageClient().get('/api/table/shelves.bin')
+  fail(new Error('the bar was signed out'))
+  await expect(first).rejects.toThrow('the bar was signed out')
+  await waiting
+  expect(fetch.mock.calls.map(([path]) => path)).toEqual([VERSIONS, '/api/table/shelves.bin'])
+  expect(await appVersionsOfThisPage(async () => { throw new Error('not asked') })).toEqual(['shelves@2.0.0'])
+})
+
+test("the versions are held for the page's person only: after the person changes in place they are asked again", async () => {
+  expect(await appVersionsOfThisPage(async () => ['shelves@2.0.0'])).toEqual(['shelves@2.0.0'])
+  forgetPlatformReads()
+  expect(await appVersionsOfThisPage(async () => ['shelves@3.0.0'])).toEqual(['shelves@3.0.0'])
+})
+
+test("the versions are held in memory only: nothing of them is in the browser's storage for a later load of the page to read", async () => {
+  vi.stubGlobal('fetch', vi.fn(async (path: string) => path === VERSIONS ? json(['shelves@2.0.0']) : json({})))
+  await pageClient().get('/api/table/shelves.bin')
+  expect(JSON.stringify([{ ...localStorage }, { ...sessionStorage }, document.cookie])).not.toContain('shelves@')
 })
 
 test("a refusal carries the platform's own words, its status, its type and the words for each field", async () => {
