@@ -2322,7 +2322,9 @@ function rowCapabilitiesFor(table: string, name: string, user: string): Promise<
     if (!row) throw new AppError('NotFoundError', `${table} ${name} not found`)
     const rowGrant = (action: RowAction) => mayTakeRowAction(meta, name, row, user, action)
     // Rename deliberately does NOT inherit update's write-share exception.
-    const rename = !isBound(meta) && meta.kind === 'table' && !ENGINE_MANAGED.has(table)
+    // #1977: an app's declaration names a dataset and removes it, as its controller says.
+    const declared = table === 'Dataset'
+    const rename = !declared && !isBound(meta) && meta.kind === 'table' && !ENGINE_MANAGED.has(table)
       && !meta.id_pattern?.startsWith('opaque:') && await allowed(async () => {
         assertRowsWritable(meta, 'renamed')
         await assertSecurityWriter(table, user)
@@ -2352,7 +2354,7 @@ function rowCapabilitiesFor(table: string, name: string, user: string): Promise<
       reactivate: retirable && row.retired_at != null && await retirement('write'),
       purge: await mayPurge(user, meta),
       rename,
-      delete: meta.kind === 'table' && !ENGINE_MANAGED.has(table) && row.submission_status !== 'submitted' && await rowGrant('delete'),
+      delete: !declared && meta.kind === 'table' && !ENGINE_MANAGED.has(table) && row.submission_status !== 'submitted' && await rowGrant('delete'),
       submit: Boolean(meta.is_submittable) && row.submission_status === 'draft' && await rowGrant('submit'),
       cancel: Boolean(meta.is_submittable) && row.submission_status === 'submitted' && await rowGrant('cancel'),
       amend: Boolean(meta.is_submittable) && row.submission_status === 'cancelled' && await rowGrant('amend'),

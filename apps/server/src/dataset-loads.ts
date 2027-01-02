@@ -396,6 +396,8 @@ export async function loadState(user: SessionUser, target: string) {
     loaded_at: row?.last_loaded_at ? new Date(row.last_loaded_at as string).toISOString() : null,
     rows: row?.row_count == null ? null : Number(row.row_count),
     failed: row?.last_problem ? { at: new Date(row.last_tried_at as string).toISOString(), reason: String(row.last_problem) } : null,
+    // A look that found no new run changes nothing else, so it is said (#1977).
+    no_new_run_at: row?.last_outcome === 'No New Run' ? new Date(row.last_tried_at as string).toISOString() : null,
     pending: await pendingLoad(target),
     past: past.map((load) => {
       const by = String(load.triggered_by ?? '')

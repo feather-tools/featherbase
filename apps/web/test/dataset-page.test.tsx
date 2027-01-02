@@ -32,6 +32,11 @@ test('a dataset with no new-run check says each load brings all its rows, loads 
   expect(await runOneJob()).toBe(true)
   await waitFor(() => expect(screen.getByTestId('dataset-loads')).toHaveTextContent('Holds 2 rows, loaded'), WAIT)
   expect(within(screen.getByTestId('dataset-past-loads')).getByRole('table')).toHaveTextContent(/Loaded2/)
+  // The fields follow the load, and a time chosen now is saved, not refused as somebody else's change.
+  await waitFor(() => expect(screen.getByLabelText('Rows')).toHaveValue(2), WAIT)
+  await userEvent.selectOptions(screen.getByRole('combobox', { name: /^Loads/ }), 'Every Hour')
+  await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+  await waitFor(async () => expect((await sql`select loads from dataset where row_id = ${SALES}`)[0].loads).toBe('Every Hour'), WAIT)
 }, 30_000)
 
 test('a refused load says why, above the past loads, and the last good load is kept', async ({ admin }) => {
@@ -52,4 +57,13 @@ test('the list shows every dataset and offers no New, since an app adds them', a
   await renderApp('/featherbase/admin/table/dataset', admin)
   await waitFor(() => expect(screen.getByTestId('list-rows')).toHaveTextContent(/Forecast Line Day.*Sales Day/), WAIT)
   expect(screen.queryByTestId('list-new')).not.toBeInTheDocument()
+}, 30_000)
+
+test('a look that finds no new run says so', async ({ admin }) => {
+  await install(admin, await writeApp([forecastLines(warehouse.schema)]))
+  await warehouse.publish('Dec-1', [['Dec-1', 'N1', 'GJ01', '2026-12-01', '1.00']])
+  await load(LINES)
+  expect(await load(LINES)).toMatchObject({ status: 'unchanged' })
+  await renderApp(page(LINES), admin)
+  expect(await screen.findByTestId('dataset-loads', {}, WAIT)).toHaveTextContent(/Checked .+: no new run\./)
 }, 30_000)
