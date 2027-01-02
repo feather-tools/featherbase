@@ -322,7 +322,7 @@ test('a refresh replaces the rows, changes nobody, and the routes are for System
   expect((await plain.fetch('/api/table/Leaver Sign In')).status).toBe(403)
 })
 
-test('the refresh runs as its own job, records when it checked, and follows a leaver check', async () => {
+test('the refresh runs as its own job, records when it checked, and follows only a leaver check that disabled someone', async () => {
   const { enqueue, loadJobs, runOneJob } = await import('../src/jobs')
   await loadJobs()
   await sql`delete from background_job`
@@ -332,12 +332,21 @@ test('the refresh runs as its own job, records when it checked, and follows a le
   const [job] = await sql`select last_run_at, last_result from scheduled_job where row_id = 'refresh_leaver_sign_in'`
   expect(job.last_run_at).not.toBeNull()
   expect(job.last_result).toMatch(/can still sign in/)
-  // The leaver job queues a rebuild after each run, whatever it decided.
+  // #1978: a leaver check that disabled nobody asks for no rebuild (the morning's own follows it anyway).
   await sql`delete from background_job`
   const check = await enqueue('disable_leavers', {}, { maxAttempts: 1 })
   await sql`update background_job set run_at = now() where row_id = ${check}`
   expect(await runOneJob()).toBe(true)
-  expect(await sql`select 1 from background_job where method = 'refresh_leaver_sign_in' and job_status = 'queued'`).toHaveLength(1)
+  const rebuilds = () => sql`select 1 from background_job where method = 'refresh_leaver_sign_in' and job_status = 'queued'`
+  expect(await rebuilds()).toHaveLength(0)
+  // A job that changed someone asks for one, and a second job asking straight after adds no second.
+  const { queueLeaverSignInRefresh } = await import('../src/leaver-sign-in')
+  expect(await queueLeaverSignInRefresh()).toBe(true)
+  expect(await queueLeaverSignInRefresh()).toBe(false)
+  expect(await rebuilds()).toHaveLength(1)
+  // One that waits for tomorrow morning does not stand in for it.
+  await sql`update background_job set run_at = clock_timestamp() + interval '20 hours' where method = 'refresh_leaver_sign_in'`
+  expect(await queueLeaverSignInRefresh()).toBe(true)
 })
 
 // #1314: the summary's counts are grouped as every count is (Indian grouping).

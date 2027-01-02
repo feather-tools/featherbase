@@ -284,6 +284,10 @@ describe('someone who holds only Watch Health And Jobs', () => {
     expect(await status(bram, '/api/instance-health')).toBe(200)
     expect(await status(bram, '/api/table/Background%20Job')).toBe(200)
     expect(await status(bram, '/api/table/Scheduled%20Job')).toBe(200)
+    // The queue as the page lists it, and what says whether a run is still alive (#1978).
+    const queue = `/api/table/Background%20Job?order_by=${encodeURIComponent('updated_at desc')}&fields=${encodeURIComponent(JSON.stringify(['row_id', 'method', 'error', 'heartbeat_at', 'due_at']))}`
+    const listed = (await bram.get<{ data: Record<string, unknown>[] }>(queue)).data.find((each) => each.row_id === job)
+    expect(listed).toEqual(expect.objectContaining({ method: 'ping_job', error: 'made-up failure', heartbeat_at: null, due_at: null }))
     expect(await post(bram, '/api/retry_job', { row_id: job })).toBe(200)
     expect((await sql`select job_status from background_job where row_id = ${job}`)[0].job_status).toBe('queued')
 
@@ -457,12 +461,20 @@ describe('no road round a job (review, round two)', () => {
     const full = await admin.get<{ checks: { key: string; ok: boolean }[] }>('/api/instance-health')
     const open = full.checks.filter((c) => c.key !== 'administrator-password')
     const failing = open.filter((c) => !c.ok).length
-    await sql`delete from background_job`
-    await enqueue(HEALTH_CHECK_JOB, {}, { trigger: 'manual' })
-    await sql`update background_job set run_at = now() where job_status = 'queued'`
-    await drainJobs()
-    const [{ result }] = await sql`select result from job_execution where method = ${HEALTH_CHECK_JOB} order by started_at desc limit 1`
-    expect(String(result)).toContain(failing ? `${failing} of ${open.length} checks fail` : `all ${open.length} checks pass`)
+    /** What the job says once these checks have changed since it last looked: a check with no history is a change. */
+    const says = async (changed: string[]) => {
+      await sql`delete from health_check_event where check_key in ${sql(changed)}`
+      await sql`delete from background_job`
+      await enqueue(HEALTH_CHECK_JOB, {}, { trigger: 'manual' })
+      await sql`update background_job set run_at = now() where job_status = 'queued'`
+      await drainJobs()
+      return (await sql`select result from job_execution where method = ${HEALTH_CHECK_JOB} order by started_at desc limit 1`)[0].result
+    }
+    const count = failing ? `${failing} of ${open.length} checks fail` : `all ${open.length} checks pass`
+    expect(await says([open[0]!.key, 'administrator-password'])).toBe(`${count}; 1 change recorded`)
+    // Since #1978 the job speaks only when something changed, so speaking at all would tell a watcher of the kept one.
+    expect(await says(['administrator-password'])).toBeNull()
+    expect(await sql`select 1 from health_check_event where check_key = 'administrator-password'`).toHaveLength(1)
   })
 
   test('a watcher is not told whether the Administrator still has the default password', async ({ admin, createUser }) => {

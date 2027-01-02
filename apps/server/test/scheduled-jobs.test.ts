@@ -42,7 +42,7 @@ describe('Scheduled Job: the queue is derived from the rows', () => {
     const seeded = Object.fromEntries(rows.map((r) => [String(r.method), String(r.cadence)]))
     expect(seeded).toMatchObject({
       auto_email_reports: 'daily',
-      check_sla: 'every minute',
+      check_sla: 'every 15 minutes',
       refresh_datasets: 'every 4 hours',
     })
 
@@ -276,8 +276,10 @@ describe('Scheduled Job: the queue is derived from the rows', () => {
 describe('Job observability: how long, and why', () => {
   test('every execution records when it started and how long it took; the row carries the latest', async () => {
     await setup()
-    registerJob(METHOD, async () => {
+    // #1978: a run with something to report; one with nothing to do leaves no execution (job-records.test.ts).
+    registerJob(METHOD, async (_payload, ctx) => {
       await new Promise((r) => setTimeout(r, 25))
+      ctx.setResult('3 rows')
     })
     await sql`insert into scheduled_job ${sql({
       row_id: METHOD, created_by: 'Administrator', updated_by: 'Administrator',

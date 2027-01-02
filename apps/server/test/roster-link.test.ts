@@ -327,6 +327,11 @@ describe('the scheduled job', () => {
     const exec = await runJob()
     expect(exec.outcome).toBe('success')
     expect(exec.result).toContain('created 1, linked 0')
+    // #1978: a run that changed someone has Leavers Who Can Still Sign In rebuilt; one that changed nobody does not.
+    const rebuilds = () => sql`select 1 from background_job where method = 'refresh_leaver_sign_in' and job_status = 'queued'`
+    expect(await rebuilds()).toHaveLength(1)
+    expect((await runJob()).result).toContain('created 0, linked 0')
+    expect(await rebuilds()).toHaveLength(0)
   })
 
   test('a row that cannot be saved is reported, and the rest still link', async ({ admin }) => {

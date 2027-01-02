@@ -247,7 +247,8 @@ describe('background-and-scheduled-jobs', () => {
   })
 })
 
-// #1814: a daily job that took 35 minutes ran 35 minutes later every day.
+// #1814: a daily job that took 35 minutes ran 35 minutes later every day. #1978: a daily job now has a time of day
+// (job-records.test.ts), so the interval's own case is an hourly job.
 describe('a schedule keeps its time', () => {
   const METHOD = 'keeps_its_time'
   const MINUTE = 60_000
@@ -263,11 +264,24 @@ describe('a schedule keeps its time', () => {
   const waiting = async () => (await sql`select run_at from background_job where method = ${METHOD} and job_status = 'queued'`).map((row) => new Date(row.run_at as string))
 
   scenario('A daily job that ran late', async ({}, step) => {
-    let due!: Date
-    await step('a daily job was due 35 minutes ago', async () => { due = await dueLate('daily') })
+    await step('a daily job was due 35 minutes ago', () => dueLate('daily'))
     await step('it runs', () => runOneJob())
-    await step('its next run is due a day after the time it was due, not a day from now', async () =>
-      expect(await waiting()).toEqual([new Date(due.getTime() + 24 * 60 * MINUTE)]))
+    await step('its next run is at its time of day, within a day, however late this one was', async () => {
+      const [next] = await waiting()
+      // No time set and no time zone: 06:00 UTC.
+      expect([next!.getUTCHours(), next!.getUTCMinutes(), next!.getUTCSeconds()]).toEqual([6, 0, 0])
+      expect(next!.getTime()).toBeGreaterThan(Date.now())
+      expect(next!.getTime()).toBeLessThanOrEqual(Date.now() + 24 * 60 * MINUTE)
+      expect(await waiting()).toHaveLength(1)
+    })
+  })
+
+  scenario('An hourly job that ran late', async ({}, step) => {
+    let due!: Date
+    await step('an hourly job was due 35 minutes ago', async () => { due = await dueLate('hourly') })
+    await step('it runs', () => runOneJob())
+    await step('its next run is due an hour after the time it was due, not an hour from now', async () =>
+      expect(await waiting()).toEqual([new Date(due.getTime() + 60 * MINUTE)]))
   })
 
   scenario('A job every minute that missed half an hour', async ({}, step) => {

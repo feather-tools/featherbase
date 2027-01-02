@@ -7,10 +7,12 @@ import { HEALTH_CHECK_JOB, KEPT_FOR_MANAGERS, observeHealth } from '../instance-
 // written. A failing check is the check working, not a failed job.
 registerJob(HEALTH_CHECK_JOB, async (_payload, ctx) => {
   const { checks: every, recorded } = await observeHealth()
-  // #1772: whoever watches the jobs reads this line; a check kept for System Managers is left out of its count.
+  // #1772: whoever watches the jobs reads this line; a check kept for System Managers is left out of both counts, and a
+  // change of it alone leaves no line.
   const checks = every.filter((c) => !KEPT_FOR_MANAGERS.has(c.key))
   const failing = checks.filter((c) => !c.ok).length
-  ctx.setResult(
+  // #1978: a pass that found nothing changed says nothing, and leaves no record; Instance Health shows the state.
+  if (recorded) ctx.setResult(
     `${failing ? `${failing} of ${checks.length} checks fail` : `all ${checks.length} checks pass`}; ${recorded} ${recorded === 1 ? 'change' : 'changes'} recorded`,
   )
 })

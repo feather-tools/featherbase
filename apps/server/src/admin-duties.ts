@@ -46,7 +46,7 @@ export const ADMIN_DUTIES: readonly AdminDuty[] = [
     records: { 'Background Job': { view: 'all' }, 'Scheduled Job': { view: 'all' } },
     columns: {},
     // Never `payload`: what a job was handed can be a copy of a record from any Table (a webhook's delivery).
-    readable: { 'Background Job': ['method', 'job_status', 'attempts', 'max_attempts', 'run_at', 'error', 'repeat_every', 'trigger', 'handed_back_at'] },
+    readable: { 'Background Job': ['method', 'job_status', 'attempts', 'max_attempts', 'run_at', 'error', 'repeat_every', 'trigger', 'handed_back_at', 'heartbeat_at', 'due_at'] },
     routes: ['GET /api/instance-health', 'POST /api/retry_job'],
   },
 ]

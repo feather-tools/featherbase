@@ -255,7 +255,9 @@ async function heldUpBy(schedules: postgres.RowList<postgres.Row[]>, now: Date) 
     where job_status = 'running' and method <> ${HEALTH_CHECK_JOB} order by updated_at desc limit 1`
   // Every run, scheduled or not: a long import or load holds up the others all the same.
   const ended = (await sql`select method, started_at, ended_at from (
-      select method, started_at, started_at + duration_ms * interval '1 millisecond' as ended_at from job_execution) run
+      select method, started_at, started_at + duration_ms * interval '1 millisecond' as ended_at from job_execution
+      -- #1978: a scheduled run with nothing to say leaves no Job Execution; its job's last run stands for it.
+      union select method, last_run_at, last_run_at + last_duration_ms * interval '1 millisecond' from scheduled_job where last_run_at is not null) run
     where ended_at > ${new Date(now.getTime() - RESTART_MS)} and method <> ${HEALTH_CHECK_JOB}`)
     .map((r) => ({ method: r.method, from: new Date(r.started_at as string), to: new Date(r.ended_at as string) }))
   return (method: string, lateFrom: number): { job: string; from: Date; ended?: Date } | null => {
@@ -526,13 +528,16 @@ async function holdHistory(): Promise<void> {
 /** Run the checks and record what changed, as one step under the history
  *  lock, timed after the lock is held: an observation that started earlier
  *  can never be recorded after a later one (Codex review). The scheduled job
- *  and the health page both observe through here. */
+ *  and the health page both observe through here. `recorded` leaves out the
+ *  checks kept for System Managers: the health job says it, to whoever may
+ *  watch the jobs (#1772). */
 export async function observeHealth(opts: HealthCheckOptions = {}): Promise<{ checks: HealthCheck[]; recorded: number; at: Date }> {
   return withTransaction(async () => {
     await holdHistory()
     const at = opts.now ?? new Date()
     const checks = await runHealthChecks({ ...opts, now: at })
-    const recorded = await recordHealthTransitions(checks, at)
+    const recorded = await recordHealthTransitions(checks.filter((c) => !KEPT_FOR_MANAGERS.has(c.key)), at)
+    await recordHealthTransitions(checks.filter((c) => KEPT_FOR_MANAGERS.has(c.key)), at)
     return { checks, recorded, at }
   })
 }

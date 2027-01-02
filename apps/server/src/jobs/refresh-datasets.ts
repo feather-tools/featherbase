@@ -1,6 +1,6 @@
 import { registerJob } from '../jobs'
 import { buildSnapshot, forgetMisses, pendingMisses, pruneSnapshots, registeredDatasets, activeSnapshot } from '../dataset-snapshot'
-import { appDatasetServing } from '../app-datasets'
+import { appDatasetServing, removeUndeclaredDatasets } from '../app-datasets'
 
 // Refresh every dataset that has been asked for. Recurring: its cadence is the
 // `refresh_datasets` Scheduled Job row (seeded four-hourly by migration 0086,
@@ -35,6 +35,7 @@ export async function datasetsDue(): Promise<string[]> {
 
 registerJob('refresh_datasets', async (_payload, ctx) => {
   const failures: string[] = []
+  let refreshed = 0
   for (const dataset of await datasetsDue()) {
     // The job's trigger travels onto the registry row: a refresh caused by a
     // reader's miss and one caused by the clock look different afterwards.
@@ -50,8 +51,18 @@ registerJob('refresh_datasets', async (_payload, ctx) => {
     console.log(`[dataset] ${dataset}: ${outcome.status}${outcome.reason ? ` — ${outcome.reason}` : ''}` +
       (outcome.rowCount != null ? ` (${outcome.rowCount} rows)` : '') +
       (outcome.fetchMs != null ? ` fetch ${outcome.fetchMs} ms, load ${outcome.loadMs} ms` : ''))
-    if (outcome.status === 'activated') await pruneSnapshots(dataset)
-    else failures.push(`${dataset}: ${outcome.status}${outcome.reason ? ` — ${outcome.reason}` : ''}`)
+    if (outcome.status === 'activated') {
+      await pruneSnapshots(dataset)
+      refreshed++
+    } else failures.push(`${dataset}: ${outcome.status}${outcome.reason ? ` — ${outcome.reason}` : ''}`)
   }
+  // #1978: the copy of a dataset no installed app declares any more goes.
+  const removed = await removeUndeclaredDatasets()
+  if (removed.length) console.log(`[dataset] removed the stored copy of ${removed.join(', ')}: no installed app declares it`)
   if (failures.length) throw new Error(`dataset refresh did not activate: ${failures.join('; ')}`)
+  // A run that refreshed or removed something says so; one with nothing due leaves no record.
+  const said = [
+    refreshed ? `${refreshed} ${refreshed === 1 ? 'dataset' : 'datasets'} refreshed` : null,
+    removed.length ? `${removed.length} no longer declared removed` : null].filter(Boolean)
+  if (said.length) ctx.setResult(said.join(', '))
 })

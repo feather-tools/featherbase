@@ -12,7 +12,9 @@ import { queueEmail } from '../email'
 // holders of the SLA's escalation role. Each row escalates exactly once
 // (the sla_status flip is the claim).
 
-registerJob('check_sla', async () => {
+registerJob('check_sla', async (_payload, ctx) => {
+  // #1978: a run that escalates says how many; one that finds nothing says nothing, and leaves no record.
+  let escalated = 0
   const [tableOk] = await sql`
     select 1 from information_schema.tables
     where table_name = 'service_level_agreement'`
@@ -50,6 +52,7 @@ registerJob('check_sla', async () => {
       where sla_status = 'On Track' and resolution_by < now() ${stateCond}
       returning row_id`
     if (!overdue.length) continue
+    escalated += overdue.length
 
     const role = (sla.escalation_role as string) || null
     if (!role) continue
@@ -75,4 +78,5 @@ registerJob('check_sla', async () => {
       }
     }
   }
+  if (escalated) ctx.setResult(`${escalated} ${escalated === 1 ? 'row' : 'rows'} marked Overdue`)
 })

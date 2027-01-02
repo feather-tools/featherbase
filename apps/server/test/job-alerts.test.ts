@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, vi } from 'vitest'
 import { test } from './pg-test'
+import { makeRetriesDue } from './jobs-due'
 import { sql } from '../src/db'
 import { FinalJobFailure, drainJobs, enqueue, loadJobs, registerJob, retryJob, syncScheduledJobs } from '../src/jobs'
 import { _setJobAlertSender, alertJobProblem, JOB_ALERT_SUBJECT } from '../src/job-alerts'
@@ -40,7 +41,14 @@ async function runDue(limit?: number) {
   await sql`
     update background_job set run_at = now()
     where job_status = 'queued' and run_at > now() and run_at <= clock_timestamp()`
-  return drainJobs(limit)
+  // #1978: a failed run waits before its next try; the wait is skipped here, as time passing would.
+  let ran = 0
+  for (;;) {
+    ran += await drainJobs(limit)
+    const [waiting] = await sql`select 1 from background_job where job_status = 'queued' and attempts > 0 limit 1`
+    if (!waiting || limit !== undefined) return ran
+    await makeRetriesDue()
+  }
 }
 
 async function scheduledRow() {
@@ -287,11 +295,10 @@ describe('a run that refuses to act is treated like a failure', () => {
     expect(calls).toBe(1)
     const [exec] = await sql`select outcome, result, attempt from job_execution where job = ${String(queued.row_id)}`
     expect({ ...exec, attempt: Number(exec.attempt) }).toEqual({ outcome: 'refused', result: 'the feed is 3 days old', attempt: 1 })
-    const [job] = await sql`select job_status from background_job where row_id = ${String(queued.row_id)}`
-    expect(job.job_status).toBe('done')
     expect(await scheduledRow()).toEqual({ last_outcome: 'refused', last_result: 'the feed is 3 days old' })
-    const next = await sql`select 1 from background_job where method = ${METHOD} and job_status = 'queued'`
-    expect(next).toHaveLength(1)
+    // #1978: the schedule's own entry carries on: the same row, waiting for its next time with its tries back.
+    const next = await sql`select row_id, attempts, run_at > clock_timestamp() as later from background_job where method = ${METHOD}`
+    expect(next).toEqual([{ row_id: queued.row_id, attempts: 0, later: true }])
 
     const mine = sent.filter((m) => m.to === 'boss.refuse@example.com')
     expect(mine).toHaveLength(1)
