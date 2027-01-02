@@ -22,5 +22,5 @@
 
 ## 5. Verify
 
-- [ ] 5.1 An independent verifier against the issue's checklist and mockup, headless at 1280
-- [ ] 5.2 Gates and an independent code review of the loader
+- [x] 5.1 An independent verifier against the issue's checklist and mockup, headless at 1280
+- [x] 5.2 Gates and an independent code review of the loader

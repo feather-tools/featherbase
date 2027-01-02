@@ -20,6 +20,7 @@ export function DatasetLoads({ dataset }: { dataset: string }) {
       <div className={cardClasses('flex items-center justify-between gap-3 px-4 py-3')}>
         <p className="min-w-0 flex-1 text-sm text-ink-muted">
           {s.loaded_at ? <>Holds {fmtCount(s.rows)} rows, loaded {when(s.loaded_at)}.</> : <>Not loaded yet.</>}
+          {s.no_new_run_at && <> Checked {when(s.no_new_run_at)}: no new run.</>}
           {!s.run_check && <> This dataset has no new-run check, so each load brings every row again.</>}
           {s.together.length > 0 && <span data-testid="dataset-together"> Loads and switches together with {s.together.map((d, i) => (
             <Fragment key={d.id}>{i > 0 && ', '}<RecordLink table="Dataset" rowId={d.id} name={d.title} canOpen={s.can_open_dataset} /></Fragment>

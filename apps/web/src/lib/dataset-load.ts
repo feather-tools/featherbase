@@ -31,6 +31,8 @@ export interface DatasetLoadState {
   loaded_at: string | null
   rows: number | null
   failed: { at: string; reason: string } | null
+  /** When the last look found no new run. */
+  no_new_run_at: string | null
   pending: 'queued' | 'running' | null
   past: DatasetLoad[]
 }

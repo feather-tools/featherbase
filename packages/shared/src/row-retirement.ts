@@ -9,4 +9,6 @@ export function canRetire(meta: { name: string; kind?: string | null; data_sourc
     && meta.name !== 'Permission'
     // #1453: likewise a role from the org chart ends by deleting its rule; the job reads every rule row
     && meta.name !== 'Org Chart Role Rule'
+    // #1977: a dataset goes when its app no longer declares it; retired, it would leave the list and still load
+    && meta.name !== 'Dataset'
 }
