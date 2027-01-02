@@ -1,24 +1,4 @@
-# Trusted runtime packages
-
-## MODIFIED Requirements
-
-### Requirement: An upgrade never goes backward or rewrites its history
-
-Featherbase SHALL refuse an upgrade to the version already installed or an
-older one, and SHALL refuse a new version that describes an upgrade step
-already applied differently from how it was applied.
-
-#### Scenario: A downgrade is refused
-
-- **WHEN** an admin previews moving an app to an older version, or to the
-  version already installed
-- **THEN** the preview is refused and nothing changes
-
-#### Scenario: Rewritten history is refused
-
-- **WHEN** a new version describes an already-applied upgrade step
-  differently
-- **THEN** its preview is refused
+# Trusted Runtime Apps
 
 ## ADDED Requirements
 
