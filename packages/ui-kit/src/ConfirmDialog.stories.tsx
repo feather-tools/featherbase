@@ -78,6 +78,19 @@ export const Busy: Story = {
   },
 }
 
+/** Refused for good, with another way out: what was refused is no longer offered. */
+export const Refused: Story = {
+  args: { title: 'Delete Shelf 1?', body: undefined, problem: 'Shelf 1 has history, so it cannot be deleted. Retire it instead.', problemTone: 'plain', cancel: 'Cancel', confirm: undefined,
+    others: [{ words: 'Retire Instead', tone: 'primary', onChoose: () => {} }] },
+  play: async ({ canvasElement }) => {
+    await userEvent.click(opener(canvasElement))
+    const window = await within(canvasElement).findByRole('alertdialog', { name: 'Delete Shelf 1?' })
+    await expect(within(window).getByRole('alert')).toHaveTextContent('Retire it instead.')
+    await waitFor(() => expect(within(window).getByRole('button', { name: 'Cancel' })).toHaveFocus())
+    await expect(within(window).queryByRole('button', { name: 'Delete' })).toBeNull()
+  },
+}
+
 /** Items 1 to 5 of #1991: the focus starts on the safe answer, Tab and Shift+Tab stay inside, Escape means the safe
  *  answer wherever the focus is, a click outside does too, and the focus goes back to where it was. */
 export const HoldsTheKeyboard: Story = {

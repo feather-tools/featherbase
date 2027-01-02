@@ -255,7 +255,9 @@ async function heldUpBy(schedules: postgres.RowList<postgres.Row[]>, now: Date) 
     where job_status = 'running' and method <> ${HEALTH_CHECK_JOB} order by updated_at desc limit 1`
   // Every run, scheduled or not: a long import or load holds up the others all the same.
   const ended = (await sql`select method, started_at, ended_at from (
-      select method, started_at, started_at + duration_ms * interval '1 millisecond' as ended_at from job_execution) run
+      select method, started_at, started_at + duration_ms * interval '1 millisecond' as ended_at from job_execution
+      -- #1978: a scheduled run with nothing to say leaves no Job Execution; its job's last run stands for it.
+      union select method, last_run_at, last_run_at + last_duration_ms * interval '1 millisecond' from scheduled_job where last_run_at is not null) run
     where ended_at > ${new Date(now.getTime() - RESTART_MS)} and method <> ${HEALTH_CHECK_JOB}`)
     .map((r) => ({ method: r.method, from: new Date(r.started_at as string), to: new Date(r.ended_at as string) }))
   return (method: string, lateFrom: number): { job: string; from: Date; ended?: Date } | null => {

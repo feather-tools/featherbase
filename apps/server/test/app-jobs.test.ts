@@ -3,7 +3,7 @@
 // installed, follows the app through disable, upgrade and removal, and runs
 // as its own system actor holding only the grants it declares. The packages
 // are written per test, so each case shows exactly the manifest it proves.
-import { makeQueuedJobsDue } from './jobs-due'
+import { drainThroughRetries, makeQueuedJobsDue } from './jobs-due'
 import { mkdtemp, rm, writeFile, mkdir } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { afterEach, describe, expect } from 'vitest'
@@ -12,7 +12,7 @@ import { scenarioFor } from './scenario'
 import { expectApiError, makeTable } from './fixtures'
 import { sql } from '../src/db'
 import { tableRelation } from '../src/table-engine'
-import { drainJobs, jobRegistrant, registerJob, syncScheduledJobs } from '../src/jobs'
+import { jobRegistrant, registerJob, syncScheduledJobs } from '../src/jobs'
 import { discoverPackages, packageFailures } from '../src/runtime-packages'
 import { loadInstalledApps, uninstallApp } from '../src/apps'
 import { deleteDoc } from '../src/document'
@@ -193,7 +193,8 @@ async function writeApp(opts: { name?: string; version?: string; jobs: Job[]; mi
 // just now; make every queued run due, then drain the queue.
 async function runDue() {
   await makeQueuedJobsDue()
-  await drainJobs()
+  // #1978: through the waits between a failed job's tries, as time passing would.
+  await drainThroughRetries()
 }
 
 const calls = () => (globalThis as { __fbjobsCalls?: unknown[] }).__fbjobsCalls ?? []
@@ -876,7 +877,7 @@ describe('the instance settings file sets a job\'s cadence', () => {
     const file = { settings: { 'Scheduled Job': [{ row_id: 'check_sla', cadence: 'fortnightly' }] } }
     const error = await applyInstanceSettings(file, { by: 'Administrator' }).catch((e: unknown) => e) as { fields?: Record<string, string> }
     expect(Object.keys(error.fields ?? {})).toEqual(['Scheduled Job.check_sla.cadence'])
-    expect(await row('check_sla')).toMatchObject({ cadence: 'every minute' })
+    expect(await row('check_sla')).toMatchObject({ cadence: 'every 15 minutes' })
   })
 })
 

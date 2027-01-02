@@ -3,7 +3,8 @@ import { resolve } from 'node:path'
 import type { TestClient } from 'feather-testing-postgres'
 import { test, expect } from './pg-test'
 import { discoverPackages } from '../src/runtime-packages'
-import { drainJobs, enqueue } from '../src/jobs'
+import { enqueue } from '../src/jobs'
+import { drainThroughRetries } from './jobs-due'
 import { sql } from '../src/db'
 import { onEvent, type RealtimeEvent } from '../src/realtime'
 import { expectStatus, grantRole, makeTable } from './fixtures'
@@ -25,7 +26,8 @@ async function fixture(handler: string, declaration: unknown = { owner_table: 'o
 }
 async function run() {
   await sql`update background_job set run_at=now()-interval '1 second' where job_status='queued'`
-  await drainJobs()
+  // #1978: through the waits between a failed job's tries, as time passing would.
+  await drainThroughRetries()
 }
 
 test('a declared document job preserves private row creators', async ({ admin, createUser }) => {
@@ -206,7 +208,8 @@ test('a saved owner iterator refuses a new scope after its job closes', async ({
     await run()
     const iterate = (globalThis as unknown as { __savedOwnerIterator: (callback: () => Promise<void>) => Promise<void> }).__savedOwnerIterator
     await expect(iterate(async () => {})).rejects.toThrow('inside the job')
-    expect(await sql`select outcome from job_execution where method='ownerjobs.advance'`).toEqual([{ outcome: 'success' }])
+    // #1978: the run changed nothing, so its job's last run is the whole of its record.
+    expect(await sql`select last_outcome, quiet_runs from scheduled_job where method='ownerjobs.advance'`).toEqual([{ last_outcome: 'success', quiet_runs: 1 }])
   } finally {
     delete (globalThis as { __savedOwnerIterator?: unknown }).__savedOwnerIterator
     await rm(dir, { recursive: true, force: true })
@@ -334,7 +337,7 @@ test('a saved job handler refuses execution after its app is disabled', async ({
     })
     await admin.post('/api/set_app_enabled', { name: 'ownerjobs', enabled: false })
     await expect(registered.handler({}, {
-      job: { row_id: 'stale-bound-job', trigger: 'schedule' },
+      job: { row_id: 'stale-bound-job', trigger: 'schedule', run: 'stale-bound-job' }, didWork: () => {},
       setProgress: () => {}, setResult: () => {}, refuse: () => {},
     })).rejects.toThrow('The app ownerjobs is disabled or unavailable, so its job advance did not run')
     expect(ran).toBe(false)

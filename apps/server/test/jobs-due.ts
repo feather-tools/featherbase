@@ -21,3 +21,20 @@ export async function nudgeDueJobs() {
     update background_job set run_at = now()
     where job_status = 'queued' and run_at > now() and run_at <= clock_timestamp()`
 }
+
+/** #1978: a failed run waits a minute, then five, before its next try. Makes every waiting retry due now. */
+export async function makeRetriesDue() {
+  await sql`update background_job set run_at = now() - interval '1 second' where job_status = 'queued' and attempts > 0`
+}
+
+/** Runs what is due, through the waits between a failed job's tries, until nothing is due and no retry waits. */
+export async function drainThroughRetries(): Promise<number> {
+  const { drainJobs } = await import('../src/jobs')
+  let ran = 0
+  for (;;) {
+    ran += await drainJobs()
+    const [waiting] = await sql`select 1 from background_job where job_status = 'queued' and attempts > 0 limit 1`
+    if (!waiting) return ran
+    await makeRetriesDue()
+  }
+}

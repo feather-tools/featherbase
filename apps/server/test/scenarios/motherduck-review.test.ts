@@ -144,6 +144,93 @@ scenario('Two domains of one company', async ({ admin }, step) => {
   })
 })
 
+const undo = async (admin: TestClient, id: string, of: { updated_at: string; answered: object[] }) => admin.fetch(`/api/motherduck_accounts/${id}/decide`, { method: 'POST',
+  headers: { 'content-type': 'application/json' }, body: JSON.stringify({ undo: { answered: of.answered }, updated_at: of.updated_at }) })
+const told = async (admin: TestClient, id: string) => (await admin.get<{ versions: { data: { reason?: { about: string; why?: string } } }[] }>(`/api/activity/MotherDuck%20Account/${id}`)).versions.flatMap((v) => v.data.reason ?? [])
+
+scenario('A slip', async ({ admin }, step) => {
+  let nila!: string
+  await step(/^the login "nilar", linked to Nila R/, async () => {
+    nila = await makePerson({ full_name: 'Nila R' })
+    await login('md-nila', 'nilar')
+    expect((await decide(admin, 'md-nila', { person: nila, why: 'She said so' })).status).toBe(200)
+  })
+  await step(/marks "nilar" a Consultant's, and undoes it$/, async () => {
+    const marked = await decide(admin, 'md-nila', { outside_kind: 'Consultant' })
+    expect(await row('md-nila')).toEqual({ person: null, outside_kind: 'Consultant' })
+    expect((await undo(admin, 'md-nila', await marked.json())).status).toBe(200)
+  })
+  await step(/^"nilar" is linked to Nila R again/, async () => {
+    expect(await row('md-nila')).toEqual({ person: nila, outside_kind: null })
+    expect(await told(admin, 'md-nila')).toEqual(expect.arrayContaining([{ about: 'Linked', why: 'She said so' }, { about: 'Linked', why: 'The decision before this was undone' }]))
+    const { versions } = await admin.get<{ versions: { data: { changed: unknown[] } }[] }>('/api/activity/MotherDuck%20Account/md-nila')
+    expect(versions.flatMap((v) => v.data.changed).filter((c) => (c as unknown[])[0] === 'outside_kind')).toEqual(expect.arrayContaining([['outside_kind', null, 'Consultant'], ['outside_kind', 'Consultant', null]]))
+  })
+})
+
+scenario('Somebody else changed it since', async ({ admin }, step) => {
+  let nila!: string, marked!: { updated_at: string; answered: object[] }, refused!: Response
+  await step(/marked the login "nilar" a Consultant's$/, async () => {
+    nila = await makePerson({ full_name: 'Nila R' })
+    await login('md-nila', 'nilar')
+    marked = await (await decide(admin, 'md-nila', { outside_kind: 'Consultant' })).json()
+  })
+  await step(/^somebody else links "nilar"/, async () => {
+    await decide(admin, 'md-nila', { person: nila, why: 'She said so' })
+    refused = await undo(admin, 'md-nila', marked)
+  })
+  await step(/^it is refused/, async () => {
+    expect([refused.status, (await refused.json()).error.message]).toEqual([409, 'nilar has been changed since, so it was not undone'])
+    expect(await row('md-nila')).toEqual({ person: nila, outside_kind: null })
+  })
+})
+
+test('undoing a decision about a login that came back after Resigned leaves it waiting for somebody, not for the sync', async ({ admin }) => {
+  const ravi = await makePerson({ full_name: 'Ravi Nair', email: 'ravi@lakeside.example' })
+  await login('md-ravi', 'ravi_md', { email: 'ravi@lakeside.example', came_back_on: '2026-12-30' })
+  const linked = await decide(admin, 'md-ravi', { person: ravi })
+  expect((await reviewed(admin, 'md-ravi')).came_back_on).toBeNull()
+  await undo(admin, 'md-ravi', await linked.json())
+  expect(await reviewed(admin, 'md-ravi')).toMatchObject({ person: null, came_back_on: '2026-12-30' })
+  overrideVariable('MOTHERDUCK_TOKEN', 'md-read-token')
+  _setMotherDuckUsersFetch(async () => Response.json({ users: [{ id: 'md-ravi', username: 'ravi_md', email: 'ravi@lakeside.example' }], next_page_token: null }))
+  expect(await syncMotherDuckAccounts()).toMatchObject({ linked: 0 })
+})
+
+test('undoing Resigned takes back what it said of the changes, but not what somebody has said on one since', async ({ admin }) => {
+  await login('md-ravi', 'ravi_md', { account_status: 'Removed' })
+  const change = async (id: string) => ({ ...(await sql`select reason, ticket, details from motherduck_account_change where row_id = ${id}`)[0] })
+  for (const [id, kind] of [['c-off', 'Switched Off'], ['c-gone', 'Removed']])
+    await sql`insert into motherduck_account_change (row_id, summary, account, change_kind, found_on) values (${id!}, ${`ravi_md · ${kind!}`}, 'md-ravi', ${kind!}, '2026-12-20')`
+  const marked = await decide(admin, 'md-ravi', { outside_kind: 'Resigned', ticket: 'FT-9' }), of = await marked.json()
+  expect(of.answered).toHaveLength(2)
+  const [gone] = await sql`select updated_at from motherduck_account_change where row_id = 'c-gone'`
+  await admin.post('/api/save_row', { table: 'MotherDuck Account Change', row: { row_id: 'c-gone', details: 'Handed in the laptop', updated_at: gone!.updated_at } })
+  // Another account's change is never touched, whatever is asked.
+  await login('md-asha', 'asha_md')
+  await sql`insert into motherduck_account_change (row_id, summary, account, change_kind, reason, updated_at) values ('c-other', 'asha_md · Removed', 'md-asha', 'Removed', 'Left', '2026-12-20T00:00:00Z')`
+  expect((await undo(admin, 'md-ravi', { ...of, answered: [...of.answered, { row_id: 'c-other', updated_at: '2026-12-20T00:00:00Z' }] })).status).toBe(200)
+  expect(await row('md-ravi')).toEqual({ person: null, outside_kind: null })
+  expect(await change('c-off')).toEqual({ reason: null, ticket: null, details: null })
+  expect(await change('c-gone')).toEqual({ reason: 'Left', ticket: 'FT-9', details: 'Handed in the laptop' })
+  expect((await change('c-other')).reason).toBe('Left')
+})
+
+test('a login nobody has decided about has nothing to undo', async ({ admin }) => {
+  await login('md-nila', 'nilar')
+  expect((await undo(admin, 'md-nila', { updated_at: (await reviewed(admin, 'md-nila')).updated_at, answered: [] })).status).toBe(417)
+})
+
+test('the explained changes come beside the others, each with what was said and who asked', async ({ admin }) => {
+  const bala = await makePerson({ full_name: 'Bala Kumar' })
+  await login('md-a', 'asha_md')
+  await sql`insert into motherduck_account_change (row_id, summary, account, change_kind, reason, details, asked_by) values
+    ('c-1', 'asha_md · Added', 'md-a', 'Added', 'Needs Access', null, null), ('c-2', 'asha_md · Switched Off', 'md-a', 'Switched Off', null, 'Ask Bala', ${bala})`
+  const { changes, explained } = await admin.get<{ changes: object[]; explained: object[] }>('/api/motherduck_accounts/linking')
+  expect(changes).toMatchObject([{ row_id: 'c-2', reason: null, details: 'Ask Bala', asked_by: { id: bala, name: 'Bala Kumar' }, our_team: false }])
+  expect(explained).toMatchObject([{ row_id: 'c-1', reason: 'Needs Access', asked_by: null }])
+})
+
 const words = async (admin: TestClient, id: string, name: string) => (await reviewed(admin, id)).candidates.find((who) => who.name === name)!.checks.map((check) => check.words)
 
 test('the same email does not say it all: somebody who left, or whose standing the staff app does not say, is a doubt', async ({ admin }) => {

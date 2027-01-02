@@ -40,7 +40,9 @@ export function JobMonitor() {
     queryFn: () =>
       listResource<Job>('Background Job', {
         fields: ['row_id', 'method', 'job_status', 'attempts', 'error', 'created_at'],
-        order_by: 'created_at desc',
+        // #1978: by what last happened to it. A schedule keeps one entry for good, so by when it was made its
+        // failure or its running would sink below every newer job.
+        order_by: 'updated_at desc',
         limit_page_length: 100,
       }),
     refetchInterval: 3000, // live view

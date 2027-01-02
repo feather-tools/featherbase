@@ -44,10 +44,13 @@ export const jobs = { async tidy(ctx) { ctx.setResult('tidied') } }
     expect(await sql`select outcome, error from job_execution where job = ${job.row_id}`)
       .toEqual([{ outcome: 'error', error: expect.stringContaining('column "value" does not exist') }])
     await sql`alter table app_setting rename column unavailable_value to value`
-    await makeJobDue(job.row_id as string)
+    // #1978: the second try waits a minute. Moved on this database's own connection: jobs-due.ts holds the
+    // connection of the database the file was loaded against, not this scratch one.
+    await sql`update background_job set run_at = now() - interval '1 second' where row_id = ${job.row_id}`
     expect(await runOneJob()).toBe(true)
-    expect(await sql`select job_status, attempts from background_job where row_id = ${job.row_id}`)
-      .toEqual([{ job_status: 'done', attempts: 2 }])
+    // The schedule's entry carries on: the same row, waiting for tomorrow with its tries back.
+    expect(await sql`select job_status, attempts, run_at > clock_timestamp() as later from background_job where row_id = ${job.row_id}`)
+      .toEqual([{ job_status: 'queued', attempts: 0, later: true }])
     expect(await sql`select outcome, result from job_execution where job = ${job.row_id} order by attempt`)
       .toEqual([{ outcome: 'error', result: null }, { outcome: 'success', result: 'tidied' }])
   } finally {
