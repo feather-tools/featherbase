@@ -109,6 +109,7 @@ export function loadLock(target: string): string {
 /** One dataset of a load: what is known of it, then the load made for it. */
 interface Member extends DeclaredDataset {
   target: string
+  title: string
   store: DatasetStore
   /** The load being replaced. */
   previous: string | null
@@ -146,12 +147,12 @@ export async function loadDataset(target: string, opts: LoadOptions = {}): Promi
     const members: Member[] = []
     for (const key of switchingWith(target)) {
       const declared = declaredDataset(key)!
-      const [row] = await sql`select run_key from dataset where row_id = ${key}`
+      const [row] = await sql`select title, run_key from dataset where row_id = ${key}`
       if (!row) throw new AppError('NotFoundError', `${key} is not a dataset of this site`)
       const store = storeOf(declared.dataset)
       for (const half of await sql`select row_id from dataset_snapshot where dataset = ${key} and state = 'building'`)
         await failLoad(store, key, String(half.row_id), 'interrupted: the server stopped during the load')
-      members.push({ ...declared, target: key, store, previous: await previousLoad(key, declared.dataset), runKey: null, runKeyText: null,
+      members.push({ ...declared, target: key, title: String(row.title), store, previous: await previousLoad(key, declared.dataset), runKey: null, runKeyText: null,
         held: row.run_key as string | null, rows: 0, bytes: 0, loadMs: 0 })
     }
     const mine = members.find((m) => m.target === target)!
@@ -197,7 +198,7 @@ export async function loadDataset(target: string, opts: LoadOptions = {}): Promi
       const refused = error instanceof Refusal
       const reason = errorMessage(error)
       opts.onStopped?.(at.target)
-      const withIt = `${at.dataset.name} did not load, and they switch together: ${reason}`
+      const withIt = `${at.title} did not load, and they switch together: ${reason}`
       for (const m of members) {
         const why = m === at ? reason : withIt
         if (m.snapshot) await failLoad(m.store, m.target, m.snapshot, why)

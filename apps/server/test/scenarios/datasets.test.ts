@@ -278,7 +278,7 @@ describe('datasets', () => {
     })
     await step('the page of "Plan by month" says "Price notes" stopped it, and why', async () => {
       const state = await admin.get<{ failed: { reason: string } }>(`/api/table/Dataset/${encodeURIComponent(PLAN)}:load_state`)
-      expect(state.failed.reason).toContain('price_notes did not load, and they switch together: the source has no column note')
+      expect(state.failed.reason).toContain('Price Notes did not load, and they switch together: the source has no column note')
       const mails = await sql`select body from email_queue where subject like 'Dataset not loaded%' and recipient = 'manager@example.test'`
       expect(mails).toHaveLength(1)
       // Mended, the next look brings both, though the plan's own part had passed.
@@ -377,7 +377,7 @@ describe('datasets that belong together', () => {
     await runLoads()
     expect([await planRuns(), await heldNotes()]).toEqual([['Dec-1'], ['Of Dec-1']])
     expect(await sql`select 1 from dataset_snapshot where state = 'building'`).toEqual([])
-    expect(await dataset(PLAN)).toMatchObject({ last_outcome: 'Failed', last_problem: expect.stringContaining('price_notes did not load, and they switch together: division by zero') })
+    expect(await dataset(PLAN)).toMatchObject({ last_outcome: 'Failed', last_problem: expect.stringContaining('Price Notes did not load, and they switch together: division by zero') })
     const mails = await sql`select subject, body from email_queue where subject like 'Dataset not loaded%' and recipient = 'manager@example.test'`
     expect(mails).toMatchObject([{ subject: 'Dataset not loaded: Price Notes', body: expect.stringContaining('It switches together with Plan By Month') }])
   })
