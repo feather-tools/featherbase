@@ -1,57 +1,13 @@
-// The gallery renders shared primitives; the prototype starter retains drafts
-// while switching to an actual metadata-driven list.
+// The gallery renders shared primitives.
 import { act, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, expect, test } from 'vitest'
-import { createRootRoute } from '@tanstack/react-router'
-import { renderApp } from 'feather-testing-postgres/react'
-import { test as databaseTest } from './pg-test'
 import { Gallery } from '../src/gallery/Gallery'
-import { initialLabRows } from '../src/gallery/fixtures'
-import { PrototypeLibrary } from '../src/gallery/PrototypeLibrary'
 import { useState } from 'react'
 import { Breadcrumbs, ContentTabs, SearchableList, TextInput } from '@featherbase/ui-kit'
 
 afterEach(() => {
   delete document.documentElement.dataset.theme
-})
-
-databaseTest('screen starter retains its search and draft while the native list remembers its filter', async ({ admin }) => {
-  await admin.post('/api/table_def', {
-    name: 'Lab Project',
-    columns: [{ column_name: 'region', column_type: 'Data', label: 'Region', in_list_view: true }],
-  })
-  const user = userEvent.setup()
-  const originalLocation = window.location.href
-  window.history.replaceState(null, '', '/prototype.html')
-  try {
-    await renderApp('/prototype.html', {
-      routeTree: createRootRoute({ component: PrototypeLibrary }),
-      token: admin.token,
-      user: { row_id: admin.user! },
-    })
-    await user.type(await screen.findByRole('textbox', { name: 'Note for Project records' }), 'Retain this plan')
-    await user.type(screen.getByRole('searchbox', { name: 'Search screen starters' }), 'Project')
-    expect(screen.queryByRole('link', { name: 'Related tasks' })).not.toBeInTheDocument()
-    expect(screen.getByRole('link', { name: 'Project records' })).toHaveAttribute('href', '/featherbase/admin/table/lab-project')
-
-    await user.click(screen.getByRole('tab', { name: 'Native Table list' }))
-    await screen.findByTestId('list-view')
-    await user.type(screen.getByRole('searchbox', { name: 'Search Lab Project names' }), 'South')
-    const location = new URL(window.location.href)
-    expect(location.searchParams.get('labTab')).toBe('records')
-    expect(JSON.parse(location.searchParams.get('labFilters')!)).toEqual([['name', 'like', '%South%']])
-
-    await user.click(screen.getByRole('tab', { name: 'Component gallery' }))
-    expect(screen.getByRole('heading', { name: 'Components' })).toBeInTheDocument()
-    await user.click(screen.getByRole('tab', { name: 'Screen starter' }))
-    expect(screen.getByRole('searchbox', { name: 'Search screen starters' })).toHaveValue('Project')
-    expect(screen.getByRole('textbox', { name: 'Note for Project records' })).toHaveValue('Retain this plan')
-    await user.click(screen.getByRole('tab', { name: 'Native Table list' }))
-    expect(screen.getByRole('searchbox', { name: 'Search Lab Project names' })).toHaveValue('South')
-  } finally {
-    window.history.replaceState(null, '', originalLocation)
-  }
 })
 
 test('content tabs retain drafts and expose keyboard navigation and the current breadcrumb', async () => {
@@ -122,12 +78,6 @@ test('the gallery page draws the components on its own root', async () => {
   document.body.innerHTML = '<div id="root"></div>'
   await act(() => import('../src/gallery/main'))
   expect(await screen.findByRole('heading', { level: 1, name: 'Components' })).toBeInTheDocument()
-})
-
-test('the synthetic lab starts with two projects and their two tasks', () => {
-  const rows = initialLabRows()
-  expect(rows['Lab Project'].map((row) => row.name)).toEqual(['North workshop', 'South studio'])
-  expect(rows['Lab Task'].map((row) => row.project)).toEqual(['lab-north', 'lab-north'])
 })
 
 test('shows every section, flips light and dark, and raises both toasts', async () => {

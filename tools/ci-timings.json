@@ -307,7 +307,6 @@
   "test/scenarios/list-view.test.tsx": 34402,
   "test/scenarios/list-views.test.tsx": 5416,
   "test/scenarios/naming-and-numbering.test.tsx": 1898,
-  "test/scenarios/native-prototype-library.test.tsx": 8804,
   "test/scenarios/permissions-and-roles.test.tsx": 6116,
   "test/scenarios/record-workspace.test.tsx": 11536,
   "test/scenarios/relational-navigation.test.tsx": 54785,

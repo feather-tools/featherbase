@@ -28,7 +28,6 @@ const ALLOWED: Record<string, { writes: number; why: string }> = {
   'apps/web/src/lib/import-session.ts': { writes: 1, why: 'an import not yet run' },
   'packages/ui-kit/src/unsent-words.ts': { writes: 1, why: 'words not yet sent, and kept off the server until they are' },
   'apps/web/src/lib/warehouse.ts': { writes: 1, why: 'a copy form not yet sent' },
-  'apps/web/src/gallery/PrototypeApp.tsx': { writes: 1, why: 'a prototype, with no server behind it' },
 }
 
 const sources = () => execFileSync('git', ['ls-files', '--cached', '--others', '--exclude-standard', 'apps/web/src', 'client-apps', 'example-apps', 'packages'], { cwd: ROOT, encoding: 'utf8' })
