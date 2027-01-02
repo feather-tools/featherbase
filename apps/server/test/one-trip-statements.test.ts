@@ -232,6 +232,22 @@ describe('what is stored and read back is the same with the option on and off', 
 
 // The column's type is changed by another connection, so nothing tells the client: what it remembers is out of date.
 // Each line: what the column was, what it becomes, and the value then sent.
+// What a Table's columns are stored as (table-engine.ts PG_TYPES), each with values as the server sends them. Every
+// ordered pair is a change: the values of the type it was, and those of the type it becomes, sent once it has changed.
+const COLUMN_TYPES: Record<string, unknown[]> = {
+  'varchar(140)': ['abc', '7'],
+  bigint: [7, '42'],
+  'double precision': [1.5, 1e-7],
+  'numeric(21,9)': ['12.500000000', 3],
+  boolean: [true, 'false'],
+  text: ['hello', '{"a":1}'],
+  date: ['2027-01-02', new Date('2027-01-02T23:30:00Z')],
+  timestamptz: [new Date(0), '2027-01-02T10:00:00.000Z'],
+  jsonb: [{ a: 1 }, 'text'],
+}
+const EVERY_PAIR = Object.keys(COLUMN_TYPES).flatMap((was) => Object.keys(COLUMN_TYPES).filter((now) => now !== was)
+  .flatMap((now) => [...COLUMN_TYPES[was]!, ...COLUMN_TYPES[now]!].map((value): [string, string, unknown, unknown] => [was, now, value, COLUMN_TYPES[was]![0]])))
+
 const BEHIND_ITS_BACK: [was: string, now: string, value: unknown, warm?: unknown][] = [
   ['bigint', 'text', '007'],
   ['bigint', 'text', 7],
@@ -272,6 +288,14 @@ const BEHIND_ITS_BACK: [was: string, now: string, value: unknown, warm?: unknown
   ['text[]', 'bigint[]', ['1', '2']],
   ['text[]', 'varchar(140)[]', ['a', 'b']],
   ['text', 'text[]', '{a,b}'],
+  // Each of these fails if the rule is loosened: every remembered type declared, text that could be JSON sent as it
+  // is, or a number declared (review of #2025).
+  ['bigint', 'jsonb', '7'],
+  ['numeric', 'jsonb', '12.50'],
+  ['uuid', 'jsonb', 'true', 'a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11'],
+  ['double precision', 'text', 1e-7],
+  ['bigint[]', 'text', [1, 2]],
+  ...EVERY_PAIR,
 ]
 
 describe('a column whose type another server changed', () => {
