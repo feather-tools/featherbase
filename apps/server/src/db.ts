@@ -31,6 +31,16 @@ const CONNECTIONS = config.databasePoolSize
 /** The most that may hold a lock of one kind at once: the app lock (app-lifecycle.ts), and `whileLocked`'s. Ten, of twenty. */
 export const LOCK_CONNECTIONS = Math.floor(CONNECTIONS / 2)
 
+// #2025: with `prepare: false` the client asked Postgres for the types of a statement's values, waited, and only then
+// sent them: two trips for every statement with a value. It now remembers the types Postgres gave a statement's text,
+// and sends the statement and its values together from the second use on (patches/postgres@4.0.0.patch, `recall`).
+// Nothing is prepared, so no plan can go stale (META-004). What it remembers may go out of date (another server changes
+// a column), so a statement goes in one trip only where that cannot change the result: text, numbers, dates, true or
+// false, nothing and lists of text. JSON and a number written as text are asked as before. The client forgets what it
+// knows when it sends a statement that may change a Table; a statement Postgres refuses from remembered types is asked
+// the old way. DATABASE_REMEMBER_TYPES=false switches it off. The client of a Data Source never has it.
+export const ONE_TRIP = { remember_types: config.databaseRememberTypes }
+
 // The custom type widens the client's generic; the app's Sql type stays the plain one.
 const root = postgres(config.databaseUrl, {
   max: CONNECTIONS,
@@ -41,6 +51,7 @@ const root = postgres(config.databaseUrl, {
   // ("cached plan must not change result type") on their next use, so
   // statement caching must stay off in a system that changes its own DDL.
   prepare: false,
+  ...ONE_TRIP,
 }) as unknown as Sql
 
 // Test sandbox seam (Ecto SQL Sandbox pattern): the exported `sql` delegates
@@ -171,7 +182,7 @@ async function rootTransaction<T>(fn: (tx: TxSql) => T | Promise<T>, reads = fal
 
 // Connections that only hold a lock; none is open while no lock is held.
 // Ten, as before #1974 raised the connections above: copies that wait on their sources gain nothing from more.
-const lockHolders = postgres(config.databaseUrl, { max: LOCK_CONNECTIONS, onnotice: ignoreNotice, prepare: false, idle_timeout: 1 })
+const lockHolders = postgres(config.databaseUrl, { max: LOCK_CONNECTIONS, onnotice: ignoreNotice, prepare: false, idle_timeout: 1, ...ONE_TRIP })
 
 /**
  * Runs `work` while no other server or call runs work under the same `name`; they wait. `work` is in no transaction, so it
