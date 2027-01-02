@@ -16,7 +16,7 @@ import { forgetAdminShown } from '../../src/lib/admin-shown'
 import { api } from '../../src/lib/api'
 import { pageLoad } from '../../src/lib/page-load'
 import { test as base, renderApp } from '../pg-test'
-import { openTickets, selectTicket, ticketOpens } from '../tickets-page'
+import { openTicket, openTickets, selectTicket, ticketOpens } from '../tickets-page'
 import { barOver, closeBar, left } from '../app-with-bar'
 
 configure({ asyncUtilTimeout: 10_000 })
@@ -304,6 +304,7 @@ describe('the Admin on purpose', () => {
     })
     let address = ''
     await step('they choose Open in Featherbase', async () => {
+      fireEvent.click(within(openTicket()!).getByTestId('more'))
       const link = await screen.findByRole('link', { name: 'Open in Featherbase' })
       await act(async () => { fireEvent.click(link) })
       await waitFor(() => expect(left).toHaveLength(1))
@@ -334,6 +335,7 @@ describe('the Admin on purpose', () => {
     const { session } = await openTickets(admin)
     barOver({ name: 'tickets', title: 'Tickets' }, admin)
     await ticketOpens(selectTicket(session, t.ticket.row_id))
+    fireEvent.click(within(openTicket()!).getByTestId('more'))
     const link = await screen.findByRole('link', { name: 'Open in Featherbase' })
     await act(() => new Promise((done) => setTimeout(done, 300))) // the bar has read which app this address opens
     for (const [how, init] of [['click', { metaKey: true }], ['auxclick', { button: 1 }]] as const) {
@@ -360,6 +362,8 @@ describe('the Admin on purpose', () => {
     })
     await step(/is not offered/, async () => {
       await waitFor(() => expect(screen.getAllByRole('button', { name: `Star: ${ALARM}` })[0]).toBeEnabled())
+      fireEvent.click(within(openTicket()!).getByTestId('more'))
+      expect(await screen.findByRole('menuitem', { name: 'Attach A File' })).toBeInTheDocument()
       expect(screen.queryByRole('link', { name: 'Open in Featherbase' })).toBeNull()
     })
   })

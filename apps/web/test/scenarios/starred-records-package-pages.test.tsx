@@ -10,7 +10,7 @@ import { api } from '../../src/lib/api'
 import { onPlatformChange, STARS_TOPIC, pageCalls, platformCallsForThisPage, platformCallsOf } from '@featherbase/ui-kit'
 import tickets from '../../../../example-apps/tickets/featherbase.json'
 import { test as base, renderApp } from '../pg-test'
-import { openTickets, selectTicket, ticketOpens } from '../tickets-page'
+import { openTicket, openTickets, selectTicket, ticketOpens, ticketRows } from '../tickets-page'
 import { barOver, closeBar, left, recordOpen } from '../app-with-bar'
 
 configure({ asyncUtilTimeout: 10_000 })
@@ -28,7 +28,7 @@ const titles = async (t: Tickets) => (await t.people.Anjali!.get<{ stars: { titl
 
 scenario('Star a ticket in Tickets', async ({ admin, createUser }, step) => {
   const t = new Tickets(admin, createUser)
-  const list = () => within(document.querySelector<HTMLElement>('.ticket-list')!)
+  const list = () => within(ticketRows()[0]!)
   let session!: Awaited<ReturnType<typeof openTickets>>['session']
   await step(/in the user's list in Tickets/, async () => {
     await t.create('freshness', { complaint: 'It rings all night' }, ALARM)
@@ -47,7 +47,7 @@ scenario('Star a ticket in Tickets', async ({ admin, createUser }, step) => {
   await step(/both show it as starred/, async () => {
     await waitFor(() => expect(list().getByRole('button', { name: `Star: ${ALARM}` })).toHaveAttribute('aria-pressed', 'true'))
     await ticketOpens(selectTicket(session, t.ticket.row_id))
-    const page = within(document.querySelector<HTMLElement>('.ticket-header')!)
+    const page = within(openTicket()!)
     await waitFor(() => expect(page.getByRole('button', { name: `Star: ${ALARM}` })).toHaveAttribute('aria-pressed', 'true'))
   })
   await step(/among the user's starred records/, async () => { await waitFor(async () => expect(await titles(t)).toEqual([ALARM])) })
@@ -149,7 +149,7 @@ test("a ticket changed in Tickets has the page's sidebar read its stars again", 
   await ticketOpens(selectTicket(session, t.ticket.row_id))
   const heard: string[] = []
   const stop = onPlatformChange((topics) => heard.push(...topics))
-  fireEvent.click(await screen.findByRole('button', { name: /^Change status/ }))
+  fireEvent.click(within(openTicket()!).getByTestId('status'))
   fireEvent.click(await screen.findByRole('menuitem', { name: /^Start/ }))
   await waitFor(() => expect(heard).toContain(STARS_TOPIC))
   stop()

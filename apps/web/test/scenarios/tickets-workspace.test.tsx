@@ -10,14 +10,14 @@ import type { TestClient } from 'feather-testing-postgres'
 import { scenarioFor } from 'server/test/scenario'
 import { pinning, Tickets, TicketTypes, type Ticket } from 'server/test/tickets-world'
 import { test as base, expect, type Session } from '../pg-test'
-import { openTickets, sidebar } from '../tickets-page'
+import { openTicket, openTickets, page, selectTicket, sidebar, ticketOpens, ticketRows } from '../tickets-page'
 
 const test = base.extend(pinning)
 const scenario = scenarioFor(test, 'tickets-workspace')
 // The shared sidebar, and the rows Tickets gives it drawn beside the page (tickets-page.ts).
 const SIDEBAR = 'featherbase-sidebar, [data-testid=app-sidebar-rows]'
 const BAR = 'featherbase-bar'
-const NO_CONNECTIONS = "none of Tickets' outside connections is set up"
+const NOBODY = 'nobody is named in the settings to handle tickets'
 const SETTINGS_LINK = /\/featherbase\/admin\/table\/app-setting/
 type Titled = Ticket & { title: string }
 
@@ -35,37 +35,22 @@ const navRow = (name: RegExp) => [...sidebar().querySelectorAll(':scope > :is(bu
 function ownText() {
   const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT, {
     acceptNode: node => node.nodeType === 1
-      ? ((node as Element).matches(`${BAR}, ${SIDEBAR}, .connection-status, script, style`) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_SKIP)
+      ? ((node as Element).matches(`${BAR}, ${SIDEBAR}, script, style`) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_SKIP)
       : NodeFilter.FILTER_ACCEPT,
   })
   const parts: string[] = []
   while (walker.nextNode()) parts.push(walker.currentNode.textContent ?? '')
   return parts.join(' ').replace(/\s+/g, ' ')
 }
-const queueRows = (title: string) => within(screen.getByRole('main')).queryAllByRole('button').filter(el => el.textContent?.includes(title))
 async function expectQueue(shown: Titled, hidden: Titled) {
   await waitFor(() => {
-    expect(queueRows(shown.title).length, `the queue shows "${shown.title}"`).toBeGreaterThan(0)
-    expect(queueRows(hidden.title), `the queue still shows "${hidden.title}"`).toHaveLength(0)
+    const titles = ticketRows().map((row) => row.textContent).join(' | ')
+    expect(titles, `the list shows "${shown.title}"`).toContain(shown.title)
+    expect(titles, `the list still shows "${hidden.title}"`).not.toContain(hidden.title)
   }, { timeout: 8000 })
 }
-/** The ticket's header: the nearest box around its title that names its assignee. */
-function header(title: string) {
-  const heading = within(screen.getByRole('main')).getAllByRole('heading').find(h => h.textContent?.trim() === title && !h.closest(`${BAR}, ${SIDEBAR}`))
-  expect(heading, `a heading for "${title}"`).toBeTruthy()
-  let box = heading!.parentElement
-  while (box && box.tagName !== 'MAIN' && !/Assigned To/.test(box.textContent ?? '')) box = box.parentElement
-  const named = !!box && box.tagName !== 'MAIN'
-  const actions = named ? [...box!.querySelectorAll('button')]
-    .filter(b => b.getAttribute('role') !== 'tab' && !b.closest('[role=tablist]') && !b.disabled).map(b => b.textContent?.trim()) : []
-  return { heading: heading!, box: named ? box! : null, actions }
-}
-/** The connection status, beside the queue's toolbar. */
-const connectionStatus = () => within(screen.getByRole('main')).getByRole('status')
-async function statusLinks() {
-  await waitFor(() => expect(connectionStatus()).toHaveTextContent(/not set up/i))
-  return [...connectionStatus().querySelectorAll('a')].map(a => a.getAttribute('href') ?? '')
-}
+/** The line that says nobody is set up to handle tickets. */
+const notStaffed = () => page().queryByTestId('not-staffed')
 
 describe('tickets-workspace', () => {
   scenario('Moving between views in the shared navigation', async ({ admin, createUser }, step) => {
@@ -82,7 +67,7 @@ describe('tickets-workspace', () => {
     })
     await step("Tickets' views are listed in the shared app navigation", async () => {
       expect(sidebar(), 'the page draws the shared app navigation').toBeTruthy()
-      for (const view of [/^\s*All Tickets/, /^\s*My Requests/, /^\s*Assigned To Me/])
+      for (const view of [/^\s*All Tickets/, /^\s*My Tickets/, /^\s*Raised By Me/])
         await waitFor(() => expect(navRow(view), `the shared navigation lists ${view}`).toBeTruthy())
     })
     await step('Tickets shows no navigation or account controls of its own', () => {
@@ -90,7 +75,7 @@ describe('tickets-workspace', () => {
       expect(own.map(el => el.outerHTML.slice(0, 80)), 'Tickets draws navigation of its own').toEqual([])
       expect(ownText(), 'Tickets draws account controls of its own').not.toMatch(/Signed in|Sign out|Support workspace|Requester workspace/)
     })
-    await step('the user chooses the view of tickets assigned to them', () => { void session; fireEvent.click(navRow(/^Assigned To Me/)!) })
+    await step('the user chooses the view of tickets assigned to them', () => { void session; fireEvent.click(navRow(/^My Tickets/)!) })
     await step('the queue shows only the tickets assigned to the user', () => expectQueue(mine, theirs))
   })
 
@@ -122,46 +107,37 @@ describe('tickets-workspace', () => {
     })
     await step('the user opens Tickets and selects that ticket', async () => {
       const { session } = await openTickets(t.people.Support!)
-      await session
-        .within('main', (page) => page.clickButton(selected.title))
-        .until('the ticket header names its assignee', () => header(selected.title).box)
+      await ticketOpens(selectTicket(session, selected.row_id))
     })
     await step("the ticket's title, state and assignee are shown at the top of the page", () => {
-      const { box } = header(selected.title)
-      expect(box, 'the ticket header shows who it is assigned to ("Assigned To")').toBeTruthy()
-      expect(box!.textContent).toMatch(new RegExp(selected.ticket_state, 'i'))
-      // No introductory text sits above the work: the page opens on the queue's toolbar.
-      const main = screen.getByRole('main')
-      expect(main.firstElementChild?.className).toBe('toolbar')
+      const open = within(openTicket()!)
+      expect(open.getByTestId('title')).toHaveTextContent(selected.title)
+      expect(open.getByTestId('status')).toHaveTextContent(new RegExp(selected.ticket_state, 'i'))
+      expect(open.getByTestId('assign')).toBeInTheDocument()
+      // No introductory text sits above the work: the first heading is the list's own.
+      expect(within(screen.getByRole('main')).getAllByRole('heading')[0]).toHaveTextContent('All Tickets')
     })
-    await step('the actions the user can take on it now are offered beside them', () => {
-      const { box, actions } = header(selected.title)
-      expect(box).toBeTruthy()
-      expect(actions.length, 'an action is offered beside the ticket title, state and assignee').toBeGreaterThan(0)
-    })
+    await step('the actions the user can take on it now are offered beside them', () =>
+      expect(within(openTicket()!).getByTestId('next')).toBeEnabled())
   })
 
-  scenario('Unconfigured connections show as a short status', async ({ admin, createUser }, step) => {
+  scenario('The people who set up Tickets are told that nobody handles them', async ({ admin, createUser }, step) => {
     const t = new Tickets(admin, createUser)
-    await step(NO_CONNECTIONS, () => t.choose('Support'))
-    await step('the user opens Tickets', () => openTickets(t.people.Support!))
-    await step("a short status beside the queue's toolbar says the connections are not set up", async () => {
-      const status = await waitFor(() => { expect(connectionStatus()).toHaveTextContent(/not set up/i); return connectionStatus() })
-      expect((status.textContent ?? '').trim().length, 'the connection status is short').toBeLessThanOrEqual(80)
-    })
-    await step('no connections banner is shown above the queue', () =>
-      expect(ownText(), 'a connections banner is shown on the page').not.toMatch(/Connections|Unconfigured|not set up|Employee lookup|Inbound email/i))
-  })
-
-  scenario('Only someone who can change the settings is led to them', async ({ admin, createUser }, step) => {
-    const t = new Tickets(admin, createUser)
-    await step(NO_CONNECTIONS, () => t.choose('Support'))
+    await step(NOBODY, async () => { await t.setup(); await t.configure({ support_users: [] }) })
     await step('a System Manager opens Tickets', () => openTickets(admin as TestClient))
-    await step("the status leads to Tickets' settings", async () => {
-      const hrefs = await statusLinks()
-      expect(hrefs.some(href => SETTINGS_LINK.test(href)), `the status leads nowhere near Tickets' settings: ${JSON.stringify(hrefs)}`).toBe(true)
+    await step('they are told that no ticket can be assigned yet, and led to the settings', () => {
+      expect(notStaffed()).toHaveTextContent('Nobody is set up to handle tickets yet')
+      expect(within(notStaffed()!).getByRole('link')).toHaveAttribute('href', expect.stringMatching(SETTINGS_LINK))
     })
-    await step('the user opens Tickets', () => openTickets(t.people.Support!))
-    await step('the status leads nowhere', async () => expect(await statusLinks(), 'the status offers a link this person cannot open').toEqual([]))
+  })
+
+  scenario('Someone who cannot change the settings is not led to them', async ({ admin, createUser }, step) => {
+    const t = new Tickets(admin, createUser)
+    await step(NOBODY, async () => { await t.setup(); await t.configure({ support_users: [] }) })
+    await step('Anjali opens Tickets', () => openTickets(t.people.Anjali!))
+    await step('nothing leads her to the settings', () => {
+      expect(notStaffed()).toBeNull()
+      expect([...document.querySelectorAll('#root a')].map((a) => a.getAttribute('href') ?? '').filter((href) => SETTINGS_LINK.test(href))).toEqual([])
+    })
   })
 })

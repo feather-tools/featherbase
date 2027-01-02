@@ -9,7 +9,9 @@
   },
   "scripts": {
     "build": "tsc --noEmit && vite build && node scripts/build-server.mjs",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "test": "node --test test/*.test.ts",
+    "test:browser": "node --test test/browser/*.test.mjs"
   },
   "dependencies": {
     "react": "^19.3.1",

@@ -2,14 +2,14 @@
 // own page, rendered in jsdom against the real in-process server; the rest
 // are in apps/server/test/scenarios/.
 import { openRecordIn } from 'shared'
-import { screen, waitFor, within } from '@testing-library/react'
+import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, describe } from 'vitest'
 import { forgetPlatformReads, pageCalls, platformCallsForThisPage } from '@featherbase/ui-kit'
 import { scenarioFor } from 'server/test/scenario'
-import { BUYER_BLANK, pinning, TicketCoveredRows, TicketRules, Tickets } from 'server/test/tickets-world'
+import { BUYER_BLANK, pinning, plan, TicketCoveredRows, TicketRules, Tickets } from 'server/test/tickets-world'
 import { adminCalls } from '../../src/lib/api'
 import { test as base, expect, type Session } from '../pg-test'
-import { openTickets, selectTicket, ticketOpens } from '../tickets-page'
+import { openTicket, openTickets, selectTicket, ticketOpens } from '../tickets-page'
 
 const test = base.extend(pinning)
 const scenario = scenarioFor(test, 'tickets-data-quality-rules')
@@ -39,15 +39,15 @@ describe('tickets-data-quality-rules', () => {
     })
     await step('Bala opens the ticket', () => openAs(x, 'Bala'))
     await step('the Rules card lists "Buyer is blank" before "Store is blank"', () => {
-      const items = within(card()).getAllByRole('listitem').map(item => item.textContent ?? '')
+      const text = card().textContent ?? ''
+      const items = [text.slice(0, text.indexOf('Store is blank')), text.slice(text.indexOf('Store is blank'))]
       expect(items[0]).toContain('Buyer is blank')
       expect(items[0]).toContain('3 of 3 left')
       expect(items[1]).toContain('Store is blank')
       expect(items[1]).toContain('All clear (was 1)')
     })
     await step('it reads "3 rows still to fix"', () => {
-      expect(within(card()).getByRole('heading', { name: 'Rules · 2' })).toBeInTheDocument()
-      expect(within(card()).getByText('3 rows still to fix')).toBeInTheDocument()
+      expect(within(card()).getByRole('heading')).toHaveTextContent('3 rows still to fix')
     })
   })
 
@@ -75,7 +75,7 @@ describe('tickets-data-quality-rules', () => {
     await step('Bala picks "Buyer Assignment", role is "Buyer" and person is blank on the ticket page', async () => {
       ({ session } = await openAs(x, 'Bala'))
       await session
-        .within('.rules', (rules) => rules.clickButton('Add a rule'))
+        .within('[data-testid=rules]', (rules) => rules.clickButton('Add A Rule'))
         .selectOption('Table', 'Buyer Assignment')
         .until('the Table\'s columns are offered', () => screen.queryByRole('option', { name: 'Person' }))
         .selectOption('Column 1', 'Role')
@@ -84,7 +84,7 @@ describe('tickets-data-quality-rules', () => {
         .selectOption('Column 2', 'Person')
         .selectOption('Operator 2', 'is blank')
     })
-    await step('the page says it matches 3 rows', () => session.within('.rules', (rules) => rules.assertText('Matches 3 rows')))
+    await step('the page says it matches 3 rows', () => session.within('[data-testid=rules]', (rules) => rules.assertText('Matches 3 rows')))
     await step('when Bala saves it as "Buyer is blank", the Rules card shows it', async () => {
       await session
         .fillIn('Title', 'Buyer is blank')
@@ -95,53 +95,34 @@ describe('tickets-data-quality-rules', () => {
     })
   })
 
-  scenario('The rules can be shown as a table or tiles', async ({ admin, createUser }, step) => {
+  scenario('Finishing a ticket says that its rules have rows to fix', async ({ admin, createUser }, step) => {
     const x = new TicketRules(new Tickets(admin, createUser))
-    let session!: Session
     await step(WITH_RULE, () => x.withRule())
-    await step('Bala switches the Rules card to "Tiles"', async () => {
-      ({ session } = await openAs(x, 'Bala'))
-      expect(within(card()).getByRole('button', { name: 'List' })).toHaveAttribute('aria-pressed', 'true')
-      await session.within('.rules', (rules) => rules.clickButton('Table'))
-      expect(within(card()).getByRole('table')).toHaveTextContent('Buyer is blank')
-      await session.within('.rules', (rules) => rules.clickButton('Tiles'))
+    await step('Bala has marked it fixed', async () => {
+      await x.transitions.take('Bala', 'Confirm', plan)
+      await x.transitions.take('Bala', 'Mark fixed', { what_changed: 'Filled in one buyer' })
     })
-    await step('the rule is shown as a tile', () => {
-      expect(within(card()).getByRole('article', { name: 'Buyer is blank' })).toHaveTextContent('3 of 3 left')
-      expect(within(card()).getByRole('progressbar', { name: 'Buyer is blank fixed' })).toHaveAttribute('aria-valuenow', '0')
+    await step('someone who may read those rows is about to verify and close it', async () => {
+      await x.transitions.roleHolder()
+      await x.t.person('Checker', ['Tickets Support', 'Data Quality Verifier'])
+      await openAs(x, 'Checker')
+      fireEvent.click(within(openTicket()!).getByTestId('next'))
     })
-    await step('the ticket page opens with tiles for Bala on another device', async () => {
-      // Another device: nothing in this browser but her sign-in, which openAs stores.
-      const kept = async () => (await x.t.people.Bala!.get<{ choices: Record<string, unknown> }>('/api/app_choices/tickets')).choices
-      await waitFor(async () => expect(await kept()).toEqual({ 'rules.layout': 'Tiles' }))
-      localStorage.clear()
-      sessionStorage.clear()
-      await openAs(x, 'Bala')
-      await waitFor(() => expect(within(card()).getByRole('button', { name: 'Tiles' })).toHaveAttribute('aria-pressed', 'true'))
-      expect(within(card()).getByRole('article', { name: 'Buyer is blank' })).toBeInTheDocument()
-    })
-  })
-
-  scenario('The next step warns while rules have rows to fix', async ({ admin, createUser }, step) => {
-    const x = new TicketRules(new Tickets(admin, createUser))
-    let session!: Session
-    await step(WITH_RULE, () => x.withRule())
-    await step('Bala opens the ticket', async () => { ({ session } = await openAs(x, 'Bala')) })
-    await step('the next step says "1 rule still has rows to fix"', async () => {
-      await session.clickButton('Workflow').within('.ticket-actions', (next) => next.assertText('1 rule still has rows to fix'))
-      // A warning, never a block: the move is still offered.
-      expect(within(screen.getByRole('group', { name: 'Actions on this ticket' })).getByRole('button', { name: 'Confirm' })).toBeEnabled()
+    await step('they read that its rules still have 3 rows to fix, and may close it all the same', async () => {
+      const asks = within(await screen.findByTestId('asks'))
+      expect(asks.getByText('Its rules still have 3 rows to fix.')).toBeInTheDocument()
+      expect(asks.getByTestId('asks-done')).toBeEnabled()
     })
   })
 })
 
 // #1230: the rows a ticket covers, as each viewer sees them on the Request tab.
 describe('tickets-data-quality-rules: the rows a ticket covers', () => {
-  const covered = () => screen.getByRole('region', { name: 'Records this ticket covers' })
+  const covered = () => screen.getByRole('region', { name: 'Records To Fix' })
   async function openCovered(x: TicketCoveredRows, name: string) {
     const { session } = await openTickets(x.t.people[name]!)
     await ticketOpens(selectTicket(session, x.t.ticket.row_id))
-    await session.until('the covered rows show', () => screen.queryByRole('region', { name: 'Records this ticket covers' }))
+    await session.until('the covered rows show', () => screen.queryByRole('region', { name: 'Records To Fix' }))
     return { session }
   }
 
@@ -150,12 +131,12 @@ describe('tickets-data-quality-rules: the rows a ticket covers', () => {
     await step('Anjali\'s Data Quality Issue covers the Section "North Grocery", which only Tickets support may read', () => x.world())
     await step('Bala opens the ticket', () => openCovered(x, 'Bala'))
     await step('"North Grocery" links to its Section record', async () => {
-      expect(within(covered()).getByText('3 records · 1 fixed')).toBeInTheDocument()
+      expect(within(covered()).getByRole('heading')).toHaveTextContent('3, 1 fixed')
       const link = await waitFor(() => within(covered()).getByRole('link', { name: 'North Grocery' }))
       // It opens inside Tickets (#1744).
       expect(link.getAttribute('href')).toMatch(/^\/tickets\//)
       expect(openRecordIn(link.getAttribute('href')!)).toMatchObject({ table: 'Section', row: 'North Grocery' })
-      expect(within(covered()).getByText('07-Nov-2026')).toBeInTheDocument()
+      expect(within(covered()).getByText('Fixed 07-Nov-2026')).toBeInTheDocument()
     })
     await step('when Anjali opens the ticket, "North Grocery" is plain text', async () => {
       await openCovered(x, 'Anjali')

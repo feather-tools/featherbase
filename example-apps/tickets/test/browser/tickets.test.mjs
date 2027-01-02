@@ -606,7 +606,7 @@ it('choices that come late change nothing once the person has begun: no ticket o
 it('once a ticket is raised the lists open with their first ticket beside them again', async (page) => {
   await make(page); await visit(page, '?all'); await by(page, 'row').first().waitFor()
   await by(page, 'beside').getByTestId('close').click(); await until(async () => assert.equal((await chosen(page))['list.beside']?.per[0][1], false), 'closed')
-  await by(page, 'raise-box').fill('A chair'); await by(page, 'raise-box').press('Enter'); await by(page, 'new-message').fill('For the new desk'); await by(page, 'raise').click()
+  await by(page, 'raise-box').fill('A chair'); await by(page, 'raise-box').press('Enter'); await by(page, 'new-message').fill('For the new shelf'); await by(page, 'raise').click()
   await opened(page, 'A chair')
   await until(async () => assert.equal((await chosen(page))['list.beside']?.per[0][1], true), 'open again')
   await visit(page, '?urgent'); await visit(page, '?all'); await by(page, 'beside').waitFor()
