@@ -18,7 +18,7 @@
 // A list made to a page's own shape opens the way the page says, for everyone: what a person last chose on the
 // Admin's list of the same Table neither shapes it nor is changed by it.
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { LIST_STATUSES, canRetire, choiceLabel, parseFilters, rowDisplayTitle, UNSEEN_ROW, type ListFilter as Filter, type ListPiece, type ListStatus, type TableViewSettings } from 'shared'
+import { LIST_STATUSES, canRetire, choiceLabel, parseFilters, rowDisplayTitle, UNSEEN_ROW, type ListFilter as Filter, type ListStatus, type TableViewSettings } from 'shared'
 import { BulkBar, SelectAllRows, SelectRow, useRowSelection } from './BulkBar'
 import { Button } from './Button'
 import { panelClasses } from './Card'
@@ -140,6 +140,8 @@ export function linkTable(column: ListColumn, row: Record<string, unknown>): str
 }
 
 type ListRow = Record<string, unknown>
+/** The pieces of the list, each of which a page may take off. */
+type ListPiece = 'bulk' | 'views' | 'search' | 'filters' | 'add-filter' | 'quick-filter' | 'tags' | 'status' | 'total' | 'pager'
 /** What a page changes about the platform's list. */
 export interface TableListShape {
   /** The pieces to draw the list without. */
