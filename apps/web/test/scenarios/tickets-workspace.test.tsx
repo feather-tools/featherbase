@@ -124,6 +124,30 @@ describe('tickets-workspace', () => {
     })
   })
 
+  scenario('A change to the request is half written', async ({ admin, createUser }, step) => {
+    const t = new Tickets(admin, createUser), scope = () => within(screen.getByTestId('edit-request')).getByTestId<HTMLInputElement>('field-scope')
+    let changed: Titled, other: Titled, session!: Session
+    await step('Support has begun to change the scope of an access request to "Gold and silver sales"', async () => {
+      await t.choose('Support')
+      changed = await ticket(t, 'access', 'New access', ACCESS)
+      other = await ticket(t, 'access', 'Another access', ACCESS)
+      ;({ session } = await openTickets(t.people.Support!))
+      await ticketOpens(selectTicket(session, changed.row_id))
+      fireEvent.click(within(within(openTicket()!).getByTestId('actions')).getByTestId('more'))
+      fireEvent.click(await screen.findByRole('menuitem', { name: 'Edit Request' }))
+      fireEvent.change(scope(), { target: { value: 'Gold and silver sales' } })
+    })
+    await step('Support opens another ticket, and then comes back', async () => {
+      await ticketOpens(selectTicket(session, other.row_id))
+      await waitFor(() => expect(screen.queryByTestId('edit-request')).toBeNull())
+      await ticketOpens(selectTicket(session, changed.row_id))
+    })
+    await step('the change is still being written, and its scope reads "Gold and silver sales"', async () => {
+      await screen.findByTestId('edit-request')
+      expect(scope().value).toBe('Gold and silver sales')
+    })
+  })
+
   scenario('The people who set up Tickets are told that nobody handles them', async ({ admin, createUser }, step) => {
     const t = new Tickets(admin, createUser)
     await step(NOBODY, async () => { await t.setup(); await t.configure(NO_STAFF) })

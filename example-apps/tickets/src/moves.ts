@@ -24,11 +24,16 @@ const field = (name: string, label: string, required = true, more: Partial<Confi
 /** What was left empty is not sent. */
 export const given = (values: Record<string, string>) => Object.fromEntries(Object.entries(values).filter(([, value]) => value.trim() !== ''))
 
+/** What a step that finishes it says first, where a ticket's rules still have rows. */
+export function rulesLeft(details: Detail[]): string | undefined {
+  const left = details.flatMap((d) => (d.rules ?? []) as { rows_left: number | null }[]).reduce((sum, r) => sum + (r.rows_left ?? 0), 0)
+  return left ? `${details.length > 1 ? 'Their' : 'Its'} rules still have ${left} ${left === 1 ? 'row' : 'rows'} to fix.` : undefined
+}
+
 export function movesOf(detail: Detail, session: Session): Move[] {
   const { ticket, moves } = detail, { support, verify, fulfill } = session.capabilities, type = configuredTypes[ticket.kind], finished = isFinished(ticket)
   const sign = (state: string) => signOf({ kind: ticket.kind, ticket_state: state }), all: Move[] = []
-  const left = ((detail.rules ?? []) as { rows_left: number | null }[]).reduce((sum, r) => sum + (r.rows_left ?? 0), 0)
-  const warn = left ? `Its rules still have ${left} ${left === 1 ? 'row' : 'rows'} to fix.` : undefined
+  const warn = rulesLeft([detail])
   const ends = (to: string) => ['Done', 'Closed'].includes(signOf({ kind: ticket.kind, ticket_state: to }))
   const add = (label: string, to: string, act: string, fields: ConfiguredField[] = [], more: Partial<Move> = {}) => all.push({ label, to, sign: sign(to), fields, act, payload: given, ...(warn && ends(to) ? { note: warn } : {}), ...more })
 

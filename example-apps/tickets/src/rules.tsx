@@ -62,9 +62,9 @@ const About = ({ rule, table = true }: { rule: Rule; table?: boolean }) => <>
   {rule.how_to_fix && <span className="text-[13px] text-ink-muted">{rule.how_to_fix}</span>}</>
 
 type Laid = { rules: Rule[]; /** What removes one, for those who may. */ remove?: (rule: Rule) => ReactNode }
-const AsList = ({ rules, remove }: Laid) => <div>{rules.map((rule) => <div key={rule.row_id} className="flex flex-wrap items-center gap-2 py-1 text-sm">
-  <Severity value={rule.severity} /><span className="grid min-w-0 flex-1"><b className="font-medium text-ink">{rule.title}</b><About rule={rule} /></span>
-  <Left rule={rule} /><Open rule={rule} />{remove?.(rule)}{rule.owner && <span className="basis-full"><Owner rule={rule} /></span>}</div>)}</div>
+const AsList = ({ rules, remove }: Laid) => <div>{rules.map((rule) => <div key={rule.row_id} className="grid grid-cols-[4.5rem_minmax(0,1fr)] gap-x-2 py-1.5 text-sm">
+  <span><Severity value={rule.severity} /></span><span className="grid"><b className="font-medium text-ink">{rule.title}</b><About rule={rule} /><Owner rule={rule} />
+    <span className="flex min-h-7 flex-wrap items-center gap-x-3"><Left rule={rule} /><Open rule={rule} />{remove?.(rule)}</span></span></div>)}</div>
 const AsTable = ({ rules, remove }: Laid) => <table className={TABLE_CLASSES}>
   <thead><tr>{['Severity', 'Rule', 'Rows'].map((name, i) => <th key={name} className={headCellClasses({ first: i === 0, last: i === 2 })}>{name}</th>)}</tr></thead>
   <tbody>{rules.map((rule) => <tr key={rule.row_id} className="group">

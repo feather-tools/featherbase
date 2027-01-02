@@ -7,7 +7,7 @@ import { act, changedMeanwhile, client, failed, reached, lastToRename, outOfDate
 import { AskMenu, PeopleMenu, RecordMenu, type Asking } from './custom/PickMenu'
 import { Icon, StatusIcon } from './layouts/concepts'
 import { isFinished, saidOfMany, statusOf } from './layouts/logic'
-import { movesOf, whyNoMoves, type Move } from './moves'
+import { movesOf, rulesLeft, whyNoMoves, type Move } from './moves'
 import { configuredTypes, endsUndone, kindLabel, learnNames, learnTypes, person } from './ticket-words'
 
 /** Each ticket's version as this page last read it. A form opened before that still saves over what the page now shows,
@@ -134,9 +134,9 @@ export function useWork(session: Session = NOTHING, readAgain: () => Promise<voi
     const where = at(anchor), others = [...new Set(tickets.map((t) => t.assigned_to).filter((x): x is string => Boolean(x) && x !== me))]
     if (tickets.every((t) => (t.assigned_to ?? null) === id)) return setMenu(null)
     if (!others.length && (id === me || !id)) return void giveNow(tickets, id, name)
-    const email = id && id !== me && (await reached([id])).size ? ' and email them' : '', many = tickets.length > 1, them = many ? `${tickets.length} tickets ` : '', from = others.length === 1 ? nameOf(others[0]) : `${others.length} people`
+    const email = id && id !== me && (await reached([id])).size ? ' and email them' : '', many = tickets.length > 1, them = many ? `${tickets.length} tickets ` : '', from = others.length === 1 ? nameOf(others[0]) : `${others.length} people`, theirs = tickets.filter((t) => t.assigned_to && t.assigned_to !== me).length
     const [title, button] = !id ? [many ? `Remove the assignee from ${tickets.length} tickets?` : 'Remove the assignee?', 'Remove']
-      : id === me ? [`Take ${many ? them : 'it '}from ${from}?`, 'Take It'] : support ? [`Assign ${them}to ${name}${email}?`, 'Assign'] : [`Hand it over to ${name}${email}?`, 'Hand Over']
+      : id === me ? [theirs < tickets.length ? `Take ${them}, ${theirs} of them from ${from}?`.replace(' ,', ',') : `Take ${many ? them : 'it '}from ${from}?`, 'Take It'] : support ? [`Assign ${them}to ${name}${email}?`, 'Assign'] : [`Hand it over to ${name}${email}?`, 'Hand Over']
     setMenu({ kind: 'ask', anchor: where, title, button, fields: [], bad: !id, onDone: () => giveNow(tickets, id, name) })
   }
   /** Support gives a ticket to anyone who handles them; whoever has one may hand it over. */
@@ -183,7 +183,10 @@ export function useWork(session: Session = NOTHING, readAgain: () => Promise<voi
     const all = await reached(owners), names = owners.filter((id) => all.has(id)).map(nameOf)
     return !names.length ? '' : names.length > 2 ? `, and ${names.length} people are told` : `, and ${names.join(' and ')} ${names.length === 1 ? 'is' : 'are'} told`
   }
-  const askMany = (tickets: Ticket[], anchor: Element, name: 'resolve' | 'cancel') => setMenu({ kind: 'ask', anchor: at(anchor), title: `${name === 'resolve' ? 'Resolve' : 'Cancel'} ${tickets.length === 1 ? 'Ticket' : `${tickets.length} Tickets`}`, bad: name === 'cancel',
+  async function askMany(tickets: Ticket[], anchor: Element, name: 'resolve' | 'cancel') {
+    // Only a type made on the site has rules. A ticket that cannot be read now says so when it is saved.
+    const where = at(anchor), ruled = tickets.filter((t) => configuredTypes[t.kind]), note = rulesLeft((await Promise.all(ruled.map((t) => detailOf(t.row_id).catch(() => null)))).filter((d): d is Detail => Boolean(d)))
+    setMenu({ kind: 'ask', anchor: where, note, title: `${name === 'resolve' ? 'Resolve' : 'Cancel'} ${tickets.length === 1 ? 'Ticket' : `${tickets.length} Tickets`}`, bad: name === 'cancel',
     fields: [{ name: 'reason', label: name === 'resolve' ? 'What was done' : 'Why they are cancelled', type: 'text', required: true }, ...(name === 'resolve' ? [{ name: 'reference', label: support ? 'Where to see it is done' : 'Where to see it is done (optional)', type: 'text', required: support }] : [])],
     onDone: (values) => run(() => each(tickets, async (t) => {
       const done = configuredTypes[t.kind]?.done ?? []
@@ -191,6 +194,7 @@ export function useWork(session: Session = NOTHING, readAgain: () => Promise<voi
       return on(t, name, Object.fromEntries(Object.entries(values).filter(([, v]) => v.trim())))
     }, async (t, now) => `${named(t)} is ${statusOf(now).name}${await toldOf([[now, t]])}`,
     async (done) => (name === 'cancel' ? 'cancelled' : `resolved${await toldOf(done)}`))) })
+  }
 
   /** Saves words typed in place. If somebody else changed the same words meanwhile, or the save fails, nothing is
    *  written over and nothing typed is lost: it becomes a draft, which the box shows with its choices. */

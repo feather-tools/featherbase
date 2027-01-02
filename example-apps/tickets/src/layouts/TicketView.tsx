@@ -1,7 +1,7 @@
 // One open ticket. Beside its list: what was asked, one row of pills, then its details and comments. On the whole page:
 // the same, with the facts in a column of their own. Comments, files, sharing and history are Featherbase's own parts.
-import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { ChevronDown, Comments, Files, Named, Notice, RecordLink, RecordStar, ShareButton, SharedWithYou, X, cx, type RecordAt, type ShareWords, Button, ChangeButton, smallButtonClasses } from '@featherbase/ui-kit'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { ChevronDown, Comments, Files, Named, Notice, RecordLink, RecordStar, ShareButton, SharedWithYou, X, cx, unsentWords, type RecordAt, type ShareWords, Button, ChangeButton, smallButtonClasses } from '@featherbase/ui-kit'
 import { REQUEST, TICKET, failed, hasFiles, read, type Detail, type RecordData, type Ticket } from '../api'
 import { CoveredRowsCard, type Covered } from '../covered-rows'
 import { InPlace } from '../custom/InPlace'
@@ -26,15 +26,20 @@ const COMMENT_WORDS = {
   value: (column: string, value: unknown) => value === null || value === undefined || value === '' ? undefined : column === 'kind' ? kindLabel(String(value)) : column === 'ticket_state' ? stateLabel(String(value))
     : column === 'assigned_to' || column === 'owner' ? person(value) : column === 'urgent' ? (value ? 'Yes' : 'No') : undefined,
 }
+const wordsIn = (s: Screen) => ({ ...COMMENT_WORDS, value: (column: string, value: unknown) => (column === 'parent_ticket' && value
+  ? <RecordLink table={TICKET} rowId={String(value)} name={s.tickets.find((t) => t.row_id === value)?.title ?? String(value)} canOpen="ask" /> : COMMENT_WORDS.value(column, value)) })
 const shareWords = (ticket: Ticket): ShareWords => ({
   noun: 'Ticket', made: 'raised it', others: 'everyone in Tickets Support', named: (id) => (id === ticket.assigned_to ? 'assigned to it' : 'raised for them'),
   caution: (name) => `This ticket is private. ${name} will read its message, details and files. Support’s own notes stay hidden.`,
 })
 type Writing = 'edit' | 'wording' | null
+/** A change to the request that is not saved yet, kept as the platform keeps a comment: until it is saved or cancelled. */
+type Unsaved = { kind: string; from: string; was: RecordData; values: Record<string, string> }
+const EDIT = 'request', unsaved = (s: Screen, id: string) => unsentWords(s.me, TICKET, id)
 
 /** What both ways of showing a ticket need: everything the server says of it, read again whenever the list is. */
 function useTicket(s: Screen, ticket: Ticket) {
-  const [detail, setDetail] = useState<Detail | null>(null), [error, setError] = useState<string | null>(null), [files, setFiles] = useState(false), [writing, setWriting] = useState<Writing>(null)
+  const [detail, setDetail] = useState<Detail | null>(null), [error, setError] = useState<string | null>(null), [files, setFiles] = useState(false), [writing, setWriting] = useState<Writing>(() => (unsaved(s, ticket.row_id)?.of(EDIT) ? 'edit' : null))
   useEffect(() => {
     let here = true
     read<Detail>('detail', { row_id: ticket.row_id }).then((d) => { if (!here) return; learnNames(d.names); setDetail(d); setError(null) }, (err) => here && setError(failed(err)))
@@ -122,21 +127,24 @@ function detailsOf(ticket: Ticket, d: Detail): [string, ReactNode][] {
   return Object.entries(values).filter(([k, v]) => k !== 'original' && k !== 'open' && shown(v)).map(([k, v]) => [labels.get(k) ?? stateLabel(k), said(v)])
 }
 function EditRequest({ s, d, close }: { s: Screen; d: Detail; close: () => void }) {
-  const t = d.ticket, [was] = useState(d.details ?? {}), [from] = useState(t.kind), [kind, setKind] = useState(from), [busy, setBusy] = useState(false), [touched, setTouched] = useState(false)
-  const [values, setValues] = useState<Record<string, string>>(() => Object.fromEntries(Object.entries(was).filter(([k, v]) => k !== 'original' && k !== 'open' && typeof v === 'string').map(([k, v]) => [k, v as string])))
+  const t = d.ticket, kept = unsaved(s, t.row_id), [left] = useState(() => kept?.of<Unsaved>(EDIT))
+  const [was] = useState(left?.was ?? d.details ?? {}), [from] = useState(left?.from ?? t.kind), [kind, setKind] = useState(left?.kind ?? from), [busy, setBusy] = useState(false), [touched, setTouched] = useState(Boolean(left))
+  const [values, setValues] = useState<Record<string, string>>(() => left?.values ?? Object.fromEntries(Object.entries(was).filter(([k, v]) => k !== 'original' && k !== 'open' && typeof v === 'string').map(([k, v]) => [k, v as string])))
   const fields = fieldsOf(kind)
+  useEffect(() => { if (touched) kept?.keep(EDIT, { kind, from, was, values } satisfies Unsaved) }, [touched, kind, values])
+  const done = () => { kept?.keep(EDIT, null); close() }
   return (
     <form className="grid shrink-0 gap-3 rounded-lg bg-subtle p-4" data-testid="edit-request" data-touched={touched || undefined} onSubmit={async (e) => {
       e.preventDefault(); setBusy(true)
       const details = Object.fromEntries(fields.filter((f) => values[f.name] !== undefined && (kind !== from || values[f.name] !== (was[f.name] ?? ''))).map((f) => [f.name, values[f.name]!]))
-      if (await s.work.run(async () => { await s.work.on(t, 'edit', { ...(kind === from ? {} : { kind }), ...(Object.keys(details).length ? { details } : {}) }); return { words: 'Request saved' } })) close()
+      if (await s.work.run(async () => { await s.work.on(t, 'edit', { ...(kind === from ? {} : { kind }), ...(Object.keys(details).length ? { details } : {}) }); return { words: 'Request saved' } })) done()
       else setBusy(false)
     }}>
-      <label className="grid gap-1.5 text-[13px] text-ink-subtle">Type<TypeSelect value={kind} onChange={setKind} /></label>
+      <label className="grid gap-1.5 text-[13px] text-ink-subtle">Type<TypeSelect value={kind} onChange={(next) => { setTouched(true); setKind(next) }} /></label>
       {kind !== from && <p className="m-0 text-[13px] text-ink-subtle">{kind === 'access' ? 'Its status starts again at verification, and it stays an access request: this cannot be changed back.' : 'Its status starts again.'}</p>}
       <Fields fields={fields} values={values} onChange={(name, value) => { setTouched(true); setValues((v) => ({ ...v, [name]: value })) }} />
       {t.kind === 'access' && <p className="m-0 text-[13px] text-ink-subtle">Changing who it is for, or what they may do, means checking it again.</p>}
-      <div className="flex gap-2"><Button type="submit" disabled={busy} variant="primary" className="min-h-8 !text-sm" data-testid="save-request">Save Request</Button><Small disabled={busy} variant="quiet" onClick={close}>Cancel</Small></div>
+      <div className="flex gap-2"><Button type="submit" disabled={busy} variant="primary" className="min-h-8 !text-sm" data-testid="save-request">Save Request</Button><Small disabled={busy} variant="quiet" onClick={done}>Cancel</Small></div>
     </form>
   )
 }
@@ -144,7 +152,7 @@ const factsOf = (values: RecordData): [string, ReactNode][] => Object.entries(va
 
 /** What was asked, everything that hangs from it, and the conversation. `children`: what stands between. */
 function Reading({ s, ticket, open, children }: { s: Screen; ticket: Ticket; open: Open; children?: ReactNode }) {
-  const { detail: d, writing, setWriting } = open, support = s.session.capabilities.support, everyone = d?.private === false
+  const { detail: d, writing, setWriting } = open, support = s.session.capabilities.support, everyone = d?.private === false, words = useMemo(() => wordsIn(s), [s.tickets])
   if (!d) return <>{children}{open.error ? <p role="alert" className="m-0 text-sm text-negative">{open.error}</p> : <p className="m-0 text-sm text-ink-subtle">Loading…</p>}</>
   const link = d.details?.open as { label?: unknown; href?: unknown } | undefined, href = typeof link?.href === 'string' && /^\/(?![/\\])/.test(link.href) ? link.href : null
   const facts = ticket.kind === REPORT_FEEDBACK ? [] : detailsOf(ticket, d), earlier = d.originalHistory ?? [], own = [...(d.moveHistory ?? []), ...(!support ? d.privateEvents ?? [] : []), ...(d.sharing ?? []).map((x) => ({ ...x, operation: x.action }))]
@@ -166,7 +174,7 @@ function Reading({ s, ticket, open, children }: { s: Screen; ticket: Ticket; ope
       {writing !== 'edit' && facts.length > 0 && <Part title="Request Details" testid="details"><FactList facts={facts} /></Part>}
       {ticket.kind === REPORT_FEEDBACK && d.details && <ReportFeedbackFacts values={d.details} />}
       <SubTickets s={s} tickets={d.children ?? []} />
-      <CoveredRowsCard covered={d.coveredRows as Covered | undefined} setup={d.coveredRowsSetup} />
+      <CoveredRowsCard covered={d.coveredRows as Covered | undefined} setup={s.session.canManage ? d.coveredRowsSetup : undefined} />
       <RulesCard rules={rules} tables={configuredTypes[ticket.kind] ? d.ruleTables : undefined} owners={s.session.people ?? []} me={s.me} mutate={mutate} busy={false} />
       {open.files && open.filesOn && d.details && <Files table={open.filesOn} row={ticket.row_id} />}
       {support && <Fold title="What Was Done" note={`${evidence.length ? `${evidence.length} ${evidence.length === 1 ? 'entry' : 'entries'}` : 'nothing recorded'}${everyone ? '' : ', only support reads it'}`} testid="support-only">
@@ -179,7 +187,7 @@ function Reading({ s, ticket, open, children }: { s: Screen; ticket: Ticket; ope
       <div className="grid shrink-0 gap-1">
         {d.private && <p className="m-0 text-[13px] text-ink-subtle" data-testid="comments-open">Everyone who opens Tickets can read the comments below.</p>}
         {/* On a narrow page its row of filters is wider than the page: it scrolls by itself. */}
-        <div data-testid="conversation" className="[&_[aria-label=Show]]:max-w-full [&_[aria-label=Show]]:overflow-x-auto"><Comments table={TICKET} row={ticket.row_id} changedAt={ticket.updated_at} words={COMMENT_WORDS} /></div>
+        <div data-testid="conversation" className="[&_[aria-label=Show]]:max-w-full [&_[aria-label=Show]]:overflow-x-auto"><Comments table={TICKET} row={ticket.row_id} changedAt={ticket.updated_at} words={words} /></div>
       </div>
     </>
   )

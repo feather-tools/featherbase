@@ -139,6 +139,20 @@ describe('tickets-data-quality-rules', () => {
       expect(asks.getByTestId('asks-done')).toBeEnabled()
     })
   })
+
+  scenario('Finishing a picked ticket says the same', async ({ admin, createUser }, step) => {
+    const x = new TicketRules(new Tickets(admin, createUser))
+    await step(WITH_RULE, () => x.withRule())
+    await step('Bala picks it in the list and is about to resolve it', async () => {
+      await openAs(x, 'Bala')
+      const row = document.querySelector<HTMLElement>(`[data-row="${x.t.ticket.row_id}"]`)!
+      fireEvent.click(within(row).getByTestId('pick'))
+      fireEvent.click(within(await screen.findByTestId('selection-bar')).getByTestId('resolve'))
+    })
+    await step('they read that its rules still have 3 rows to fix', async () => {
+      expect(within(await screen.findByTestId('asks')).getByText('Its rules still have 3 rows to fix.')).toBeInTheDocument()
+    })
+  })
 })
 
 // #1230: the rows a ticket covers, as each viewer sees them on the Request tab.

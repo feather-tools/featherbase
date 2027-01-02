@@ -2,12 +2,11 @@
 // ?mine, ?urgent, ?raised and ?nobody the shorter lists; ?type=access one type; &ticket=TKT-00001 a ticket beside its
 // list, and &full that ticket on the whole page. ?ticket= alone is what emails link to. Every screen reads the same
 // tickets, loaded once, so a count in the sidebar and its list always agree.
-import { createElement, useEffect, useRef, useState, type ReactNode } from 'react'
+import { createElement, useEffect, useState, type ReactNode } from 'react'
 import { ChangeSaid, EmptyState, RecordPagesProvider, ToastProvider, setSidebarRows, useMediaQuery, type SidebarIcon, type SidebarRows, Button } from '@featherbase/ui-kit'
 import type { Ticket } from './api'
 import { NewTicket } from './NewTicket'
 import { LISTS, addressOf, isList, leftIn, ofType, othersIn, readRoute, urgentFirst, type List, type Route } from './layouts/logic'
-import { mayLeave } from './layouts/half-written'
 import type { Raising, Screen } from './layouts/parts'
 import { TicketsPage } from './layouts/TicketsPage'
 import { configuredTypes, kindLabel } from './ticket-words'
@@ -27,7 +26,9 @@ function Page() {
   const phone = useMediaQuery('(width < 48rem)'), store = useTickets(), { session } = store, me = session?.user.row_id ?? ''
   const tickets: Ticket[] = urgentFirst(store.tickets ?? []), work = useWork(session, store.reload)
   useEffect(() => {
-    const back = () => { work.setSaid(null); setRaising(null); setRoute(readRoute(location.search, location.hash)) }
+    // Back, forward, and the platform's own moves in this page: a place in the shared sidebar, a record opened lately. What
+    // others did meanwhile is read again.
+    const back = () => { work.setSaid(null); setRaising(null); setRoute(readRoute(location.search, location.hash)); void store.reload() }
     window.addEventListener('popstate', back)
     return () => window.removeEventListener('popstate', back)
   }, [])
@@ -35,8 +36,6 @@ function Page() {
   // A link to a ticket alone opens it over every ticket.
   const at: Route = route.screen === 'ticket' && ticket ? { ...route, screen: 'all' } : route
   function show(next: Route, replace: boolean) {
-    // Another ticket, another list or the other size draws the ticket anew.
-    if ((next.ticket !== at.ticket || next.full !== at.full || next.screen !== at.screen || next.type !== at.type) && !mayLeave()) return
     // A link to one comment keeps its end: Comments looks for it.
     const end = replace && next.ticket === route.ticket && location.hash.startsWith('#comment-') ? location.hash : ''
     // The same place said anew keeps what the platform has in the address and on this step of the history; a new place
@@ -47,30 +46,18 @@ function Page() {
     if (next.ticket !== at.ticket || next.screen !== at.screen || next.type !== at.type) setRaising(null)
     setRoute(next)
   }
-  const showNow = useRef(show)
-  showNow.current = show
   const go = (to: Partial<Route>, replace = false) => show({ screen: 'all', type: null, layout: null, group: null, ticket: null, full: false, ...to }, replace)
   const move = (to: Partial<Route>, replace = false) => { if (to.ticket !== undefined) setRaising(null); show({ ...at, ...to }, replace) }
   useEffect(() => { if (at !== route) show(at, true) }, [route, ticket])
-  // A click in the shared sidebar on a place in this app goes there in the page. Left to the browser it would load the
-  // whole page again, and the sidebar with it. What others did meanwhile is still read again. Heard on the way down,
-  // before the platform's own move, which knows nothing of half-written words; it leaves alone a click handled here.
+  // The sidebar's own place, chosen again, puts away a new ticket being written (its words are kept). The address stays the
+  // same, so the platform makes no move of it.
   useEffect(() => {
     const click = (e: MouseEvent) => {
       const link = e.composedPath().find((x): x is HTMLAnchorElement => x instanceof HTMLAnchorElement)
-      if (!link || e.defaultPrevented || e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return
-      if (!((link.getRootNode() as ShadowRoot).host?.matches?.('featherbase-sidebar'))) return
-      const to = new URL(link.href)
-      if (to.origin !== location.origin || to.pathname !== location.pathname) return
-      // A record of the platform's, over this page: the platform opens it.
-      if (othersIn(to.search).length) return
-      e.preventDefault()
-      setRaising(null)
-      showNow.current(readRoute(to.search, to.hash), false)
-      void store.reload()
+      if (link?.href === location.href && (link.getRootNode() as ShadowRoot).host?.matches?.('featherbase-sidebar')) setRaising(null)
     }
-    document.addEventListener('click', click, true)
-    return () => document.removeEventListener('click', click, true)
+    document.addEventListener('click', click)
+    return () => document.removeEventListener('click', click)
   }, [])
 
   // The shared sidebar: the lists, then a row for each type there are tickets of. It is given its rows only once they are

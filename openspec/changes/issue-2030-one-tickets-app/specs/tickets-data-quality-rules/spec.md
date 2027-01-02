@@ -65,6 +65,14 @@ When someone who may read those rows is about to verify and close it
 Then they read that its rules still have 3 rows to fix, and may close it all the same
 ```
 
+#### Scenario: Finishing a picked ticket says the same
+
+```gherkin
+Given a ticket with the rule "Buyer is blank" and 3 of 3 rows left
+When Bala picks it in the list and is about to resolve it
+Then they read that its rules still have 3 rows to fix
+```
+
 ## MODIFIED Requirements
 
 ### Requirement: The ticket page lists the rows it covers

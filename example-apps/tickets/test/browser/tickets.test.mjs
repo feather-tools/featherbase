@@ -150,7 +150,7 @@ it('assign from the row, take it back, and mark urgent and undo', async (page) =
   await button(page, 'Undo').click()
   await until(async () => assert.equal(Boolean((await now(page, t.row_id)).urgent), false), 'not urgent')
 })
-it('asks before a ticket is given away or taken from somebody, and not before one nobody has is taken', async (page) => {
+it('asks before a ticket is given away or taken from somebody, and not before one nobody has is taken', async (page, other) => {
   const t = await make(page), has = (who, what) => until(async () => assert.equal((await now(page, t.row_id)).assigned_to ?? null, who), what)
   const person = async (words) => { await by(page, 'facts').getByTestId('assign').click(); await by(page, 'pick-person').fill(words); await page.keyboard.press('Enter') }
   await visit(page, `?all&ticket=${t.row_id}`); await opened(page, t.title)
@@ -163,6 +163,10 @@ it('asks before a ticket is given away or taken from somebody, and not before on
   await change(page, t.row_id, 'edit', { assigned_to: people.arjun.row_id }); await visit(page, `?all&ticket=${t.row_id}`); await opened(page, t.title)
   await by(page, 'facts').getByTestId('assign').click(); await by(page, 'person-option').filter({ hasText: 'Nobody' }).click()
   await yes(page, 'Remove the assignee?'); await has(null, 'nobody has it')
+  const his = await make(page), meera = await other('meera'); await change(page, his.row_id, 'edit', { assigned_to: people.arjun.row_id }); await visit(meera, '?all')
+  for (const one of [t, his]) await row(meera, one.title).getByTestId('pick').click()
+  await press(meera, 'assign', 'Assign To'); await by(meera, 'pick-person').fill('meera'); await meera.keyboard.press('Enter')
+  await yes(meera, 'Take 2 tickets, 1 of them from Arjun Rao?'); await has(people.meera.row_id, 'both are taken')
 })
 it('a list shows only one status, also the finished ones, until the filter is taken away', async (page) => {
   const fresh = await make(page), done = await make(page); await change(page, done.row_id, 'cancel', { reason: 'Not needed' })
@@ -473,8 +477,8 @@ it('a changed request keeps its words when somebody changes the ticket, and over
   assert.equal(await by(page, 'field-source').inputValue(), 'Sales')
   await until(async () => { await by(page, 'save-request').click({ timeout: 500 }).catch(() => undefined); const { details } = await read(page, 'detail', { row_id: t.row_id }); assert.deepEqual([details.source, details.expected], ['Sales', '12']) }, 'both kept')
 })
-it('a new ticket half written is kept; a comment half written is asked about', async (page) => {
-  const a = await make(page), b = await make(page), title = name()
+it('what is half written is kept: a new ticket, a comment, and a change to the request, whichever way the ticket is left', async (page) => {
+  const a = await make(page, { kind: 'quality' }), b = await make(page), title = name()
   await visit(page, '?all')
   await by(page, 'raise-box').fill(title); await page.keyboard.press('Enter'); await by(page, 'new-message').fill('A long story')
   await row(page, a.title).getByRole('link').click(); await opened(page, a.title)
@@ -484,12 +488,17 @@ it('a new ticket half written is kept; a comment half written is asked about', a
   await page.waitForTimeout(500) // not the second of two quick clicks on the same row
   await row(page, a.title).getByRole('link').click(); await opened(page, a.title)
   await writeComment(page, 'Half a thought')
-  page.once('dialog', (d) => d.dismiss()); await row(page, b.title).getByRole('link').click()
-  await opened(page, a.title); assert.equal(await page.getByPlaceholder(/Write a comment/).inputValue(), 'Half a thought')
-  // The shared sidebar asks as well, though the platform could move the page by itself.
-  page.once('dialog', (d) => d.dismiss()); await page.locator('featherbase-sidebar [data-sidebar-item=mine]').click()
-  await opened(page, a.title); assert.equal(await page.getByPlaceholder(/Write a comment/).inputValue(), 'Half a thought')
-  page.once('dialog', (d) => d.accept()); await row(page, b.title).getByRole('link').click(); await opened(page, b.title)
+  const sidebar = page.locator('featherbase-sidebar'), back = async () => { await visit(page, `?all&ticket=${a.row_id}`); await opened(page, a.title) }
+  page.on('dialog', (d) => { void d.accept(); throw new Error(`asked: ${d.message()}`) })
+  await row(page, b.title).getByRole('link').click(); await opened(page, b.title); await back()
+  await until(async () => assert.equal(await page.getByPlaceholder(/Write a comment/).inputValue(), 'Half a thought'), 'the comment is kept')
+  await page.getByPlaceholder(/Write a comment/).fill('')
+  await more(page, 'Edit Request'); const source = by(page, 'field-source'), kept = (way) => until(async () => assert.equal(await source.inputValue(), 'Sales'), `kept after ${way}`)
+  await source.fill('Sales')
+  await row(page, b.title).getByRole('link').click(); await opened(page, b.title); await row(page, a.title).getByRole('link').click(); await opened(page, a.title); await kept('another ticket')
+  await sidebar.locator('[data-sidebar-item=mine]').click(); await until(async () => assert.match(page.url(), /\?mine/), 'My Tickets'); await page.goBack(); await opened(page, a.title); await kept('the sidebar, and Back')
+  await page.reload(); await opened(page, a.title); await kept('a reload')
+  await by(page, 'edit-request').getByRole('button', { name: 'Cancel' }).click(); await page.reload(); await opened(page, a.title); await by(page, 'message').waitFor(); assert.equal(await by(page, 'edit-request').count(), 0)
 })
 it('someone who has left is not offered, given a ticket or taken by a field, and stays where a ticket already names them', async (page, other) => {
   const save = (table, row) => ask(page, '/api/save_row', { table, row })

@@ -29,6 +29,18 @@ When Anjali opens Tickets
 Then nothing leads her to the settings
 ```
 
+### Requirement: What is half written on a ticket is kept
+
+A comment or a change to the request that is not sent or saved yet SHALL be there when the person comes back to the ticket, however they left it, until they send it, save it or cancel it.
+
+#### Scenario: A change to the request is half written
+
+```gherkin
+Given Support has begun to change the scope of an access request to "Gold and silver sales"
+When Support opens another ticket, and then comes back
+Then the change is still being written, and its scope reads "Gold and silver sales"
+```
+
 ## MODIFIED Requirements
 
 ### Requirement: A link opens the ticket it names, or says it isn't here

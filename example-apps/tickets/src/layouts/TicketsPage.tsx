@@ -23,7 +23,7 @@ export function TicketsPage({ s, list, type }: { s: Screen; list?: List; /** One
   const rows = (searching: boolean) => (searching ? [...pick(alone), ...says?.left?.(alone, s.me) ?? []] : [...pick(s.tickets), ...(says?.left?.(s.tickets, s.me) ?? []).slice(0, 10)])
   const empty = { title: says?.empty ?? 'No tickets of this type yet', body: says?.body ?? 'Raise the first one above.' }
 
-  const headingOf = (b: Band<Ticket>, by: GroupBy) => (by === 'none' ? undefined : (by === 'person' || by === 'raiser') && b.value ? <Who id={String(b.value)} />
+  const headingOf = (b: Band<Ticket>, by: GroupBy) => (by === 'none' ? undefined : (by === 'person' || by === 'raiser') && b.value ? <Who id={String(b.value)} link />
     : <Named icon={b.status ? <StatusIcon kind={b.status.sign} /> : <Icon of={b.value === false ? 'notUrgent' : by} />}>{b.title}</Named>)
   const groupings = GROUPS[list ?? 'type'].map((by): RecordGrouping<Ticket> => ({
     name: by, label: GROUP_NAMES[by], icon: <Icon of={by} />, drop: (ticket, group, from) => drop(by, ticket, group as unknown as Band<Ticket>, from),
@@ -47,9 +47,9 @@ export function TicketsPage({ s, list, type }: { s: Screen; list?: List; /** One
     { name: 'number', label: 'No.', width: '5.75rem', shows: (room) => room.width >= 520, cell: (t) => <span className="text-[13px] whitespace-nowrap text-ink-subtle" data-testid="number">{t.row_id}</span> },
     { name: 'title', label: 'Ticket', sort: (t) => t.title, cell: (t, room) => <span className="flex min-w-0 items-center gap-2"><TitleLink ticket={t} />{t.sub_tickets && <span className="shrink-0 text-[13px] text-ink-subtle" title="Sub-tickets">{t.sub_tickets.open} of {t.sub_tickets.count} open</span>}{showsUrgent(t, room) && <UrgentMark few={room.width < 560} />}</span> },
     { name: 'type', label: 'Type', icon: <Icon of="type" size={14} />, width: '11rem', shows: (room) => !type && !room.beside && room.width >= 1150, sort: (t) => kindLabel(t.kind), cell: (t) => <span className="block truncate text-ink-muted">{kindLabel(t.kind)}</span> },
-    { name: 'raiser', label: 'Raised By', icon: <Icon of="raiser" size={14} />, width: '10rem', shows: (room) => !room.beside && list !== 'raised' && room.width >= 760, sort: (t) => nameOf(t.owner), cell: (t) => <Who id={t.owner} /> },
+    { name: 'raiser', label: 'Raised By', icon: <Icon of="raiser" size={14} />, width: '10rem', shows: (room) => !room.beside && list !== 'raised' && room.width >= 760, sort: (t) => nameOf(t.owner), cell: (t) => <Who id={t.owner} link /> },
     { name: 'person', label: 'Assigned To', icon: <Icon of="person" size={14} />, width: (room) => (room.beside ? '2.75rem' : '10rem'), small: (room) => room.beside, shows: () => list !== 'mine' && list !== 'nobody', sort: (t) => t.assigned_to && nameOf(t.assigned_to), cell(t, { beside }) {
-      const gives = work.mayGive(t), person = !t.assigned_to ? <span className="text-ink-subtle">{gives ? beside ? '+' : 'Assign' : beside ? '' : 'Nobody Yet'}</span> : beside ? <Avatar id={t.assigned_to} /> : <Who id={t.assigned_to} />
+      const gives = work.mayGive(t), person = !t.assigned_to ? <span className="text-ink-subtle">{gives ? beside ? '+' : 'Assign' : beside ? '' : 'Nobody Yet'}</span> : beside ? <Avatar id={t.assigned_to} /> : <Who id={t.assigned_to} link={!gives} />
       return gives ? <ChangeButton label={t.assigned_to ? `Assigned To: ${nameOf(t.assigned_to)}` : `Assign ${t.title}`} testid="cell-person" onOpen={(from) => void work.give([t], from)}>{person}</ChangeButton> : <span className="flex min-w-0" data-testid="cell-person">{person}</span>
     } },
     { name: 'status', label: 'Status', icon: <Icon of="status" size={14} />, width: (room) => (thin(room) ? '2.75rem' : '11rem'), small: thin, sort: (t) => SIGN_ORDER.indexOf(signOf(t)), cell(t, room) {
@@ -61,8 +61,8 @@ export function TicketsPage({ s, list, type }: { s: Screen; list?: List; /** One
   const card = (t: Ticket, room: ListRoom) => (room.phone || room.layout === 'cards' ? <span className="grid min-w-0 flex-1 gap-1">
     <span className="flex min-w-0 items-start gap-2"><TitleLink ticket={t} whole />{showsUrgent(t, room) && <span className="pt-0.5"><UrgentMark /></span>}</span>
     <span className="flex min-w-0 items-center gap-2 text-[13px] text-ink-muted">{(room.phone || room.group !== 'status') && <StatusOf status={statusOf(t)} />}<span className="whitespace-nowrap">{t.row_id}</span><span className="ml-auto" /><span className="text-ink-subtle">{when(t.updated_at)}</span>{t.assigned_to && list !== 'mine' && (room.phone || room.group !== 'person') && <Avatar id={t.assigned_to} />}</span></span>
-    : <><span className="flex items-start gap-2"><TitleLink ticket={t} whole />{t.assigned_to && room.group !== 'person' && list !== 'mine' && <Avatar id={t.assigned_to} />}</span>
-      <span className="flex min-w-0 flex-wrap items-center gap-2 text-xs text-ink-subtle"><span>{t.row_id}</span>{room.group !== 'status' && <StatusOf status={statusOf(t)} />}{showsUrgent(t, room) && <UrgentMark />}</span></>)
+    : <><span className="flex items-start gap-2"><TitleLink ticket={t} whole /></span>
+      <span className="flex min-w-0 flex-wrap items-center gap-x-1 gap-y-1.5 text-xs text-ink-subtle"><span className="whitespace-nowrap">{t.row_id}</span>{room.group !== 'status' && <StatusOf status={statusOf(t)} />}{showsUrgent(t, room) && <UrgentMark />}{t.assigned_to && room.group !== 'person' && list !== 'mine' && <span className="ml-auto"><Avatar id={t.assigned_to} /></span>}</span></>)
 
   useListKeys((key) => { const box = key === 'n' && document.querySelector<HTMLElement>('[data-testid=raise-box]'); if (box) box.focus(); return Boolean(box) })
   const manages = s.session.canManage

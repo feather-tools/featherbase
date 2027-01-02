@@ -4,7 +4,6 @@ import { IconButton as Sign, Named, RecordLink, StatusPill, chipClasses, chipHue
 import { TICKET, type Session, type Ticket } from '../api'
 import { PersonLink } from '../person-link'
 import { nameOf, type Work } from '../work'
-import { mayLeave } from './half-written'
 import { Icon, StatusIcon } from './concepts'
 import { SIGN_TONE, initials, isFinished, type Route, type Status } from './logic'
 
@@ -48,7 +47,7 @@ export function Avatar({ id }: { id: string }) {
 }
 /** `link`: where it stands by itself, not in a row or a button that does something else. */
 export const Who = ({ id, link }: { id: string; link?: boolean }) =>
-  <span className="inline-flex min-w-0 items-center gap-2"><Avatar id={id} /><span className="truncate">{link ? <PersonLink id={id} /> : nameOf(id)}</span></span>
+  <span data-elsewhere={link ? '' : undefined} className="inline-flex min-w-0 items-center gap-2"><Avatar id={id} /><span className="truncate">{link ? <PersonLink id={id} /> : nameOf(id)}</span></span>
 
 /** Who raised a ticket, and for whom where they raised it for somebody else. */
 export const Raiser = ({ ticket: { owner, created_by: by } }: { ticket: Ticket }) => <span>{by && by !== owner && <><PersonLink id={by} /> for </>}<PersonLink id={owner} /></span>
@@ -76,5 +75,5 @@ export function Picked({ s, tickets }: { s: Screen; tickets: Ticket[] }) {
 export function RaiseBox({ s, kind, urgent }: { s: Screen; kind?: string; urgent?: boolean }) {
   const [words, setWords] = useState(''), box = useRef<HTMLInputElement>(null)
   return <TextInput ref={box} value={words} onChange={(e) => setWords(e.target.value)} maxLength={160} autoComplete="off" placeholder="Raise a ticket. Say what you need" aria-label="Raise a ticket" data-testid="raise-box" className="min-h-8 min-w-0 flex-1"
-    onKeyDown={(e) => { if (e.key !== 'Enter') return; e.preventDefault(); if (!mayLeave()) return; s.setRaising({ title: words.trim(), kind: kind ?? 'generic', urgent: Boolean(urgent) }); setWords('') }} />
+    onKeyDown={(e) => { if (e.key !== 'Enter') return; e.preventDefault(); s.setRaising({ title: words.trim(), kind: kind ?? 'generic', urgent: Boolean(urgent) }); setWords('') }} />
 }
