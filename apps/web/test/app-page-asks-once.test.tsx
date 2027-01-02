@@ -1,0 +1,143 @@
+// #2026: one opening of an app's page asks the server for each thing once. The page is mounted the way the served
+// document mounts it: the platform's bar first, the shared sidebar beside the page, and then the app's own code, which
+// reads through the UI kit's page client and the SDK. What is counted is every request that leaves the page.
+import { resolve } from 'node:path'
+import { act, waitFor, within } from '@testing-library/react'
+import { afterEach, vi } from 'vitest'
+import { SHORTCUT_SETTINGS } from 'shared'
+import { discoverPackages } from 'server/src/runtime-packages'
+import type { CreateUserFn, TestClient } from 'feather-testing-postgres'
+import { pageCalls, signPageCallsAs } from '@featherbase/ui-kit'
+import { appClient, runningApp } from '@featherbase/sdk'
+import { api, setSession } from '../src/lib/api'
+import { mountBar } from '../src/bar/mount'
+import { FeatherbaseSidebar } from '../src/bar/sidebar'
+import { test, expect } from './pg-test'
+
+if (!customElements.get('featherbase-sidebar')) customElements.define('featherbase-sidebar', FeatherbaseSidebar)
+
+const BAR_PROOF = resolve('../..', 'test-apps/fixtures/bar-proof')
+const ROSTER = resolve('../..', 'test-apps/fixtures/place-roster')
+const STORES: [string, string][] = [['Hill Road', 'S102'], ['Lake View', 'S103'], ['Riverside', 'S101']]
+const VERSIONS = '/api/runtime_app_versions'
+
+let mounted: { unmount: () => void } | undefined
+let counted: (() => void) | undefined
+
+afterEach(() => {
+  act(() => mounted?.unmount())
+  mounted = undefined
+  counted?.()
+  counted = undefined
+  document.body.replaceChildren()
+  window.history.replaceState(null, '', '/')
+  signPageCallsAs({})
+})
+
+/** bar-proof installed, and a Bar Reader responsible for three stores. */
+async function readerOf(admin: TestClient, createUser: CreateUserFn) {
+  expect(await discoverPackages([BAR_PROOF, ROSTER])).toEqual([])
+  await admin.post('/api/install_app', { name: 'barproof' })
+  await admin.post('/api/install_app', { name: 'placeroster' })
+  const reader = await createUser({ email: 'asks-once-reader@example.test', roles: ['Bar Reader'] })
+  for (const [place, store] of STORES)
+    await admin.post('/api/save_row', { table: 'placeroster.position', row: { row_id: `${reader.user}-${store}`, person: reader.user, place, store, section: 'all' } })
+  return reader
+}
+
+/** The shared sidebar beside the app's own page column, where the platform draws the app's pickers. */
+function addSidebar(host: HTMLElement) {
+  act(() => { host.after(document.createElement('featherbase-sidebar'), document.createElement('main')) })
+}
+
+/** Every request from now on, as `METHOD path`, in the order it left. */
+function countRequests(): string[] {
+  const asked: string[] = []
+  const real = globalThis.fetch
+  globalThis.fetch = ((input: RequestInfo | URL, init?: RequestInit) => {
+    const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
+    asked.push(`${init?.method ?? 'GET'} ${/^https?:\/\//.test(url) ? new URL(url).pathname + new URL(url).search : url}`)
+    return real(input as RequestInfo, init)
+  }) as typeof fetch
+  counted = () => { globalThis.fetch = real }
+  return asked
+}
+const times = (asked: string[], path: string) => asked.filter((request) => request === `GET ${path}` || request.startsWith(`GET ${path}?`)).length
+
+/** bar-proof's page at `path` as the server serves it, signed in as `as`: the bar, the shared sidebar, then the app's
+ *  own code, whose first calls go through the kit's page client and the SDK. */
+async function openAppPage(as: TestClient, path: string, { sidebar = true } = {}) {
+  window.history.replaceState(null, '', path)
+  setSession(as.token!, { row_id: as.user!, email: null, full_name: null })
+  const host = document.createElement('featherbase-bar')
+  host.dataset.app = 'barproof'
+  host.dataset.title = 'Bar proof'
+  document.body.prepend(host)
+  act(() => { mounted = mountBar(host, { leave: () => {} }) })
+  if (sidebar) addSidebar(host)
+  // The app's own code runs after the bar's: its client, a read through the kit, and another app it calls.
+  appClient('barproof', '1.0.0', { storedSignIn: true })
+  await pageCalls.get('/api/whoami')
+  await runningApp('placeroster')
+  return host
+}
+
+/** The page has drawn what it asks for, and nothing more is on its way. */
+async function drawn(host: HTMLElement) {
+  await waitFor(() => {
+    const pickers = document.querySelector('[data-featherbase-pickers]')?.shadowRoot?.querySelector<HTMLElement>('[data-testid=page-pickers]')
+    expect(pickers, "the app's pickers").toBeTruthy()
+    expect(within(pickers!).getByRole('combobox', { name: 'Store' })).toHaveTextContent('Hill Road')
+    expect(host.shadowRoot!.querySelector('[data-testid=shortcut-teaching]'), 'the shortcut teaching').not.toBeNull()
+  })
+  await new Promise((done) => setTimeout(done, 300))
+}
+
+test("one opening of an app's page asks for the bar's pickers once", async ({ admin, createUser }) => {
+  const reader = await readerOf(admin, createUser)
+  const asked = countRequests()
+  await drawn(await openAppPage(reader, '/barproof/?tab=2'))
+  expect(times(asked, '/api/app_bar/barproof')).toBe(1)
+})
+
+test("one opening of an app's page asks which app versions run once, for the bar, the kit and the SDK together", async ({ admin, createUser }) => {
+  const reader = await readerOf(admin, createUser)
+  const asked = countRequests()
+  await drawn(await openAppPage(reader, '/barproof/'))
+  expect(times(asked, VERSIONS)).toBe(1)
+})
+
+test("one opening of an app's page asks for the app catalog once, for the sidebar the app's own code adds later too", async ({ admin, createUser }) => {
+  const reader = await readerOf(admin, createUser)
+  const asked = countRequests()
+  const host = await openAppPage(reader, '/barproof/', { sidebar: false })
+  // The bar has its answer before the app draws its sidebar, whose sections are read from the same catalog.
+  await waitFor(() => expect(within(host.shadowRoot!.querySelector<HTMLElement>('[data-testid=bar-theme-root]')!).getByTestId('top-bar-name')).toHaveTextContent('Bar proof'))
+  await new Promise((done) => setTimeout(done, 300))
+  expect(times(asked, '/api/app_catalog')).toBe(1)
+  addSidebar(host)
+  await drawn(host)
+  expect(times(asked, '/api/app_catalog')).toBe(1)
+})
+
+test("one opening of an app's page asks for the person's shortcut learning once", async ({ admin, createUser }) => {
+  const reader = await readerOf(admin, createUser)
+  const asked = countRequests()
+  await drawn(await openAppPage(reader, '/barproof/'))
+  expect(times(asked, `/api/user_settings/${SHORTCUT_SETTINGS}`)).toBe(1)
+})
+
+// why pretend server: no app the tests install declares a picker whose options depend on the address, and the count is
+// of what the bar sends, which the server's answer here only has to name.
+test("the bar's first ask carries the page's address, so pickers that depend on it are asked for once", async ({ admin, createUser }) => {
+  const reader = await readerOf(admin, createUser)
+  const asked: string[] = []
+  const get = api.get
+  vi.spyOn(api, 'get').mockImplementation((path: string) => {
+    if (!path.startsWith('/api/app_bar/')) return get(path) as never
+    asked.push(path)
+    return Promise.resolve({ controls: [{ picker: 'Store', sets: 'store', dependsOn: ['area'], options: [{ value: 'S1', label: 'Hill Road' }, { value: 'S2', label: 'South Two' }] }] }) as never
+  })
+  await drawn(await openAppPage(reader, '/barproof/?area=south&store=S1'))
+  expect(asked).toEqual(['/api/app_bar/barproof?area=south&store=S1'])
+})
