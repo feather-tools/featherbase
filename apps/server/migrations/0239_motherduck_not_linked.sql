@@ -1,5 +1,8 @@
 -- #1945: why a MotherDuck login will never be linked to a person. Somebody who resigned and a vendor join the reasons, and
 -- an External Consultant is a Consultant.
+--
+-- Changes: A MotherDuck login that will never be linked says why: resigned, consultant, vendor, shared login or service account. An External Consultant becomes a Consultant.
+-- Can be undone: no. The version before can no longer mark a login as an External Consultant.
 alter table featherbase.motherduck_account drop constraint if exists motherduck_account_outside_kind_check;
 update featherbase.motherduck_account set outside_kind = 'Consultant' where outside_kind = 'External Consultant';
 alter table featherbase.motherduck_account add constraint motherduck_account_outside_kind_check
