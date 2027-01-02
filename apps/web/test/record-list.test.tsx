@@ -3,7 +3,7 @@
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { useState } from 'react'
 import { afterEach, expect, test, vi } from 'vitest'
-import { PlatformProvider, RecordList, ToastProvider, groupedBy, installFinishKeys, noGroups, type ListPlace, type PlatformCalls, type RecordListPieces } from '@featherbase/ui-kit'
+import { PageHeader, PlatformProvider, RecordList, ToastProvider, groupedBy, installFinishKeys, noGroups, type ListPlace, type PlatformCalls, type RecordListPieces } from '@featherbase/ui-kit'
 
 type Job = { row_id: string; title: string; stage: string }
 const JOBS: Job[] = [['J-1', 'Paint the fence', 'Open'], ['J-2', 'Fix the gate', 'Done'], ['J-3', 'Sweep the yard', 'Open']].map(([row_id, title, stage]) => ({ row_id, title, stage }) as Job)
@@ -369,4 +369,36 @@ test('Cmd+Enter in the search of a list presses nothing of the record open besid
   await press('/')
   await act(async () => { fireEvent.keyDown(screen.getByTestId('search-box'), { key: 'Enter', metaKey: true }) })
   expect(done).not.toHaveBeenCalled()
+})
+
+test('the headings are one band with round ends, whatever its first and last cells are, and no round corner between them', async () => {
+  const two = [...pieces().columns, { name: 'stage', label: 'Stage', cell: (job: Job) => job.stage }]
+  const ends = () => [...document.querySelectorAll('thead th')].map((cell) => [cell.classList.contains('rounded-l-lg') && 'start', cell.classList.contains('rounded-r-lg') && 'end'].filter(Boolean).join(' and '))
+  // With a box to pick by, with only a star, and with neither.
+  await draw(<RecordList {...pieces({ columns: two, picked: () => null, start: { beside: false } })} />)
+  expect(ends()).toEqual(['start', '', '', 'end'])
+  // What can be done to the picked rows stands in the headings' place, to the end of the band.
+  await click(screen.getByRole('checkbox', { name: 'Select Fix the gate' }))
+  expect(ends()).toEqual(['start', '', 'end'])
+  cleanup()
+  await draw(<RecordList {...pieces({ columns: two, start: { beside: false } })} />)
+  expect(ends()).toEqual(['start', '', 'end'])
+  cleanup()
+  await draw(<RecordList {...pieces({ columns: two, table: undefined, record: false })} />)
+  expect(ends()).toEqual(['start', 'end'])
+  cleanup()
+  await draw(<RecordList {...pieces({ columns: [{ ...two[0]!, bare: true }], table: undefined, record: false })} />)
+  expect(ends()).toEqual(['start and end'])
+})
+
+test('the list\'s name is as large as any page\'s title; in a list that is part of a page it is smaller than that', async () => {
+  const look = (element: Element) => [...element.classList].filter((each) => /^(text|font)-/.test(each))
+  render(<PageHeader title="A page" />)
+  const page = look(screen.getByRole('heading', { name: 'A page' }))
+  cleanup()
+  await draw(<RecordList {...pieces({ start: { beside: false } })} />)
+  expect(look(screen.getByRole('heading', { level: 1, name: 'Jobs' }))).toEqual(page)
+  cleanup()
+  await draw(<RecordList {...pieces({ inner: true, start: { beside: false } })} />)
+  expect(look(screen.getByRole('heading', { level: 2, name: 'Jobs' }))).toEqual(page.map((each) => (each === 'text-xl' ? 'text-base' : each)))
 })
