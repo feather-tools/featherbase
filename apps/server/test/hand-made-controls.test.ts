@@ -17,6 +17,8 @@ test.each<[string, string, Partial<Record<ControlKind, number>>]>([
   ['a window, as an element or by its role', '<dialog open /><div role="dialog" /><div role={\'alertdialog\'} /><div role={open ? "dialog" : undefined} />', { window: 4 }],
   ['a menu or pick list by its role', '<div role="menu" /><ul role="listbox" /><div role="menuitem" />', { menu: 2 }],
   ['a row of tabs by its role', '<div role="tablist"><Tab role="tab" /></div>', { tabs: 1 }],
+  ['a table, as an element or by its role, and one that is both once', '<table className="w-full"><tbody /></table><div role="table" /><div role={\'grid\'} /><table className="x" role="grid" />', { table: 4 }],
+  ['not the kit\'s lists, a cell, or a grid that is only laid out as one', '<RecordList table="a.b" /><DataList /><TableList /><td role="gridcell" /><div className="grid" />', {}],
   ['one element that is two kinds, as both', '<input role="combobox" />', { input: 1, menu: 1 }],
   ['not a selector, a comment or a type', 'find(\'[role="dialog"]\') // <button>\n/* <select> */ let b: HTMLButtonElement', {}],
   ['what follows a pattern such as image/*', '<input type="file" accept="image/*" /><button /> {/* a note */}', { button: 1 }],
@@ -48,7 +50,7 @@ test('validate shows an app the controls it draws by hand, and refuses nothing f
   try {
     cpSync(resolve(__dirname, '../../../test-apps/other'), join(root, 'other'), { recursive: true })
     const before = await validate({ paths: [root] })
-    writeFileSync(join(root, 'other', 'page.tsx'), "import { Dialog } from './components/ui/dialog'\nexport const Page = () => <><button /><button /><textarea /></>\n")
+    writeFileSync(join(root, 'other', 'page.tsx'), "import { Dialog } from './components/ui/dialog'\nexport const Page = () => <><button /><button /><textarea /><table /></>\n")
     writeFileSync(join(root, 'other', 'side.tsx'), 'export const Side = () => <button />\n')
     writeFileSync(join(root, 'other', 'page.test.tsx'), 'export const Test = () => <button />\n')
     const after = await validate({ paths: [root] })
@@ -56,6 +58,7 @@ test('validate shows an app the controls it draws by hand, and refuses nothing f
     expect(after.listed.filter((each) => !before.listed.some((had) => had.message === each.message))).toEqual([
       { where, message: 'draws its own <button>: 3 (page.tsx: 2, side.tsx: 1): use Button, ChipButton or Segmented of @featherbase/ui-kit' },
       { where, message: 'draws its own <textarea>: 1 (page.tsx: 1): use TextArea of @featherbase/ui-kit' },
+      { where, message: 'draws its own table: 1 (page.tsx: 1): use RecordList for records, or DataList for what is not a record, of @featherbase/ui-kit' },
       { where, message: 'imports a stock component (page.tsx: ./components/ui/dialog): a screen takes its controls from @featherbase/ui-kit' },
     ])
     expect([after.ok, after.errors]).toEqual([before.ok, before.errors])
