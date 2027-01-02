@@ -95,6 +95,15 @@ describe('trips to the database for one statement', () => {
     expect(await sends(ask('pg_class', 0, []))).toBe(1)
   })
 
+  it('what the client sends that is no statement of the caller\'s does not make it forget', async () => {
+    const { sql, sends } = await counted(true)
+    const ask = () => sql`select relname from pg_class where relname = ${'pg_class'}`
+    await ask()
+    await sql`select ${'x'}::text as v`.describe()
+    await sql`select ${'x'}::text as v`.cursor(1, () => {})
+    expect(await sends(ask)).toBe(1)
+  })
+
   it('with the option off every use takes two trips, as before', async () => {
     const { sql, sends } = await counted(false)
     const ask = (name: string) => () => sql`select relname from pg_class where relname = ${name}`
