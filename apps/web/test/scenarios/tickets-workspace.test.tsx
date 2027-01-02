@@ -148,6 +148,27 @@ describe('tickets-workspace', () => {
     })
   })
 
+  scenario('A reason half written never cancels another ticket', async ({ admin, createUser }, step) => {
+    const t = new Tickets(admin, createUser), cancel = async () => fireEvent.click(await within(openTicket()!).findByTestId('cancel'))
+    let first: Titled, other: Titled, session!: Session
+    await step('Support is about to cancel the ticket "New access", with the reason "Raised twice" half written', async () => {
+      await t.choose('Support')
+      first = await ticket(t, 'generic', 'New access', {})
+      other = await ticket(t, 'generic', 'Another access', {})
+      ;({ session } = await openTickets(t.people.Support!))
+      await ticketOpens(selectTicket(session, first.row_id))
+      await cancel()
+      fireEvent.change(await screen.findByTestId('field-reason'), { target: { value: 'Raised twice' } })
+    })
+    await step('Support opens the ticket "Another access"', () => ticketOpens(selectTicket(session, other.row_id)))
+    await step('nothing is about to be cancelled there', () => waitFor(() => expect(screen.queryByTestId('asks')).toBeNull()))
+    await step('the reason is back when Support is about to cancel "New access" again', async () => {
+      await ticketOpens(selectTicket(session, first.row_id))
+      await cancel()
+      expect(await screen.findByTestId('field-reason')).toHaveValue('Raised twice')
+    })
+  })
+
   scenario('The people who set up Tickets are told that nobody handles them', async ({ admin, createUser }, step) => {
     const t = new Tickets(admin, createUser)
     await step(NOBODY, async () => { await t.setup(); await t.configure(NO_STAFF) })

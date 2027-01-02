@@ -44,6 +44,7 @@ function Severity({ value }: { value: string }) {
 function Left({ rule }: { rule: Rule }) {
   if (rule.rows_left === null) return <span className="text-[13px] text-ink-subtle" title="You can't read this Table's rows, so they aren't counted for you">No access (raised with {count(rule.rows_when_raised)})</span>
   if (rule.rows_left === 0) return <span className="text-[13px] text-positive">All clear (was {count(rule.rows_when_raised)})</span>
+  if (rule.rows_left > rule.rows_when_raised) return <span className="text-[13px] text-ink-muted"><b>{count(rule.rows_left)}</b> left (was {count(rule.rows_when_raised)})</span>
   return <span className="text-[13px] text-ink-muted"><b>{count(rule.rows_left)}</b> of {count(rule.rows_when_raised)} left</span>
 }
 function Open({ rule }: { rule: Rule }) {

@@ -24,7 +24,7 @@ function Page() {
   const [route, setRoute] = useState<Route>(() => readRoute(location.search, location.hash))
   const [raising, setRaising] = useState<Raising | null>(null)
   const phone = useMediaQuery('(width < 48rem)'), store = useTickets(), { session } = store, me = session?.user.row_id ?? ''
-  const tickets: Ticket[] = urgentFirst(store.tickets ?? []), work = useWork(session, store.reload)
+  const tickets: Ticket[] = urgentFirst(store.tickets ?? []), work = useWork(session, store.reload, [route.screen, route.type, route.ticket, route.full].join())
   useEffect(() => {
     // Back, forward, and the platform's own moves in this page: a place in the shared sidebar, a record opened lately. What
     // others did meanwhile is read again.

@@ -133,7 +133,15 @@ it('a reason half written is not lost by a press elsewhere', async (page) => {
   await by(page, 'field-reason').fill('Raised by')
   await by(page, 'head').locator('h1').click()
   assert.equal(await by(page, 'field-reason').inputValue(), 'Raised by')
-  await fill(page, { reason: 'Raised by accident' }); await state(page, t.row_id, 'Cancelled')
+  // Another ticket: the box closes, so that it can never cancel the one that is not on the page, and its words wait for the first.
+  const b = await make(page); await visit(page, `?all&ticket=${t.row_id}`); await opened(page, t.title)
+  await by(page, 'cancel').click(); await until(async () => assert.equal(await by(page, 'field-reason').inputValue(), 'Raised by'), 'kept after a reload')
+  for (const go of [() => row(page, b.title).getByRole('link').click(), () => page.locator('featherbase-sidebar [data-sidebar-item=mine]').click()]) {
+    await go(); await by(page, 'asks').waitFor({ state: 'detached' })
+    await visit(page, `?all&ticket=${b.row_id}`); await opened(page, b.title); await by(page, 'cancel').click(); assert.equal(await by(page, 'field-reason').inputValue(), ''); await button(by(page, 'asks'), 'Close').click()
+    await row(page, t.title).getByRole('link').click(); await opened(page, t.title); await by(page, 'cancel').click(); assert.equal(await by(page, 'field-reason').inputValue(), 'Raised by')
+  }
+  await fill(page, { reason: 'Raised by accident' }); await state(page, t.row_id, 'Cancelled'); assert.equal((await now(page, b.row_id)).ticket_state, 'New')
 })
 it('assign from the row, take it back, and mark urgent and undo', async (page) => {
   const t = await make(page)

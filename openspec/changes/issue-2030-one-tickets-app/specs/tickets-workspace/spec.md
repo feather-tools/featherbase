@@ -31,7 +31,7 @@ Then nothing leads her to the settings
 
 ### Requirement: What is half written on a ticket is kept
 
-A comment or a change to the request that is not sent or saved yet SHALL be there when the person comes back to the ticket, however they left it, until they send it, save it or cancel it.
+A comment, a change to the request or the reason for a step that is not sent yet SHALL be there when the person comes back to the ticket, however they left it, until they send it or cancel it. It SHALL never be shown on, or done to, another ticket.
 
 #### Scenario: A change to the request is half written
 
@@ -39,6 +39,15 @@ A comment or a change to the request that is not sent or saved yet SHALL be ther
 Given Support has begun to change the scope of an access request to "Gold and silver sales"
 When Support opens another ticket, and then comes back
 Then the change is still being written, and its scope reads "Gold and silver sales"
+```
+
+#### Scenario: A reason half written never cancels another ticket
+
+```gherkin
+Given Support is about to cancel the ticket "New access", with the reason "Raised twice" half written
+When Support opens the ticket "Another access"
+Then nothing is about to be cancelled there
+And the reason is back when Support is about to cancel "New access" again
 ```
 
 ## MODIFIED Requirements

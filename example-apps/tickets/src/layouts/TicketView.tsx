@@ -27,7 +27,7 @@ const COMMENT_WORDS = {
     : column === 'assigned_to' || column === 'owner' ? person(value) : column === 'urgent' ? (value ? 'Yes' : 'No') : undefined,
 }
 const wordsIn = (s: Screen) => ({ ...COMMENT_WORDS, value: (column: string, value: unknown) => (column === 'parent_ticket' && value
-  ? <RecordLink table={TICKET} rowId={String(value)} name={s.tickets.find((t) => t.row_id === value)?.title ?? String(value)} canOpen="ask" /> : COMMENT_WORDS.value(column, value)) })
+  ? <RecordLink table={TICKET} rowId={String(value)} name={s.tickets.find((t) => t.row_id === value)?.title ?? String(value)} canOpen="ask" onNavigate={() => s.move({ ticket: String(value) })} /> : COMMENT_WORDS.value(column, value)) })
 const shareWords = (ticket: Ticket): ShareWords => ({
   noun: 'Ticket', made: 'raised it', others: 'everyone in Tickets Support', named: (id) => (id === ticket.assigned_to ? 'assigned to it' : 'raised for them'),
   caution: (name) => `This ticket is private. ${name} will read its message, details and files. Support’s own notes stay hidden.`,
@@ -71,16 +71,16 @@ function Actions({ s, ticket, open, at }: { s: Screen; ticket: Ticket; open: Ope
     if (shares) all.push(['Share', () => shares.click(), { icon: <span className={plain}>{drawn('M8 10V2M5 4.8 8 2l3 2.8M3 9v4.5h10V9')}</span> }])
     if (detail.details) all.push(['Attach A File', open.attach, { icon: work.attachIcon }])
     if (mayWord(s, t, detail)) all.push(['Correct The Wording', () => open.setWriting('wording'), { icon: <span className={plain}>{drawn('M11 2.5 13.5 5 5.5 13H3v-2.5z')}</span> }])
-    if (raises) all.push(['Change Who Raised It', () => work.ask(from, { title: 'Change Who Raised It', button: 'Change', note: `It becomes their ticket: they read it, and see who changed it${open_ ? ' and why. Everyone who opens Tickets can still read it.' : 'Why is kept for support. Besides support, whoever it is assigned to, is named on it, or it is shared with can still read it.'}`, fields: RAISER,
+    if (raises) all.push(['Change Who Raised It', () => work.ask(ticket, from, { title: 'Change Who Raised It', button: 'Change', note: `It becomes their ticket: they read it, and see who changed it${open_ ? ' and why. Everyone who opens Tickets can still read it.' : 'Why is kept for support. Besides support, whoever it is assigned to, is named on it, or it is shared with can still read it.'}`, fields: RAISER,
       onDone: one((v) => work.on(t, 'change_raiser', v), 'Who raised it changed') }), { icon: <Icon of="raiser" className="!text-ink-subtle" /> }])
     if (support) {
       if (detail.details) all.push(['Edit Request', () => open.setWriting('edit'), { icon: <Icon of="type" className="!text-ink-subtle" /> }])
-      all.push([ticket.public_update ? 'Change The Public Update' : 'Write A Public Update', () => work.ask(from, { title: 'Public Update', button: 'Publish', note: 'How it is going. Everyone who opens Tickets can read it, and it goes in the email when the ticket is resolved.',
+      all.push([ticket.public_update ? 'Change The Public Update' : 'Write A Public Update', () => work.ask(ticket, from, { title: 'Public Update', button: 'Publish', note: 'How it is going. Everyone who opens Tickets can read it, and it goes in the email when the ticket is resolved.',
         fields: [{ name: 'public_update', label: 'What they may know', type: 'long text', required: true, value: ticket.public_update || undefined }], onDone: one((v) => work.on(ticket, 'edit', v), 'Public update published') }), { icon: <span className={plain}>{drawn('M2.5 6.5v3h2.5l5.5 3v-9L5 6.5zM13 6.5v3')}</span> }])
       // What everyone may read is said in Comments. Those have no way to keep words to support, so only such a note is written here.
-      if (!open_) all.push(['Add A Support Note', () => work.ask(from, { title: 'Add A Support Note', button: 'Add', note: readers, fields: [{ name: 'text', label: 'Note', type: 'long text', required: true }], onDone: one((v) => work.on(t, 'note', v), `Note added${only}`) }), { icon: <Icon of="none" /> }])
-      all.push(['Record Evidence', () => work.ask(from, { title: 'Record Evidence', button: 'Record', note: `What was seen, not what is guessed. ${readers}`, fields: EVIDENCE, onDone: one((v) => work.on(t, 'evidence', { ...given(v), observed_at: new Date(v.observed_at!).toISOString() }), `Evidence recorded${only}`) }), { icon: <Icon of="status" className="!text-ink-subtle" /> }],
-        ['Link Work', () => work.ask(from, { title: 'Link Work', button: 'Link', note: `An issue or a change elsewhere. ${readers}`, fields: [{ name: 'url', label: 'Its address', type: 'url', required: true }], onDone: one((v) => work.on(t, 'link', v), `Work linked${only}`) }), { icon: <Icon of="number" /> }])
+      if (!open_) all.push(['Add A Support Note', () => work.ask(ticket, from, { title: 'Add A Support Note', button: 'Add', note: readers, fields: [{ name: 'text', label: 'Note', type: 'long text', required: true }], onDone: one((v) => work.on(t, 'note', v), `Note added${only}`) }), { icon: <Icon of="none" /> }])
+      all.push(['Record Evidence', () => work.ask(ticket, from, { title: 'Record Evidence', button: 'Record', note: `What was seen, not what is guessed. ${readers}`, fields: EVIDENCE, onDone: one((v) => work.on(t, 'evidence', { ...given(v), observed_at: new Date(v.observed_at!).toISOString() }), `Evidence recorded${only}`) }), { icon: <Icon of="status" className="!text-ink-subtle" /> }],
+        ['Link Work', () => work.ask(ticket, from, { title: 'Link Work', button: 'Link', note: `An issue or a change elsewhere. ${readers}`, fields: [{ name: 'url', label: 'Its address', type: 'url', required: true }], onDone: one((v) => work.on(t, 'link', v), `Work linked${only}`) }), { icon: <Icon of="number" /> }])
     }
     work.choose('More', from, all, { table: TICKET, row: ticket.row_id })
   }

@@ -2,7 +2,7 @@
 // change is one of the server's actions on one ticket at the version it was read, so many tickets are changed one after
 // another, and those that are refused are said, with why.
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { ChoiceMenu, STARS_TOPIC, Upload, anchorOf, onPlatformChange, usePlatformChange, useToast, type Anchor, type DoneChange as Said, type PickOption } from '@featherbase/ui-kit'
+import { ChoiceMenu, STARS_TOPIC, Upload, anchorOf, onPlatformChange, unsentWords, usePlatformChange, useToast, type Anchor, type DoneChange as Said, type PickOption } from '@featherbase/ui-kit'
 import { act, changedMeanwhile, client, failed, reached, lastToRename, outOfDate, read, TICKET, type Detail, type Session, type Ticket } from './api'
 import { AskMenu, PeopleMenu, RecordMenu, type Asking } from './custom/PickMenu'
 import { Icon, StatusIcon } from './layouts/concepts'
@@ -72,7 +72,7 @@ export type Doing = [string, () => void, Omit<PickOption, 'label'>?]
 const at = (x: Element | Anchor): Anchor => (x instanceof Element ? anchorOf(x) : x)
 const NOTHING: Session = { user: { row_id: '' }, capabilities: { support: false, verify: false, fulfill: false } }
 
-export function useWork(session: Session = NOTHING, readAgain: () => Promise<void>) {
+export function useWork(session: Session = NOTHING, readAgain: () => Promise<void>, /** Which list and ticket the page shows. */ shows: string) {
   const changed = usePlatformChange()
   /** A starred ticket's title, and whether it is finished, show in the sidebar too (#1683). */
   const reload = async () => { void changed(STARS_TOPIC); await readAgain() }
@@ -134,8 +134,9 @@ export function useWork(session: Session = NOTHING, readAgain: () => Promise<voi
     const where = at(anchor), others = [...new Set(tickets.map((t) => t.assigned_to).filter((x): x is string => Boolean(x) && x !== me))]
     if (tickets.every((t) => (t.assigned_to ?? null) === id)) return setMenu(null)
     if (!others.length && (id === me || !id)) return void giveNow(tickets, id, name)
+    const had = tickets.filter((t) => t.assigned_to).length
     const email = id && id !== me && (await reached([id])).size ? ' and email them' : '', many = tickets.length > 1, them = many ? `${tickets.length} tickets ` : '', from = others.length === 1 ? nameOf(others[0]) : `${others.length} people`, theirs = tickets.filter((t) => t.assigned_to && t.assigned_to !== me).length
-    const [title, button] = !id ? [many ? `Remove the assignee from ${tickets.length} tickets?` : 'Remove the assignee?', 'Remove']
+    const [title, button] = !id ? [had > 1 ? `Remove the assignee from ${had} tickets?` : 'Remove the assignee?', 'Remove']
       : id === me ? [theirs < tickets.length ? `Take ${them}, ${theirs} of them from ${from}?`.replace(' ,', ',') : `Take ${many ? them : 'it '}from ${from}?`, 'Take It'] : support ? [`Assign ${them}to ${name}${email}?`, 'Assign'] : [`Hand it over to ${name}${email}?`, 'Hand Over']
     setMenu({ kind: 'ask', anchor: where, title, button, fields: [], bad: !id, onDone: () => giveNow(tickets, id, name) })
   }
@@ -148,6 +149,11 @@ export function useWork(session: Session = NOTHING, readAgain: () => Promise<voi
   }
   const mayGive = (t: Ticket) => support || t.assigned_to === me
 
+  const keptFor = (tickets: Ticket[], what: string): Asking['kept'] => {
+    const words = unsentWords(me, TICKET, tickets.map((t) => t.row_id).join()), box = `asks:${what}`
+    return { of: () => words?.of(box), keep: (values) => words?.keep(box, values) }
+  }
+
   /** One move: done at once, or after what it asks or has to say first. */
   function make(ticket: Ticket, move: Move, anchor: Element | Anchor) {
     const does = (values: Record<string, string>) => run(async () => {
@@ -155,7 +161,7 @@ export function useWork(session: Session = NOTHING, readAgain: () => Promise<voi
       return { words: `${named(ticket)} is ${statusOf(now).name}${await toldOf([[now, ticket]])}` }
     })
     if (!move.fields.length && !move.note) return void does({})
-    setMenu({ kind: 'ask', anchor: at(anchor), title: move.label, note: move.note, fields: move.fields, bad: move.bad, onDone: does })
+    setMenu({ kind: 'ask', anchor: at(anchor), title: move.label, note: move.note, fields: move.fields, bad: move.bad, kept: keptFor([ticket], move.label), onDone: does })
   }
   /** Every move this person may make now. The server is asked as the menu opens, so it never offers what is over. */
   async function chooseStatus(ticket: Ticket, anchor: Element | Anchor, known?: Detail) {
@@ -186,7 +192,7 @@ export function useWork(session: Session = NOTHING, readAgain: () => Promise<voi
   async function askMany(tickets: Ticket[], anchor: Element, name: 'resolve' | 'cancel') {
     // Only a type made on the site has rules. A ticket that cannot be read now says so when it is saved.
     const where = at(anchor), ruled = tickets.filter((t) => configuredTypes[t.kind]), note = rulesLeft((await Promise.all(ruled.map((t) => detailOf(t.row_id).catch(() => null)))).filter((d): d is Detail => Boolean(d)))
-    setMenu({ kind: 'ask', anchor: where, note, title: `${name === 'resolve' ? 'Resolve' : 'Cancel'} ${tickets.length === 1 ? 'Ticket' : `${tickets.length} Tickets`}`, bad: name === 'cancel',
+    setMenu({ kind: 'ask', anchor: where, note, kept: keptFor(tickets, name), title: `${name === 'resolve' ? 'Resolve' : 'Cancel'} ${tickets.length === 1 ? 'Ticket' : `${tickets.length} Tickets`}`, bad: name === 'cancel',
     fields: [{ name: 'reason', label: name === 'resolve' ? 'What was done' : 'Why they are cancelled', type: 'text', required: true }, ...(name === 'resolve' ? [{ name: 'reference', label: support ? 'Where to see it is done' : 'Where to see it is done (optional)', type: 'text', required: support }] : [])],
     onDone: (values) => run(() => each(tickets, async (t) => {
       const done = configuredTypes[t.kind]?.done ?? []
@@ -216,13 +222,15 @@ export function useWork(session: Session = NOTHING, readAgain: () => Promise<voi
   /** A short list of things to do, behind one button. */
   const choose = (label: string, anchor: Element | Anchor, all: Doing[], record?: { table: string; row: string }) =>
     setMenu({ kind: 'list', anchor: at(anchor), label, record, options: all.map(([name, , more]) => ({ label: name, ...more })), pick: (name) => { setMenu(null); all.find(([n]) => n === name)![1]() } })
-  const ask = (anchor: Element | Anchor, asking: Asking) => setMenu({ kind: 'ask', anchor: at(anchor), ...asking })
+  const ask = (ticket: Ticket, anchor: Element | Anchor, asking: Asking) => setMenu({ kind: 'ask', anchor: at(anchor), kept: keptFor([ticket], asking.title), ...asking })
   const urgency = (tickets: Ticket[], anchor: Element | Anchor) => {
     const now = tickets.length === 1 ? Boolean(tickets[0]!.urgent) : undefined
     choose('Urgency', anchor, [['Urgent', () => void urgent(tickets, true), { icon: <Icon of="urgent" />, on: now === true }], ['Not Urgent', () => void urgent(tickets, false), { icon: <Icon of="notUrgent" />, on: now === false }]])
   }
 
   const close = useCallback(() => setMenu(null), [])
+  // A box belongs to the ticket it was opened on: it never stays over another one. Its words wait for that ticket.
+  useEffect(close, [shows])
   const menus = menu && (menu.kind === 'person' ? <PeopleMenu anchor={menu.anchor} people={menu.people} me={me} now={menu.tickets.length === 1 ? menu.tickets[0]!.assigned_to : null} label={menu.hands ? 'Hand it over to' : 'Find a person'}
     onPick={(p) => void giveTo(menu.tickets, p.row_id, p.full_name, menu.anchor)} onNobody={support && menu.tickets.some((t) => t.assigned_to) ? () => void giveTo(menu.tickets, null, '', menu.anchor) : undefined} onClose={close} />
     : menu.kind === 'ask' ? <AskMenu key={menu.title} {...menu} onClose={close} />

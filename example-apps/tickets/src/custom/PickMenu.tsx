@@ -48,18 +48,20 @@ export function PersonField({ label, people, me, value, nobody, onChange }: { la
 }
 
 /** What a change asks for first, in a small box where it was chosen. */
-export interface Asking { title: string; button?: string; note?: string; fields: ConfiguredField[]; bad?: boolean; onDone: (values: Record<string, string>) => Promise<boolean> }
-export function AskMenu({ anchor, title, button = title, note, fields, bad, onDone, onClose }: Asking & { anchor: Anchor; onClose: () => void }) {
+export interface Asking { title: string; button?: string; note?: string; fields: ConfiguredField[]; bad?: boolean; /** Keeps what is typed until it is sent or closed, as the platform keeps a comment. */ kept?: { of: () => Record<string, string> | undefined; keep: (values: Record<string, string> | null) => void }; onDone: (values: Record<string, string>) => Promise<boolean> }
+export function AskMenu({ anchor, title, button = title, note, fields, bad, kept, onDone, onClose }: Asking & { anchor: Anchor; onClose: () => void }) {
   // The browser itself holds back a form with an empty box, but not one with nobody chosen.
-  const [values, setValues] = useState(() => startValues(fields)), missing = fields.some((f) => f.type === 'person' && f.required && !values[f.name]), [busy, setBusy] = useState(false), start = useRef(JSON.stringify(values))
+  const [begun] = useState(() => startValues(fields)), [values, setValues] = useState(() => ({ ...begun, ...kept?.of() })), missing = fields.some((f) => f.type === 'person' && f.required && !values[f.name]), [busy, setBusy] = useState(false), changed = JSON.stringify(values) !== JSON.stringify(begun)
+  useEffect(() => { kept?.keep(changed ? values : null) }, [values])
+  const close = () => { kept?.keep(null); onClose() }
   return (
-    <PickMenu scrolls anchor={anchor} onClose={onClose} label={title} held={JSON.stringify(values) !== start.current}>
-      <form className="grid gap-3 p-1.5" data-testid="asks" onSubmit={async (e) => { e.preventDefault(); if (busy) return; setBusy(true); if (!await onDone(values)) setBusy(false) }}>
+    <PickMenu scrolls anchor={anchor} onClose={close} label={title} held={changed}>
+      <form className="grid gap-3 p-1.5" data-testid="asks" onSubmit={async (e) => { e.preventDefault(); if (busy) return; setBusy(true); if (await onDone(values)) kept?.keep(null); else setBusy(false) }}>
         <b className="text-sm font-semibold text-ink">{title}</b>
         {note && <p className="m-0 -mt-2 text-[13px] text-ink-subtle">{note}</p>}
         <Fields fields={fields} values={values} focus onChange={(name, value) => setValues((v) => ({ ...v, [name]: value }))} />
         <div className="flex justify-end gap-2">
-          <Button disabled={busy} onClick={onClose} variant="quiet" className="min-h-8 !text-sm">Close</Button>
+          <Button disabled={busy} onClick={close} variant="quiet" className="min-h-8 !text-sm">Close</Button>
           <Button type="submit" disabled={busy || missing} autoFocus={!fields.length} variant={bad ? 'danger' : 'primary'} className="min-h-8 !text-sm" data-testid="asks-done">{busy ? 'Saving…' : button}</Button>
         </div>
       </form>
