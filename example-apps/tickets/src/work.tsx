@@ -2,7 +2,7 @@
 // change is one of the server's actions on one ticket at the version it was read, so many tickets are changed one after
 // another, and those that are refused are said, with why.
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { ChoiceMenu, Upload, anchorOf, onPlatformChange, useToast, type Anchor, type DoneChange as Said, type PickOption } from '@featherbase/ui-kit'
+import { ChoiceMenu, STARS_TOPIC, Upload, anchorOf, onPlatformChange, usePlatformChange, useToast, type Anchor, type DoneChange as Said, type PickOption } from '@featherbase/ui-kit'
 import { act, changedMeanwhile, client, failed, reached, lastToRename, outOfDate, read, TICKET, type Detail, type Session, type Ticket } from './api'
 import { AskMenu, PeopleMenu, RecordMenu, type Asking } from './custom/PickMenu'
 import { Icon, StatusIcon } from './layouts/concepts'
@@ -72,7 +72,10 @@ export type Doing = [string, () => void, Omit<PickOption, 'label'>?]
 const at = (x: Element | Anchor): Anchor => (x instanceof Element ? anchorOf(x) : x)
 const NOTHING: Session = { user: { row_id: '' }, capabilities: { support: false, verify: false, fulfill: false } }
 
-export function useWork(session: Session = NOTHING, reload: () => Promise<void>) {
+export function useWork(session: Session = NOTHING, readAgain: () => Promise<void>) {
+  const changed = usePlatformChange()
+  /** A starred ticket's title, and whether it is finished, show in the sidebar too (#1683). */
+  const reload = async () => { void changed(STARS_TOPIC); await readAgain() }
   const toast = useToast(), me = session.user.row_id, support = session.capabilities.support
   const [said, setSaid] = useState<Said | null>(null), [menu, setMenu] = useState<Menu | null>(null), [drafts, setDrafts] = useState<Record<string, Draft>>({})
   const setDraft = (place: Place, draft: Draft | null) => setDrafts(({ [placeKey(place)]: _, ...rest }) => (draft ? { ...rest, [placeKey(place)]: draft } : rest))
@@ -136,13 +139,13 @@ export function useWork(session: Session = NOTHING, reload: () => Promise<void>)
   }
   const mayGive = (t: Ticket) => support || t.assigned_to === me
 
-  /** One move: done at once, or after what it asks. */
+  /** One move: done at once, or after what it asks or has to say first. */
   function make(ticket: Ticket, move: Move, anchor: Element | Anchor) {
     const does = (values: Record<string, string>) => run(async () => {
       const now = await on(ticket, move.act, move.payload(values))
       return { words: `${named(ticket)} is ${statusOf(now).name}${await toldOf([[now, ticket]])}` }
     })
-    if (!move.fields.length) return void does({})
+    if (!move.fields.length && !move.note) return void does({})
     setMenu({ kind: 'ask', anchor: at(anchor), title: move.label, note: move.note, fields: move.fields, bad: move.bad, onDone: does })
   }
   /** Every move this person may make now. The server is asked as the menu opens, so it never offers what is over. */

@@ -3,7 +3,7 @@
 // list, and &full that ticket on the whole page. ?ticket= alone is what emails link to. Every screen reads the same
 // tickets, loaded once, so a count in the sidebar and its list always agree.
 import { createElement, useEffect, useRef, useState, type ReactNode } from 'react'
-import { ChangeSaid, EmptyState, buttonClasses, RecordPagesProvider, ToastProvider, setSidebarRows, useMediaQuery, type SidebarIcon, type SidebarRows } from '@featherbase/ui-kit'
+import { ChangeSaid, EmptyState, RecordPagesProvider, ToastProvider, setSidebarRows, useMediaQuery, type SidebarIcon, type SidebarRows, Button } from '@featherbase/ui-kit'
 import type { Ticket } from './api'
 import { NewTicket } from './NewTicket'
 import { LISTS, addressOf, isList, leftIn, ofType, othersIn, readRoute, urgentFirst, type List, type Route } from './layouts/logic'
@@ -76,6 +76,8 @@ function Page() {
   // known, and again only when they change: until then it keeps the ones it had, instead of emptying and filling again.
   const support = session?.capabilities.support, types = [...new Set([...Object.values(configuredTypes).filter((t) => t.enabled !== false).map((t) => t.key), ...tickets.map((t) => t.kind), ...(at.type ? [at.type] : [])])]
   const rows: SidebarRows | null = session && store.tickets ? {
+    // #1768: the page shows what its address names, so the platform opens a list or a ticket in it, never loading it again.
+    followsAddress: true,
     current: at.type ? `?type=${encodeURIComponent(at.type)}` : `?${isList(at.screen) ? at.screen : 'all'}`,
     sections: [{ id: 'work', items: (Object.keys(LISTS) as List[]).filter((id) => id !== 'nobody' || support).map((id) => (
       { id, label: LISTS[id].title, address: `?${id}`, icon: ICONS[id], ...count(leftIn(LISTS[id].pick(tickets, me))) })) },
@@ -88,7 +90,7 @@ function Page() {
 
   const missing = <EmptyState title="This ticket is not here" body="The link is wrong, or the ticket was removed." action={<a className="text-action" href="?all">Go to All Tickets</a>} />
   let body: ReactNode
-  if (store.error && (!store.tickets || store.outOfDate)) body = <div className="grid justify-items-start gap-3 p-5"><p role="alert" className="m-0 text-sm text-negative">{store.error}</p>{!store.outOfDate && <button type="button" className={buttonClasses({ className: 'min-h-8 !text-sm' })} data-testid="try-again" onClick={() => void store.reload()}>Try Again</button>}</div>
+  if (store.error && (!store.tickets || store.outOfDate)) body = <div className="grid justify-items-start gap-3 p-5"><p role="alert" className="m-0 text-sm text-negative">{store.error}</p>{!store.outOfDate && <Button className="min-h-8 !text-sm" data-testid="try-again" onClick={() => void store.reload()}>Try Again</Button>}</div>
   else if (!session || !store.tickets) body = <p className="m-0 p-5 text-sm text-ink-muted">Loading…</p>
   else {
     const screen: Screen = {

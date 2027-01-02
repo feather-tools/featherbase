@@ -1,6 +1,6 @@
 // The small pieces every screen is drawn with. The screens decide where they go.
-import { useRef, useState, type ReactNode } from 'react'
-import { IconButton as Sign, Named, RecordLink, StatusPill, chipClasses, chipHue, cx, inputClasses, smallButtonClasses as small } from '@featherbase/ui-kit'
+import { useRef, useState, type ComponentProps, type ReactNode } from 'react'
+import { IconButton as Sign, Named, RecordLink, StatusPill, chipClasses, chipHue, cx, Button, TextInput } from '@featherbase/ui-kit'
 import { TICKET, type Session, type Ticket } from '../api'
 import { PersonLink } from '../person-link'
 import { nameOf, type Work } from '../work'
@@ -31,7 +31,9 @@ export interface Screen {
   work: Work
 }
 
-export { Sign, small }
+export { Sign }
+/** The kit's button, at the size of a list's own lines. */
+export const Small = ({ className, ...rest }: ComponentProps<typeof Button>) => <Button className={cx('min-h-8 px-3 !text-sm whitespace-nowrap', className)} {...rest} />
 /** The one button for everything that is not needed at a glance. */
 export const More = ({ label, onOpen }: { label: string; onOpen: (at: Element) => void }) =>
   <Sign label={label} testid="more" menu onClick={onOpen}><span aria-hidden className="-mt-2 text-lg leading-none">…</span></Sign>
@@ -63,7 +65,7 @@ export function TitleLink({ ticket, whole }: { ticket: Ticket; whole?: boolean }
 /** What can be done to the picked tickets. */
 export function Picked({ s, tickets }: { s: Screen; tickets: Ticket[] }) {
   const { work } = s, one = (label: string, testid: string, does: (at: Element) => void, icon?: ReactNode, bad?: boolean) =>
-    <button type="button" className={small('!min-h-7 !gap-1.5 !px-2 !text-[13px]', bad ? 'danger' : 'secondary')} onClick={(e) => does(e.currentTarget)} data-testid={testid}>{icon}{label}</button>
+    <Small variant={bad ? 'danger' : 'secondary'} className="!min-h-7 !gap-1.5 !px-2 !text-[13px]" onClick={(e) => does(e.currentTarget)} data-testid={testid}>{icon}{label}</Small>
   return <>
     {one('Resolve', 'resolve', (at) => work.askMany(tickets, at, 'resolve'))}
     {s.session.capabilities.support && one('Assign To', 'assign', (at) => void work.give(tickets, at), <Icon of="person" />)}
@@ -73,6 +75,6 @@ export function Picked({ s, tickets }: { s: Screen; tickets: Ticket[] }) {
 /** The words of a new ticket. Enter opens the rest of what it asks beside the list. */
 export function RaiseBox({ s, kind, urgent }: { s: Screen; kind?: string; urgent?: boolean }) {
   const [words, setWords] = useState(''), box = useRef<HTMLInputElement>(null)
-  return <input ref={box} value={words} onChange={(e) => setWords(e.target.value)} maxLength={160} autoComplete="off" placeholder="Raise a ticket. Say what you need" aria-label="Raise a ticket" data-testid="raise-box" className={inputClasses('min-h-8 min-w-0 flex-1')}
+  return <TextInput ref={box} value={words} onChange={(e) => setWords(e.target.value)} maxLength={160} autoComplete="off" placeholder="Raise a ticket. Say what you need" aria-label="Raise a ticket" data-testid="raise-box" className="min-h-8 min-w-0 flex-1"
     onKeyDown={(e) => { if (e.key !== 'Enter') return; e.preventDefault(); if (!mayLeave()) return; s.setRaising({ title: words.trim(), kind: kind ?? 'generic', urgent: Boolean(urgent) }); setWords('') }} />
 }

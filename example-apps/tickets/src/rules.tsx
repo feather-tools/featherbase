@@ -1,12 +1,12 @@
 // #1196: a ticket's data quality rules. Each is one gap a filter describes,
 // counted live as the viewer.
 import { useEffect, useState } from 'react'
-import { PersonById, Select, StatusPill, TextArea, buttonClasses, pageCalls } from '@featherbase/ui-kit'
+import { PersonById, Select, StatusPill, TextArea, pageCalls, Button, TextInput } from '@featherbase/ui-kit'
 import { Part } from './layouts/TicketView'
-import { small } from './layouts/parts'
+import { Small } from './layouts/parts'
 import { read, type RecordData } from './api'
 import { person } from './ticket-words'
-import { box, boxSize } from './ticket-fields'
+import { boxSize } from './ticket-fields'
 import { PersonField } from './custom/PickMenu'
 
 const Label = ({ title, children }: { title: string; children: React.ReactNode }) => <label className="grid gap-1.5 text-[13px] text-ink-subtle">{title}{children}</label>
@@ -51,9 +51,9 @@ function Open({ rule }: { rule: Rule }) {
 }
 function Remove({ rule, mutate }: { rule: Rule; mutate: Mutate }) {
   const [reason, setReason] = useState<string | null>(null)
-  if (reason === null) return <button type="button" className={small('!min-h-7 px-2', 'quiet')} onClick={() => setReason('')} aria-label={`Remove ${rule.title}`}>Remove</button>
+  if (reason === null) return <Small variant="quiet" className="!min-h-7 px-2" onClick={() => setReason('')} aria-label={`Remove ${rule.title}`}>Remove</Small>
   return <form className="flex w-full gap-2" aria-label={`Remove ${rule.title}`} onSubmit={(e) => { e.preventDefault(); void mutate('remove_rule', { rule: rule.row_id, reason }) }}>
-    <input required autoFocus value={reason} placeholder="Why remove it?" aria-label="Why remove it?" onChange={(e) => setReason(e.target.value)} className={box()} /><button className={small('', 'danger')}>Remove</button><button type="button" className={small('', 'quiet')} onClick={() => setReason(null)}>Cancel</button></form>
+    <TextInput required autoFocus value={reason} placeholder="Why remove it?" aria-label="Why remove it?" onChange={(e) => setReason(e.target.value)} className={boxSize} /><Small type="submit" variant="danger">Remove</Small><Small variant="quiet" onClick={() => setReason(null)}>Cancel</Small></form>
 }
 
 /** The rules on a ticket; `tables` is given to those who may add and remove them. */
@@ -70,7 +70,7 @@ export function RulesCard({ rules, tables, owners, me, mutate, busy }: { rules: 
         <Severity value={rule.severity} />
         <span className="grid min-w-0 flex-1"><b className="font-medium text-ink">{rule.title}</b><span className="text-[13px] text-ink-subtle">{rule.table}, where {describeFilters(rule.filters)}</span>{rule.how_to_fix && <span className="text-[13px] text-ink-muted">{rule.how_to_fix}</span>}</span>
         <Left rule={rule} /><Open rule={rule} />{editable && <Remove rule={rule} mutate={mutate} />}{rule.owner && <span className="basis-full text-[13px] text-ink-subtle" data-testid="rule-owner">Owner: <PersonById id={rule.owner} given={person(rule.owner)} layout="inline" className="[container-type:normal]" /></span>}</div>)}
-      {editable && (adding ? <AddRule tables={tables} owners={owners} me={me} mutate={mutate} busy={busy} close={() => setAdding(false)} /> : <button type="button" className={small('justify-self-start')} onClick={() => setAdding(true)}>Add A Rule</button>)}
+      {editable && (adding ? <AddRule tables={tables} owners={owners} me={me} mutate={mutate} busy={busy} close={() => setAdding(false)} /> : <Small className="justify-self-start" onClick={() => setAdding(true)}>Add A Rule</Small>)}
     </Part>
   )
 }
@@ -144,11 +144,11 @@ export function AddRule({ tables, owners, me, mutate, busy, close }: {
                 <Select className={boxSize} aria-label={`Operator ${i + 1}`} value={op} onChange={(e) => change(i, 1, e.target.value)}>
                   {OPERATORS.map(([key, label]) => <option key={key} value={key}>{label}</option>)}
                 </Select>
-                {valueless(op) ? <span /> : <input className={box()} aria-label={`Value ${i + 1}`} value={String(value ?? '')} onChange={(e) => change(i, 2, e.target.value)} />}
-                {conditions.length > 1 && <button type="button" className={small('', 'quiet')} aria-label={`Remove condition ${i + 1}`} onClick={() => setConditions((list) => list.filter((_, k) => k !== i))}>Remove</button>}
+                {valueless(op) ? <span /> : <TextInput className={boxSize} aria-label={`Value ${i + 1}`} value={String(value ?? '')} onChange={(e) => change(i, 2, e.target.value)} />}
+                {conditions.length > 1 && <Small variant="quiet" aria-label={`Remove condition ${i + 1}`} onClick={() => setConditions((list) => list.filter((_, k) => k !== i))}>Remove</Small>}
               </div>
             ))}
-            {conditions.length < 10 && <button type="button" className={small('', 'quiet')} onClick={() => setConditions((list) => [...list, ['', '=', '']])}>Add a condition</button>}
+            {conditions.length < 10 && <Small variant="quiet" onClick={() => setConditions((list) => [...list, ['', '=', '']])}>Add a condition</Small>}
           </div>
         )}
         {columns !== null && (<>
@@ -158,7 +158,7 @@ export function AddRule({ tables, owners, me, mutate, busy, close }: {
             : matches === 0 ? 'Matches no rows, so there is nothing to fix.'
             : matches !== undefined ? `Matches ${rows(matches)}` : 'Choose a Table and conditions to see how many rows match.'}
         </p>
-        <Label title="Title"><input className={box()} name="title" required placeholder="For example: Buyer is blank" /></Label>
+        <Label title="Title"><TextInput className={boxSize} name="title" required placeholder="For example: Buyer is blank" /></Label>
         <div className="grid grid-cols-2 items-start gap-3">
           <Label title="Severity">
             <Select className={boxSize} name="severity" defaultValue="Medium">{['High', 'Medium', 'Low'].map((s) => <option key={s}>{s}</option>)}</Select>
@@ -170,8 +170,8 @@ export function AddRule({ tables, owners, me, mutate, busy, close }: {
         <Label title="How to fix (optional)"><TextArea className="!text-sm" name="how_to_fix" rows={2} /></Label>
         </>)}
         <div className="flex justify-end gap-2">
-          <button type="button" className={small('', 'quiet')} onClick={close}>Cancel</button>
-          {columns !== null && <button className={buttonClasses({ variant: 'primary', className: 'min-h-8 !text-sm' })} disabled={!matches}>Save rule</button>}
+          <Small variant="quiet" onClick={close}>Cancel</Small>
+          {columns !== null && <Button type="submit" variant="primary" className="min-h-8 !text-sm" disabled={!matches}>Save rule</Button>}
         </div>
       </fieldset>
     </form>

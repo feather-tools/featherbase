@@ -1,7 +1,7 @@
 // CUSTOM (swap for a Featherbase part later): "Find a person" among those who handle tickets, and what a change asks for
 // before it is made. The box they open in is Featherbase's own.
 import { useEffect, useRef, useState } from 'react'
-import { Check, ChevronDown, OpenInFeatherbase, PersonById, PickMenu, anchorOf, RowPersonLabel, buttonClasses, cx, inputClasses, menuItemClasses, type Anchor, type PickOption } from '@featherbase/ui-kit'
+import { Check, ChevronDown, OpenInFeatherbase, PersonById, PickMenu, anchorOf, RowPersonLabel, cx, inputClasses, menuItemClasses, type Anchor, type PickOption, Button } from '@featherbase/ui-kit'
 import { describe, type Described, type Person } from '../api'
 import { found } from '../layouts/logic'
 import { Fields, startValues } from '../ticket-fields'
@@ -59,8 +59,8 @@ export function AskMenu({ anchor, title, button = title, note, fields, bad, onDo
         {note && <p className="m-0 -mt-2 text-[13px] text-ink-subtle">{note}</p>}
         <Fields fields={fields} values={values} focus onChange={(name, value) => setValues((v) => ({ ...v, [name]: value }))} />
         <div className="flex justify-end gap-2">
-          <button type="button" disabled={busy} onClick={onClose} className={buttonClasses({ variant: 'quiet', className: 'min-h-8 !text-sm' })}>Close</button>
-          <button disabled={busy || missing} className={buttonClasses({ variant: bad ? 'danger' : 'primary', className: 'min-h-8 !text-sm' })} data-testid="asks-done">{busy ? 'Saving…' : button}</button>
+          <Button disabled={busy} onClick={onClose} variant="quiet" className="min-h-8 !text-sm">Close</Button>
+          <Button type="submit" disabled={busy || missing} variant={bad ? 'danger' : 'primary'} className="min-h-8 !text-sm" data-testid="asks-done">{busy ? 'Saving…' : button}</Button>
         </div>
       </form>
     </PickMenu>

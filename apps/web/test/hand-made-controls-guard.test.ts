@@ -97,12 +97,8 @@ const ALLOWED: Record<string, Counts> = {
   'apps/web/src/pages/TableBuilder.tsx': { button: 7, input: 5 },
   'apps/web/src/pages/TableMerge.tsx': { button: 1 },
   'apps/web/src/pages/WaitingForAccess.tsx': { button: 1 },
-  'example-apps/tickets/src/CaseFile.tsx': { button: 27, input: 1, textarea: 3, menu: 2, tabs: 1 },
-  'example-apps/tickets/src/CreateTicket.tsx': { window: 1, button: 3, input: 1, textarea: 1 },
-  'example-apps/tickets/src/covered-rows.tsx': { button: 1 },
-  'example-apps/tickets/src/main.tsx': { button: 5, input: 1 },
-  'example-apps/tickets/src/rules.tsx': { button: 9, input: 3, textarea: 1 },
-  'example-apps/tickets/src/ticket-fields.tsx': { textarea: 1, input: 3 },
+  // The people who handle tickets, found by typing, and a record's menu with a link in it: the kit's own take neither.
+  'example-apps/tickets/src/custom/PickMenu.tsx': { button: 3, input: 1, menu: 3 },
 }
 
 const SCREENS = ['apps/web/src', 'example-apps', 'client-apps/made_up_client', 'packages']

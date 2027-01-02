@@ -1,12 +1,12 @@
 // Everything a person fills in, drawn one way: the new ticket, the edited request, and what each move asks.
-import { PersonPicker, Field, Select, inputClasses, cx } from '@featherbase/ui-kit'
+import { PersonPicker, Field, Select, inputClasses, cx, TextArea, TextInput } from '@featherbase/ui-kit'
 import { REPORT_FEEDBACK } from './report-feedback.ts'
 import { configuredTypes, fields as builtIn, kindLabel, kinds, type ConfiguredField } from './ticket-words.ts'
 
 /** A field's size here; the kit's Select adds the rest of its look. */
 export const boxSize = 'min-h-9 !text-sm'
 export const box = (className?: string) => inputClasses(cx(boxSize, className))
-const area = box('!min-h-20 py-2 field-sizing-content max-h-72')
+const area = cx(boxSize, '!min-h-20 !max-h-72')
 
 /** What a type asks for when a ticket is raised or edited. */
 export const fieldsOf = (kind: string): ConfiguredField[] => configuredTypes[kind]
@@ -32,8 +32,8 @@ export function Fields({ fields, values, onChange, focus }: { fields: Configured
       <Field key={f.name} label={f.required || /optional/.test(f.label) || fields.every((x) => !x.required) ? f.label : `${f.label} (optional)`}>
         {options || f.type === 'choice' || f.type === 'link' ? (
           <Select {...own} onChange={(e) => set(e.target.value)} className={boxSize}>{!f.value && <option value="">Choose…</option>}{(options ?? []).map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}</Select>
-        ) : f.type === 'long text' ? <textarea {...own} rows={3} onChange={(e) => set(e.target.value)} className={area} />
-          : <input {...own} type={({ date: 'date', email: 'email', url: 'url', 'datetime-local': 'datetime-local' } as Record<string, string>)[f.type] ?? 'text'} onChange={(e) => set(e.target.value)} className={box()} />}
+        ) : f.type === 'long text' ? <TextArea {...own} rows={3} onChange={(e) => set(e.target.value)} className={area} />
+          : <TextInput {...own} type={({ date: 'date', email: 'email', url: 'url', 'datetime-local': 'datetime-local' } as Record<string, string>)[f.type] ?? 'text'} onChange={(e) => set(e.target.value)} className={boxSize} />}
       </Field>)
   })
 }

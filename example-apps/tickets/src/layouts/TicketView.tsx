@@ -1,7 +1,7 @@
 // One open ticket. Beside its list: what was asked, one row of pills, then its details and comments. On the whole page:
 // the same, with the facts in a column of their own. Comments, files, sharing and history are Featherbase's own parts.
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { ChevronDown, Comments, Files, Named, Notice, RecordLink, ShareButton, SharedWithYou, X, buttonClasses, cx, type RecordAt, type ShareWords } from '@featherbase/ui-kit'
+import { ChevronDown, Comments, Files, Named, Notice, RecordLink, RecordStar, ShareButton, SharedWithYou, X, cx, type RecordAt, type ShareWords, Button, ChangeButton, smallButtonClasses } from '@featherbase/ui-kit'
 import { REQUEST, TICKET, failed, hasFiles, read, type Detail, type RecordData, type Ticket } from '../api'
 import { CoveredRowsCard, type Covered } from '../covered-rows'
 import { InPlace } from '../custom/InPlace'
@@ -17,7 +17,7 @@ import { configuredTypes, display, fields as builtIn, kindLabel, learnNames, per
 import { nameOf, type Doing } from '../work'
 import { Icon, type Concept } from './concepts'
 import { isFinished, isUrgent, openFor, statusOf, when } from './logic'
-import { Avatar, More, Raiser, Sign, StatusOf, UrgentMark, Who, small, type Screen } from './parts'
+import { Avatar, More, Raiser, Sign, StatusOf, UrgentMark, Who, Small, type Screen } from './parts'
 
 const drawn = (path: string) => <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d={path} /></svg>
 /** The ticket's history says its type, status and people as the rest of the page does. */
@@ -81,8 +81,8 @@ function Actions({ s, ticket, open, at }: { s: Screen; ticket: Ticket; open: Ope
   }
   return (
     <div className="flex min-w-0 shrink-0 items-center gap-2" data-testid="actions">
-      {next && <button type="button" className={small()} data-testid="next" onClick={made(next)}>{next.label}</button>}
-      {cancel && <button type="button" className={small('', 'danger')} data-testid="cancel" onClick={made(cancel)}>Cancel Ticket</button>}
+      {next && <Small data-testid="next" onClick={made(next)}>{next.label}</Small>}
+      {cancel && <Small variant="danger" data-testid="cancel" onClick={made(cancel)}>Cancel Ticket</Small>}
       <span className="relative flex">{detail && (detail.details || detail.involved || raises) && <More label="More" onOpen={more} />}
         {/* Featherbase's own Share, opened from "…": its button stays out of sight, its panel opens where it stands. */}
         {detail?.private && detail.details && <span ref={share} className="absolute right-0 bottom-0 flex h-0 w-0 justify-end [&_[data-testid=share-button]]:invisible [&_[data-testid=share-button]]:!h-0 [&_[data-testid=share-button]]:!min-h-0 [&_[data-testid=share-button]]:overflow-hidden"><ShareButton table={REQUEST} row={ticket.row_id} words={shareWords(ticket)} onChange={() => void s.reload()} /></span>}</span>
@@ -101,8 +101,9 @@ const EVIDENCE = [
 ]
 function Title({ s, ticket, detail, className }: { s: Screen; ticket: Ticket; detail: Detail | null; className: string }) {
   const look = cx('font-semibold', className, isFinished(ticket) && '!text-ink-subtle line-through')
-  return mayWord(s, ticket, detail) ? <InPlace work={s.work} place={{ row: ticket.row_id, column: 'title' }} value={ticket.title} label="Subject" needed testid="title" words="Subject changed" className={look} />
-    : <h2 className={cx('m-0 min-w-0 flex-1 py-1 wrap-anywhere text-ink', look)} data-testid="title">{ticket.title}</h2>
+  return <>{mayWord(s, ticket, detail) ? <InPlace work={s.work} place={{ row: ticket.row_id, column: 'title' }} value={ticket.title} label="Subject" needed testid="title" words="Subject changed" className={look} />
+    : <h2 className={cx('m-0 min-w-0 flex-1 py-1 wrap-anywhere text-ink', look)} data-testid="title">{ticket.title}</h2>}
+    <span className="flex h-8 shrink-0 items-center"><RecordStar table={TICKET} row={ticket.row_id} name={ticket.title} size="title" /></span></>
 }
 export function Part({ title, note, children, testid }: { title: string; note?: ReactNode; children: ReactNode; testid?: string }) {
   return <section aria-label={title} data-testid={testid} className="grid shrink-0 gap-1.5"><h3 className="m-0 flex items-baseline gap-2 text-sm font-semibold text-ink">{title}{note && <span className="text-[13px] font-normal text-ink-subtle">{note}</span>}</h3>{children}</section>
@@ -134,7 +135,7 @@ function EditRequest({ s, d, close }: { s: Screen; d: Detail; close: () => void 
       {kind !== from && <p className="m-0 text-[13px] text-ink-subtle">{kind === 'access' ? 'Its status starts again at verification, and it stays an access request: this cannot be changed back.' : 'Its status starts again.'}</p>}
       <Fields fields={fields} values={values} onChange={(name, value) => { setTouched(true); setValues((v) => ({ ...v, [name]: value })) }} />
       {t.kind === 'access' && <p className="m-0 text-[13px] text-ink-subtle">Changing who it is for, or what they may do, means checking it again.</p>}
-      <div className="flex gap-2"><button disabled={busy} className={buttonClasses({ variant: 'primary', className: 'min-h-8 !text-sm' })} data-testid="save-request">Save Request</button><button type="button" disabled={busy} className={small('', 'quiet')} onClick={close}>Cancel</button></div>
+      <div className="flex gap-2"><Button type="submit" disabled={busy} variant="primary" className="min-h-8 !text-sm" data-testid="save-request">Save Request</Button><Small disabled={busy} variant="quiet" onClick={close}>Cancel</Small></div>
     </form>
   )
 }
@@ -152,13 +153,13 @@ function Reading({ s, ticket, open, children }: { s: Screen; ticket: Ticket; ope
     <>
       {d.details ? <>
         {writing === 'wording' ? <div className="grid shrink-0 gap-1.5"><InPlace work={s.work} place={{ row: ticket.row_id, column: 'original' }} value={String(d.details.original ?? '')} label="What was asked" needed many field testid="wording" words="Wording corrected" className="text-sm" />
-          <span className="flex items-center gap-2 text-[13px] text-ink-subtle">The earlier wording is kept.<button type="button" className={small('!min-h-7 px-2', 'quiet')} onClick={() => setWriting(null)}>Done</button></span></div>
+          <span className="flex items-center gap-2 text-[13px] text-ink-subtle">The earlier wording is kept.<Small variant="quiet" className="!min-h-7 px-2" onClick={() => setWriting(null)}>Done</Small></span></div>
           : <div className="grid shrink-0 gap-1"><p className="m-0 max-h-[40vh] overflow-auto rounded-lg bg-fill px-3 py-2 text-sm wrap-anywhere whitespace-pre-wrap text-ink" data-testid="message">{String(d.details.original ?? '')}</p>
             <span className="text-[13px] text-ink-subtle" data-testid="who-reads">{everyone ? 'Everyone who opens Tickets can read this' : 'Private: the person who raised it, whoever it is assigned to, support, and people it is shared with'}</span></div>}
       </> : <Notice><span data-testid="private">This ticket’s message and details are private. The person who raised it, the person it is assigned to, support, and people it is shared with can read them.</span></Notice>}
       {children}
       {d.private && <SharedWithYou table={REQUEST} row={ticket.row_id} />}
-      {href && <a className={small('self-start no-underline')} href={href} target="_blank" rel="noreferrer">{String(link!.label)} →</a>}
+      {href && <a className={smallButtonClasses('self-start no-underline')} href={href} target="_blank" rel="noreferrer">{String(link!.label)} →</a>}
       {ticket.public_update && <Part title="Public Update" testid="public-update"><p className="m-0 text-sm wrap-anywhere whitespace-pre-wrap text-ink">{ticket.public_update}</p></Part>}
       {writing === 'edit' && <EditRequest s={s} d={d} close={() => setWriting(null)} />}
       {writing !== 'edit' && facts.length > 0 && <Part title="Request Details" testid="details"><FactList facts={facts} /></Part>}
@@ -189,7 +190,7 @@ const raised = (t: Ticket) => [when(t.created_at), openFor(t)].filter(Boolean).j
 export function Half({ s, ticket, at }: { s: Screen; ticket: Ticket; at: RecordAt }) {
   const { work } = s, open = useTicket(s, ticket), status = statusOf(ticket), gives = work.mayGive(ticket)
   const pill = (label: string, testid: string, onOpen: (at: Element) => void, inside: ReactNode, menu: 'menu' | 'dialog' = 'dialog') =>
-    <button type="button" aria-label={label} aria-haspopup={menu} data-testid={testid} onClick={(e) => onOpen(e.currentTarget)} className={small('max-w-full min-w-0 !gap-1 !px-1 !text-[13px]')}>{inside}</button>
+    <Small aria-label={label} aria-haspopup={menu} data-testid={testid} onClick={(e) => onOpen(e.currentTarget)} className="max-w-full min-w-0 !gap-1 !px-1 !text-[13px]">{inside}</Small>
   const who = ticket.assigned_to ? <><Avatar id={ticket.assigned_to} /><span className="truncate">{gives ? nameOf(ticket.assigned_to) : <PersonLink id={ticket.assigned_to} />}</span></> : <Named icon={<Icon of="person" />}>{gives ? 'Assign' : 'Nobody Yet'}</Named>
   return (
     <>
@@ -214,8 +215,7 @@ export function Full({ s, ticket, at }: { s: Screen; ticket: Ticket; at: RecordA
   const { work } = s, open = useTicket(s, ticket), status = statusOf(ticket), gives = work.mayGive(ticket), parent = open.detail?.parent
   const fact = (of: Concept, label: string, says: ReactNode, testid?: string, onOpen?: (at: Element) => void, menu: 'menu' | 'dialog' = 'dialog', value = '') => <>
     <dt className="flex h-9 items-center text-[13px] text-ink-subtle"><Named icon={<Icon of={of} />} className="!gap-2">{label}</Named></dt>
-    <dd className="m-0 flex min-h-9 min-w-0 items-center text-sm text-ink" data-testid={onOpen ? undefined : testid}>{onOpen ? <button type="button" aria-label={`${label}: ${value}`} aria-haspopup={menu} data-testid={testid} onClick={(e) => onOpen(e.currentTarget)}
-      className="-ml-1.5 flex h-8 max-w-full min-w-0 cursor-pointer items-center rounded-control border-0 bg-transparent px-1.5 text-left hover:bg-fill focus-visible:outline-2 focus-visible:outline-focus">{says}</button> : says}</dd></>
+    <dd className="m-0 flex min-h-9 min-w-0 items-center text-sm text-ink" data-testid={onOpen ? undefined : testid}>{onOpen ? <ChangeButton label={`${label}: ${value}`} menu={menu} testid={testid!} onOpen={onOpen}>{says}</ChangeButton> : says}</dd></>
   return (
     <>
       <header className="flex min-h-[3.25rem] shrink-0 items-start gap-3 border-b border-border px-5 py-2"><Title s={s} ticket={ticket} detail={open.detail} className="text-base" /><Actions s={s} ticket={ticket} open={open} at={at} /></header>

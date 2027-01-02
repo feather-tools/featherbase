@@ -2,7 +2,7 @@
 // when you leave it, on its own, so a change somebody made to another part of the row is never written over. If they
 // changed these same words, nothing is saved: both versions show here, and you choose. Nothing typed is thrown away.
 import { useEffect, useRef, useState } from 'react'
-import { buttonClasses, cx, TextArea } from '@featherbase/ui-kit'
+import { cx, TextArea, Button } from '@featherbase/ui-kit'
 import { placeKey, useLeaveWarning, type Place, type Work } from '../work'
 
 /** Featherbase's box for long text starts two lines tall. Here it is one line until something is written. */
@@ -69,8 +69,8 @@ export function InPlace({ work, place, value, label, placeholder = label, needed
         <p className="m-0">{draft.now === undefined ? `Not saved yet: ${draft.why}` : `${draft.who} changed this while you were typing. Theirs says:`}</p>
         {draft.now !== undefined && <p className="m-0 max-h-40 overflow-auto whitespace-pre-wrap" data-testid="theirs">{draft.now || '(empty)'}</p>}
         <div className="flex gap-2">
-          <button type="button" disabled={busy} className={buttonClasses({ className: 'min-h-8' })} onClick={() => void save(draft.now ?? draft.was)}>{draft.now === undefined ? 'Try Again' : 'Save Mine'}</button>
-          <button type="button" disabled={busy} className={buttonClasses({ variant: 'quiet', className: 'min-h-8' })} onClick={() => { work.setDraft(place, null); start(draft.now ?? value) }}>{draft.now === undefined ? 'Drop Mine' : 'Use Theirs'}</button>
+          <Button disabled={busy} className="min-h-8" onClick={() => void save(draft.now ?? draft.was)}>{draft.now === undefined ? 'Try Again' : 'Save Mine'}</Button>
+          <Button disabled={busy} variant="quiet" className="min-h-8" onClick={() => { work.setDraft(place, null); start(draft.now ?? value) }}>{draft.now === undefined ? 'Drop Mine' : 'Use Theirs'}</Button>
         </div>
       </div>}
     </div>
