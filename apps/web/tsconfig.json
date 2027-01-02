@@ -20,6 +20,7 @@
   },
   "include": [
     "src",
+    "prototype-file",
     "e2e",
     "e2e-served",
     "vite.config.ts",
