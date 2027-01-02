@@ -4,13 +4,12 @@
 // filter on, and the mapping from scope filter names (E1: `store`,
 // `section`, ...) to query columns, so neither the app nor the platform
 // hard-codes a client's column names in platform code.
-import { createHash } from 'node:crypto'
 import { z } from 'zod'
 import { sql, type Sql } from './db'
 import { platformRelation } from './platform-schema'
 import { RESERVED_COLUMNS } from './table-engine'
 import type { PersonScope, ScopePlace } from 'shared'
-import { activeSnapshot, recordMiss, registerDataset, registeredDatasets, unregisterDataset } from './dataset-snapshot'
+import { activeSnapshot, datasetKey } from './dataset-snapshot'
 import { AppError, errorMessage } from './errors'
 import { logAccess } from './audit'
 import { getDriver, getSource } from './sources/registry'
@@ -174,6 +173,9 @@ export function guardRefusal(dataset: string, guards: readonly DatasetGuard[], c
   return null
 }
 
+/** #1977: when a dataset may load by itself, as its app suggests it. */
+export const DATASET_SCHEDULES = ['by_hand', 'hourly', 'every_4_hours', 'daily'] as const
+
 const datasetSchema = z.object({
   name: identifier,
   source: z.string().min(1).max(140),
@@ -204,13 +206,19 @@ const datasetSchema = z.object({
   loadRoles: z.array(z.string().min(1)).refine(distinct, 'A dataset names each load role once').optional(),
   // The app's job told about each new load (design D7).
   onNewLoad: identifier.optional(),
+  // #1977: when it loads until a System Manager chooses. Without one, a copy
+  // loads by hand and a JSON dataset every 4 hours.
+  loads: z.enum(DATASET_SCHEDULES).optional(),
+  // With `loads: daily`, the time of day by the site's clock.
+  loadsAt: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'A dataset loads at a time of day, as HH:MM on the 24-hour clock').optional(),
 }).strict().superRefine((dataset, context) => {
   const mapped = Object.keys(dataset.filters).length > 0
   if (dataset.unscoped && mapped) context.addIssue({ code: 'custom', message: `Dataset ${dataset.name} is unscoped, so it maps no scope filter` })
   if (!dataset.unscoped && !mapped) context.addIssue({ code: 'custom', message: 'A dataset maps at least one scope filter' })
+  if (dataset.loadsAt && dataset.loads !== 'daily') context.addIssue({ code: 'custom', message: `Dataset ${dataset.name} gives a time of day, so it loads daily` })
   const types = new Map(dataset.columns.map(column => [column.name, column.type]))
   if (dataset.store === 'json') {
-    for (const field of ['rowKey', 'runKey', 'loadRoles', 'onNewLoad'] as const)
+    for (const field of ['rowKey', 'onNewLoad'] as const)
       if (dataset[field] !== undefined) context.addIssue({ code: 'custom', message: `Dataset ${dataset.name} is stored as JSON, so it takes no ${field}` })
     for (const { kind } of dataset.guard ?? [])
       if (COPY_GUARD_KINDS.includes(kind)) context.addIssue({ code: 'custom', message: `Dataset ${dataset.name} is stored as JSON, so it cannot check ${kind}` })
@@ -340,148 +348,6 @@ async function runQuery(dataset: DatasetDeclaration, where?: DatasetWhere) {
   const driver = getDriver(source)
   if (!driver.query) throw new Error(`Data source ${dataset.source} (${source.engine}) cannot run a dataset query`)
   return driver.query(source, dataset.query, dataset.columns, where)
-}
-
-/** The whitespace a JavaScript trim removes, as a Postgres regex class:
- *  `\s` alone is locale-dependent in Postgres and misses U+00A0. */
-const SPACE = '[\\s\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000\\ufeff]'
-const TRIM = `^${SPACE}+|${SPACE}+$`
-
-/**
- * #676 (Codex rounds 1 and 2): the one definition of a stored row's period,
- * read by every period aggregate: its text, trimmed of whitespace, and null
- * when nothing is left. So a blank period is a missing one, never a new one,
- * and a padded period (a source's char(n), say) is the period it pads. Text
- * shaping does not trim, so this is the only place "blank" is defined.
- */
-const periodValue = (column: string) => sql`nullif(regexp_replace(row->>${column}, ${TRIM}, '', 'g'), '')`
-
-/**
- * A stored snapshot's counts for its guards, in one pass over its rows.
- * #676: a total is summed in SQL numeric from each value's JSON decimal
- * text and returned as text, so it is exact; a period is read as text, as
- * the snapshot stores it.
- */
-async function guardCounts(snapshotId: string, guards: readonly DatasetGuard[]): Promise<GuardCounts> {
-  const columns = [...new Set(guards.flatMap((guard) => (guard.column ? [guard.column] : [])))]
-  const periods = [...new Set(guards.flatMap((guard) => (guard.within ? [guard.within] : [])))]
-  const parts = [
-    ...columns.map((column, i) => sql`, count(*) filter (where coalesce((row->>${column})::numeric, 0) <> 0) as ${sql(`c${i}`)}
-      , coalesce(sum((row->>${column})::numeric), 0)::text as ${sql(`s${i}`)}`),
-    ...periods.map((column, i) => {
-      const period = periodValue(column)
-      return sql`, count(distinct ${period}) as ${sql(`pd${i}`)}
-        , count(*) filter (where ${period} is null) as ${sql(`pe${i}`)}, min(${period}) as ${sql(`pv${i}`)}`
-    }),
-  ]
-  const [counted] = await sql`
-    select count(*) as rows ${parts.length ? parts.reduce((all, one) => sql`${all} ${one}`) : sql``}
-    from app_dataset_row where snapshot_id = ${snapshotId}`
-  return {
-    rows: Number(counted.rows),
-    nonZero: Object.fromEntries(columns.map((column, i) => [column, Number(counted[`c${i}`])])),
-    sums: Object.fromEntries(columns.map((column, i) => [column, String(counted[`s${i}`])])),
-    periods: Object.fromEntries(periods.map((column, i) => {
-      const distinct = Number(counted[`pd${i}`])
-      const empty = Number(counted[`pe${i}`])
-      return [column, { distinct, empty, value: distinct === 1 && empty === 0 ? String(counted[`pv${i}`]) : null }]
-    })),
-  }
-}
-
-/** The registry name of an app's dataset: `<app>.<dataset>`. */
-export const datasetKey = (app: string, name: string) => `${app}.${name}`
-
-const CHUNK = 2000
-const registered = new Map<string, string[]>()
-
-/**
- * Register the selected version of `app`'s datasets on the snapshot engine
- * (dataset-snapshot.ts), replacing whatever that app registered before. The
- * declaration is part of each snapshot's identity, so a changed query or
- * column never serves rows cut to the old one. Its guard is not (#669): a
- * guard decides which refresh may replace the copy, not what the copy holds,
- * so an upgrade that adds or tunes one keeps the copy and checks against it.
- */
-export function registerAppDatasets(app: string, datasets: DatasetDeclaration[] = []): void {
-  for (const key of registered.get(app) ?? []) unregisterDataset(key)
-  // #1418: a read-only copy is loaded by its own job (read-only-copy.ts),
-  // not built on demand here.
-  const snapshots = datasets.filter((dataset) => dataset.store === 'json')
-  registered.set(app, snapshots.map((dataset) => datasetKey(app, dataset.name)))
-  for (const dataset of snapshots) {
-    registerDataset<string>({
-      name: datasetKey(app, dataset.name),
-      version: createHash('sha256').update(JSON.stringify({ ...dataset, guard: undefined })).digest('hex').slice(0, 16),
-      async fetch() {
-        return { rows: storedRowJson(dataset, await runQuery(dataset)), sourceAsOf: null }
-      },
-      async load(snapshotId, rows) {
-        for (let i = 0; i < rows.length; i += CHUNK)
-          await sql`insert into app_dataset_row (snapshot_id, row)
-            select ${snapshotId}, value::jsonb from unnest(${rows.slice(i, i + CHUNK)}::text[]) as value`
-        return rows.length
-      },
-      async sizeOf(snapshotId) {
-        const [size] = await sql`select coalesce(sum(pg_column_size(row)), 0) as bytes from app_dataset_row where snapshot_id = ${snapshotId}`
-        return Number(size.bytes)
-      },
-      // An empty candidate is how a silent upstream failure looks; the last
-      // good copy keeps serving instead. #669: so does one that fails a guard
-      // the app declared, counted the same way in the candidate and the
-      // active snapshot, from their stored rows.
-      async validate(rowCount, previous, snapshotId) {
-        if (rowCount === 0) return 'candidate is empty: the query returned no rows'
-        if (!dataset.guard?.length) return null
-        return guardRefusal(dataset.name, dataset.guard, await guardCounts(snapshotId, dataset.guard),
-          previous ? await guardCounts(previous.row_id, dataset.guard) : null)
-      },
-    })
-  }
-}
-
-/** #625: is `dataset` refreshable now? An app's dataset is only while its
- *  app is enabled and not mid-upgrade; any other dataset always is. */
-export async function appDatasetServing(dataset: string): Promise<boolean> {
-  const app = [...registered].find(([, keys]) => keys.includes(dataset))?.[0]
-  if (!app) return true
-  const [installed] = await sql`select enabled, activation_pending from installed_app where name = ${app}`
-  return !!installed?.enabled && !installed.activation_pending
-}
-
-/**
- * #1978: remove the stored JSON copy of a dataset no installed app declares any more. An upgrade that drops or
- * renames a dataset leaves its last copy behind, and nothing read or pruned it again. Decided from the database
- * alone (every installed app's manifest, switched on or off), never from what this server has loaded, and not at
- * all while an app's new version waits to be activated. A read-only copy keeps its rows in its own table, not in
- * `app_dataset_row`, and is left to its own job. One snapshot a statement. Answers the datasets removed.
- */
-export async function removeUndeclaredDatasets(): Promise<string[]> {
-  const [pending] = await sql`select 1 from installed_app where activation_pending limit 1`
-  if (pending) return []
-  const orphans = await sql`
-    select s.row_id, s.dataset from dataset_snapshot s
-    where exists (select 1 from app_dataset_row r where r.snapshot_id = s.row_id)
-      and not exists (
-        select 1 from installed_app a, jsonb_array_elements(case when jsonb_typeof(a.manifest->'datasets') = 'array' then a.manifest->'datasets' else '[]'::jsonb end) d
-        where a.name || '.' || (d->>'name') = s.dataset)
-    order by s.dataset`
-  // Whatever this server serves is live, declared by a manifest or not.
-  const live = new Set(registeredDatasets())
-  const gone = new Set<string>()
-  for (const orphan of orphans) {
-    if (live.has(String(orphan.dataset))) continue
-    await sql`delete from dataset_snapshot where row_id = ${String(orphan.row_id)}`
-    gone.add(String(orphan.dataset))
-  }
-  for (const dataset of gone) await sql`delete from dataset_miss where dataset = ${dataset}`
-  return [...gone]
-}
-
-/** Forget every app's datasets (discovery starts again from nothing). */
-export function forgetAppDatasets(): void {
-  for (const app of [...registered.keys()]) registerAppDatasets(app)
-  registered.clear()
 }
 
 /** What a dataset read answers, cached and live alike. */
@@ -699,7 +565,7 @@ export function appDatasets({ app, operation, user, title, declarations, places,
       }
       const snapshot = await activeSnapshot(datasetKey(app, name))
       if (!snapshot) {
-        await recordMiss(datasetKey(app, name))
+        await (await import('./dataset-loads')).askFirstLoad(datasetKey(app, name))
         return null
       }
       const stored = await sql`select row from app_dataset_row where snapshot_id = ${snapshot.row_id} and ${storedRowsWhere(where)}`

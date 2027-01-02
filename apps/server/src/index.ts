@@ -73,7 +73,7 @@ import './actions/source-actions'
 import './actions/motherduck-actions'
 import './actions/person-merge-actions'
 import './actions/copy-refresh-actions'
-import { requestLoad } from './read-only-copy-loads'
+import { requestLoad } from './dataset-loads'
 import './actions/master-sync-actions'
 import './actions/row-connections'
 import './actions/row-sources'
@@ -1142,14 +1142,14 @@ app.post('/api/open_admin', async (c) => {
   return c.json(opened)
 })
 
-// #1418 (design D5, D6): load a read-only copy, as the Admin's "Check for a
-// new run" ({ table }) and "Load now" ({ table, force: true }) do, or a
-// script after the warehouse's build. Not a write action on the Table: it
-// changes no row itself, and a read-only copy is system-written.
-app.post('/api/copy_load', async (c) => {
-  const { table, force } = (await c.req.json().catch(() => ({}))) as { table?: unknown; force?: unknown }
-  if (typeof table !== 'string' || !table) throw new AppError('ValidationError', 'Name the read-only copy to load', { table: 'Required' })
-  return c.json(await requestLoad(c.get('user'), table, force === true))
+// #1418, #1977: ask for one load of a dataset, whichever way it is kept: what
+// its "Check for a new run" ({ dataset }) and "Load now" ({ dataset, force:
+// true }) do, or a script after the warehouse's build. It changes no row
+// itself; the load runs as a background job.
+app.post('/api/load_dataset', async (c) => {
+  const { dataset, force } = (await c.req.json().catch(() => ({}))) as { dataset?: unknown; force?: unknown }
+  if (typeof dataset !== 'string' || !dataset) throw new AppError('ValidationError', 'Name the dataset to load', { dataset: 'Required' })
+  return c.json(await requestLoad(c.get('user'), dataset, force === true))
 })
 
 // #101 Phase 3: batched capture of the caller's read-side intent (rows
@@ -2490,7 +2490,7 @@ export async function startServer(port: number = config.port): Promise<{ port: n
   // JOB-001: run the background worker in-process (tests drive the queue
   // directly via runOneJob/drainJobs, so the worker stays off under test).
   startWorker()
-  // Every recurring job (auto_email_reports, check_sla, refresh_datasets, and
+  // Every recurring job (auto_email_reports, check_sla, load_datasets, and
   // whatever an app or an administrator adds) is a Scheduled Job row; the
   // sync makes the queue agree with the rows. Idempotent, so a restart never
   // stacks a duplicate recurrence.

@@ -1,274 +1,105 @@
-import { randomUUID } from 'node:crypto'
-import { whileLocked, sql } from './db'
-import { enqueue, type JobTrigger } from './jobs'
-import { errorMessage } from './errors'
+import { createHash, randomUUID } from 'node:crypto'
+import { sql } from './db'
+import type { DatasetDeclaration } from './app-datasets'
 
-// Query-grained analytical dataset snapshots — the read side of
-// openspec/changes/query-grained-dataset-snapshots (data-warehouse), against the
-// provider contract in siraj-samsudeen#281.
+// The datasets this server's apps declare, and the load of each that readers
+// may use. Both kinds (#1977): a read-only copy (`store: table`) and a JSON
+// snapshot (`store: json`). How one is loaded is dataset-loads.ts; where its
+// rows are kept is read-only-copy.ts and dataset-json-store.ts.
 //
-// A dataset is the published report query MINUS its personalisation predicate,
-// materialised once and read by everyone. Each reader's slice stays a predicate
-// evaluated at read time, so a role or assignment change takes effect on the
-// next read with nothing rebuilt — and, unlike a pre-rendered artifact, there is
-// a principal in context when the rows are selected.
-//
-// Lifecycle, per #281: build candidate -> validate -> atomically activate ->
-// retain last good -> report freshness. `state` carries it. A build that dies
-// halfway leaves its row in 'building', which `activeSnapshot` never resolves,
-// so an interrupted refresh is quarantined by construction.
-//
-// The registry (`Dataset Snapshot`, `Dataset Miss`) is two system Tables since
-// migration 0087 — visible in the Admin to System Managers, with Version
-// history — while the per-dataset ROWS tables stay raw and app-internal, because
-// they hold every store's figures and generic row scoping is fail-open (#246).
+// Every load is a row of `dataset_snapshot`, and `state` carries its life:
+// building, then active (the one readers resolve), superseded, or failed with
+// the reason. A load that dies halfway stays 'building', which no reader
+// resolves.
 
-interface DatasetDefinition<Row = unknown[]> {
-  name: string
-  /** Bump when the SQL changes: it is part of snapshot identity, so a redefinition never silently reuses old rows. */
+export interface DeclaredDataset {
+  app: string
+  dataset: DatasetDeclaration
+  /** What a load must have been made under to be served. */
   version: string
-  /** Pull the superset from the source. `sourceAsOf` is the warehouse's own as-of, never the build time. */
-  fetch: () => Promise<{ rows: Row[]; sourceAsOf: string | null }>
-  /** Write the fetched rows under this snapshot id. Returns the row count written. */
-  load: (snapshotId: string, rows: Row[]) => Promise<number>
-  /** Last gate before activation, once the candidate's rows are loaded under
-   *  `snapshotId`. Return a reason to refuse, or null to accept. */
-  validate?: (rowCount: number, previous: SnapshotRecord | null, snapshotId: string) => string | null | Promise<string | null>
-  /** Bytes this snapshot's rows occupy, for the registry. Optional: a dataset that cannot say leaves it null. */
-  sizeOf?: (snapshotId: string) => Promise<number>
 }
 
 export interface SnapshotRecord {
   row_id: string
   dataset: string
   definition_version: string
-  source_as_of: string | null
   built_at: string
-  /** When this snapshot became the one readers resolve. Null while building. */
+  /** When this load became the one readers resolve. Null while building. */
   activated_at: string | null
   row_count: number | null
   state: string
   bytes: number | null
-  fetch_ms: number | null
   load_ms: number | null
   triggered_by: string | null
 }
 
-const registry = new Map<string, DatasetDefinition<never>>()
+const registry = new Map<string, DeclaredDataset>()
 
-export function registerDataset<Row = unknown[]>(def: DatasetDefinition<Row>): void {
-  registry.set(def.name, def as unknown as DatasetDefinition<never>)
+/** The registry name of an app's dataset: `<app>.<dataset>`. */
+export const datasetKey = (app: string, name: string) => `${app}.${name}`
+
+const digest = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex').slice(0, 16)
+
+/**
+ * A copy's Table follows its declaration, so a load is of its shape: its
+ * columns and key. A JSON snapshot is of its whole declaration, so a changed
+ * query never serves rows cut to the old one. What decides only when it loads,
+ * who may load it or which load is refused is no part of it (#669): changing
+ * that keeps the last good load.
+ */
+function versionOf(dataset: DatasetDeclaration): string {
+  return dataset.store === 'table'
+    ? digest({ columns: dataset.columns.map((c) => [c.name, c.type]), rowKey: dataset.rowKey })
+    : digest({ ...dataset, guard: undefined, loads: undefined, loadsAt: undefined, loadRoles: undefined })
 }
 
-/** #625: an app's dataset leaves with the app version that declared it. */
-export function unregisterDataset(name: string): void {
-  registry.delete(name)
+/** The selected version of `app`'s datasets, replacing what it had. */
+export function registerDatasets(app: string, datasets: readonly DatasetDeclaration[] = []): void {
+  for (const [key, entry] of registry) if (entry.app === app) registry.delete(key)
+  for (const dataset of datasets) registry.set(datasetKey(app, dataset.name), { app, dataset, version: versionOf(dataset) })
 }
 
-export function registeredDatasets(): string[] {
+/** Forget every app's datasets (discovery starts again from nothing). */
+export function forgetDatasets(): void {
+  registry.clear()
+}
+
+export function declaredDataset(key: string): DeclaredDataset | undefined {
+  return registry.get(key)
+}
+
+export function declaredDatasets(): string[] {
   return [...registry.keys()]
 }
 
 /**
- * Normalise a DATE to its ISO day. The pg client hands DATE back as a Date, and
- * `String(new Date(...))` is "Thu Sep 17 2026 ..." — slicing that yields "Thu Sep 17",
- * which is neither ISO nor ADR 844's DD-Mon-YYYY. Normalising here means every
- * caller gets one shape from one place.
- */
-function isoDay(v: Date | null): string | null {
-  return v == null ? null : v.toISOString().slice(0, 10)
-}
-
-/**
- * The one snapshot a reader may use, or null when the dataset has never built
- * UNDER ITS CURRENT DEFINITION. `state = 'active'` alone is not enough:
- * deploying a new `DatasetDefinition.version` (a real shape change — new
- * columns, a different grain) with the old snapshot still 'active' must not
- * serve that old shape as a normal hit just because nothing has failed
- * (review, 19-Sep-2026). Falling through to null routes the caller to the
- * existing live-and-record-a-miss path (`reportFor`), which is exactly the
- * "dataset has never built" behaviour this reuses rather than inventing a
- * second code path for it.
+ * The one load of a dataset a reader may use, or null when it has none made
+ * under its current declaration. `state = 'active'` alone is not enough: a
+ * changed declaration must not serve the old shape (review, 19-Sep-2026).
  */
 export async function activeSnapshot(dataset: string): Promise<SnapshotRecord | null> {
-  // A dataset with no registered definition has no current version, so no
-  // snapshot qualifies (`= null` matches nothing).
   const [row] = await sql`
-    select row_id, dataset, definition_version, source_as_of, built_at, activated_at, row_count, state,
-           bytes, fetch_ms, load_ms, triggered_by
+    select row_id, dataset, definition_version, built_at, activated_at, row_count, state, bytes, load_ms, triggered_by
     from dataset_snapshot
     where dataset = ${dataset} and state = 'active' and definition_version = ${registry.get(dataset)?.version ?? null}`
   if (!row) return null
-  return {
-    ...(row as unknown as SnapshotRecord),
-    source_as_of: isoDay(row.source_as_of as Date | null),
-    row_count: row.row_count == null ? null : Number(row.row_count),
-    bytes: row.bytes == null ? null : Number(row.bytes),
-    fetch_ms: row.fetch_ms == null ? null : Number(row.fetch_ms),
-    load_ms: row.load_ms == null ? null : Number(row.load_ms),
-  }
+  const number = (value: unknown) => (value == null ? null : Number(value))
+  return { ...(row as unknown as SnapshotRecord), row_count: number(row.row_count), bytes: number(row.bytes), load_ms: number(row.load_ms) }
 }
 
-/**
- * Publish-before-cache: a report whose dataset has not built yet serves live and
- * records the ask here. The worker materialises what was actually asked for, so
- * nothing stands between authoring a report and serving it — no registry line,
- * no window, no cadence chosen by hand.
- */
+/** Somebody opened a dataset that holds nothing yet. */
 export async function recordMiss(dataset: string): Promise<void> {
   await sql`
     insert into dataset_miss (row_id, dataset, first_seen, last_seen, hits)
     values (${randomUUID()}, ${dataset}, now(), now(), 1)
     on conflict (dataset) do update set last_seen = now(), hits = dataset_miss.hits + 1, updated_at = now()`
-
-  // Wake the refresh worker NOW rather than waiting for its next interval.
-  // Without this the promise that a published report "gets fast on its own" is
-  // true only after up to a full refresh period: the boot run fires before any
-  // reader has asked for anything, finds nothing due, and re-enqueues four hours
-  // out — so the first reader of a new report keeps paying the live price all
-  // afternoon. Observed on featherbase-dev, 18-Sep-2026.
-  //
-  // Guarded on a job already queued for this method, so a burst of misses
-  // schedules one build rather than one per reader.
-  const [pending] = await sql`
-    select 1 from background_job
-    where method = 'refresh_datasets' and job_status = 'running' limit 1`
-  if (pending) return
-  // statement_timestamp(), not now(): now() is the TRANSACTION timestamp, and
-  // the test sandbox runs a whole file inside one transaction, so now() is
-  // frozen before the row being looked for was written. statement_timestamp()
-  // is the real clock in both worlds, which keeps this guard testable without
-  // changing what it does in production.
-  const [dueNow] = await sql`
-    select 1 from background_job
-    where method = 'refresh_datasets' and job_status = 'queued'
-      and run_at <= statement_timestamp() limit 1`
-  if (!dueNow) await enqueue('refresh_datasets')
 }
 
-/** #625: close a dataset's outstanding asks (it is retired, or its app is off). */
+/** Close a dataset's outstanding asks: it has loaded, or nothing declares it. */
 export async function forgetMisses(dataset: string): Promise<void> {
   await sql`delete from dataset_miss where dataset = ${dataset}`
 }
 
 export async function pendingMisses(): Promise<string[]> {
-  const rows = await sql`select dataset from dataset_miss order by first_seen`
-  return rows.map((r) => String(r.dataset))
-}
-
-interface BuildOutcome {
-  status: 'activated' | 'refused' | 'failed'
-  snapshotId?: string
-  rowCount?: number
-  sourceAsOf?: string | null
-  reason?: string
-  fetchMs?: number
-  loadMs?: number
-  bytes?: number | null
-}
-
-interface BuildOpts {
-  /** What caused this build: the job's trigger, or 'script' for a build run by hand. */
-  trigger?: JobTrigger | 'script'
-}
-
-/**
- * Build a candidate and activate it only if it validates. Readers keep the
- * previous snapshot throughout — the candidate is written under its own id and
- * is invisible until the activation transaction commits.
- *
- * Every build, whichever way it ends, leaves a registry row saying what it cost
- * (fetch and load time, bytes) and what caused it. A failed build's timings are
- * as much a fact as a successful one's: "the source took 40 s to refuse us" is
- * something an operator wants to see.
- */
-export async function buildSnapshot(dataset: string, opts: BuildOpts = {}): Promise<BuildOutcome> {
-  const def = registry.get(dataset)
-  if (!def) return { status: 'failed', reason: `no dataset registered as ${dataset}` }
-
-  // Serialized per dataset: a schedule tick and a reader's miss can land at
-  // once, and without this an older, slower fetch finishing after a newer,
-  // faster one could publish stale rows over fresh ones (review, 19-Sep-2026)
-  // — the unique-active-per-dataset index stops two rows being active at
-  // once, not a stale one winning the race to be the one. The lock is held for
-  // the WHOLE build: fetch, load, validate, activate.
-  return whileLocked(`dataset-snapshot:${dataset}`, async () => {
-    const previous = await activeSnapshot(dataset)
-    const snapshotId = randomUUID()
-    const triggeredBy = opts.trigger ?? null
-    await sql`
-      insert into dataset_snapshot (row_id, dataset, definition_version, state, built_at, triggered_by)
-      values (${snapshotId}, ${dataset}, ${def.version}, 'building', now(), ${triggeredBy})`
-
-    let rowCount: number
-    let sourceAsOf: string | null
-    let fetchMs = 0
-    let loadMs = 0
-    try {
-      const t0 = Date.now()
-      const fetched = await def.fetch()
-      fetchMs = Date.now() - t0
-      sourceAsOf = fetched.sourceAsOf
-      const t1 = Date.now()
-      rowCount = await def.load(snapshotId, fetched.rows)
-      loadMs = Date.now() - t1
-    } catch (e) {
-      const reason = errorMessage(e)
-      await sql`
-        update dataset_snapshot
-        set state = 'failed', error = ${reason}, fetch_ms = ${fetchMs}, load_ms = ${loadMs}, updated_at = now()
-        where row_id = ${snapshotId}`
-      return { status: 'failed', snapshotId, reason, fetchMs, loadMs }
-    }
-
-    const bytes = def.sizeOf ? await def.sizeOf(snapshotId) : null
-    const refusal = (await def.validate?.(rowCount, previous, snapshotId)) ?? null
-    if (refusal) {
-      // A refused candidate is never activated and never deleted: the row is the
-      // record of why the refresh did not take, which a silent no-op would lose.
-      await sql`
-        update dataset_snapshot
-        set state = 'failed', error = ${refusal}, row_count = ${rowCount}, bytes = ${bytes},
-            fetch_ms = ${fetchMs}, load_ms = ${loadMs}, updated_at = now()
-        where row_id = ${snapshotId}`
-      return { status: 'refused', snapshotId, rowCount, reason: refusal, fetchMs, loadMs, bytes }
-    }
-
-    // Demote and promote together. `dataset_snapshot_one_active` makes "exactly
-    // one active per dataset" a database fact rather than something this function
-    // has to remember; doing it in two statements outside a transaction would
-    // leave a window with none. A separate transaction from the advisory-lock
-    // one above (same reason release.ts's does), so it commits and is visible
-    // to readers immediately rather than waiting on the outer one.
-    await sql.begin(async (activation) => {
-      await activation`
-        update dataset_snapshot set state = 'superseded', updated_at = now()
-        where dataset = ${dataset} and state = 'active'`
-      await activation`
-        update dataset_snapshot
-        set state = 'active', activated_at = now(), row_count = ${rowCount}, source_as_of = ${sourceAsOf},
-            bytes = ${bytes}, fetch_ms = ${fetchMs}, load_ms = ${loadMs}, updated_at = now()
-        where row_id = ${snapshotId}`
-    })
-    await sql`delete from dataset_miss where dataset = ${dataset}`
-
-    return { status: 'activated', snapshotId, rowCount, sourceAsOf, fetchMs, loadMs, bytes }
-  })
-}
-
-/**
- * Drop superseded snapshots beyond the most recent one. Last-good is retained
- * deliberately: it is what a failed build falls back to, so "keep 1" is the
- * floor, not an arbitrary number.
- */
-export async function pruneSnapshots(dataset: string, keep = 1): Promise<number> {
-  const rows = await sql`
-    select row_id from dataset_snapshot
-    where dataset = ${dataset} and state = 'superseded'
-    order by built_at desc
-    offset ${keep}`
-  if (!rows.length) return 0
-  const ids = rows.map((r) => String(r.row_id))
-  await sql`delete from dataset_snapshot where row_id in ${sql(ids)}`
-  return ids.length
+  return (await sql`select dataset from dataset_miss order by first_seen`).map((r) => String(r.dataset))
 }

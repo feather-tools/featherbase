@@ -41,24 +41,25 @@ test('a System Manager sees what the copy holds, checks for a new run, and the l
   await holding(admin)
   await renderApp(LIST, admin)
   const bar = await screen.findByTestId('read-only-copy-bar', {}, WAIT)
-  expect(bar).toHaveTextContent(/^Read-only copyLoaded by Copy proof from copyproof-warehouse · run Dec-1 · 2 rows · loaded .+Check for a new runLoad now$/)
+  expect(bar).toHaveTextContent(/^Read-only copyLoaded by Copy proof from copyproof-warehouse · run Dec-1 · 2 rows · loaded .+ · loads by handCheck For A New RunLoad Now$/)
   expect(within(bar).getByRole('link', { name: 'copyproof-warehouse' })).toBeInTheDocument()
+  expect(within(bar).getByRole('link', { name: 'by hand' })).toHaveAttribute('href', `/featherbase/admin/table/dataset/row/${LINES}`)
   expect(screen.queryByTestId('copy-again')).not.toBeInTheDocument()
   await warehouse.publish('Dec-2', [['Dec-2', 'LKS', 'GJ01', '2026-12-01', '1120.00']])
-  await userEvent.click(within(bar).getByRole('button', { name: 'Check for a new run' }))
+  await userEvent.click(within(bar).getByRole('button', { name: 'Check For A New Run' }))
   await waitFor(() => expect(within(screen.getByTestId('read-only-copy-bar')).getByRole('status')).toHaveTextContent('A load is running. The list shows the run above until it finishes.'), WAIT)
-  expect(within(bar).getByRole('button', { name: 'Load now' })).toBeDisabled()
-  await sql`update background_job set run_at = now() where method = 'read_only_copy_load'`
+  expect(within(bar).getByRole('button', { name: 'Load Now' })).toBeDisabled()
+  await sql`update background_job set run_at = now() where method = 'load_dataset'`
   expect(await runOneJob()).toBe(true)
   await waitFor(() => expect(screen.getByTestId('read-only-copy-bar')).toHaveTextContent('run Dec-2 · 1 rows'), WAIT)
   await waitFor(() => expect(screen.getByTestId('list-rows')).not.toHaveTextContent('RVR'), WAIT)
-  expect(within(screen.getByTestId('read-only-copy-bar')).getByRole('button', { name: 'Load now' })).toBeEnabled()
+  expect(within(screen.getByTestId('read-only-copy-bar')).getByRole('button', { name: 'Load Now' })).toBeEnabled()
 }, 30_000)
 
 test('a refused load says why, and a copy not loaded yet says so', async ({ admin }) => {
   await install(admin, await writeApp([forecastLines(warehouse.schema)]))
-  await sql`insert into dataset_snapshot (row_id, dataset, state, built_at, error)
-    values ('refused-load', ${LINES}, 'failed', now(), 'the source has no column value (renamed or removed?). The last good load is kept')`
+  await sql`update dataset set last_outcome = 'Refused', last_tried_at = now(),
+    last_problem = 'the source has no column value (renamed or removed?). The last good load is kept' where row_id = ${LINES}`
   await renderApp(LIST, admin)
   const bar = await screen.findByTestId('read-only-copy-bar', {}, WAIT)
   expect(bar).toHaveTextContent('from copyproof-warehouse · not loaded yet')
@@ -73,9 +74,9 @@ test('a role the app lets load the copy sees the bar; its source is plain text t
   const bar = await screen.findByTestId('read-only-copy-bar', {}, WAIT)
   expect(within(bar).queryByRole('link')).not.toBeInTheDocument()
   expect(bar).toHaveTextContent('from copyproof-warehouse · run Dec-1')
-  await userEvent.click(within(bar).getByRole('button', { name: 'Load now' }))
+  await userEvent.click(within(bar).getByRole('button', { name: 'Load Now' }))
   await waitFor(() => expect(within(screen.getByTestId('read-only-copy-bar')).getByRole('status')).toHaveTextContent('A load is running'), WAIT)
-  expect((await sql`select payload from background_job where method = 'read_only_copy_load'`)[0].payload).toMatchObject({ table: LINES, force: true })
+  expect((await sql`select payload from background_job where method = 'load_dataset'`)[0].payload).toMatchObject({ dataset: LINES, force: true })
 }, 30_000)
 
 test('a reader who may not load the copy sees no bar, and the list asks nothing that fails', async ({ admin, createUser }) => {
@@ -100,8 +101,8 @@ test('a load the bar cannot start says why', async ({ admin }) => {
   await renderApp(LIST, admin)
   const bar = await screen.findByTestId('read-only-copy-bar', {}, WAIT)
   // The app stops declaring the copy between the page opening and the press.
-  const { registerAppCopies } = await import('server/src/read-only-copy')
-  registerAppCopies('copyproof', [])
-  await userEvent.click(within(bar).getByRole('button', { name: 'Check for a new run' }))
-  await waitFor(() => expect(within(screen.getByTestId('read-only-copy-bar')).getByRole('alert')).toHaveTextContent('copyproof.forecast_line_day is not a read-only copy'), WAIT)
+  const { registerDatasets } = await import('server/src/dataset-snapshot')
+  registerDatasets('copyproof', [])
+  await userEvent.click(within(bar).getByRole('button', { name: 'Check For A New Run' }))
+  await waitFor(() => expect(within(screen.getByTestId('read-only-copy-bar')).getByRole('alert')).toHaveTextContent('copyproof.forecast_line_day is not a dataset'), WAIT)
 }, 30_000)

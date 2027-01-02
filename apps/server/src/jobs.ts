@@ -90,7 +90,10 @@ export interface JobContext {
   refuse: (reason: string) => void
   /** The queue row being run, why it exists, and a name for this one run: a schedule's row is the same from run to
    *  run (#1978), so its runs are told apart by when each was due. */
-  job: { row_id: string; trigger: JobTrigger; run: string }
+  job: { row_id: string; trigger: JobTrigger; run: string; lastTry: boolean }
+  /** #1977: this run only looked and there was nothing to do. One the clock asked for then leaves no record and no
+   *  queue entry, as a schedule's own empty run does. A failure, a refusal or a retried run is still recorded. */
+  leaveNoRecord: () => void
 }
 export type JobHandler = (
   payload: Record<string, unknown>,
@@ -369,8 +372,10 @@ async function runClaimed(claimed: postgres.Row): Promise<boolean> {
   let result: string | undefined
   let refused = false
   let worked = false
+  let onlyLooked = false
   const ctx: JobContext = {
     didWork: () => { worked = true },
+    leaveNoRecord: () => { onlyLooked = true },
     setResult: (text) => {
       // A refusal's reason is the run's result; nothing after it replaces it.
       if (!refused) result = text
@@ -386,7 +391,7 @@ async function runClaimed(claimed: postgres.Row): Promise<boolean> {
         percent: Math.max(0, Math.min(100, Math.round(percent))),
         message: message ?? null,
       }),
-    job: { row_id: claimed.row_id as string, trigger, run: runName(claimed, trigger) },
+    job: { row_id: claimed.row_id as string, trigger, run: runName(claimed, trigger), lastTry: attempt >= maxAttempts },
   }
 
   const startedAt = new Date()
@@ -441,6 +446,10 @@ async function runClaimed(claimed: postgres.Row): Promise<boolean> {
             update background_job set job_status = 'done', attempts = ${attempt}, error = null, heartbeat_at = null, updated_at = now()
             where row_id = ${claimed.row_id as string} and ${mine} returning row_id`).length > 0
       if (!ended) return noLongerMine(claimed.row_id as string, method)
+      if (onlyLooked && !administered && trigger === 'schedule' && attempt === 1 && !refused) {
+        await sql`delete from background_job where row_id = ${claimed.row_id as string} and job_status = 'done'`
+        return true
+      }
       // #1978: the schedule's own occurrence, first try, nothing reported and
       // nothing changed. Only a job with a Scheduled Job row has somewhere to
       // keep its last run, so only such a run goes unrecorded.

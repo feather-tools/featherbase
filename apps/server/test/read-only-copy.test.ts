@@ -13,8 +13,8 @@ import { overrideVariable } from '../src/env'
 import { invalidateSources } from '../src/sources/registry'
 import { datasetsDeclaration } from '../src/app-datasets'
 import { duckFamily } from '../src/sources/duckdb-driver'
-import { checkCopy, loadMoves } from '../src/read-only-copy'
-import { LOAD_JOB } from '../src/read-only-copy-loads'
+import { loadMoves } from '../src/read-only-copy'
+import { LOAD_JOB, loadDataset } from '../src/dataset-loads'
 import { discoverPackages } from '../src/runtime-packages'
 import { expectRefused, makeTable } from './fixtures'
 import { buildStandin, changeStandin, STANDIN_TOKENS } from './motherduck-standin'
@@ -62,8 +62,6 @@ describe('the declaration', () => {
   test('a JSON dataset takes none of a copy’s fields or guards', () => {
     expect(parse([lines({ store: 'json', guard: [{ kind: 'source_total', column: 'value' }] })])).toEqual([
       'Dataset forecast_line_day is stored as JSON, so it takes no rowKey',
-      'Dataset forecast_line_day is stored as JSON, so it takes no runKey',
-      'Dataset forecast_line_day is stored as JSON, so it takes no loadRoles',
       'Dataset forecast_line_day is stored as JSON, so it cannot check source_total',
     ])
     expect(parse([lines({ store: 'json', rowKey: undefined, runKey: undefined, loadRoles: undefined, onNewLoad: 'carry_changes' })]))
@@ -286,10 +284,10 @@ describe('a load', () => {
     const source = await admin.get<{ updated_at: string }>('/api/table/Data%20Source/copyproof-warehouse')
     await admin.post('/api/save_row', { table: 'Data Source', row: { row_id: 'copyproof-warehouse', updated_at: source.updated_at, engine: 'csv-folder', root_path: '/tmp', url_env: null } })
     invalidateSources()
-    await expect(load(LINES)).rejects.toThrow('Data source copyproof-warehouse (csv-folder) cannot load a read-only copy')
-    await expect(checkCopy('copyproof.nothing')).rejects.toThrow('copyproof.nothing is not a read-only copy any installed app declares')
-    await sql`delete from featherbase.table_copy where target_table = ${LINES}`
-    await expect(load(LINES)).rejects.toThrow(`${LINES} is not a read-only copy`)
+    await expect(load(LINES)).rejects.toThrow('Data source copyproof-warehouse (csv-folder) cannot load a dataset')
+    await expect(loadDataset('copyproof.nothing')).rejects.toThrow('copyproof.nothing is not a dataset any installed app declares')
+    await sql`delete from dataset where row_id = ${LINES}`
+    await expect(load(LINES)).rejects.toThrow(`${LINES} is not a dataset of this site`)
   })
 
   test('without a run check or a daily time loads on every check', async ({ admin }) => {
@@ -323,22 +321,22 @@ describe('asking for a load', () => {
 
   test('needs a copy named, and is one load at a time', async ({ admin }) => {
     await installed(admin)
-    await expectRefused(admin.post('/api/copy_load', {}), 417)
-    expect((await admin.fetch('/api/copy_load', { method: 'POST', body: 'not json' })).status).toBe(417)
-    await expectRefused(admin.post('/api/copy_load', { table: `${APP}.note` }), 404)
-    expect(await admin.post('/api/copy_load', { table: LINES })).toEqual({ queued: true, message: 'The check for a new run has started' })
-    expect(await admin.post('/api/copy_load', { table: LINES, force: true })).toEqual({ queued: false, message: 'A load is already waiting to run' })
+    await expectRefused(admin.post('/api/load_dataset', {}), 417)
+    expect((await admin.fetch('/api/load_dataset', { method: 'POST', body: 'not json' })).status).toBe(417)
+    await expectRefused(admin.post('/api/load_dataset', { dataset: `${APP}.note` }), 404)
+    expect(await admin.post('/api/load_dataset', { dataset: LINES })).toEqual({ queued: true, message: 'The check for a new run has started' })
+    expect(await admin.post('/api/load_dataset', { dataset: LINES, force: true })).toEqual({ queued: false, message: 'A load is already waiting to run' })
     await sql`update background_job set job_status = 'running' where method = ${LOAD_JOB}`
     // A load that runs holds the copy's lock (here, on a connection of its own).
     const held = await _getRootSql().reserve()
     try {
       await held`begin`
-      await held`select pg_advisory_xact_lock(hashtext('read-only-copy:' || ${LINES}))`
-      expect(await admin.post('/api/copy_load', { table: LINES })).toEqual({ queued: false, message: 'A load is running now' })
+      await held`select pg_advisory_xact_lock(hashtext('dataset-load:' || ${LINES}))`
+      expect(await admin.post('/api/load_dataset', { dataset: LINES })).toEqual({ queued: false, message: 'A load is running now' })
       expect(await loadState(admin, LINES)).toMatchObject({ pending: 'running', loaded_at: null, rows: null, run: null })
     } finally { await held`rollback`; held.release() }
     // Without it, the load is over (the server stopped during it): it ends as failed and a new one starts.
-    expect(await admin.post('/api/copy_load', { table: LINES })).toEqual({ queued: true, message: 'The check for a new run has started' })
+    expect(await admin.post('/api/load_dataset', { dataset: LINES })).toEqual({ queued: true, message: 'The check for a new run has started' })
     expect(await sql`select job_status, error from background_job where method = ${LOAD_JOB} order by created_at`).toEqual([
       { job_status: 'failed', error: 'interrupted: the server stopped during the load' }, { job_status: 'queued', error: null }])
     expect(await loadState(admin, `${APP}.note`)).toBeNull()
@@ -346,10 +344,10 @@ describe('asking for a load', () => {
 
   test('a load job that names no declared copy does nothing', async () => {
     await sql`insert into background_job (row_id, method, payload, job_status, run_at, max_attempts)
-      values ('forged-load', ${LOAD_JOB}, ${sql.json({ table: 'copyproof.nothing' })}, 'queued', now(), 1)`
+      values ('forged-load', ${LOAD_JOB}, ${sql.json({ dataset: 'copyproof.nothing' })}, 'queued', now(), 1)`
     expect(await runOneJob()).toBe(true)
     expect((await sql`select error from job_execution where method = ${LOAD_JOB} order by started_at desc limit 1`)[0].error)
-      .toContain('copyproof.nothing is not a read-only copy any installed app declares')
+      .toContain('copyproof.nothing is not a dataset any installed app declares')
   })
 })
 

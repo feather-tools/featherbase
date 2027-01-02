@@ -159,7 +159,8 @@ export function ListView({
   const isSystemManager = useIsSystemManager()
   const caps = useCapabilities()
   // #410: New is offered only to someone the server would let create a row here.
-  const canAddRows = Boolean(caps?.manage || caps?.creatable.includes(table))
+  // #1977: an app's declaration adds a dataset, never a person.
+  const canAddRows = table !== 'Dataset' && Boolean(caps?.manage || caps?.creatable.includes(table))
   // #910: a list narrowed to the rows linking to one row (a drill pane group
   // opened as a list) starts its new rows linked to that row too.
   const newRowPrefill = meta.data ? linkPrefill(meta.data, filters) : undefined
@@ -640,7 +641,7 @@ export function ListView({
           {hasListActions && <div role="group" aria-label="List actions" className={MENU_GROUP_CLASSES}>
           <p className={MENU_HEADING_CLASSES}>List actions</p>
             {table === 'Person' && <Link to="/featherbase/admin/find-person" className={menuItemClasses()} data-testid="open-find-person">Find by code</Link>}
-            {!isRowsReadOnly(meta.data) && caps?.manage && <Link to="/featherbase/admin/import" search={{ table }} className={menuItemClasses()} data-testid="open-import">Import</Link>}
+            {!isRowsReadOnly(meta.data) && canAddRows && caps?.manage && <Link to="/featherbase/admin/import" search={{ table }} className={menuItemClasses()} data-testid="open-import">Import</Link>}
             {meta.data?.kind === 'table' && !meta.data.data_source && !isSystemWritten(meta.data) && <button type="button" className={menuItemClasses()} aria-expanded={conflictsOpen} aria-controls="import-conflicts" onClick={() => setConflictsOpen((open) => !open)}>Import conflicts</button>}
           </div>}
           {hasTableSettings && <Link to="/featherbase/admin/table/$table/settings" params={{ table }} className={menuItemClasses()} data-testid="open-table-settings">Table Settings</Link>}

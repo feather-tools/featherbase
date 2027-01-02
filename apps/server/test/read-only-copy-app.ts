@@ -12,7 +12,7 @@ import { EXTERNAL_DATABASE_URL } from './external-database'
 import { availableRuntimeVersions, discoverPackages } from '../src/runtime-packages'
 import { invalidateSources } from '../src/sources/registry'
 import { sql } from '../src/db'
-import { checkCopy, type LoadOptions } from '../src/read-only-copy'
+import { loadDataset, type LoadOptions } from '../src/dataset-loads'
 import { runOneJob } from '../src/jobs'
 
 export const APP = 'copyproof'
@@ -101,6 +101,8 @@ export const jobs = {
 }
 export const reads = {
   lines: (ctx) => ctx.datasets.active('forecast_line_day'),
+  // #1977: a dataset kept as JSON, which only the app's own read reaches.
+  notes: (ctx) => ctx.datasets.active('price_notes'),
   // The app's code reads its copy as a Table: the current load.
   lines_as_rows: (ctx) => ctx.documents.list('copyproof.forecast_line_day', { filters: [['store_code', '=', 'LKS']], fields: ['row_id', 'run_id', 'value'] }),
 }
@@ -157,6 +159,7 @@ export async function writeApp(datasets: Dataset[], version = '1.0.0', extra: Re
     jobs: [{ name: 'carry_changes', cadence: 'daily', description: 'Carry changes to a new run and say what moved.', grants: ['notify_people'] }],
     reads: { version: 1, tables: [`${APP}.note`], operations: {
       lines: { policy: { kind: 'person_scope', readRoles: ['Copy Reader'], actionRoles: [] }, authorization: { kind: 'generic' } },
+      notes: { policy: { kind: 'person_scope', readRoles: ['Copy Reader'], actionRoles: [] }, authorization: { kind: 'generic' } },
       lines_as_rows: { policy: { kind: 'table' }, authorization: { kind: 'generic' } },
     } },
     actions: { version: 2, tables: [`${APP}.note`], operations: {
@@ -201,11 +204,14 @@ export async function withRosterPlaces<T>(places: unknown, run: () => Promise<T>
 }
 
 /** The app's read of the forecast lines, as `client`, covering `stores`. */
-export async function readLines(client: TestClient, stores: string[]): Promise<{ status: number; body: unknown }> {
+export const readLines = (client: TestClient, stores: string[]) => readAs(client, 'lines', stores)
+
+/** One of the app's reads, as `client`, covering `stores`. */
+export async function readAs(client: TestClient, read: string, stores: string[]): Promise<{ status: number; body: unknown }> {
   const places = await roster()
   places.faults.result = [{ label: 'Their stores', filters: { store: stores } }]
   try {
-    const res = await client.fetch(`/api/app_reads/${APP}/lines`, { method: 'POST', body: JSON.stringify({ payload: {} }),
+    const res = await client.fetch(`/api/app_reads/${APP}/${read}`, { method: 'POST', body: JSON.stringify({ payload: {} }),
       headers: { 'content-type': 'application/json', 'X-Featherbase-App-Version': `${APP}@1.0.0` } })
     return { status: res.status, body: await res.json() }
   } finally {
@@ -214,15 +220,15 @@ export async function readLines(client: TestClient, stores: string[]): Promise<{
 }
 
 /** Checks a copy as its load job does, and answers what it did. */
-export const load = (target: string, opts: LoadOptions = {}) => checkCopy(target, { trigger: 'test', ...opts })
+export const load = (target: string, opts: LoadOptions = {}) => loadDataset(target, { trigger: 'test', ...opts })
 
 /** Asks for a load as `client` (the Admin's buttons, a script), then runs the
  *  queued load as the worker does, and answers the request and the run. */
 export async function requestAndRun(client: TestClient, table: string, force = false) {
-  const asked = await client.post<{ queued: boolean; message: string }>('/api/copy_load', { table, ...(force ? { force } : {}) })
-  await sql`update background_job set run_at = now() where method = 'read_only_copy_load' and job_status = 'queued'`
+  const asked = await client.post<{ queued: boolean; message: string }>('/api/load_dataset', { dataset: table, ...(force ? { force } : {}) })
+  await sql`update background_job set run_at = now() where method = 'load_dataset' and job_status = 'queued'`
   const ran = await runOneJob()
-  const [execution] = await sql`select outcome, result, error from job_execution where method = 'read_only_copy_load' order by started_at desc limit 1`
+  const [execution] = await sql`select outcome, result, error from job_execution where method = 'load_dataset' order by started_at desc limit 1`
   return { asked, ran, execution }
 }
 

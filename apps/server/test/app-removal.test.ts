@@ -533,7 +533,7 @@ describe('what else is at work', () => {
     await installCopies(admin, await writeApp([forecastLines(warehouse.schema)]))
     await switchOff(admin, COPIES)
     // The load's own lock, held by another connection as a running load holds it.
-    await other`select pg_advisory_lock(hashtext(${`read-only-copy:${LINES}`}))`
+    await other`select pg_advisory_lock(hashtext(${`dataset-load:${LINES}`}))`
     try {
       expect((await preview(admin, COPIES)).blockers.map(said)).toEqual([`${LINES} is being loaded now. Try again when that has finished`])
     } finally {

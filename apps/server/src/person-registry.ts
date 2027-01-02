@@ -130,6 +130,7 @@ const EXPLICIT: Record<string, Record<string, ColumnSpec>> = {
   dataset_miss: { '*': code },
   // #667: which filter keys a dataset could not apply; no person, label or value.
   dataset_place_drop: { '*': code },
+  dataset: { '*': code, title: text, app_title: text, last_problem: text },
   dataset_snapshot: { dataset: code, state: code, definition_version: code, triggered_by: id, error: text },
   email_account: { '*': code },
   email_queue: {

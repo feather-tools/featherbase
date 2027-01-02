@@ -6,18 +6,18 @@
 // a view of the active load, so a reader sees one load or the next, never
 // half of one, and the warehouse capture (which offers only ordinary tables)
 // never sees it (design D1, D10).
-import { createHash, randomUUID } from 'node:crypto'
 import { Readable } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
-import { whileLocked, sql } from './db'
-import { AppError, errorMessage } from './errors'
+import { sql } from './db'
+import { AppError } from './errors'
 import { createTable, quoteRelation } from './table-engine'
 import { invalidateMeta } from './meta'
-import { getDriver, getSource } from './sources/registry'
-import { datasetSourceReadOnly } from './sources/read-only'
-import { assertStillServing, servingIdentity } from './app-lifecycle'
-import { COPY_GUARD_KINDS, datasetKey, guardRefusal, type DatasetDeclaration, type DatasetGuard, type GuardCounts } from './app-datasets'
-import type { SourceRow, SourceTypeFamily } from './sources/types'
+import type { DatasetDeclaration, DatasetGuard, GuardCounts } from './app-datasets'
+import { datasetKey, declaredDataset, declaredDatasets, type DeclaredDataset } from './dataset-snapshot'
+import { refuse } from './dataset-refusal'
+import type { DatasetStore } from './dataset-loads'
+import { forgetLoads } from './datasets'
+import type { SourceRow } from './sources/types'
 
 export const COPY_SCHEMA = 'featherbase_copy'
 type ColumnType = DatasetDeclaration['columns'][number]['type']
@@ -26,11 +26,6 @@ type ColumnType = DatasetDeclaration['columns'][number]['type']
 const STORED: Record<ColumnType, string> = { text: 'text', integer: 'bigint', number: 'numeric', money: 'numeric', date: 'date', boolean: 'boolean' }
 /** How the Admin shows each declared type. */
 const SHOWN: Record<ColumnType, string> = { text: 'Data', integer: 'Int', number: 'Float', money: 'Currency', date: 'Date', boolean: 'Check' }
-/** The source families each declared type accepts (D4). A day may come as a time of day. */
-const ACCEPTS: Record<ColumnType, readonly SourceTypeFamily[]> = {
-  text: ['text'], integer: ['integer'], number: ['integer', 'decimal', 'float'], money: ['integer', 'decimal', 'float'],
-  date: ['date', 'timestamp'], boolean: ['boolean'],
-}
 /** A row's id is its key values joined (D3). */
 const KEY_JOIN = '·'
 
@@ -47,26 +42,14 @@ const partRelation = (snapshot: string) => `${q(COPY_SCHEMA)}.${q(partName(snaps
 
 // ------------------------------------------------------------- declarations
 
-interface Declared { app: string; dataset: DatasetDeclaration }
-const declared = new Map<string, Declared>()
-
-/** The selected version of `app`'s read-only copies, replacing what it had. */
-export function registerAppCopies(app: string, datasets: readonly DatasetDeclaration[] = []): void {
-  for (const [target, entry] of declared) if (entry.app === app) declared.delete(target)
-  for (const dataset of datasets) if (dataset.store === 'table') declared.set(copyTarget(app, dataset.name), { app, dataset })
-}
-
-export function forgetAppCopies(): void {
-  declared.clear()
-}
-
 /** #1418: an app's own read-only copies, which its code may read (never write). */
 export function appCopyTables(app: string): string[] {
-  return [...declared].flatMap(([target, entry]) => (entry.app === app ? [target] : []))
+  return declaredDatasets().filter((target) => declaredCopy(target)?.app === app)
 }
 
-export function declaredCopy(target: string): Declared | undefined {
-  return declared.get(target)
+export function declaredCopy(target: string): DeclaredDataset | undefined {
+  const entry = declaredDataset(target)
+  return entry?.dataset.store === 'table' ? entry : undefined
 }
 
 /** Checked when an app's files are loaded: a new-load job is one the app declares. */
@@ -126,16 +109,12 @@ async function dropLoads(target: string): Promise<void> {
   await sql`delete from dataset_snapshot where dataset = ${target}`
 }
 
-/** What a load holds, as the registry records it: its columns and key. */
-const shapeVersion = (dataset: DatasetDeclaration) => createHash('sha256')
-  .update(JSON.stringify({ columns: dataset.columns.map((c) => [c.name, c.type]), rowKey: dataset.rowKey })).digest('hex').slice(0, 16)
-
 /**
  * Make the app's read-only copies match its declaration, inside the caller's
  * install or upgrade transaction (D2). A new dataset gets its Table and its
  * check; a dataset gone is removed; an added column is added, empty until
  * the next load; a dropped one goes; a changed type or key rebuilds the copy
- * empty, until someone loads it (design D5: loads are asked for, never scheduled).
+ * empty, until someone loads it or its schedule does.
  */
 export async function syncAppCopies(app: string, datasets: readonly DatasetDeclaration[] = []): Promise<void> {
   const wanted = datasets.filter((d) => d.store === 'table')
@@ -185,7 +164,8 @@ async function ensureCopy(app: string, dataset: DatasetDeclaration): Promise<voi
   await createView(target, dataset)
   await writeColumns(target, dataset)
   await sql`update featherbase.table_copy set ${sql(provenance as unknown as Record<string, never>)}
-    ${rebuilt ? sql`, last_run_key = null, last_run_id = null, last_copied_at = null` : sql``} where target_table = ${target}`
+    ${rebuilt ? sql`, last_run_id = null, last_copied_at = null` : sql``} where target_table = ${target}`
+  if (rebuilt) await forgetLoads(target)
   invalidateMeta(target)
 }
 
@@ -209,35 +189,6 @@ export async function removeCopy(target: string): Promise<void> {
 
 
 // ------------------------------------------------------------- loading
-
-export interface LoadOutcome {
-  status: 'loaded' | 'unchanged' | 'not_due' | 'refused'
-  /** The load made (loaded) or refused. */
-  snapshot?: string
-  previous?: string | null
-  rows?: number
-  reason?: string
-}
-
-export interface LoadOptions {
-  trigger?: string
-  /** Load whatever the run check says ("Load now"). */
-  force?: boolean
-}
-
-class Refusal extends Error {}
-const refuse = (reason: string): never => { throw new Refusal(reason) }
-
-/** `{name}` in the query takes the run check's value of that name, bound. */
-function boundQuery(query: string, runKey: SourceRow | null): { text: string; values: unknown[] } {
-  const values: unknown[] = []
-  const text = query.replace(/\{([a-z][a-z0-9_]*)\}/g, (_, name: string) => {
-    if (!runKey || !Object.hasOwn(runKey, name)) refuse(`the query names {${name}}, which the run check does not answer`)
-    values.push(runKey![name])
-    return `$${values.length}`
-  })
-  return { text, values }
-}
 
 /** A value as one field of Postgres COPY text. */
 function copyField(value: unknown, type: ColumnType): string {
@@ -270,143 +221,6 @@ async function partCounts(snapshot: string, guards: readonly DatasetGuard[]): Pr
       return [c, { distinct, empty, value: distinct === 1 && empty === 0 ? String(counted[`pv${i}`]) : null }]
     })),
   }
-}
-
-async function activeLoad(target: string): Promise<string | null> {
-  const [row] = await sql`select row_id from dataset_snapshot where dataset = ${target} and state = 'active'`
-  return row ? String(row.row_id) : null
-}
-
-/** Is the copy's app enabled and not mid-upgrade? */
-async function appServing(app: string): Promise<boolean> {
-  const [installed] = await sql`select enabled, activation_pending from installed_app where name = ${app}`
-  return !!installed?.enabled && !installed.activation_pending
-}
-
-/**
- * Check a read-only copy and load it when someone asks (D5, as ruled
- * 28-Nov-2026: no schedule): when the run check answers a new run, or always
- * with `force` ("Load now") or when it declares no run check. Serialized per copy. A refused load (its shape, its key or a
- * guard) keeps the last good load and answers `refused`; a source that
- * cannot be reached throws, so the job retries.
- */
-export async function checkCopy(target: string, opts: LoadOptions = {}): Promise<LoadOutcome> {
-  const entry = declared.get(target)
-  if (!entry) throw new AppError('NotFoundError', `${target} is not a read-only copy any installed app declares`)
-  const { app, dataset } = entry
-  if (!(await appServing(app))) return { status: 'not_due', reason: `the app ${app} is off or mid-upgrade` }
-  return whileLocked(`read-only-copy:${target}`, async () => {
-    // Recorded before anything is read: an upgrade after this is caught at the swap.
-    const identity = await servingIdentity(app)
-    const [copy] = await sql`select * from featherbase.table_copy where target_table = ${target} and mode = 'read_only'`
-    if (!copy) throw new AppError('NotFoundError', `${target} is not a read-only copy`)
-    await abandonInterrupted(target)
-    let snapshot: string | undefined
-    let activated = false
-    try {
-    const source = await getSource(dataset.source)
-    const driver = getDriver(source)
-    if (!driver.describe || !driver.stream || !datasetSourceReadOnly(source))
-      throw new AppError('NotSetUpError', `Data source ${dataset.source} (${source.engine}) cannot load a read-only copy`)
-    const previous = await activeLoad(target)
-
-    let runKey: SourceRow | null = null
-    if (dataset.runKey) {
-      const rows: SourceRow[] = []
-      for await (const chunk of driver.stream(source, dataset.runKey, [])) {
-        rows.push(...chunk)
-        if (rows.length > 1) break
-      }
-      if (rows.length !== 1) return refused(target, `the run check answered ${rows.length > 1 ? 'more than one row' : 'no row'}; it names one run`, opts)
-      runKey = rows[0]
-    }
-    const runKeyText = runKey ? JSON.stringify(runKey) : null
-    // Without a run check every request loads; with one, only a new run or "Load now".
-    if (runKey && previous && runKeyText === copy.last_run_key && !opts.force)
-      return { status: 'unchanged', reason: `the run is unchanged (${runKeyText})` }
-
-      const { text, values } = boundQuery(dataset.query, runKey)
-      await checkShape(dataset, await describeOrRefuse(() => driver.describe!(source, text, values)))
-      snapshot = randomUUID()
-      await sql`insert into dataset_snapshot (row_id, dataset, definition_version, state, built_at, triggered_by)
-        values (${snapshot}, ${target}, ${shapeVersion(dataset)}, 'building', clock_timestamp(), ${opts.trigger ?? null})`
-      const t0 = Date.now()
-      const rows = await copyRows(target, dataset, snapshot, driver.stream(source, selectText(dataset, text), values))
-      const loadMs = Date.now() - t0
-      await checkLoad(target, dataset, snapshot, rows, previous, async (column) => {
-        // One row, always: an aggregate. An empty source has no total, which is 0.
-        let total: unknown = null
-        for await (const [row] of driver.stream!(source, `select cast(sum(${q(column)}) as varchar) as total from (${text}) as source`, values)) total = row.total
-        return String(total ?? 0)
-      })
-      await indexAndAttach(target, dataset, snapshot)
-      await assertStillServing(app, identity, () => activate(target, snapshot!, rows, loadMs, runKeyText))
-      activated = true
-      if (dataset.onNewLoad) await queueNewLoad(app, dataset.onNewLoad, target, previous, snapshot)
-      await prune(target)
-      return { status: 'loaded', snapshot, previous, rows }
-    } catch (error) {
-      // A load that went live stays live, whatever fails after it.
-      if (snapshot && !activated) await failLoad(target, snapshot, errorMessage(error))
-      if (error instanceof Refusal) return refused(target, error.message, opts, snapshot)
-      // A failure before a load began (the source unreachable, the run check
-      // failing) is recorded too, so the copy says why it is old (review, 28-Nov).
-      if (!snapshot) await sql`insert into dataset_snapshot (row_id, dataset, state, built_at, triggered_by, error)
-        values (${randomUUID()}, ${target}, 'failed', clock_timestamp(), ${opts.trigger ?? null}, ${errorMessage(error)})`
-      throw error
-    }
-  })
-}
-
-async function refused(target: string, reason: string, opts: LoadOptions, snapshot?: string): Promise<LoadOutcome> {
-  // A refusal before a load began is recorded too: it is why the copy is old.
-  if (!snapshot) {
-    snapshot = randomUUID()
-    await sql`insert into dataset_snapshot (row_id, dataset, state, built_at, triggered_by, error)
-      values (${snapshot}, ${target}, 'failed', clock_timestamp(), ${opts.trigger ?? null}, ${reason})`
-  }
-  await trimFailures(target)
-  return { status: 'refused', snapshot, reason: `${target.split('.')[1]}: ${reason}` }
-}
-
-/** The last ten failures are the record of why a copy is old; older ones go. */
-async function trimFailures(target: string): Promise<void> {
-  await sql`delete from dataset_snapshot where row_id in (select row_id from dataset_snapshot where dataset = ${target} and state = 'failed'
-    order by built_at desc offset 10)`
-}
-
-/** A query that names a column the source no longer has fails to describe:
- *  that is the shape check's refusal too, naming the column (Postgres says
- *  `column "x" does not exist`, DuckDB `column "x" not found`). */
-async function describeOrRefuse<T>(describe: () => Promise<T>): Promise<T> {
-  try {
-    return await describe()
-  } catch (error) {
-    const [, column] = /column "?([^"\s]+)"? (?:does not exist|not found)/i.exec(errorMessage(error)) ?? []
-    if (column) refuse(`the source has no column ${column.split('.').pop()} (renamed or removed?). The last good load is kept`)
-    throw error
-  }
-}
-
-/** D4: every declared column is in the source, as a kind of value its type takes. */
-async function checkShape(dataset: DatasetDeclaration, shape: { name: string; type: string; family: SourceTypeFamily }[]): Promise<void> {
-  const source = new Map(shape.map((c) => [c.name, c]))
-  const problems: string[] = []
-  for (const column of dataset.columns) {
-    const found = source.get(column.name)
-    if (!found) problems.push(`the source has no column ${column.name} (renamed or removed?)`)
-    else if (!ACCEPTS[column.type].includes(found.family)) problems.push(`${column.name} is ${found.type} in the source, not ${column.type}`)
-  }
-  // An exact total cannot be checked against a float sum.
-  for (const guard of dataset.guard ?? [])
-    if (guard.kind === 'source_total' && source.get(guard.column!)?.family === 'float')
-      problems.push(`${guard.column} is ${source.get(guard.column!)!.type} in the source, so its total cannot be checked exactly; make it a decimal there or drop the source_total guard`)
-  if (problems.length) refuse(`${problems.join('; ')}. The last good load is kept`)
-}
-
-/** The declared columns, in order; a day is cut to its date at the source. */
-function selectText(dataset: DatasetDeclaration, text: string): string {
-  return `select ${dataset.columns.map((c) => (c.type === 'date' ? `cast(${q(c.name)} as date) as ${q(c.name)}` : q(c.name))).join(', ')} from (${text}) as source`
 }
 
 /** Stream the source into a new partition, not yet attached, by COPY. */
@@ -442,37 +256,6 @@ async function copyRows(target: string, dataset: DatasetDeclaration, snapshot: s
   return count
 }
 
-/** The load's own checks (its key) and the app's guards, as SQL. */
-async function checkLoad(target: string, dataset: DatasetDeclaration, snapshot: string, rows: number, previous: string | null,
-  sourceTotal: (column: string) => Promise<string>): Promise<void> {
-  const part = partRelation(snapshot)
-  if (rows === 0) refuse('the query returned no rows; the last good load is kept')
-  const [repeat] = await sql.unsafe(`select row_id, count(*)::int as n from ${part} group by row_id having count(*) > 1 order by count(*) desc, row_id limit 1`)
-  if (repeat) refuse(`${repeat.n} rows have the key ${String(repeat.row_id)}; each ${dataset.rowKey!.join(' × ')} is one row`)
-  const guards = dataset.guard ?? []
-  const plain = guards.filter((g) => !COPY_GUARD_KINDS.includes(g.kind))
-  if (plain.length) {
-    const refusal = guardRefusal(dataset.name, plain, await partCounts(snapshot, plain), previous ? await partCounts(previous, plain) : null)
-    if (refusal) refuse(refusal.slice(dataset.name.length + 2))
-  }
-  for (const guard of guards) {
-    const column = q(guard.column ?? '')
-    if (guard.kind === 'source_total') {
-      const expected = await sourceTotal(guard.column!)
-      const [loaded] = await sql.unsafe(`select coalesce(sum(${column}), 0)::text as total, coalesce(sum(${column}), 0) = $1::numeric as same from ${part}`, [expected])
-      if (!loaded.same) refuse(`${guard.column} totals ${String(loaded.total)} here but ${expected} in the source`)
-    }
-    if (guard.kind === 'keeps_values' && previous) {
-      const gone = await sql.unsafe(`select v from (select distinct ${column}::text as v from ${partRelation(previous)} where ${column} is not null
-        except select distinct ${column}::text from ${part}) as gone order by v limit 6`)
-      if (gone.length) {
-        const shown = gone.slice(0, 5).map((g) => String(g.v)).join(', ') + (gone.length > 5 ? ' and more' : '')
-        refuse(`${guard.column} ${shown} ${gone.length === 1 ? 'is' : 'are'} missing from the new load`)
-      }
-    }
-  }
-}
-
 /** Index the checked load for its reads, then attach it beside the active one. */
 async function indexAndAttach(target: string, dataset: DatasetDeclaration, snapshot: string): Promise<void> {
   const part = partRelation(snapshot)
@@ -485,56 +268,41 @@ async function indexAndAttach(target: string, dataset: DatasetDeclaration, snaps
   await sql.unsafe(`alter table ${loadsRelation(target)} attach partition ${part} for values in (${literal(snapshot)})`)
 }
 
-/** The swap: one update of the registry, readers see one load or the other. */
-async function activate(target: string, snapshot: string, rows: number, loadMs: number, runKey: string | null): Promise<void> {
-  const [size] = await sql.unsafe(`select pg_total_relation_size(${literal(partRelation(snapshot))}) as bytes`)
-  await sql.begin(async (tx) => {
-    await tx`update dataset_snapshot set state = 'superseded', updated_at = now() where dataset = ${target} and state = 'active'`
-    await tx`update dataset_snapshot set state = 'active', activated_at = clock_timestamp(), row_count = ${rows}, bytes = ${Number(size.bytes)},
-      load_ms = ${loadMs}, updated_at = now() where row_id = ${snapshot}`
-    await tx`update featherbase.table_copy set last_copied_at = clock_timestamp(), last_run_id = ${snapshot}, last_run_key = ${runKey}
-      where target_table = ${target}`
-  })
-}
-
-/** Only a load still being made: never one that went live. */
-async function failLoad(target: string, snapshot: string, reason: string): Promise<void> {
-  const [failed] = await sql`update dataset_snapshot set state = 'failed', error = ${reason}, updated_at = now()
-    where row_id = ${snapshot} and dataset = ${target} and state = 'building' returning row_id`
-  if (failed) await sql.unsafe(`drop table if exists ${partRelation(snapshot)}`)
-}
-
-/** A load a stopped server left half made: never activated, so it goes. */
-async function abandonInterrupted(target: string): Promise<void> {
-  for (const row of await sql`select row_id from dataset_snapshot where dataset = ${target} and state = 'building'`)
-    await failLoad(target, String(row.row_id), 'interrupted: the server stopped during the load')
-}
-
-/** Keep the active load and the one before it (D7); drop older loads whole,
- *  and trim the failures. A drop waits at most
- *  two seconds for a long read and is otherwise left for the next load. */
-async function prune(target: string): Promise<void> {
-  const old = await sql`select row_id from dataset_snapshot where dataset = ${target} and state = 'superseded'
-    order by activated_at desc offset 1`
-  for (const row of old) {
-    try {
-      await sql.begin(async (tx) => {
-        await tx`select set_config('lock_timeout', '2s', true)`
-        await tx.unsafe(`drop table if exists ${partRelation(String(row.row_id))}`)
-        await tx`delete from dataset_snapshot where row_id = ${String(row.row_id)}`
-      })
-    } catch (error) {
-      console.warn(`[copy] ${target}: an old load stays until the next one: ${errorMessage(error)}`)
-    }
-  }
-  await trimFailures(target)
+/** #1977: where a read-only copy keeps its loads, for the one loader (dataset-loads.ts). */
+export const copyStore: DatasetStore = {
+  write: copyRows,
+  counts: partCounts,
+  async checkKeys(dataset, snapshot) {
+    const [repeat] = await sql.unsafe(`select row_id, count(*)::int as n from ${partRelation(snapshot)} group by row_id having count(*) > 1 order by count(*) desc, row_id limit 1`)
+    if (repeat) refuse(`${repeat.n} rows have the key ${String(repeat.row_id)}; each ${dataset.rowKey!.join(' × ')} is one row`)
+  },
+  async total(snapshot, column, expected) {
+    const [loaded] = await sql.unsafe(`select coalesce(sum(${q(column)}), 0)::text as total, coalesce(sum(${q(column)}), 0) = $1::numeric as same from ${partRelation(snapshot)}`, [expected])
+    return { total: String(loaded.total), same: Boolean(loaded.same) }
+  },
+  async gone(previous, snapshot, column) {
+    const gone = await sql.unsafe(`select v from (select distinct ${q(column)}::text as v from ${partRelation(previous)} where ${q(column)} is not null
+      except select distinct ${q(column)}::text from ${partRelation(snapshot)}) as gone order by v limit 6`)
+    return gone.map((g) => String(g.v))
+  },
+  ready: indexAndAttach,
+  async bytes(snapshot) {
+    const [size] = await sql.unsafe(`select pg_total_relation_size(${literal(partRelation(snapshot))}) as bytes`)
+    return Number(size.bytes)
+  },
+  async activated(target, snapshot) {
+    await sql`update featherbase.table_copy set last_copied_at = clock_timestamp(), last_run_id = ${snapshot} where target_table = ${target}`
+  },
+  async drop(snapshot) {
+    await sql.unsafe(`drop table if exists ${partRelation(snapshot)}`)
+  },
 }
 
 // ------------------------------------------------------------- after a load (D7)
 
 export const NEW_LOAD_PAYLOAD = 'new_load'
 
-async function queueNewLoad(app: string, job: string, target: string, previous: string | null, current: string): Promise<void> {
+export async function queueNewLoad(app: string, job: string, target: string, previous: string | null, current: string): Promise<void> {
   const { enqueue } = await import('./jobs')
   const { appJobMethod } = await import('./app-jobs')
   await enqueue(appJobMethod(app, job), { [NEW_LOAD_PAYLOAD]: { dataset: target.split('.')[1], previous, current } })
@@ -555,7 +323,7 @@ export interface LoadMove {
  */
 export async function loadMoves(target: string, previous: string, current: string,
   opts: { by: readonly string[]; measure: string; threshold?: number }): Promise<LoadMove[]> {
-  const entry = declared.get(target)
+  const entry = declaredCopy(target)
   if (!entry) throw new AppError('NotFoundError', `${target} is not a read-only copy any installed app declares`)
   const types = new Map(entry.dataset.columns.map((c) => [c.name, c.type]))
   const threshold = opts.threshold ?? 10

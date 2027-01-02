@@ -278,7 +278,7 @@ export const REACH: Readonly<Record<string, Reach>> = {
   // #1922: a login is linked to a person on the screen, where the checks are read first.
   'GET /api/motherduck_accounts/:id/check': out('access'),
   'POST /api/motherduck_accounts/:id/decide': out('access'),
-  'POST /api/copy_load': out('operator'),
+  'POST /api/load_dataset': out('operator'),
   'POST /api/enqueue_job': out('operator'),
   'POST /api/retry_job': out('operator'),
   'POST /api/send_test_email': out('operator'),

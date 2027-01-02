@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
 import { Link } from '@tanstack/react-router'
 import { useQuery } from '@tanstack/react-query'
-import { JOBS_PATH } from 'shared'
+import { JOBS_PATH, tableHref } from 'shared'
 import { Card, PageHeader, RecordLink, StatusPill, fmtCount } from '@featherbase/ui-kit'
 import { api } from '../lib/api'
 import { useCapabilities } from '../lib/session'
@@ -53,6 +53,8 @@ export function SettingsPage() {
     // #772: each data source and the databases it reads; System Managers only.
     ...(canManage ? [{ title: 'Data Sources', testid: 'settings-group-sources', tools: [
       { to: '/featherbase/admin/table/$table/new', label: 'Connect A Source', says: 'Read a database this instance does not hold', testid: 'sidebar-connect-source', search: { prefill: undefined } },
+      // #1977: what the installed apps read from them, and when.
+      { to: tableHref('Dataset'), label: 'Datasets', says: 'What the apps read from them, and when it loads', testid: 'datasets-link' },
     ], body: <DataSources sources={sources.data?.data ?? []} /> }] : []),
     { title: 'People And Access', testid: 'settings-group-access', tools: [
       // #131: automation credentials are self-service, so the tool shows for everyone in the Admin.
