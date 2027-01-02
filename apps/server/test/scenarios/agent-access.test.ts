@@ -527,6 +527,21 @@ describe('agent-access', () => {
     await step('the since column holds dates', () => expect(columns.find((c) => c.column_name === 'since')?.column_type).toBe('Date'))
   })
 
+  scenario('An agent\'s new Table is listed in its group', async ({ admin, createUser }, step) => {
+    let agent!: Agent
+    await step('an agent connected for a user who may build Tables', async () => {
+      agent = await connectAgent(await issueToken(await createUser({ roles: ['System Manager'] })))
+    })
+    await step('the agent makes a Table "Reorder Line" in the group "Reorder"', async () => {
+      await agent.ok('create_table', { table: 'Reorder Line', module: 'Reorder', columns: [{ name: 'item', type: 'Data' }] })
+    })
+    await step('"Reorder Line" is listed in the group "Reorder"', async () => {
+      const { pages } = await admin.get<{ pages: { label: string; module: string | null; cards: { links: { link_to: string }[] }[] }[] }>('/api/home_pages')
+      const group = pages.find((page) => page.module === 'Reorder')
+      expect(group?.cards.flatMap((card) => card.links.map((link) => link.link_to))).toEqual(['Reorder Line'])
+    })
+  })
+
   scenario('A bad row is named', async ({ admin, createUser }, step) => {
     await setUp(admin)
     const { agent } = await clerkAgent(admin, createUser)

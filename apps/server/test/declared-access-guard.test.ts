@@ -63,7 +63,6 @@ const OPEN_NOT_DECLARED = [
   'DELETE /mcp',
   'GET /privacy',
   'GET /privacy/',
-  'GET /featherbase/page-frame',
   'GET /featherbase/modules/:version/*',
 ]
 
@@ -145,9 +144,6 @@ const SIGNED_IN_NOT_DECLARED = [
   'GET /api/import/batches',
   'GET /api/import/batches/:id',
   'POST /api/import/batches/:id/delete_tables',
-  'GET /api/pages',
-  'GET /api/pages/:name',
-  'POST /api/pages/:name/problem',
   'GET /api/stars',
   'PUT /api/stars',
   'DELETE /api/stars/:table/:row_id',

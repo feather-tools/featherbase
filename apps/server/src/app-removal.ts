@@ -400,7 +400,7 @@ async function sweepHomePages(name: string, defs: readonly { name: string; modul
   const pages = await sql`delete from home_page h where module = any(${[...new Set(defs.map((d) => d.module))]}) and updated_at = created_at
     and not exists (select 1 from home_page_link where parent = h.row_id) and not exists (select 1 from home_page_role where parent = h.row_id)
     and coalesce(shortcuts::text, '[]') in ('[]', 'null', '""')
-    and not exists (select 1 from page where module = h.module) and not exists (select 1 from table_def where module = h.module)
+    and not exists (select 1 from table_def where module = h.module)
     returning row_id`
   if (pages.length) tally.set('Home Page', pages.length)
 }

@@ -246,7 +246,7 @@ export function registerTableTools(tool: RegisterTool, api: Api, tokenId: string
       label: z.string().optional(),
       description: z.string().optional(),
       id_pattern: z.string().optional().describe('How new rows get their id, e.g. "SUP-.###"; a random id when left out'),
-      module: z.string().min(1).optional().describe('The group the Table is listed under in the sidebar, beside the pages of the same module (#1410)'),
+      module: z.string().min(1).optional().describe('The group the Table is listed under in the sidebar'),
       columns: z.array(columnArg).min(1),
     },
     ADDS,

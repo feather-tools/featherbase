@@ -205,7 +205,6 @@
   "test/login-extras.test.tsx": 1060,
   "test/login-page.test.tsx": 1296,
   "test/login-return.test.ts": 6,
-  "test/page-look-formats.test.ts": 21,
   "test/look-only.test.tsx": 252,
   "test/managed-settings.test.tsx": 4124,
   "test/menu-look.test.tsx": 2314,

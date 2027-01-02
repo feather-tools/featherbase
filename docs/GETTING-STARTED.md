@@ -626,8 +626,6 @@ tools:
   `add_column`, `change_column`, `rename_column`, `remove_column`;
 - importing a file: `suggest_table` (a Table for a new file), `check_import`,
   `run_import`, `list_imports`, `undo_import`;
-- pages: `page_guide`, `list_pages`, `get_page`, `save_page`, `edit_page`,
-  `publish_page`;
 - an app's own actions and reads: `list_app_actions` (what each app you can use
   lets you do, and what each action takes), `run_app_action`, `run_app_read`;
 - a row's and a Table's actions: `list_table_actions`, `run_table_action`

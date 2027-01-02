@@ -3,7 +3,7 @@
    still one palette (theme.css), and dark and an app's accent re-value a shadcn file as they do everything else.
    `inline` writes the kit's variable into the utility itself, so nothing is added to a page until a class is used.
 
-   For the kit's private shadcn files only. The kit's own parts, the apps and the page look (runtime pages' classes) keep the kit's names.
+   For the kit's private shadcn files only. The kit's own parts and the apps keep the kit's names.
 
    Two words that mean something else here:
    - shadcn's `accent` is the fill under the pointer (our `hover`). Ours, an app's accent, is `action`.

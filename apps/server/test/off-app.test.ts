@@ -68,14 +68,6 @@ describe.for(WAYS)('while Depot is %s', (way) => {
       await expectRefused(admin.post('/api/save_row', { table: 'Order', row: { row_id: 'O1', updated_at, ...link } }), 403, 'PermissionError: App depot')
     })
 
-  test('a page naming its Table and another app\'s is saved, and the other app\'s columns are still checked', async ({ admin }) => {
-    const { stop } = await depotAndShop(admin)
-    await stop(way)
-    const page = (html: string) => admin.post('/api/table/Page', { row_id: 'yard', title: 'Yard', module: 'Yard', draft_html: html })
-    await expectRefused(page('<fb-list table="depot.place"></fb-list>\n<fb-list table="Order" columns="titel"></fb-list>'), 417, 'The page has a mistake. Nothing was saved.')
-    await page('<h2>Today</h2><fb-list table="depot.place"></fb-list>\n<fb-list table="Order" columns="title"></fb-list>')
-  })
-
   test('an order one of its trips links to is not deleted, for good or not', async ({ admin }) => {
     const { add, stop } = await depotAndShop(admin)
     await add('Order', { row_id: 'O1', title: 'Pens' })

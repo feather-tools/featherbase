@@ -24,8 +24,6 @@ export const MODULES_DIR = join(web, 'dist-modules')
 /** The file the server reads: the version, each name's module and the stylesheet. */
 export const MODULES_MANIFEST = 'featherbase-modules.json'
 const STYLESHEET = 'ui-kit.css'
-/** #1410: the module and the look a runtime page's frame loads (apps/server/src/page-frame.ts). */
-const PAGE_LOOK = { stylesheet: 'page-look.css', script: 'page-look.js' }
 
 /** A name's module file: `react-dom/client` -> `react-dom-client.js`, `@featherbase/ui-kit` -> `ui-kit.js`. */
 export const moduleFile = (name: string) => `${name.replace(/^@featherbase\//, '').replace(/\//g, '-')}.js`
@@ -79,23 +77,11 @@ function manifest(): Plugin {
   }
 }
 
-/** #1410: what a runtime page's frame loads besides the kit: the page look's icons and classes (packages/ui-kit/page-look)
- *  and its helper script. The kit's stylesheet already gives the reset, the tokens and the font. */
-function pageLook(): Plugin {
-  return {
-    name: 'featherbase-page-look',
-    generateBundle() {
-      this.emitFile({ type: 'asset', fileName: PAGE_LOOK.stylesheet, source: readFileSync(join(uiKit, 'page-look/page-look.css'), 'utf8') })
-      this.emitFile({ type: 'asset', fileName: PAGE_LOOK.script, source: readFileSync(join(uiKit, 'page-look/page-look.js'), 'utf8') })
-    },
-  }
-}
-
 export default defineConfig({
   // Tailwind finds class names from here: the UI kit's own source, never the Admin's.
   root: uiKit,
   base: './',
-  plugins: [react(), tailwindcss(), reactEntries(), pageLook(), manifest()],
+  plugins: [react(), tailwindcss(), reactEntries(), manifest()],
   resolve: { dedupe: ['react', 'react-dom'] },
   logLevel: 'warn',
   build: {
@@ -107,7 +93,6 @@ export default defineConfig({
       input: {
         ...Object.fromEntries(PLATFORM_MODULES.map((name) => [moduleFile(name).replace(/\.js$/, ''), SOURCE[name] ?? `${VIRTUAL}${name}`])),
         'ui-kit-styles': join(uiKit, 'src/styles.css'),
-        'page-frame': join(web, 'src/page-frame/main.ts'),
       },
       // Each module keeps every name it exports: a package imports them by name.
       preserveEntrySignatures: 'strict',
