@@ -4,6 +4,7 @@ import { ModuleCrumb } from './ModuleCrumb'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link as RouterLink, useBlocker, useNavigate } from '@tanstack/react-router'
 import { CannotShow } from './CannotShow'
+import { LoadAgain } from './LoadAgain'
 import { idFromColumn, namingColumn, INSTANCE_SETTINGS_TABLES, tableSchemaToZod, zodFieldErrors } from 'shared'
 import type { MergeInto } from 'shared'
 import { ApiError, api } from '../lib/api'
@@ -34,7 +35,7 @@ import { PersonStanding, standingQuery } from './PersonStanding'
 import { PersonIdentifiers } from './PersonIdentifiers'
 import { IdentifierSystemDefaults } from './IdentifierSystemDefaults'
 import { ActivityTimeline } from './ActivityTimeline'
-import { ActionDisclosure } from '@featherbase/ui-kit'
+import { ActionDisclosure, ConfirmDialog } from '@featherbase/ui-kit'
 import { RetireDialog, RetiredBadge, RetiredNotice, useReactivateRow } from './RowRetirement'
 import { PurgeDialog } from './PurgeDialog'
 import { MergeDialog, MergeNotice, useMergeState } from './MergePerson'
@@ -171,6 +172,8 @@ export function FormView({
   const overrideTarget = useMeta(editingOverride ? String(values.table_name ?? '') : '')
   const [errors, setErrors] = useState<Record<string, string>>({})
   const [banner, setBanner] = useState<string | null>(null)
+  /** The last save was refused because the site was updated since this page was loaded (#1960). */
+  const [savedTooLate, setSavedTooLate] = useState(false)
   // #1267: when this page last saved the record, for the save state's tooltip.
   const [savedAt, setSavedAt] = useState<Date | null>(null)
   // #1267 step 3: what someone outside is and does is asked only while a Person is External, or new.
@@ -500,6 +503,7 @@ export function FormView({
     }
     setSaving(true)
     setBanner(null)
+    setSavedTooLate(false)
     setErrors({})
     try {
       const payload: Row = { ...json.values }
@@ -551,6 +555,7 @@ export function FormView({
       else if (asksRowId && err instanceof ApiError && err.type === 'ConflictError' && err.message.endsWith(' already exists'))
         setErrors({ [ROW_ID_FIELD.column_name]: 'Already in use' })
       setBanner(err instanceof ApiError ? err.message : 'Save failed')
+      setSavedTooLate(err instanceof ApiError && err.type === 'SiteUpdatedError')
     } finally {
       setSaving(false)
     }
@@ -593,7 +598,7 @@ export function FormView({
     <div className="@container min-w-0 max-w-[50rem] flex-1">
       {/* #1012: one column narrows the fields only, so the toolbar above stays put.
           The wrapper is wider than the fields because the toolbar needs 50rem on one line in a wide font. */}
-      <div className={arrangement.columns === 1 && !isNew ? 'max-w-2xl' : 'max-w-3xl'} data-testid="form-fields" {...scriptFillGuard}>
+      <div className={arrangement.columns === 1 && !isNew ? 'max-w-2xl' : 'max-w-3xl'} data-testid="form-fields" data-nothing-lost="" {...scriptFillGuard}>
       {!isNew && !arrangement.ready ? (
         <p className="text-sm text-ink-subtle">Loading…</p>
       ) : !isNew && arrangement.mode !== 'source' ? (() => {
@@ -880,6 +885,7 @@ export function FormView({
             m.kind !== 'sub_table' && (
               <button
                 onClick={() => {
+                  setRecordActionsOpen(false)
                   setDeleteError(null)
                   setDeleteOffersRetire(false)
                   setConfirmingDelete(true)
@@ -967,93 +973,33 @@ export function FormView({
           <span role="status" className="text-xs text-ink-muted">{storageCopy}</span>
         </section>
       )}
-      {/* TLC-J2.2 / TLC-R4: a real dialog that NAMES the row. Deliberately
-          the same shape as the table-level confirmation in ListView (DEL-J1.2)
-          — labelled, aria-modal, Escape-dismissable, destructive action on the
-          right — so a confirmation reads the same wherever it appears. */}
-      {confirmingDelete && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-scrim/40"
-          onClick={() => !deleteBusy && setConfirmingDelete(false)}
-          onKeyDown={(e) => e.key === 'Escape' && !deleteBusy && setConfirmingDelete(false)}
-        >
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="delete-row-title"
-            className={raisedClasses('w-full max-w-lg p-4')}
-            data-testid="delete-row-dialog"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <h2
-              id="delete-row-title"
-              className="mb-2 text-base font-semibold text-ink"
-            >
-              {/* #959: the row as its heading names it. */}
-              Delete {tableLabel(table, meta.data)}: <RowTitle table={table} rowId={name} />?
-            </h2>
-            {/* #1348 (UI owner): once refused nothing has happened, so the warning goes. */}
-            {!deleteOffersRetire && <p className="mb-3 text-sm text-ink-muted">
-              This cannot be undone.
-            </p>}
-            {deleteError && (
-              // A refusal that names a way out is advice, in body text; red stays for a real failure (spec item 13).
-              <p className={`mb-3 text-sm ${deleteOffersRetire ? 'text-ink' : 'text-negative'}`} data-testid="delete-row-error">
-                {deleteError}
-                {/* #1348 (UI owner): the line that offers Retire names a System Manager's other way out. */}
-                {deleteOffersRetire && access.data?.purge && ' Or Delete With History (System Managers).'}
-              </p>
-            )}
-            <div className="flex flex-wrap justify-end gap-2 [&>button]:whitespace-nowrap">
-              {deleteError && access.data?.purge && (
-                <button
-                  onClick={() => {
-                    setConfirmingDelete(false)
-                    setPurging(true)
-                  }}
-                  disabled={deleteBusy}
-                  className={buttonClasses({ variant: 'danger' })}
-                  data-testid="delete-row-purge-instead"
-                >
-                  Delete With History…
-                </button>
-              )}
-              {deleteOffersRetire && access.data?.retire && (
-                <button
-                  onClick={() => {
-                    setConfirmingDelete(false)
-                    setRetiring(true)
-                  }}
-                  disabled={deleteBusy}
-                  className={buttonClasses({ variant: 'primary' })}
-                  data-testid="delete-row-retire-instead"
-                >
-                  Retire Instead
-                </button>
-              )}
-              <button
-                autoFocus
-                onClick={() => setConfirmingDelete(false)}
-                disabled={deleteBusy}
-                className={buttonClasses()}
-                data-testid="delete-row-cancel"
-              >
-                Cancel
-              </button>
-              {/* A refusal with a way out would only be refused again; a failed
-                  request (say, offline) can still be retried from here. */}
-              {!deleteOffersRetire && <button
-                onClick={deleteRow}
-                disabled={deleteBusy}
-                className={buttonClasses({ variant: 'danger', className: 'disabled:opacity-40' })}
-                data-testid="delete-row-confirm"
-              >
-                {deleteBusy ? 'Deleting…' : 'Delete'}
-              </button>}
-            </div>
-          </div>
-        </div>
-      )}
+      {/* TLC-J2.2 / TLC-R4: the question NAMES the row. #1348 (UI owner): a refusal that names a way out is advice, not a
+          data problem, and nothing has happened, so the warning goes; asked again it would only be refused again, so
+          Delete goes too. A failed request (say, offline) can still be retried from here. */}
+      <ConfirmDialog
+        open={confirmingDelete}
+        testId="delete-row-dialog"
+        // #959: the row as its heading names it.
+        title={<>Delete {tableLabel(table, meta.data)}: <RowTitle table={table} rowId={name} />?</>}
+        body={deleteOffersRetire ? undefined : 'This cannot be undone.'}
+        problem={deleteError && <>{deleteError}{deleteOffersRetire && access.data?.purge && ' Or Delete With History (System Managers).'}</>}
+        problemTone={deleteOffersRetire ? 'plain' : 'negative'}
+        problemTestId="delete-row-error"
+        others={[
+          ...(deleteError && access.data?.purge
+            ? [{ words: 'Delete With History…', tone: 'danger' as const, testId: 'delete-row-purge-instead', onChoose: () => { setConfirmingDelete(false); setPurging(true) } }] : []),
+          ...(deleteOffersRetire && access.data?.retire
+            ? [{ words: 'Retire Instead', tone: 'primary' as const, testId: 'delete-row-retire-instead', onChoose: () => { setConfirmingDelete(false); setRetiring(true) } }] : []),
+        ]}
+        cancel="Cancel"
+        cancelTestId="delete-row-cancel"
+        confirm={deleteOffersRetire ? undefined : 'Delete'}
+        confirmTestId="delete-row-confirm"
+        busy={deleteBusy}
+        busyWords="Deleting…"
+        onCancel={() => setConfirmingDelete(false)}
+        onConfirm={() => void deleteRow()}
+      />
       {purging && (
         <PurgeDialog
           table={table}
@@ -1097,6 +1043,7 @@ export function FormView({
           {banner}
         </p>
       )}
+      {banner && savedTooLate && <div className="mb-3"><LoadAgain /></div>}
       {!isNew && access.isError && <p role="alert" className="mb-3 text-sm text-negative">Available operations could not be checked. Reload to retry.</p>}
       {scriptError && (
         <div

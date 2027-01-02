@@ -1,7 +1,7 @@
 import { storedTable } from './views'
 import { ACCOUNT_CONNECTED_APPS_PATH, ACCOUNT_ROOT, ACCOUNT_SIGN_IN_METHODS_PATH, ADMIN_PAGES, pageHref, QUESTIONS_AND_NOTES_PATH, STARRED_PATH, type CommandDestinations, type CommandPageDestination } from 'shared'
 import { sql } from './db'
-import { AppError } from './errors'
+import { AppError, becauseOfAnUpdate } from './errors'
 import { getMeta } from './meta'
 import { getRoles, permissionScope, tableAccessFor } from './permissions'
 import { getVisibleHomePages } from './home-pages'
@@ -14,7 +14,7 @@ import { assertAppAvailable } from './app-lifecycle'
 // Only expected access/availability refusals omit a destination; genuine
 // database/programming failures must not masquerade as a complete inventory.
 function unavailable(error: unknown): boolean {
-  return error instanceof AppError && ['PermissionError', 'NotFoundError', 'ConflictError'].includes(error.type)
+  return becauseOfAnUpdate(error) || (error instanceof AppError && ['PermissionError', 'NotFoundError', 'ConflictError'].includes(error.type))
 }
 
 export async function commandDestinations(user: string): Promise<CommandDestinations> {

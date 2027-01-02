@@ -162,9 +162,11 @@ const CHANGEABLE = ['Comment', 'Note', 'Decision'] as const
 type Changeable = (typeof CHANGEABLE)[number]
 
 /** The small form under a comment. What is typed stays until the call goes through or the person cancels. */
-function EntryForm({ kind, comment, actions, draft, onDraft, onDone, onCancel }: {
+function EntryForm({ kind, comment, actions, draft, kept, onDraft, onDone, onCancel }: {
   kind: FormKind
   draft?: Draft
+  /** The browser keeps its words until they are sent (#1777). */
+  kept: boolean
   /** `written`: whether the person has put anything in it. */
   onDraft: (draft: Draft, written: boolean) => void
   comment: ConversationComment
@@ -230,7 +232,7 @@ function EntryForm({ kind, comment, actions, draft, onDraft, onDone, onCancel }:
   }
   const field = { value: text, readOnly: busy, required: !optional, autoFocus: kind !== 'pass_on' && !draft }
   return (
-    <div ref={box} onKeyDown={keys.onKeyDown} className="flex flex-col gap-2">
+    <div ref={box} onKeyDown={keys.onKeyDown} className="flex flex-col gap-2" data-words-kept={kept ? '' : undefined}>
       {kind === 'pass_on' && <PersonField label="Who Knows The Answer?" chosen={person} onChoose={setPerson} findPeople={actions.findPeople} disabled={busy} />}
       {kind === 'change_kind'
         ? <Segmented label={form.label} value={newKind} onChange={(next) => { if (!busy) setNewKind(next) }} options={CHANGEABLE.map((value) => ({ value, label: value }))} />
@@ -348,7 +350,7 @@ export function ConversationEntry({ comment, replies, people, actions, hidden = 
         ))}
         {threadOpen && rest.length > 0 && <Replies replies={rest} people={people} />}
         {form
-          ? <Writes><EntryForm key={form} kind={form} comment={comment} actions={actions} draft={left?.form === form ? left : undefined}
+          ? <Writes><EntryForm kept={Boolean(unsent)} key={form} kind={form} comment={comment} actions={actions} draft={left?.form === form ? left : undefined}
             onDraft={(next, written) => { onDraft?.(next); unsent?.keep(comment.row_id, written ? next : null) }} onDone={done} onCancel={() => { leave(); setCancelled(true) }} /></Writes>
           : (
             <div className={cx('flex flex-wrap items-center gap-x-3.5', !links.length && 'pointer-fine:contents')}>

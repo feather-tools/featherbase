@@ -50,7 +50,7 @@ export function SetPasswordPage() {
 
   const refused = !key || invite.isError
   return (
-    <div className="flex min-h-screen items-center justify-center bg-canvas px-4">
+    <div data-nothing-lost="" className="flex min-h-screen items-center justify-center bg-canvas px-4">
       <div className="w-full max-w-sm">
         <div className="mb-6 flex flex-col items-center gap-2">
           <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-action text-lg font-bold text-action-ink shadow-sm">

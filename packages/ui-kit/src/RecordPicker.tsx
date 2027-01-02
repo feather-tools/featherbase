@@ -449,6 +449,8 @@ export function RecordPicker({
               key={o.value}
               type="button"
               tabIndex={-1}
+              // A filter is no part of a record; anything else picked may not be saved yet (#1960).
+              data-choice={forFilter ? undefined : ''}
               onMouseDown={() => pick(o)}
               onKeyDown={(e) => {
                 if (e.key !== 'Enter' && e.key !== ' ') return

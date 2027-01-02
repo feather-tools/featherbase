@@ -1,5 +1,6 @@
 import { defineConfig } from 'vitest/config'
 import { clientSuite } from '../../tools/client-suite.mjs'
+import { testWorkers } from '../../tools/test-workers.mjs'
 
 if (process.env.SECURITY_COMMIT_PROOF === '1') {
   const url = process.env.DATABASE_URL ? new URL(process.env.DATABASE_URL) : null
@@ -39,28 +40,29 @@ if (process.env.FIRST_SIGN_IN_COMMIT_PROOF === '1') {
 
 // Opt-in committed writes must reject shared/default databases before global
 // setup migrates or clears test telemetry. Each reviewer chooses their own DB.
-// All test files share ONE Postgres database, including the single
-// `background_job` queue. `drainJobs()` drains every queued job, so when
-// job-dependent tests (email, jobs, webhooks) run in parallel across files they
-// steal each other's jobs and flake. Run files sequentially so each file drains
-// only its own jobs. Tests within a file already run in order.
+const proof = Object.entries(process.env).some(([name, value]) => name.endsWith('_COMMIT_PROOF') && value === '1')
+
+// Every other run gives each worker a Postgres database of its own (#1981,
+// test/worker-databases.ts), so files run side by side: `drainJobs()` drains
+// every queued job of its database, and files that shared one stole each
+// other's. Within a file, tests run in order. `--maxWorkers` changes how many.
 export default defineConfig({
   plugins: [clientSuite(import.meta.dirname)],
   test: {
     // A client's own tests that need this suite's harness live with the client
     // (client-apps/<client>/platform-suite/server) and leave with it (#1570).
     include: ['**/*.{test,spec}.?(c|m)[jt]s?(x)', '../../client-apps/*/platform-suite/server/**/*.test.ts'],
-    fileParallelism: false,
+    maxWorkers: proof ? 1 : testWorkers(),
     // The mock OAuth provider is opt-in (it mints a session for any typed
     // email). The suite drives it deliberately, so it opts in here; the
     // fail-closed test deletes this var for the length of one test.
     env: { ALLOW_MOCK_OAUTH: '1' },
-    // Empties the tables that outlive a run — `background_job` (rows orphaned
-    // by an interrupted run) and `user_event` (rows the app itself commits
-    // outside any sandbox) — so neither can fail the next one. See the file.
-    // Long end-to-end flows, under coverage on a loaded runner, pass 5 seconds.
-    testTimeout: 15_000,
-    globalSetup: ['./test/global-setup.ts'],
+    // Files side by side make each test slower than it is alone, and long
+    // end-to-end flows on a busy machine pass 15 seconds. CI's lanes allow the same.
+    testTimeout: 30_000,
+    hookTimeout: 30_000,
+    globalSetup: [proof ? './test/global-setup.ts' : './test/worker-databases-setup.ts'],
+    setupFiles: ['./test/worker-database-env.ts'],
     server: {
       deps: {
         // feather-testing-postgres ships raw TypeScript (`main: src/index.ts`,

@@ -227,7 +227,7 @@ test("on an app's page, Exit's question opens in the bar's own root, over the ap
     // Nothing of it lands on the app's own page, where the platform's styles do not reach.
     expect(document.body.querySelector('[data-testid="exit-act-as"]')).toBeNull()
     // Lifted into the browser's top layer, over everything on the app's page.
-    const cover = dialog.closest('[data-testid="exit-act-as-overlay"]')
+    const cover = dialog.closest('[popover]')
     expect(cover).toHaveAttribute('popover', 'manual')
     expect(lifted).toContain(cover)
     await waitFor(() => expect(dialog).toHaveTextContent('You made 1 change as Meena Leader'), WAIT)

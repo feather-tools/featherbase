@@ -1,7 +1,7 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import type { TableViewDefault, TableViewSettings } from 'shared'
-import { buttonClasses, cardClasses, touchLinkClasses, useToast } from '@featherbase/ui-kit'
+import { Button, Dialog, touchLinkClasses, useToast } from '@featherbase/ui-kit'
 import { api } from '../lib/api'
 
 // #1282 A4 (UI owner): "Make This the Table's Default…" opens this short confirm. It names, in words, each
@@ -17,6 +17,8 @@ export async function undoTableDefault(queryClient: ReturnType<typeof useQueryCl
 export function TableDefaultDialog({ table, view, words, onClose }: { table: string; view: TableViewSettings; words: string[]; onClose: () => void }) {
   const queryClient = useQueryClient()
   const toast = useToast()
+  // Nothing is lost by the main answer, so the focus starts on it.
+  const main = useRef<HTMLButtonElement>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState(false)
   async function save() {
@@ -33,25 +35,19 @@ export function TableDefaultDialog({ table, view, words, onClose }: { table: str
     }
   }
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-scrim/40 p-4" onClick={onClose}
-      onKeyDown={(e) => e.key === 'Escape' && onClose()}>
-      <form role="dialog" aria-modal="true" aria-labelledby="table-default-title" className={cardClasses('w-full max-w-md p-4')}
-        data-testid="table-default-dialog" onClick={(e) => e.stopPropagation()} onSubmit={(e) => { e.preventDefault(); void save() }}>
-        <h2 id="table-default-title" className="mb-2 text-base font-semibold text-ink">Make This the {table} Default?</h2>
-        <p className="mb-2 text-sm text-ink-muted">Everyone opens {table} like this:</p>
-        <ul className="mb-3 list-disc pl-5 text-sm text-ink" data-testid="table-default-words">
-          {words.map((w) => <li key={w}>{w}</li>)}
-        </ul>
-        <p className="mb-3 text-sm text-ink-muted">People who've changed these keep their own choices.</p>
-        {error && <p className="mb-3 text-sm text-negative" data-testid="table-default-error">Couldn't save the default. {table} opens as it did.</p>}
-        <div className="flex justify-end gap-2">
-          <button type="button" onClick={onClose} disabled={busy} className={buttonClasses()} data-testid="table-default-cancel">Cancel</button>
-          <button type="submit" autoFocus disabled={busy} className={buttonClasses({ variant: 'primary', className: 'disabled:opacity-40' })} data-testid="table-default-confirm">
-            {busy ? 'Saving…' : 'Make Default'}
-          </button>
-        </div>
-      </form>
-    </div>
+    <Dialog open testId="table-default-dialog" busy={busy} onClose={onClose} onSubmit={() => void save()} startOn={main}
+      title={`Make This the ${table} Default?`}
+      body={`Everyone opens ${table} like this:`}
+      problem={error && `Couldn't save the default. ${table} opens as it did.`} problemTestId="table-default-error"
+      actions={<>
+        <Button onClick={onClose} disabled={busy} data-testid="table-default-cancel">Cancel</Button>
+        <Button ref={main} type="submit" variant="primary" disabled={busy} className="disabled:opacity-40" data-testid="table-default-confirm">{busy ? 'Saving…' : 'Make Default'}</Button>
+      </>}>
+      <ul className="-mt-1 mb-3 list-disc pl-5 text-sm text-ink" data-testid="table-default-words">
+        {words.map((w) => <li key={w}>{w}</li>)}
+      </ul>
+      <p className="mb-3 text-sm text-ink-muted">People who've changed these keep their own choices.</p>
+    </Dialog>
   )
 }
 

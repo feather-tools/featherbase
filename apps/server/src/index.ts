@@ -5,6 +5,7 @@ import { SHUTDOWN_DEADLINE_MS, drainServer, exitOnShutdownSignal } from './grace
 import { Hono, type Context } from 'hono'
 import { cors } from 'hono/cors'
 import { getCookie, setCookie, deleteCookie } from 'hono/cookie'
+import { bodyLimit } from 'hono/body-limit'
 import { etag } from 'hono/etag'
 import { secureHeaders } from 'hono/secure-headers'
 import { config } from './config'
@@ -15,7 +16,7 @@ import { columnsAsDrawn } from './worked-out-columns'
 import { AppError, errorResponse } from './errors'
 import { addressRoutes, servesAppRoot } from './unavailable-address'
 import { conversationRoutes } from './conversation-routes'
-import { APP_VIEW_PATH, PAGE_HEADER, REQUEST_TRAIL_PATH, STARTED_BY_HEADER, STARTED_FROM_HEADER, STARTED_LABEL_HEADER, unavailableHref } from 'shared'
+import { APP_VIEW_PATH, PAGE_HEADER, PAGE_CRASH_PATH, REQUEST_TRAIL_PATH, SITE_HEADER, SITE_VERSION_PATH, STARTED_BY_HEADER, STARTED_FROM_HEADER, STARTED_LABEL_HEADER, unavailableHref, type SiteState } from 'shared'
 import { runInSession } from './session-context'
 import { NOT_WHILE_ACTING, VIEW_AS_ENDED, VIEW_AS_READ_ONLY, viewAsStillHolds, activeViewAs, endViewAs, endViewAsSession, searchViewAs, sweepExpiredViewAs, startViewAs, viewAsRoute, viewAsState } from './view-as'
 import { actingAs, runViewingAs } from './view-as-context'
@@ -96,7 +97,7 @@ import { checkPasswordInvite, signInWithPasswordInvite } from './password-invite
 import { logAccess, logActivity } from './audit'
 import { recordAppAccessRefusal } from './app-access'
 import { eventSummary, listKeyHasFilter, whoLabels, recordEvents, routineSuggestion, validateEventBatch } from './events'
-import { rowTitles, validateRowTitleRequest } from './row-titles'
+import { rowTitles, rowTitlesWithin, validateRowTitleRequest } from './row-titles'
 import { recordBeside } from './record-history'
 import { hasWord, presentWords, tagNamed, tagsInUse, tagsOfRows } from './tags-in-use'
 import { createSavedView, deleteSavedView, listSavedViews, listSidebarViews, setSavedViewShared } from './saved-views'
@@ -111,7 +112,7 @@ import { clientAddress, publicLimit, passwordAttempt, forgive } from './pre-auth
 import { deliverAutoEmailReport } from './auto-email-report'
 import { pinChartToDashboard } from './report-chart'
 import { registerApp, loadInstalledApps, isInstalled, installedAppNames } from './apps'
-import { packageTitle, appCatalog, appAsset } from './runtime-packages'
+import { packageTitle, appCatalog, appAsset, appsUpdating } from './runtime-packages'
 import { discoverAppLibrary } from './app-library'
 import { appPathsFromEnvironment, deliverApp, deliveryKeyMatches } from './app-delivery'
 import { documentActivity } from './document-activity'
@@ -119,6 +120,7 @@ import { ACCOUNT_SIGN_IN_METHODS_PATH, APP_ROOT_PATTERN, LEGACY_HUMAN_ROOT_PATTE
 import { appOperation, appOperationApart, ofAvailableApps, withAppClientVersion, withInstalledAppVersions } from './app-lifecycle'
 import { agentMark } from './agent-context'
 import { barAddress, composeRuntimeShell } from './runtime-shell'
+import { CRASH_REPORT_BYTES, crashForTheLog, siteUpdatingPage, siteVersion, takesReport } from './site-version'
 import { servePlatformModules, withPlatformModules } from './platform-modules'
 import { servePageFrame } from './page-frame'
 import { privacyNoticePage } from './privacy-notice'
@@ -129,6 +131,7 @@ import { readGlossary, takeAppWording } from './glossary'
 import { viewerOf, who, type Env } from './route-context'
 import { access } from './declared-access'
 import { recordPageClicks, requestLog } from './request-log'
+import { rememberingRights } from './rights-once'
 import { recordAppView } from './app-views'
 import { noteCaller, noteTarget } from './request-context'
 import { OAUTH_STATE_COOKIE, OAUTH_VERIFIER_COOKIE, authCredential, clearLoginChallengeCookies, clearWaitingSignIn, externalOrigin, oauthRedirectUri, setLoginChallengeCookies, setSidCookie } from './session-cookies'
@@ -199,6 +202,8 @@ app.use(
 // ---- Public routes (no session required) -----------------------------------
 
 app.get('/api/ping', async (c) => {
+  // #1960: a page holding a read waits for the server that runs the new version, not for this one.
+  if ((await appsUpdating()).length) c.header(SITE_HEADER, 'updating' satisfies SiteState)
   const [row] = await sql`select
     1 as ok,
     inet_server_addr() is null
@@ -439,10 +444,15 @@ app.post('/api/logout', async (c) => {
 })
 
 // SET-002: password reset (public — the caller is logged out). The request
-// always returns ok so it can't be used to probe which accounts exist.
-app.post('/api/reset_password_request', async (c) => {
-  const { usr } = (await c.req.json().catch(() => ({}))) as { usr?: string }
-  if (!usr) throw new AppError('ValidationError', 'Expected { usr }')
+// answers the same for every name so it can't be used to probe which accounts
+// exist. #1992: each request can send an email, so it takes login's limits, and
+// the one per name is counted before the account is looked up. Nothing forgives
+// it: a confirmed request is what it counts.
+app.post('/api/reset_password_request', access.public('the caller has forgotten their password'), publicLimit('LOGIN'), async (c) => {
+  const { usr } = (await c.req.json().catch(() => ({}))) as { usr?: unknown }
+  if (typeof usr !== 'string' || !usr) throw new AppError('ValidationError', 'Expected { usr }')
+  const attempt = await passwordAttempt(c, usr, 'reset')
+  if (attempt.refusal) return attempt.refusal
   await requestPasswordReset(usr, externalOrigin(c).origin)
   return c.json({ ok: true })
 })
@@ -936,7 +946,9 @@ app.use('/api/*', async (c, next) => {
     // #642: the top bar's options are app reads too (Codex round 1 on #643).
     const appRead = c.req.path.startsWith('/api/app_reads/') || c.req.path.startsWith('/api/app_bar/')
     // #971: a copy reads its source with no lifecycle lock and takes it to apply.
-    const run = () => appRead || isCopyRequest(c.req.method, c.req.path) ? next() : appOperation(next)
+    // #2013: under the lock, so no app comes or goes while the caller's rights are remembered; and not for the two
+    // above, which may wait on an outside source for minutes.
+    const run = () => appRead || isCopyRequest(c.req.method, c.req.path) ? next() : appOperation(() => rememberingRights(next))
     // #1211: /mcp's own inner request (marked in-process, never by a header)
     // has no client to go stale; a browser's must name the version it loaded.
     return agentMark() ? withInstalledAppVersions(run) : withAppClientVersion(c.req.header('X-Featherbase-App-Version') ?? '', run)
@@ -1009,6 +1021,9 @@ app.get('*', async (c, next) => {
       // #1222: while viewing as someone, an app's page opens as it does for them.
       viewing = await activeViewAs(signedIn)
       user = viewing?.user ?? signedIn
+      // #1960: nothing of the app is served in two versions at once; the page tries again by itself.
+      if ((!asset || c.req.header('accept')?.includes('text/html')) && !path.extname(asset) && (await appsUpdating()).includes(name))
+        return c.html(siteUpdatingPage(name), 503, { 'Cache-Control': 'no-store', [SITE_HEADER]: 'updating' satisfies SiteState })
       const open = (as: string) => appAsset(name, asset, as, c.req.header('accept')?.includes('text/html'))
       const as = viewing
       resource = as ? await runViewingAs(as.as, () => open(as.user.row_id)) : await open(signedIn.row_id)
@@ -1150,6 +1165,18 @@ app.post('/api/events', async (c) => {
 // #1468: the clicks the page reports (a button, a link, a tab), for the Request Log. Named by the session.
 app.post(REQUEST_TRAIL_PATH, async (c) =>
   c.json({ recorded: await recordPageClicks(c.get('user'), await c.req.json().catch(() => null)) }))
+
+// #1960: what the site is now, for an open page to compare itself with; and what stopped a page from working.
+app.get(SITE_VERSION_PATH, access.signedIn, async (c) => {
+  c.header('Cache-Control', 'no-store')
+  return c.json(await siteVersion(webDist))
+})
+const tooLong = () => { throw new AppError('ValidationError', 'The report is too long') }
+app.post(PAGE_CRASH_PATH, access.signedIn, bodyLimit({ maxSize: CRASH_REPORT_BYTES, onError: tooLong }), async (c) => {
+  if (!takesReport(c.get('user').row_id)) throw new AppError('RateLimitError', 'Too many reports; try again in a minute')
+  console.error('[page crash]', JSON.stringify(await crashForTheLog(await c.req.json().catch(() => null), webDist)))
+  return c.json({ ok: true })
+})
 
 // #1891: one opening of a view in an app, as its page reports it. Named by the session.
 app.post(APP_VIEW_PATH, async (c) =>
@@ -1361,7 +1388,8 @@ app.get('/api/activity_feed', async (c) => {
 // Home cleanup: display titles for referenced rows (Home tiles, Recent).
 app.post('/api/row_titles', async (c) => {
   const refs = validateRowTitleRequest(await c.req.json().catch(() => null))
-  return c.json({ titles: await rowTitles(who(c), refs) })
+  const { titles, late } = await rowTitlesWithin(who(c), refs, {})
+  return c.json({ titles, ...(late.length ? { late } : {}) })
 })
 
 // UI-024 / #380: persist the caller's theme — light, dark, or follow the device.

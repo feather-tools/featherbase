@@ -2,10 +2,10 @@
 // parts are the same in the Admin and on any app's page (#1653): they read and write through the page's
 // PlatformCalls (platform.ts). The server owns every rule (the delete right to retire, the write right to reactivate,
 // a reason required); these only ask and show.
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import type { RowPeople, RowPerson } from 'shared'
-import { buttonClasses } from './Button'
-import { raisedClasses } from './Card'
+import { Button, buttonClasses } from './Button'
+import { Dialog } from './Dialog'
 import { TextArea, labelClasses } from './Field'
 import { fmtInstant } from './format'
 import { Writes } from './LookOnly'
@@ -14,7 +14,6 @@ import { RecordLink } from './RecordLink'
 import { STARS_TOPIC } from './RecordStar'
 import { StatusPill } from './StatusPill'
 import { rowCapabilitiesPath } from './Tags'
-import { TOP_LAYER_COVER, useTopLayerCover } from './TopLayer'
 import { usePlatform, usePlatformChange, usePlatformRead } from './platform'
 
 const enc = encodeURIComponent
@@ -122,19 +121,10 @@ export function RetireDialog({ table, row, name, kind, onClose, onSubmit, onReti
   onClose: () => void; onSubmit?: () => void; onRetired?: () => unknown
 }) {
   const send = useRetirementCall(table, row)
-  const cover = useRef<HTMLDivElement>(null)
-  useTopLayerCover(cover)
   const [reason, setReason] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const ready = reason.trim().length > 0 && !busy
-  // Heard on the document: a click on the question's own words leaves the focus outside it.
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape' && !busy) onClose() }
-    document.addEventListener('keydown', onKey)
-    return () => document.removeEventListener('keydown', onKey)
-  }, [busy, onClose])
-
   async function retire() {
     setBusy(true)
     setError(null)
@@ -150,55 +140,31 @@ export function RetireDialog({ table, row, name, kind, onClose, onSubmit, onReti
   }
 
   return (
-    <div
-      ref={cover}
-      className={`${TOP_LAYER_COVER} z-50 flex items-center justify-center bg-scrim/40`}
-      onClick={() => !busy && onClose()}
-    >
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="retire-row-title"
-        className={raisedClasses('w-full max-w-md p-4')}
-        data-testid="retire-row-dialog"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <h2 id="retire-row-title" className="mb-2 text-base font-semibold text-ink">Retire {kind && `${kind}: `}{name}?</h2>
-        <p className="mb-3 text-sm text-ink-muted">
-          It stays, with its history, but lists and pickers stop offering it. You can reactivate it later.
-        </p>
+    <Dialog open testId="retire-row-dialog" busy={busy} onClose={onClose}
+      title={<>Retire {kind && `${kind}: `}{name}?</>}
+      body="It stays, with its history, but lists and pickers stop offering it. You can reactivate it later."
+      problem={error} problemTestId="retire-row-error"
+      actions={<>
+        <Button onClick={onClose} disabled={busy} data-testid="retire-row-cancel">Cancel</Button>
         <Writes>
-          <label htmlFor="retire-reason" className={labelClasses()}>Reason</label>
-          <TextArea
-            id="retire-reason"
-            autoFocus
-            required
-            maxLength={1000}
-            rows={3}
-            value={reason}
-            onChange={(e) => setReason(e.target.value)}
-            data-testid="retire-reason"
-            className="mb-3"
-            placeholder="Why it is out of use"
-          />
+          <Button variant="primary" className="disabled:opacity-40" onClick={() => void retire()} disabled={!ready} data-testid="retire-row-confirm">{busy ? 'Retiring…' : 'Retire'}</Button>
         </Writes>
-        {error && <p role="alert" className="mb-3 text-sm text-negative" data-testid="retire-row-error">{error}</p>}
-        <div className="flex justify-end gap-2">
-          <button type="button" onClick={onClose} disabled={busy} className={buttonClasses()} data-testid="retire-row-cancel">Cancel</button>
-          <Writes>
-            <button
-              type="button"
-              onClick={() => void retire()}
-              disabled={!ready}
-              className={buttonClasses({ variant: 'primary', className: 'disabled:opacity-40' })}
-              data-testid="retire-row-confirm"
-            >
-              {busy ? 'Retiring…' : 'Retire'}
-            </button>
-          </Writes>
-        </div>
-      </div>
-    </div>
+      </>}>
+      <Writes>
+        <label htmlFor="retire-reason" className={labelClasses()}>Reason</label>
+        <TextArea
+          id="retire-reason"
+          required
+          maxLength={1000}
+          rows={3}
+          value={reason}
+          onChange={(e) => setReason(e.target.value)}
+          data-testid="retire-reason"
+          className="mb-3"
+          placeholder="Why it is out of use"
+        />
+      </Writes>
+    </Dialog>
   )
 }
 

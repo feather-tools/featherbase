@@ -74,9 +74,13 @@ function askTitle(calls: PlatformCalls, ref: RowRef): Promise<string | null> {
         waiting.delete(calls)
         for (let i = 0; i < all.length; i += NAMES_AT_ONCE) {
           const some = all.slice(i, i + NAMES_AT_ONCE)
-          calls.post<{ titles?: (RowRef & { title: string })[] }>('/api/row_titles', { rows: some.map((w) => w.ref) }).then((got) => {
+          calls.post<{ titles?: (RowRef & { title: string })[]; late?: string[] }>('/api/row_titles', { rows: some.map((w) => w.ref) }).then((got) => {
             const titles = new Map((got?.titles ?? []).map((t) => [refKey(t), t.title]))
-            for (const w of some) w.answer.forEach((a) => a(titles.get(refKey(w.ref)) ?? null))
+            for (const w of some) {
+              // #1960: its app was or is being updated under this page: whether the person may read the row isn't known.
+              if (got?.late?.includes(w.ref.table)) w.refuse.forEach((r) => r(new Error('The name could not be read because of an update')))
+              else w.answer.forEach((a) => a(titles.get(refKey(w.ref)) ?? null))
+            }
           }, (error: unknown) => { for (const w of some) w.refuse.forEach((r) => r(error)) })
         }
       })
@@ -88,13 +92,13 @@ function askTitle(calls: PlatformCalls, ref: RowRef): Promise<string | null> {
   })
 }
 
-/** These rows' titles for this person, in the same order: undefined while one comes, null when they may not read the
- *  row (or its title could not be read). */
+/** These rows' titles for this person, in the same order: undefined while one comes or when it could not be read,
+ *  null when they may not read the row. */
 export function useRowTitles(refs: RowRef[]): (string | null | undefined)[] {
   const calls = usePlatform()
   return useQuestions<string | null>(refs.map((ref) => ({
     key: `title ${refKey(ref)}`, topics: [`list:${ref.table}`], ask: () => askTitle(calls, ref),
-  }))).answers.map((a) => (a.data !== undefined ? a.data : a.error ? null : undefined))
+  }))).answers.map((a) => a.data)
 }
 
 /** The titles of any number of rows at once, for a file: by `table` and `row_id` as titleKey joins them, null for a row

@@ -67,3 +67,24 @@ test('SET-002: a disabled person is refused at the sign-in form', async ({ admin
   expect(routerOf(router).state.location.pathname).toBe('/featherbase/login')
   expect(localStorage.getItem('fc_token')).toBeNull()
 })
+
+test('#1992: a reset email asked for too often says to try again later, not that one was sent', async ({ admin }) => {
+  await person(admin, true)
+  for (let i = 0; i < 5; i++) await admin.post('/api/reset_password_request', { usr: USER })
+  const user = userEvent.setup()
+  await renderApp('/featherbase/login', anonymous)
+  await user.click(await screen.findByTestId('forgot-password'))
+  await user.type(screen.getByTestId('forgot-usr'), USER)
+  await user.click(screen.getByTestId('forgot-submit'))
+  expect(await screen.findByTestId('reset-error')).toHaveTextContent('Too many attempts; retry later')
+  expect(screen.queryByTestId('reset-sent')).not.toBeInTheDocument()
+})
+
+test('#1992: an empty reset request asks for the email or username', async () => {
+  const user = userEvent.setup()
+  await renderApp('/featherbase/login', anonymous)
+  await user.click(await screen.findByTestId('forgot-password'))
+  await user.click(screen.getByTestId('forgot-submit'))
+  expect(await screen.findByTestId('reset-error')).toHaveTextContent('Enter your email or username.')
+  expect(screen.queryByTestId('reset-sent')).not.toBeInTheDocument()
+})

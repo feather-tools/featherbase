@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
-import { expect, userEvent, within } from 'storybook/test'
+import { expect, userEvent, waitFor, within } from 'storybook/test'
 import { Button } from './Button'
 import { LookOnly, Writes } from './LookOnly'
 
@@ -32,6 +32,35 @@ export const ViewingOnly: Story = {
     await expect(page.getByText(/Viewing only/)).toBeVisible()
     await userEvent.click(page.getByRole('button', { name: 'Approve the order' }))
     await expect(within(document.body).getByRole('dialog')).toBeVisible()
+  },
+}
+
+/** The window holds the keyboard; Escape and a click outside close it, and the focus goes back to the control pressed. */
+export const HoldsTheKeyboard: Story = {
+  render: (args) => (
+    <section tabIndex={-1} aria-label="Order O-1" className="flex flex-col gap-3">
+      <LookOnly {...args} />
+      <Writes><Button>Approve the order</Button></Writes>
+      <div className="bg-raised" data-testid="raised" />
+    </section>
+  ),
+  play: async ({ canvasElement }) => {
+    const page = within(canvasElement)
+    const go = page.getByRole('button', { name: 'Approve the order' })
+    const keys = await import('vitest/browser').then((browser) => browser.userEvent, () => userEvent)
+    for (const leave of [() => keys.keyboard('{Escape}'), () => userEvent.click(page.getByRole('dialog').parentElement!)]) {
+      await userEvent.click(go)
+      const window = await page.findByRole('dialog')
+      await expect(getComputedStyle(window).backgroundColor, 'raised, as every window is').toBe(getComputedStyle(page.getByTestId('raised')).backgroundColor)
+      await waitFor(() => expect(within(window).getByRole('button', { name: 'Act as Asha Made-Up' })).toHaveFocus())
+      for (const key of ['{Tab}', '{Tab}', '{Tab}', '{Shift>}{Tab}{/Shift}']) {
+        await keys.keyboard(key)
+        await expect(window.contains(document.activeElement), `${key} stays inside`).toBe(true)
+      }
+      await leave()
+      await waitFor(() => expect(window).not.toBeInTheDocument())
+      await waitFor(() => expect(go).toHaveFocus())
+    }
   },
 }
 

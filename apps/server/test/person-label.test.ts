@@ -11,13 +11,17 @@ import { getMeta } from '../src/meta'
 import { updateTable } from '../src/table-engine'
 import { renameColumn } from '../src/table-rename'
 import { describingApp, said } from './describing-app'
-import { personLabels, within } from '../src/person-labels'
+import { personLabels as labelsWithin, within } from '../src/person-labels'
 import { sql } from '../src/db'
 import { withAppClientVersion } from '../src/app-lifecycle'
 
 type Hit = { table: string; row_id: string; title: string; person?: Record<string, unknown> }
 const group = async (client: TestClient, query: string, table: string) =>
   ((await searchLines(client, query)).find((l) => (l as { table?: string; hits?: unknown }).table === table && 'hits' in l) as { hits: Hit[] } | undefined)?.hits ?? []
+
+/** A page waits 300 ms for the app that describes people; on a busy machine that is too short. The wait has a test of its
+ *  own, which names one; the rest are about what is said once the app has answered. */
+const personLabels = (persons: string[], viewer: string, wait = 10_000) => labelsWithin(persons, viewer, wait)
 
 const SYSTEM = 'pl-staff-code'
 let identifier = 0

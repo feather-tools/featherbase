@@ -11,6 +11,7 @@ import {
   useRouter,
   defaultParseSearch,
   useLocation,
+  type ErrorComponentProps,
 } from '@tanstack/react-router'
 import { QUESTIONS_AND_NOTES_PATH, STARRED_PATH, UNAVAILABLE_PATH, meansAdmin, parseFilters, tableHref, tableSlug, withoutMeansAdmin, type ListLayout } from 'shared'
 import { LoginPage } from './pages/Login'
@@ -31,6 +32,8 @@ import { useAdminLinks } from './lib/admin-links'
 import { adminIsShown } from './lib/admin-shown'
 import { pageToGoOnTo } from './lib/own-page'
 import { pageLoad } from './lib/page-load'
+import { leavesAnOlderPage } from './lib/page-age'
+import { AdminPageStopped } from './components/LoadAgain'
 import { isListLayout, useListLayout } from './lib/list-layout'
 import { rememberFilters, useRememberedFilters } from './lib/remembered-filters'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
@@ -61,7 +64,7 @@ import { ActAsSessions } from './pages/ActAsSessions'
 import { FindPerson } from './pages/FindPerson'
 import { WaitingForAccess } from './pages/WaitingForAccess'
 import { LeaversWhoCanSignIn } from './pages/LeaversWhoCanSignIn'
-import { LinkMotherDuckAccounts } from './pages/LinkMotherDuckAccounts'
+import { LinkMotherDuckAccounts, type MotherDuckAddress } from './pages/LinkMotherDuckAccounts'
 import { InstanceHealth } from './pages/InstanceHealth'
 import { Apps } from './pages/Apps'
 import { RemoveApp } from './pages/RemoveApp'
@@ -91,6 +94,13 @@ import { NavigationProvider, useAddressNavigation } from './lib/navigation'
 import type { NavStep } from './lib/nav-path'
 
 const rootRoute = createRootRoute({
+  // #1960: a page from before an update loads in full when its person moves on; what is being read stays till then.
+  beforeLoad: async ({ location, preload }) => {
+    if (preload || !leavesAnOlderPage(location.pathname)) return
+    pageLoad.reload()
+    await new Promise(() => {}) // the page is on its way out
+  },
+  errorComponent: AdminPageStopped,
   // #1282 A4: short confirmations (Saved as the Table's default · Undo) for every page.
   component: () => <ToastProvider><Outlet /></ToastProvider>,
   notFoundComponent: () => <PageNotFound />,
@@ -123,7 +133,7 @@ const tableAddress = {
   beforeLoad: ({ location }: { location: { href: string } }) => {
     if (!getToken()) throw redirect({ href: loginHref(location.href) })
   },
-  errorComponent: TableAddressError,
+  errorComponent: (failed: ErrorComponentProps) => (failed.error instanceof ApiError ? <TableAddressError {...failed} /> : <AdminPageStopped {...failed} />),
 }
 
 const rowAddress = {
@@ -278,9 +288,9 @@ const adminRoute = createRoute({
 
 function AdminRouteLayout() {
   // #1253 (Siraj, 17-Nov): every page fills the panel's width; the shell sets it.
-  // Two pages also fill its height: the source browser and copy setup.
+  // Three pages also fill its height: the source browser, copy setup and the MotherDuck accounts.
   const fillHeight = useRouterState({ select: (state) => state.matches.some((match) =>
-    match.routeId === sourceBrowserRoute.id || match.routeId === copySetupRoute.id,
+    match.routeId === sourceBrowserRoute.id || match.routeId === copySetupRoute.id || match.routeId === linkMotherDuckRoute.id,
   ) })
   // #1954: from here on the person is working in the Admin, and its links to its own pages of records stay in it.
   useEffect(adminIsShown, [])
@@ -833,13 +843,15 @@ const leaversRoute = createRoute({
 const linkMotherDuckRoute = createRoute({
   getParentRoute: () => adminRoute,
   path: 'link-motherduck-accounts',
-  validateSearch: (search: Record<string, unknown>) => ({ account: searchString(search.account) }),
+  validateSearch: (search: Record<string, unknown>): MotherDuckAddress => ({
+    account: searchString(search.account), show: search.show === 'changes' ? 'changes' : undefined, change: searchString(search.change), full: search.full === true || undefined,
+  }),
   component: LinkMotherDuckPage,
 })
 
 function LinkMotherDuckPage() {
-  const { account } = linkMotherDuckRoute.useSearch()
-  return <ManageOnly><LinkMotherDuckAccounts account={account} /></ManageOnly>
+  const address = linkMotherDuckRoute.useSearch(), navigate = linkMotherDuckRoute.useNavigate()
+  return <ManageOnly><LinkMotherDuckAccounts address={address} go={(search, replace) => void navigate({ search, replace })} /></ManageOnly>
 }
 
 function LeaversPage() {

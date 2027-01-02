@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks'
 import { resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { cp, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
@@ -12,6 +13,7 @@ import { AppError } from '../src/errors'
 import { expectRefused, expectStatus } from './fixtures'
 
 const directory = resolve('../..', 'test-apps/scope-proof')
+const SITE_UPDATED = 'The site was just updated. Load the page again'
 const read = '/api/app_reads/scopeproof/'
 const action = '/api/app_actions/scopeproof/'
 const pinned = (client: TestClient) => makeClient({ request: (path, init) => client.fetch(String(path), {
@@ -193,9 +195,9 @@ export const authorizers = {
     await loadInstalledApps()
     const plan = await admin.post<{ planId: string }>('/api/preview_app_upgrade', { name: 'actionproof', version: currentVersion })
     await admin.post('/api/upgrade_app', { name: 'actionproof', version: currentVersion, planId: plan.planId })
-    await expectStatus(await invoke(currentVersion), 403)
+    await expectStatus(await invoke(currentVersion), 503)
     await admin.post('/api/activate_app_upgrade', { name: 'actionproof', version: currentVersion })
-    await expectStatus(await invoke('1.0.0'), 403)
+    await expectStatus(await invoke('1.0.0'), 409)
     const replay = await invoke(currentVersion)
     await expectStatus(replay, 200)
     expect(await replay.json()).toEqual({ result: { source: 'original-37' } })
@@ -269,6 +271,8 @@ export const authorizers = {
       for (const [path, body] of [[read + 'stores/access', undefined], [read + 'object', { payload: { id: 'missing', storeCodes: ['A'] } }],
         [action + 'product', { idempotencyKey: 'private', payload: { storeCodes: ['A'], pairs: [['A', 'X']] } }]] as const) {
         const response = await send(identity, path, body)
+        // #1960: a page that names another version of the app is from before an update, and is told that.
+        if (identity.startsWith('scopeproof@')) { await expectRefused(response, 409, SITE_UPDATED); continue }
         await expectStatus(response, 403)
         expect(await response.json()).toEqual({ error: { type: 'PermissionError', message: 'Application access refused' } })
         refusals++
@@ -324,6 +328,9 @@ export const authorizers = {
         for (const identity of ['', 'private malformed', 'other@1.1.0', 'scopeproof@1.0.0', 'scopeproof@9.9.9', ...(phase === 'pending' ? ['scopeproof@1.1.0'] : [])]) {
           for (const [path, body] of paths) {
             const response = await send(identity, path, body)
+            // #1960: in the middle of an upgrade the app is back in a moment; after it, an older page is told of it.
+            if (phase === 'pending' && identity !== 'private malformed') { await expectRefused(response, 503, 'The site is being updated'); continue }
+            if (identity.startsWith('scopeproof@')) { await expectRefused(response, 409, SITE_UPDATED); continue }
             await expectStatus(response, 403)
             expect(await response.json()).toEqual({ error: { type: 'PermissionError', message: 'Application access refused' } })
             refusals++
@@ -478,6 +485,21 @@ export const authorizers = {
     await expectRefused(user.post(action + 'discard', { idempotencyKey: 'receipt', payload }), 403)
     await expectRefused(user.post(action + 'discard', { idempotencyKey: 'receipt', payload: { ...payload, storeCodes: ['A'] } }), 409)
     expect(module.calls).toEqual(before)
+  })
+
+  // #2013: a request remembers what the person may do, and an action asks it again after the waits of its own checks.
+  test('access taken away by someone else while an action is being authorized refuses it', async ({ admin, createUser }) => {
+    const { user, module } = await setup(admin, createUser, ['Scope Planner'], ['A'])
+    await admin.post('/api/save_row', { table: 'scopeproof.access', row: { row_id: user.user, pairs: [['A', 'X']] } })
+    const asSomeoneElse = AsyncLocalStorage.snapshot()
+    const taken: Promise<unknown>[] = []
+    Object.defineProperty(module.faults, 'authorizer', { configurable: true,
+      get: () => { asSomeoneElse(() => { taken.push(sql`delete from data_scope where person = ${user.user}`.execute()) }) } })
+    try {
+      await expectRefused(user.post(action + 'product', { idempotencyKey: 'taken', payload: { storeCodes: ['A'], pairs: [['A', 'X']] } }), 403)
+      expect(taken).toHaveLength(1)
+      expect(module.calls.handler).toBe(0)
+    } finally { delete module.faults.authorizer }
   })
 
   test('exact pairs do not form a cross product and fresh product scope blocks replay', async ({ admin, createUser }) => {
