@@ -9,7 +9,7 @@ import { discoverPackages } from 'server/src/runtime-packages'
 import type { CreateUserFn, TestClient } from 'feather-testing-postgres'
 import { pageCalls, signPageCallsAs } from '@featherbase/ui-kit'
 import { appClient, runningApp } from '@featherbase/sdk'
-import { api, setSession } from '../src/lib/api'
+import { api, clearSession, setSession } from '../src/lib/api'
 import { mountBar } from '../src/bar/mount'
 import { FeatherbaseSidebar } from '../src/bar/sidebar'
 import { test, expect } from './pg-test'
@@ -82,12 +82,14 @@ async function openAppPage(as: TestClient, path: string, { sidebar = true } = {}
   return host
 }
 
-/** The page has drawn what it asks for, and nothing more is on its way. */
-async function drawn(host: HTMLElement) {
+/** The page has drawn what it asks for, and nothing more is on its way. `pickers`: its person has stores to pick from. */
+async function drawn(host: HTMLElement, { pickers = true } = {}) {
   await waitFor(() => {
-    const pickers = document.querySelector('[data-featherbase-pickers]')?.shadowRoot?.querySelector<HTMLElement>('[data-testid=page-pickers]')
-    expect(pickers, "the app's pickers").toBeTruthy()
-    expect(within(pickers!).getByRole('combobox', { name: 'Store' })).toHaveTextContent('Hill Road')
+    const drawnPickers = document.querySelector('[data-featherbase-pickers]')?.shadowRoot?.querySelector<HTMLElement>('[data-testid=page-pickers]')
+    if (pickers) {
+      expect(drawnPickers, "the app's pickers").toBeTruthy()
+      expect(within(drawnPickers!).getByRole('combobox', { name: 'Store' })).toHaveTextContent('Hill Road')
+    }
     expect(host.shadowRoot!.querySelector('[data-testid=shortcut-teaching]'), 'the shortcut teaching').not.toBeNull()
   })
   await new Promise((done) => setTimeout(done, 300))
@@ -125,6 +127,25 @@ test("one opening of an app's page asks for the person's shortcut learning once"
   const asked = countRequests()
   await drawn(await openAppPage(reader, '/barproof/'))
   expect(times(asked, `/api/user_settings/${SHORTCUT_SETTINGS}`)).toBe(1)
+})
+
+test("nothing of what the page asked once is kept for the next person: after signing out and in, in place, it is asked again", async ({ admin, createUser }) => {
+  const reader = await readerOf(admin, createUser)
+  const asked = countRequests()
+  await drawn(await openAppPage(reader, '/barproof/'))
+  expect(times(asked, VERSIONS)).toBe(1)
+  // The versions are nowhere a later load of the page could read them.
+  expect(JSON.stringify([{ ...localStorage }, { ...sessionStorage }])).not.toContain('barproof@')
+  act(() => mounted?.unmount())
+  mounted = undefined
+  document.body.replaceChildren()
+  clearSession()
+  // The next person has no stores, so no pickers: the bar still asks what theirs are.
+  await drawn(await openAppPage(admin, '/barproof/'), { pickers: false })
+  expect(times(asked, VERSIONS)).toBe(2)
+  expect(times(asked, '/api/app_bar/barproof')).toBe(2)
+  expect(times(asked, '/api/app_catalog')).toBe(2)
+  expect(times(asked, `/api/user_settings/${SHORTCUT_SETTINGS}`)).toBe(2)
 })
 
 // why pretend server: no app the tests install declares a picker whose options depend on the address, and the count is
