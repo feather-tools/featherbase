@@ -160,6 +160,8 @@ export { QuickFilterBeside, useQuickFilter, type QuickFilterParts } from './Quic
 export { ViewsMenu } from './ViewsMenu'
 export { ResetViewItem, SAVED_VIEWS_TOPIC, SaveViewItem, SavedViewsBar } from './SavedViews'
 // #1819: one list for every Table: as a table, a board or cards, with the open record beside it.
+// #2034: the two parts that exist for prototypes alone.
+export { NotInKit, PROTOTYPE_STATES, PrototypeFrame, usePrototypeRows, usePrototypeState, type PrototypeState } from './Prototype'
 export { RecordList } from './record-list/RecordList'
 export { groupedBy, noGroups } from './record-list/groupings'
 export { AddBox, type AddBoxProps, type AddEntry, type AddMark, type AddMatch } from './record-list/AddBox'
