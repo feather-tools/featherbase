@@ -317,6 +317,22 @@ describe('a column whose type another server changed', () => {
     }
   })
 
+  it('a transaction over several changed Tables fails once, not once for each', async () => {
+    const tables = ['a', 'b', 'c', 'd'].map((name) => `${SCHEMA}.several_${name}`)
+    const work = (sql: postgres.Sql) => outcome(() => sql.begin(async (tx) => {
+      for (const table of tables) await tx.unsafe(`insert into ${table} (c) values ($1)`, ['7'])
+      return 'saved'
+    }))
+    for (const sql of [off, on]) {
+      await other.unsafe(tables.map((table) => `drop table if exists ${table}; create table ${table} (c text)`).join(';'))
+      expect([await work(sql), await work(sql)]).toEqual(['saved', 'saved'])
+      await other.unsafe(tables.map((table) => `alter table ${table} alter column c type bigint using c::bigint`).join(';'))
+      const tries = [await work(sql), await work(sql), await work(sql)]
+      expect(tries.slice(1)).toEqual(['saved', 'saved'])
+      if (sql === off) expect(tries[0]).toBe('saved')
+    }
+  })
+
   // Accepted (owner, 02-Jan-2027): a list sent to a column that was a list of text and has become plain text. The
   // database turns the list into text itself, and writes it a little differently from what two trips write. Neither is
   // a value anyone meant.
