@@ -250,3 +250,31 @@ When Asha opens Bayside on the app's page
 Then she sees the delivery
 And visits are not mentioned
 ```
+
+### Requirement: The steps of a record are one list on any app's page
+
+The platform SHALL offer one list of a record's steps, which an app can put on its page. Each step is a record of its own, opened by its name, with a tick, and room for what the app says of it. It says how many are done. Whoever may add steps types one and presses Enter, or pastes several lines for one each. One that is refused keeps its words and says why. Whoever may only look has nothing to tick or add.
+
+#### Scenario: Three steps typed one after another
+
+- **WHEN** someone types a step and presses Enter, three times
+- **THEN** there are three steps, in that order, and the box is ready for a fourth
+
+#### Scenario: A list pasted from a mail
+
+- **WHEN** someone pastes four lines, each with a bullet before it, into the box
+- **THEN** there are four steps, without the bullets
+
+### Requirement: What a person presses in the list of steps is what is saved, on the record it was pressed for
+
+A tick SHALL save what the person pressed, done or not done, whatever the step has become meanwhile, and SHALL save nothing when the step is already so. What is typed or ticked for one record SHALL be saved to that record, also when another record is opened before it is saved, and SHALL never show on the other. While anything is still on its way the list SHALL say so.
+
+#### Scenario: Two people tick the same step
+
+- **WHEN** Asha ticks a step while her earlier tick is still being saved, and Ravi ticks the same step meanwhile
+- **THEN** the step is done, and Asha's tick does not undo Ravi's
+
+#### Scenario: Another record is opened while steps are being saved
+
+- **WHEN** someone types two steps on one task and opens another task before they are saved
+- **THEN** both steps are on the first task, and the second task's box is empty
