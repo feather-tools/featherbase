@@ -335,12 +335,13 @@ describe('the Admin on purpose', () => {
     const { session } = await openTickets(admin)
     barOver({ name: 'tickets', title: 'Tickets' }, admin)
     await ticketOpens(selectTicket(session, t.ticket.row_id))
-    fireEvent.click(within(openTicket()!).getByTestId('more'))
-    const link = await screen.findByRole('link', { name: 'Open in Featherbase' })
     await act(() => new Promise((done) => setTimeout(done, 300))) // the bar has read which app this address opens
     for (const [how, init] of [['click', { metaKey: true }], ['auxclick', { button: 1 }]] as const) {
       asked.mockClear()
       tab.location.href = 'about:blank'
+      // The menu closes once its link was followed.
+      if (!screen.queryByRole('link', { name: 'Open in Featherbase' })) fireEvent.click(within(openTicket()!).getByTestId('more'))
+      const link = await screen.findByRole('link', { name: 'Open in Featherbase' })
       const event = new MouseEvent(how, { bubbles: true, cancelable: true, composed: true, ...init })
       act(() => { link.dispatchEvent(event) })
       await waitFor(() => expect(tab.location.href).toBe('https://admin.example/api/handoff/start?ticket=T'))

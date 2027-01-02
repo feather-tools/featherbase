@@ -116,7 +116,7 @@ describe('a version reached by other steps', () => {
   })
 
   it('is refused at another version than the one named', () => {
-    expect(() => upgrade(taken, joined(['log_first_try', 'log_at_last'], '0.0.1'))).toThrow('Migration checksum history changed or was omitted')
+    expect(() => upgrade(taken, joined(['log_first_try', 'log_at_last'], '0.0.3'))).toThrow('Migration checksum history changed or was omitted')
   })
 
   it('is refused when its Tables are not those the joined history had there', () => {

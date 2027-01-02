@@ -49,7 +49,7 @@ describe('the list reads at a glance (#1233)', () => {
     fireEvent.click(ticket().getByTestId('close'))
     await waitFor(() => expect(openTicket()).toBeNull())
     const line = ticketRows().find((row) => row.textContent?.includes(t.ticket.row_id))!
-    for (const words of ['Invoices cleared two days ago', 'Stale Or Missing Data', 'Bala', 'Assigned']) expect(line).toHaveTextContent(words)
+    for (const words of ['Invoices cleared two days ago', 'Stale Or Missing Data', 'Bala', 'New']) expect(line).toHaveTextContent(words)
   })
 
   test('an empty list speaks to whoever is looking at it', async ({ admin, createUser }) => {

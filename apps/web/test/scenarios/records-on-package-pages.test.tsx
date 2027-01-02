@@ -61,7 +61,11 @@ scenario('Close the record', async ({ admin, createUser }, step) => {
   await step("a System Manager has opened Anjali's record from her ticket in Tickets", async () => { await t.complaint(); record = await openHerRecord(t) })
   await step('they close the record', () => userEvent.click(record.getByRole('button', { name: 'Close' })))
   await step('only the ticket is shown', async () => { await noRecordOpen(); stillInTickets(); expect(openRecordIn(window.location.search)).toBeNull() })
-  await step("the keyboard is back on Anjali's name", () => waitFor(() => expect(document.activeElement).toBe(requester(t))))
+  await step("the keyboard is back on Anjali's name", () => waitFor(() => {
+    // Her name stands in the ticket's history too, which may come after it was opened.
+    expect(openTicket()).toContainElement(document.activeElement as HTMLElement)
+    expect(document.activeElement).toHaveAttribute('data-row', t.ids.Anjali)
+  }))
 }, 60_000)
 
 scenario("Someone who can't use the Admin opens a person from a ticket", async ({ admin, createUser }, step) => {
@@ -271,6 +275,8 @@ test("opening a person from a ticket's Share box puts the box away", async ({ ad
   vi.spyOn(globalThis, 'fetch').mockImplementation((input, init) => (input === '/api/navigable_tables' ? admin.fetch(input) : bridge(input, init)))
   forgetOpens()
   await open(t, ADMINISTRATOR)
+  // "…" offers Share once the platform has said that they may.
+  await waitFor(() => expect(openTicket()!.querySelector('[data-testid=share-button]')).not.toBeNull())
   await chooseMore('Share')
   fireEvent.click(await within(await screen.findByTestId('share-panel')).findByRole('link', { name: /^Anjali/ }))
   await recordOpen('Anjali')

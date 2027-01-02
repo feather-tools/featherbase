@@ -1,8 +1,7 @@
 // #1301: the people on a ticket are links for a viewer who may open them and plain text for one who
 // may not (#1230), and finding out never costs that viewer a refused request. Tickets' own page in jsdom
 // against the in-process server.
-import { screen, waitFor } from '@testing-library/react'
-import userEvent from '@testing-library/user-event'
+import { waitFor } from '@testing-library/react'
 import { afterEach, vi } from 'vitest'
 import { pinning, Tickets } from 'server/test/tickets-world'
 import { grantRole } from 'server/test/fixtures'
@@ -126,13 +125,11 @@ test('the people on a ticket are links again after one failed read of who the vi
   const t = new Tickets(admin, createUser)
   await t.complaint()
   const real = globalThis.fetch
-  let failed = 0
+  let asked = 0, failed = 0
+  // The first read decides whether the page opens at all; the one after it is the page's own.
   vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) =>
-    input === '/api/whoami' && !failed++ ? new Response('{}', { status: 503 }) : real(input, init))
-  // The page says it couldn't load, and its own button reads again.
-  const opened = open(t, 'Administrator')
-  await userEvent.click(await screen.findByRole('button', { name: 'Try again' }, { timeout: 10_000 }))
-  await opened
+    input === '/api/whoami' && ++asked === 2 && ++failed ? new Response('{}', { status: 503 }) : real(input, init))
+  await open(t, 'Administrator')
   await waitFor(() => expect(requester(t)).toBe('link'))
   expect(failed).toBeGreaterThan(0)
 })

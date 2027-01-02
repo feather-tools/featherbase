@@ -11,6 +11,8 @@ import tickets from '../../../example-apps/tickets/featherbase.json' with { type
 import { ADMIN, ensureApp, ensurePerson, expect, tour, type Person } from './tour'
 
 const LEELA: Person = { user: 'leela@tickets.example', password: 'tour-leela-pw', fullName: 'Leela Das' }
+/** The open ticket: beside the list, or the whole page. */
+const open = (page: Page) => page.getByTestId('beside').or(page.getByTestId('full-page'))
 const TITLE = 'The freezer alarm rings all night', ACCESS = 'Access to the gate camera'
 
 tour('Leela follows a ticket from wherever she finds it', async ({ story, request, context }) => {
@@ -33,7 +35,7 @@ tour('Leela follows a ticket from wherever she finds it', async ({ story, reques
   const s = await story(LEELA)
   const inTickets = async (tab: Page = s.page) => {
     await expect(tab).toHaveURL(opened)
-    await expect(tab.getByTestId('ticket').getByTestId('title')).toHaveText(TITLE)
+    await expect(open(tab).getByRole('heading', { name: TITLE })).toBeVisible()
   }
   const inAdmin = async (tab: Page = s.page) => {
     await expect(tab.getByTestId('form-view').getByRole('heading', { level: 1 })).toContainText(TITLE)
@@ -88,7 +90,7 @@ tour('Leela follows a ticket from wherever she finds it', async ({ story, reques
   await s.chapter('She follows a link with a wrong number', 20_000, async () => {
     const wrong = 'FT-99999'
     const noTicket = async () => {
-      await expect(s.page.getByTestId('ticket')).toHaveCount(0)
+      await expect(open(s.page)).toHaveCount(0)
       await expect(s.page.getByTestId('comment-input')).toHaveCount(0)
     }
     await s.step('The Admin says it has no such ticket, and she stays there', async () => {
@@ -119,7 +121,7 @@ tour('Leela follows a ticket from wherever she finds it', async ({ story, reques
     const restsOn = async (address: string, title: string | null) => {
       const look = async () => {
         await expect(s.page).toHaveURL(address)
-        await (title ? expect(s.page.getByTestId('ticket').getByTestId('title')).toHaveText(title) : expect(s.page.getByTestId('ticket')).toHaveCount(0))
+        await (title ? expect(open(s.page).getByRole('heading', { name: title })).toBeVisible() : expect(open(s.page)).toHaveCount(0))
       }
       await look()
       await s.page.waitForTimeout(450)
@@ -166,8 +168,8 @@ tour('Leela follows a ticket from wherever she finds it', async ({ story, reques
       await inTickets()
     })
     await s.step('From her stars and what she opened lately', async () => {
-      await s.page.getByTestId('ticket').getByRole('button', { name: `Star: ${TITLE}` }).click()
-      await expect(s.page.getByTestId('ticket').getByRole('button', { name: `Star: ${TITLE}` })).toHaveAttribute('aria-pressed', 'true')
+      await open(s.page).getByRole('button', { name: `Star: ${TITLE}` }).click()
+      await expect(open(s.page).getByRole('button', { name: `Star: ${TITLE}` })).toHaveAttribute('aria-pressed', 'true')
       await s.page.goto('/featherbase/starred')
       await expect(s.page.getByTestId('sidebar-recent').filter({ hasText: TITLE })).toHaveAttribute('href', page)
       await s.page.getByTestId('starred-page').getByRole('link', { name: TITLE }).click()

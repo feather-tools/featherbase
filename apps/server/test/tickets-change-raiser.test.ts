@@ -449,7 +449,7 @@ describe('Tickets: raising a ticket on someone\'s behalf (#1193)', () => {
   test('a caller whose roles are not given holds none, so may not name someone else', async () => {
     const app = await import(resolve(directory, 'dist/server.mjs'))
     const rejectWith = (message: string): never => { throw new Error(message) }
-    const documents = { list: async () => [], create: async (_: string, row: Record<string, unknown>) => ({ row_id: 'FT-2', ...row }), update: async (_: string, row: Record<string, unknown>) => row, handOver: async () => {}, setReaders: async () => {} }
+    const documents = { list: async () => [], create: async (_: string, row: Record<string, unknown>) => ({ row_id: 'FT-2', ...row }), update: async (_: string, row: Record<string, unknown>) => ({ owner: 'psn_other', ...row }), handOver: async () => {}, setReaders: async () => {} }
     const context = (roles?: string[]) => ({ user: 'psn_actor', userName: 'Actor', roles, settings: { support_users: JSON.stringify(['psn_actor']) },
       people: { names: async () => ({}), actorNames: async () => ({}), enabled: async (ids: string[]) => ids },
       reject: rejectWith, documents, payload: { title: 't', original: 'o', raiser: 'psn_other' } })
