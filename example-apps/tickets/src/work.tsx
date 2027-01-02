@@ -124,6 +124,7 @@ export function useWork(session: Session = NOTHING, readAgain: () => Promise<voi
     yes ? 'marked urgent' : 'not urgent now', (now, was) => on(now, 'set_urgent', { urgent: Boolean(was.urgent) }, true)))
   /** Gives it to somebody, or with null to nobody. Whoever gets it is told, so taking it back is offered only where
    *  that would not tell another. It says that they are told only where an email reaches them (`reached`). */
+  const turnOf = useRef(0)
   const giveNow = (tickets: Ticket[], id: string | null, name: string) => {
     const quiet = tickets.every((t) => !t.assigned_to || t.assigned_to === me), told = async () => (id && id !== me && (await reached([id])).size ? ', and told' : '')
     return run(() => each(tickets, (t) => on(t, support ? 'edit' : 'hand_over', support ? { assigned_to: id } : { to: id }), async (t) => (id ? `${named(t)} assigned to ${name}${await told()}` : `${named(t)} is with nobody now`),
@@ -135,7 +136,8 @@ export function useWork(session: Session = NOTHING, readAgain: () => Promise<voi
     if (tickets.every((t) => (t.assigned_to ?? null) === id)) return setMenu(null)
     if (!others.length && (id === me || !id)) return void giveNow(tickets, id, name)
     const had = tickets.filter((t) => t.assigned_to).length
-    const email = id && id !== me && (await reached([id])).size ? ' and email them' : '', many = tickets.length > 1, them = many ? `${tickets.length} tickets ` : '', from = others.length === 1 ? nameOf(others[0]) : `${others.length} people`, theirs = tickets.filter((t) => t.assigned_to && t.assigned_to !== me).length
+    const was = turnOf.current, email = id && id !== me && (await reached([id])).size ? ' and email them' : '', many = tickets.length > 1, them = many ? `${tickets.length} tickets ` : '', from = others.length === 1 ? nameOf(others[0]) : `${others.length} people`, theirs = tickets.filter((t) => t.assigned_to && t.assigned_to !== me).length
+    if (was !== turnOf.current) return
     const [title, button] = !id ? [had > 1 ? `Remove the assignee from ${had} tickets?` : 'Remove the assignee?', 'Remove']
       : id === me ? [theirs < tickets.length ? `Take ${them}, ${theirs} of them from ${from}?`.replace(' ,', ',') : `Take ${many ? them : 'it '}from ${from}?`, 'Take It'] : support ? [`Assign ${them}to ${name}${email}?`, 'Assign'] : [`Hand it over to ${name}${email}?`, 'Hand Over']
     setMenu({ kind: 'ask', anchor: where, title, button, fields: [], bad: !id, onDone: () => giveNow(tickets, id, name) })
@@ -191,7 +193,8 @@ export function useWork(session: Session = NOTHING, readAgain: () => Promise<voi
   }
   async function askMany(tickets: Ticket[], anchor: Element, name: 'resolve' | 'cancel') {
     // Only a type made on the site has rules. A ticket that cannot be read now says so when it is saved.
-    const where = at(anchor), ruled = tickets.filter((t) => configuredTypes[t.kind]), note = rulesLeft((await Promise.all(ruled.map((t) => detailOf(t.row_id).catch(() => null)))).filter((d): d is Detail => Boolean(d)))
+    const was = turnOf.current, where = at(anchor), ruled = tickets.filter((t) => configuredTypes[t.kind]), note = rulesLeft((await Promise.all(ruled.map((t) => detailOf(t.row_id).catch(() => null)))).filter((d): d is Detail => Boolean(d)))
+    if (was !== turnOf.current) return
     setMenu({ kind: 'ask', anchor: where, note, kept: keptFor(tickets, name), title: `${name === 'resolve' ? 'Resolve' : 'Cancel'} ${tickets.length === 1 ? 'Ticket' : `${tickets.length} Tickets`}`, bad: name === 'cancel',
     fields: [{ name: 'reason', label: name === 'resolve' ? 'What was done' : 'Why they are cancelled', type: 'text', required: true }, ...(name === 'resolve' ? [{ name: 'reference', label: support ? 'Where to see it is done' : 'Where to see it is done (optional)', type: 'text', required: support }] : [])],
     onDone: (values) => run(() => each(tickets, async (t) => {
@@ -229,14 +232,16 @@ export function useWork(session: Session = NOTHING, readAgain: () => Promise<voi
   }
 
   const close = useCallback(() => setMenu(null), [])
+  /** What a box was opened for is no longer what the page shows or has picked. One still being prepared never opens. */
+  const moved = useCallback(() => { turnOf.current++; setMenu(null) }, [])
   // A box belongs to the ticket it was opened on: it never stays over another one. Its words wait for that ticket.
-  useEffect(close, [shows])
+  useEffect(moved, [shows])
   const menus = menu && (menu.kind === 'person' ? <PeopleMenu anchor={menu.anchor} people={menu.people} me={me} now={menu.tickets.length === 1 ? menu.tickets[0]!.assigned_to : null} label={menu.hands ? 'Hand it over to' : 'Find a person'}
     onPick={(p) => void giveTo(menu.tickets, p.row_id, p.full_name, menu.anchor)} onNobody={support && menu.tickets.some((t) => t.assigned_to) ? () => void giveTo(menu.tickets, null, '', menu.anchor) : undefined} onClose={close} />
     : menu.kind === 'ask' ? <AskMenu key={menu.title} {...menu} onClose={close} />
       : menu.record ? <RecordMenu key={menu.record.row} anchor={menu.anchor} label={menu.label} options={menu.options} record={menu.record} onPick={menu.pick} onClose={close} />
       : <ChoiceMenu width={208} key={menu.label} anchor={menu.anchor} label={menu.label} options={menu.options} onPick={menu.pick} onClose={close} />)
-  return { said, setSaid, undo, run, on, tell, urgent, urgency, give, giveTo, mayGive, make, chooseStatus, place, askMany, write, drafts, setDraft, choose, ask, menus, attachIcon: <Upload size={15} aria-hidden className="shrink-0 text-ink-subtle" /> }
+  return { said, setSaid, undo, run, on, tell, urgent, urgency, give, giveTo, mayGive, make, chooseStatus, place, askMany, write, drafts, setDraft, choose, ask, moved, menus, attachIcon: <Upload size={15} aria-hidden className="shrink-0 text-ink-subtle" /> }
 }
 export type Work = ReturnType<typeof useWork>
 export const nameOf = (id: unknown) => person(id)

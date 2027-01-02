@@ -143,6 +143,15 @@ it('a reason half written is not lost by a press elsewhere', async (page) => {
   }
   await fill(page, { reason: 'Raised by accident' }); await state(page, t.row_id, 'Cancelled'); assert.equal((await now(page, b.row_id)).ticket_state, 'New')
 })
+it('a box opened for picked tickets closes when the pick changes, and never does anything to one let go', async (page) => {
+  const [a, b, c] = [await make(page), await make(page), await make(page)], pick = (t) => row(page, t.title).getByTestId('pick').click()
+  await visit(page, '?all'); await pick(a); await pick(b)
+  await press(page, 'cancel', 'Cancel'); await by(page, 'field-reason').fill('Raised twice')
+  await pick(b); await by(page, 'asks').waitFor({ state: 'detached' }); await pick(c)
+  await press(page, 'cancel', 'Cancel'); assert.equal(await by(page, 'field-reason').inputValue(), '')
+  await fill(page, { reason: 'Not needed' }); await state(page, a.row_id, 'Cancelled'); await state(page, c.row_id, 'Cancelled'); assert.equal((await now(page, b.row_id)).ticket_state, 'New')
+  await pick(b); await press(page, 'assign', 'Assign To'); await by(page, 'pick-person').waitFor(); await pick(b); await by(page, 'pick-person').waitFor({ state: 'detached' })
+})
 it('assign from the row, take it back, and mark urgent and undo', async (page) => {
   const t = await make(page)
   await visit(page, '?all')

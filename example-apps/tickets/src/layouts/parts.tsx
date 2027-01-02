@@ -1,5 +1,5 @@
 // The small pieces every screen is drawn with. The screens decide where they go.
-import { useRef, useState, type ComponentProps, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ComponentProps, type ReactNode } from 'react'
 import { IconButton as Sign, Named, RecordLink, StatusPill, chipClasses, chipHue, cx, Button, TextInput } from '@featherbase/ui-kit'
 import { TICKET, type Session, type Ticket } from '../api'
 import { PersonLink } from '../person-link'
@@ -65,6 +65,9 @@ export function TitleLink({ ticket, whole }: { ticket: Ticket; whole?: boolean }
 export function Picked({ s, tickets }: { s: Screen; tickets: Ticket[] }) {
   const { work } = s, one = (label: string, testid: string, does: (at: Element) => void, icon?: ReactNode, bad?: boolean) =>
     <Small variant={bad ? 'danger' : 'secondary'} className="!min-h-7 !gap-1.5 !px-2 !text-[13px]" onClick={(e) => does(e.currentTarget)} data-testid={testid}>{icon}{label}</Small>
+  // A box opened for these tickets closes when others are picked, or none.
+  const ids = tickets.map((t) => t.row_id).sort().join()
+  useEffect(() => work.moved, [ids])
   return <>
     {one('Resolve', 'resolve', (at) => work.askMany(tickets, at, 'resolve'))}
     {s.session.capabilities.support && one('Assign To', 'assign', (at) => void work.give(tickets, at), <Icon of="person" />)}
