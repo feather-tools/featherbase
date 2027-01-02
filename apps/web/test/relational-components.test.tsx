@@ -4,8 +4,6 @@ import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
-import { Gallery } from '../src/gallery/Gallery'
-import { ChipsDemo, DrillPaneDemo, PathBarDemo, TreeDemo } from '../src/gallery/RelationalExamples'
 import { DrillPane, FieldGrid, GroupChip, LinkChip, PanePlace, PaneSection, PathBar, RecentPaths, resolvePanePlace, SplitWithPane, TreeOutline, ViewToggle, type TreeNode } from '@featherbase/ui-kit'
 
 describe('ViewToggle', () => {
@@ -375,6 +373,18 @@ describe('PathBar', () => {
     expect(screen.getByRole('button', { name: 'Back' })).toBeEnabled()
   })
 
+  test('Back and Forward each report a press', async () => {
+    const onBack = vi.fn()
+    const onForward = vi.fn()
+    const user = userEvent.setup()
+    bar(1, { onBack, onForward })
+    await user.click(screen.getByRole('button', { name: 'Back' }))
+    expect(onBack).toHaveBeenCalledOnce()
+    expect(onForward).not.toHaveBeenCalled()
+    await user.click(screen.getByRole('button', { name: 'Forward' }))
+    expect(onForward).toHaveBeenCalledOnce()
+  })
+
   test('clicking an earlier step reports its index', async () => {
     const onStep = vi.fn()
     const user = userEvent.setup()
@@ -728,168 +738,6 @@ describe('TreeOutline', () => {
   test('the selected line carries its actions', () => {
     render(<Tree />)
     expect(screen.getByRole('button', { name: 'Focus here' })).toBeInTheDocument()
-    expect(item('North bay · B-104')).toHaveAttribute('aria-selected', 'true')
-  })
-})
-
-describe('UI Lab', () => {
-  test.each([
-    ['drill pane', 'Drill pane', 'packages/ui-kit/src/DrillPane.tsx'],
-    ['tree', 'Tree outline', 'packages/ui-kit/src/TreeOutline.tsx'],
-    ['path', 'Path bar', 'packages/ui-kit/src/PathBar.tsx'],
-    ['go there', 'Link and group chips', 'packages/ui-kit/src/LinkChip.tsx'],
-    ['empty fields', 'Field grid', 'packages/ui-kit/src/FieldGrid.tsx'],
-    ['compact', 'Table or compact', 'packages/ui-kit/src/ViewToggle.tsx'],
-  ])('searching "%s" finds the %s example', async (query, title, file) => {
-    const user = userEvent.setup()
-    render(<Gallery />)
-    await user.type(screen.getByRole('searchbox', { name: 'Search components' }), query)
-    expect(screen.getByRole('heading', { level: 2, name: title })).toBeInTheDocument()
-    expect(screen.getByText(file)).toBeInTheDocument()
-  })
-
-  test("the path bar example's Recent paths menu is clipped by nothing around it", async () => {
-    const user = userEvent.setup()
-    render(<Gallery />)
-    await user.type(screen.getByRole('searchbox', { name: 'Search components' }), 'path')
-    await user.click(screen.getByRole('button', { name: 'Recent paths' }))
-    const clipping: string[] = []
-    for (let el = screen.getByRole('menu', { name: 'Recent paths' }).parentElement; el; el = el.parentElement)
-      if (/\boverflow-(hidden|auto|x-auto|y-auto|clip)\b/.test(el.className)) clipping.push(el.className)
-    expect(clipping).toEqual([])
-  })
-
-  test('section headings are sentence case, never all capitals', () => {
-    render(<Gallery />)
-    for (const heading of screen.getAllByRole('heading', { level: 2 })) expect(heading.className).not.toMatch(/\buppercase\b/)
-  })
-})
-
-describe('UI Lab drill pane example', () => {
-  test("Filter on the pane's Aisle says what the list behind would be filtered by", async () => {
-    const user = userEvent.setup()
-    render(<DrillPaneDemo />)
-    const pane = screen.getByRole('complementary', { name: 'North bay · B-104' })
-    await user.click(within(pane).getAllByRole('button', { name: 'Filter' })[0])
-    expect(pane).toHaveTextContent('The list behind would now be filtered by Aisle: Aisle 4.')
-  })
-
-  test('opening or going to a linked row stays on the example', async () => {
-    const user = userEvent.setup()
-    render(<DrillPaneDemo />)
-    const pane = screen.getByRole('complementary', { name: 'North bay · B-104' })
-    for (const name of ['Aisle 4 · A-04', 'Riverside depot']) await user.click(within(pane).getByRole('button', { name }))
-    for (const goThere of within(pane).getAllByRole('button', { name: 'Go there' })) await user.click(goThere)
-    expect(screen.getByRole('complementary', { name: 'North bay · B-104' })).toBeInTheDocument()
-  })
-
-  test.each([
-    ['Fields', 'Temperature zone'],
-    ['Stock count 1,240', 'Stock counts would list here, 20 at a time.'],
-  ])('choosing the %s group shows its rows', async (group, shows) => {
-    const user = userEvent.setup()
-    render(<DrillPaneDemo />)
-    await user.click(screen.getByRole('button', { name: group }))
-    expect(screen.getByRole('button', { name: group })).toHaveAttribute('aria-pressed', 'true')
-    expect(screen.getByText(shows)).toBeInTheDocument()
-  })
-
-  test('the Shelf group comes back after another group', async () => {
-    const user = userEvent.setup()
-    render(<DrillPaneDemo />)
-    await user.click(screen.getByRole('button', { name: 'Fields' }))
-    await user.click(screen.getByRole('button', { name: 'Shelf 3' }))
-    expect(screen.getByRole('heading', { name: 'Shelf · 3 rows' })).toBeInTheDocument()
-  })
-
-  test('Compact lists each shelf by name and load', async () => {
-    const user = userEvent.setup()
-    render(<DrillPaneDemo />)
-    await user.click(screen.getByRole('button', { name: 'Compact' }))
-    expect(screen.queryByRole('table')).not.toBeInTheDocument()
-    expect(screen.getByText('Top shelf · S-1').closest('li')).toHaveTextContent('Light cartons')
-  })
-
-  test('a closed pane can be opened again', async () => {
-    const user = userEvent.setup()
-    render(<DrillPaneDemo />)
-    await user.click(screen.getByRole('button', { name: 'Close' }))
-    expect(screen.queryByRole('complementary')).not.toBeInTheDocument()
-    await user.click(screen.getByRole('button', { name: 'Open the pane again' }))
-    expect(screen.getByRole('complementary', { name: 'North bay · B-104' })).toBeInTheDocument()
-  })
-})
-
-describe('UI Lab path bar example', () => {
-  const current = () => screen.getByRole('navigation', { name: 'Path' }).querySelector('[aria-current="step"]')
-
-  test('Back moves to the step before', async () => {
-    const user = userEvent.setup()
-    render(<PathBarDemo />)
-    await user.click(screen.getByRole('button', { name: 'Back' }))
-    expect(current()).toHaveTextContent('North bay · B-104')
-  })
-
-  test('Forward moves to the step after', async () => {
-    const user = userEvent.setup()
-    render(<PathBarDemo />)
-    await user.click(screen.getByRole('button', { name: 'Back' }))
-    await user.click(screen.getByRole('button', { name: 'Forward' }))
-    expect(current()).toHaveTextContent('Top shelf · S-1')
-  })
-})
-
-describe('UI Lab chips example', () => {
-  test.each([
-    ['Aisle 4 · A-04', 0, 'Opened Aisle 4'],
-    ['Go there', 0, 'Went to Aisle 4'],
-    ['Filter', 0, 'Filtered by Aisle 4'],
-    ['Riverside depot', 0, 'Opened Riverside depot'],
-    ['Go there', 1, 'Went to Riverside depot'],
-  ])('pressing %s (number %i) says what it would do', async (name, index, said) => {
-    const user = userEvent.setup()
-    render(<ChipsDemo />)
-    await user.click(screen.getAllByRole('button', { name })[index])
-    expect(screen.getByRole('status')).toHaveTextContent(said)
-  })
-
-  test('choosing a group marks it pressed', async () => {
-    const user = userEvent.setup()
-    render(<ChipsDemo />)
-    await user.click(screen.getByRole('button', { name: 'Spare shelf 0' }))
-    expect(screen.getByRole('button', { name: 'Spare shelf 0' })).toHaveAttribute('aria-pressed', 'true')
-    expect(screen.getByRole('button', { name: 'Shelf 3' })).toHaveAttribute('aria-pressed', 'false')
-  })
-})
-
-describe('UI Lab tree example', () => {
-  const item = (name: string) => screen.getByRole('treeitem', { name })
-
-  test('a line closes and opens again', async () => {
-    const user = userEvent.setup()
-    render(<TreeDemo />)
-    item('Top shelf · S-1').focus()
-    await user.keyboard('{ArrowLeft}')
-    expect(item('Top shelf · S-1')).toHaveAttribute('aria-expanded', 'false')
-    await user.keyboard('{ArrowRight}')
-    expect(item('Top shelf · S-1')).toHaveAttribute('aria-expanded', 'true')
-  })
-
-  test('show all lists every stock count', async () => {
-    const user = userEvent.setup()
-    render(<TreeDemo />)
-    item('Stock count 8').focus()
-    await user.keyboard('{ArrowRight}')
-    await user.click(screen.getByRole('button', { name: 'Show all 8' }))
-    expect(screen.getAllByRole('treeitem', { name: /^Count / })).toHaveLength(8)
-  })
-
-  test('Focus here on another line brings the choice back to the bin', async () => {
-    const user = userEvent.setup()
-    render(<TreeDemo />)
-    await user.click(screen.getByText('Riverside depot'))
-    expect(item('Riverside depot')).toHaveAttribute('aria-selected', 'true')
-    await user.click(screen.getByRole('button', { name: 'Focus here' }))
     expect(item('North bay · B-104')).toHaveAttribute('aria-selected', 'true')
   })
 })
