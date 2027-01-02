@@ -2,6 +2,9 @@
 -- jobs; one more job can be given beyond a level. In code a job is a "duty" (jobs.ts is the background jobs).
 -- This replaces the first draft's three tables (0217), which no released site ever had: App Access held one person's
 -- level, App Access Extra one person's one extra right, and App Level Change a level's grid of rights.
+--
+-- Changes: An app is given to a person or a role at a level, and a level is a set of jobs.
+-- Can be undone: no. The version before does not know levels and jobs, so people lose the access they were given by them.
 drop table if exists featherbase.app_access_extra;
 drop table if exists featherbase.app_access;
 drop table if exists featherbase.app_level_change;

@@ -2,6 +2,9 @@
 -- named set of rights the app declares: what its holders may do with the app's records, and which of its actions they
 -- may use. A site may change a level (App Level Change) and may allow one person one more thing (App Access Extra),
 -- with a reason. The server compiles levels into Permission rows, so every route enforces them the same way.
+--
+-- Changes: Makes room for what each person may do inside an app. The migration 0219 replaces it at once.
+-- Can be undone: yes. It only adds empty tables, which the version before never reads.
 create table if not exists featherbase.app_access (
   person character varying(140) not null,
   app character varying(140) not null,
