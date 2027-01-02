@@ -391,6 +391,24 @@ test('the headings are one band with round ends, whatever its first and last cel
   expect(ends()).toEqual(['start and end'])
 })
 
+test('over the band of a group the headings are round at the top only, so that the two join; over rows, or words for none, all round', async () => {
+  const two = [...pieces().columns, { name: 'stage', label: 'Stage', cell: (job: Job) => job.stage }]
+  const round = () => [...document.querySelectorAll('thead th')].map((cell) => [...cell.classList].filter((each) => each.startsWith('rounded')).join(' '))
+  const grouped = { columns: two, groupings: [groupedBy<Job>({ name: 'stage', label: 'Stage', by: (job) => job.stage })], start: { beside: false } }
+  await draw(<RecordList {...pieces(grouped)} />)
+  expect(round()).toEqual(['rounded-tl-lg', '', 'rounded-tr-lg'])
+  cleanup()
+  await draw(<RecordList {...pieces({ ...grouped, picked: () => null })} />)
+  await click(screen.getByRole('checkbox', { name: 'Select Fix the gate' }))
+  expect(round()).toEqual(['rounded-tl-lg', '', 'rounded-tr-lg'])
+  cleanup()
+  await draw(<RecordList {...pieces({ ...grouped, rows: [] })} />)
+  expect(round()).toEqual(['rounded-l-lg', '', 'rounded-r-lg'])
+  cleanup()
+  await draw(<RecordList {...pieces({ columns: two, start: { beside: false } })} />)
+  expect(round()).toEqual(['rounded-l-lg', '', 'rounded-r-lg'])
+})
+
 test('the list\'s name is as large as any page\'s title; in a list that is part of a page it is smaller than that', async () => {
   const look = (element: Element) => [...element.classList].filter((each) => /^(text|font)-/.test(each))
   render(<PageHeader title="A page" />)
