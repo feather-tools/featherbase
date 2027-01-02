@@ -65,8 +65,9 @@ export const prototypePath = (name) => (name ? `/featherbase/admin/prototype/${e
  * checkouts never share either and one checkout gets the same ones each time. The Postgres login is the one
  * `pnpm dev` would use (`loginUrl`: DATABASE_URL, from the environment or .env.local); only the database differs.
  */
-export function scratchSite(checkout, loginUrl = 'postgres://postgres:postgres@127.0.0.1:5432/featherbase') {
-  const mark = createHash('sha256').update(resolve(checkout)).digest('hex')
+export function scratchSite(checkout, loginUrl = 'postgres://postgres:postgres@127.0.0.1:5432/featherbase', site = DEFAULT_SITE) {
+  // Another site of the same checkout has other apps: it gets a database of its own too.
+  const mark = createHash('sha256').update(`${resolve(checkout)}${site === DEFAULT_SITE ? '' : `\n${site}`}`).digest('hex')
   const database = new URL(loginUrl)
   database.pathname = `/featherbase_prototype_${mark.slice(0, 8)}`
   database.search = ''
@@ -82,7 +83,8 @@ const portFree = (port) => new Promise((done) => {
 
 /** Two free ports next to each other, from `first` upward: the web app's, then the API's. */
 export async function freePorts(first, free = portFree) {
-  for (let port = first; port < first + 200; port += 2) if (await free(port) && await free(port + 1)) return { web: port, api: port + 1 }
+  // 6000 is a port browsers refuse.
+  for (let port = first; port < first + 200; port += 2) if (port !== 6000 && await free(port) && await free(port + 1)) return { web: port, api: port + 1 }
   throw new PrototypeError(`No two free ports from ${first} to ${first + 200}. Stop what holds them.`)
 }
 
@@ -92,10 +94,17 @@ const alive = (pid) => {
 }
 /** The prototype site this checkout already runs, if it still answers. */
 async function running(base = root) {
-  if (!existsSync(stateFile(base))) return undefined
-  let state
-  try { state = JSON.parse(readFileSync(stateFile(base), 'utf8')) } catch { return undefined }
-  if (!alive(state.pid)) return undefined
+  const read = () => {
+    try { return JSON.parse(readFileSync(stateFile(base), 'utf8')) } catch { return undefined }
+  }
+  let state = read()
+  // Another run is starting it: wait for that one, up to three minutes.
+  for (let waited = 0; state?.starting && alive(state.pid) && waited < 180; waited++) {
+    if (waited === 0) console.log('==> This checkout\'s prototype site is being started by another run; waiting for it')
+    await new Promise((done) => setTimeout(done, 1000))
+    state = read()
+  }
+  if (!state || state.starting || !alive(state.pid)) return undefined
   try { return (await fetch(`http://localhost:${state.web}/`)).ok ? state : undefined } catch { return undefined }
 }
 
@@ -116,16 +125,18 @@ function loadEnvLocal() {
 }
 
 /** Starts the site with `pnpm dev`'s own code and resolves once it says it is running. */
-function startSite(command, site, ports) {
+function startSite(command, site, ports, onSpawn) {
   const declaresMadeUp = (() => {
     const [client, name] = command.site.split('/')
     const folder = command.clientFolder ? resolve(command.clientFolder) : join(root, 'client-apps', client)
     try { return Boolean(JSON.parse(readFileSync(join(folder, 'sites', `${name}.json`), 'utf8')).madeUpData) } catch { return false }
   })()
-  const args = [join(root, 'tools/dev.mjs'), command.site, ...(declaresMadeUp ? ['--made-up-data'] : []), ...(command.clientFolder ? ['--client-folder', command.clientFolder] : []), ...(command.watch ? ['--watch', command.watch] : [])]
+  const args = [join(root, 'tools/dev.mjs'), command.site, ...(declaresMadeUp ? ['--made-up-data'] : []), ...(command.clientFolder ? ['--client-folder', resolve(command.clientFolder)] : []), ...(command.watch ? ['--watch', command.watch] : [])]
   const env = { ...process.env, DATABASE_URL: site.databaseUrl, WEB_PORT: String(ports.web), API_PORT: String(ports.api) }
-  delete env.FILE_STORAGE_DIR
+  // Empty, not absent: the site then keeps its uploads beside its own database, whatever .env.local names for `pnpm dev`.
+  env.FILE_STORAGE_DIR = ''
   const child = spawn(process.execPath, args, { cwd: root, env, stdio: ['ignore', 'pipe', 'inherit'] })
+  onSpawn(child)
   return new Promise((done, fail) => {
     let said = ''
     let quiet
@@ -142,6 +153,27 @@ function startSite(command, site, ports) {
   })
 }
 
+/**
+ * Stops a site this run started, and ends this run when the site ends by itself. While this run is the one stopping
+ * it, the site's end is not the run's: the run goes on to say what it found and to exit with that.
+ */
+export function siteStopper(child, forget, exit = (code) => process.exit(code)) {
+  let stopping = false
+  child.once('exit', (code) => {
+    forget()
+    if (!stopping) exit(code ?? 0)
+  })
+  return {
+    stop: () => new Promise((done) => {
+      stopping = true
+      forget()
+      if (child.exitCode !== null) return done()
+      child.once('exit', () => done())
+      child.kill('SIGINT')
+    }),
+  }
+}
+
 /** Looks at the prototype in a headless browser; returns the pictures, and throws with the page's errors. */
 function look(state, name, folder, ...flags) {
   const result = spawnSync(process.execPath, ['scripts/prototype-look.mjs', `http://localhost:${state.web}`, `http://127.0.0.1:${state.api}`, prototypePath(name), folder, ...flags], { cwd: join(root, 'apps/web'), encoding: 'utf8' })
@@ -153,7 +185,7 @@ function look(state, name, folder, ...flags) {
 
 /** One HTML file: the Admin built as one script and one stylesheet, with the recording in front of it. */
 export function oneFile({ title, css, script, recording }) {
-  const safe = (text) => text.replaceAll('</script', '<\\/script')
+  const safe = (text) => text.replace(/<(?=\/script|!--)/gi, '\\x3c')
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${title}</title><style>${css.replaceAll('</style', '<\\/style')}</style></head><body><div id="root"></div><script>window.__PROTOTYPE_RECORDING__ = ${safe(recording)}</script><script type="module">${safe(script)}</script></body></html>\n`
 }
 
@@ -180,30 +212,27 @@ export async function main(argv) {
 
   let state = await running()
   let started
+  let stopper
   if (state && (state.site !== command.site || (command.watch && state.watch !== command.watch)))
     throw new PrototypeError(`This checkout's prototype site is already running as ${state.site}${state.watch ? ` --watch ${state.watch}` : ''} (process ${state.pid}). Stop it first (kill ${state.pid}), then run this again.`)
   if (!state) {
     loadEnvLocal()
-    const site = scratchSite(root, process.env.DATABASE_URL)
+    const site = scratchSite(root, process.env.DATABASE_URL, command.site)
     const ports = await freePorts(site.firstPort)
-    started = await startSite(command, site, ports)
-    state = { pid: started.child.pid, web: ports.web, api: ports.api, site: command.site, watch: command.watch }
-    mkdirSync(dirname(stateFile()), { recursive: true })
+    // From the moment the site's process exists, it is on record and this run stops it when it is stopped itself:
+    // a second run in the half minute of starting waits for this one instead of starting another on the same database.
+    started = await startSite(command, site, ports, (child) => {
+      state = { pid: child.pid, web: ports.web, api: ports.api, site: command.site, watch: command.watch, starting: true }
+      mkdirSync(dirname(stateFile()), { recursive: true })
+      writeFileSync(stateFile(), `${JSON.stringify(state)}\n`)
+      stopper = siteStopper(child, () => rmSync(stateFile(), { force: true }))
+      for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(signal, () => void stopper.stop().then(() => process.exit(0)))
+    })
+    delete state.starting
     writeFileSync(stateFile(), `${JSON.stringify(state)}\n`)
   }
   // Only a site this run started is this run's to stop.
-  const stop = () => new Promise((done) => {
-    if (!started) return done()
-    rmSync(stateFile(), { force: true })
-    if (started.child.exitCode !== null) return done()
-    started.child.once('exit', done)
-    started.child.kill('SIGINT')
-  })
-  for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(signal, () => void stop().then(() => process.exit(0)))
-  started?.child.once('exit', (code) => {
-    rmSync(stateFile(), { force: true })
-    process.exit(code ?? 0)
-  })
+  const stop = () => stopper?.stop() ?? Promise.resolve()
 
   const address = `http://localhost:${state.web}`
   const lines = ['', `==> ${command.name ? `Prototype ${command.name}` : 'The prototype site'} is ${started ? 'ready' : 'already running'}.${started ? ' Ctrl-C stops it.' : ''}`]

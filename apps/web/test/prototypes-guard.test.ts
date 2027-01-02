@@ -7,7 +7,7 @@ import { execFileSync } from 'node:child_process'
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, test } from 'vitest'
-import { kitGaps, prototypeFaults } from 'server/src/prototype-check'
+import { kitGaps, prototypeFaults, prototypeSources } from 'server/src/prototype-check'
 
 const ROOT = join(__dirname, '../../..')
 const PROTOTYPES = 'apps/web/src/prototypes/'
@@ -26,6 +26,26 @@ test('no built screen holds a part marked "not in the kit yet", or the prototype
   expect(marked.map((file) => `${file} still draws a prototype's part. On the issue's branch that is the prototype; before the screen is built, the part it marks goes into @featherbase/ui-kit and the mark goes`)).toEqual([])
 })
 
+test('a production build has no way to a prototype: the Admin reaches the page only behind the development check', () => {
+  const router = source('apps/web/src/router.tsx')
+  expect(router).toMatch(/import\.meta\.env\.DEV \|\| import\.meta\.env\.MODE === 'prototype' \? lazy\(\(\) => import\('\.\/prototype\/PrototypePage'\)\) : null/)
+  const reaching = listed('apps/web/src').filter((file) => !file.startsWith(PROTOTYPES) && !file.startsWith('apps/web/src/prototype/') && /['"][./\w-]*\/prototypes?\/[\w-]+['"]/.test(source(file)))
+  expect(reaching).toEqual(['apps/web/src/router.tsx'])
+  expect(router.match(/['"][./\w-]*\/prototypes?\/[\w-]+['"]/g)).toHaveLength(1)
+})
+
+test('a made-up ticket or order number is not a colour, and a part is found wherever its name is written', () => {
+  const code = "import { Card, NotInKit } from '@featherbase/ui-kit'\nconst ROWS = ['Order #1501', 'Ticket #2034 was closed']\nexport default () => <NotInKit className=\"mt-2\" part=\"Order trail\"><Card>{ROWS}</Card></NotInKit>"
+  expect(prototypeFaults(code)).toEqual([])
+  expect(kitGaps(code)).toEqual(['Order trail'])
+})
+
+test("a prototype's neighbours are read with it", () => {
+  const sources = prototypeSources(join(ROOT, PROTOTYPES, 'starter.tsx'))
+  expect(sources).toHaveLength(1 + (sources[0]!.match(/from '\.\/[\w-]+'/g) ?? []).length)
+  expect(sources.flatMap(kitGaps)).toEqual(['Route for the day'])
+})
+
 describe('each rule catches what it is for and nothing else', () => {
   const kit = "import { Button } from '@featherbase/ui-kit'\n"
   test.each([
@@ -34,6 +54,8 @@ describe('each rule catches what it is for and nothing else', () => {
     ['a colour written out', `${kit}export default () => <Button className="bg-[#1c2126]">Save</Button>`, /writes a colour out/],
     ['a colour function', `${kit}export default () => <Button className="text-[rgb(0_0_0)]">Save</Button>`, /writes a colour out/],
     ['a part from the web app', `${kit}import { ListView } from '../components/ListView'\nexport default () => <ListView />`, /imports \.\.\/components\/ListView/],
+    ['a screen of the web app passed on as its own', `export { default } from '../pages/ListView'`, /imports \.\.\/pages\/ListView/],
+    ['a style sheet of its own', `${kit}export default () => <><style>{'.x{gap:4px}'}</style><Button>Save</Button></>`, /sets a style of its own/],
     ['a stock library', `import * as Dialog from '@radix-ui/react-dialog'\nexport default () => <Dialog.Root />`, /imports @radix-ui\/react-dialog/],
   ])('%s is refused', (_what, code, said) => {
     expect(prototypeFaults(code).join('\n')).toMatch(said)

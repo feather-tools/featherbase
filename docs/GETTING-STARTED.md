@@ -157,7 +157,7 @@ up and it only prints the address. Ctrl-C stops the site.
 
 **A platform screen** is one file: copy `apps/web/src/prototypes/starter.tsx` to
 `<name>.tsx` and open `pnpm prototype <name>`. Its default export is the screen;
-the page saves as you edit. It is drawn in the Admin's frame, under a strip that
+the page updates as you save. It is drawn in the Admin's frame, under a strip that
 says it is a prototype and switches between the states a screen is agreed in:
 populated, empty, loading, failed and no access (also `?state=empty` in the
 address). Give the screen its made-up rows through `usePrototypeRows`, so that
@@ -169,7 +169,8 @@ production build has none.
 For another site, add `--site <client>/<site>`, and in a client's repository
 `--client-folder`, as for `pnpm dev`.
 
-**Only the kit's parts.** A prototype imports React and `@featherbase/ui-kit`,
+**Only the kit's parts.** A prototype imports React, `@featherbase/ui-kit`, the
+shared names (`shared`) and its own neighbours in the folder (`./route-panel`),
 nothing else. Look a part up in Storybook first
 (`pnpm --filter web exec storybook tools docs list`). A control drawn by hand, a
 colour written out or a `style=` fails `apps/web/test/prototypes-guard.test.ts`,

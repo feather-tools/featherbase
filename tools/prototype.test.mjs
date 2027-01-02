@@ -4,7 +4,8 @@ import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { DEFAULT_SITE, PrototypeError, freePorts, oneFile, parseCommand, prototypeNames, prototypePath, scratchSite } from './prototype.mjs'
+import { EventEmitter } from 'node:events'
+import { DEFAULT_SITE, PrototypeError, freePorts, oneFile, siteStopper, parseCommand, prototypeNames, prototypePath, scratchSite } from './prototype.mjs'
 
 test('with nothing said, the site is the made-up one and no prototype is named', () => {
   assert.deepEqual(parseCommand([]), { name: undefined, site: DEFAULT_SITE, clientFolder: undefined, watch: undefined, check: false, file: false })
@@ -59,9 +60,41 @@ test('the ports are the first free pair from the checkout\'s own', async () => {
 })
 
 test('the one file holds the styles, the recording and the script, and text inside them cannot end it early', () => {
-  const file = oneFile({ title: 'Prototype: visits', css: 'a{}</style>', script: 'x="</script>"', recording: '{"note":"</script>"}' })
-  assert.equal(file.match(/<\/script>/g).length, 2)
+  const file = oneFile({ title: 'Prototype: visits', css: 'a{}</style>', script: 'x="</script>"', recording: '{"note":"</script></SCRIPT><!--<script>"}' })
+  assert.ok(!file.includes('<!--'))
+  assert.equal(file.match(/<\/script>/gi).length, 2)
   assert.equal(file.match(/<\/style>/g).length, 1)
   assert.ok(file.indexOf('__PROTOTYPE_RECORDING__') < file.indexOf('type="module"'))
   assert.match(file, /<title>Prototype: visits<\/title>/)
+})
+
+test('another site of the same checkout gets another database', () => {
+  const made = scratchSite('/work/one')
+  assert.deepEqual(scratchSite('/work/one', undefined, DEFAULT_SITE), made)
+  assert.notEqual(scratchSite('/work/one', undefined, 'some_client/main').databaseUrl, made.databaseUrl)
+})
+
+test('a port browsers refuse is never the site\'s', async () => {
+  assert.deepEqual(await freePorts(6000, async () => true), { web: 6002, api: 6003 })
+})
+
+const fakeSite = () => Object.assign(new EventEmitter(), { exitCode: null, signals: [], kill(signal) { this.signals.push(signal); queueMicrotask(() => { this.exitCode = 0; this.emit('exit', 0) }) } })
+
+test('stopping the site this run started does not end the run: it goes on to say what it found', async () => {
+  const site = fakeSite()
+  const exits = []
+  let forgotten = 0
+  const stopper = siteStopper(site, () => forgotten++, (code) => exits.push(code))
+  await stopper.stop()
+  assert.deepEqual(site.signals, ['SIGINT'])
+  assert.deepEqual(exits, [])
+  assert.ok(forgotten >= 1)
+})
+
+test('a site that ends by itself ends the run with its exit code', () => {
+  const site = fakeSite()
+  const exits = []
+  siteStopper(site, () => {}, (code) => exits.push(code))
+  site.emit('exit', 3)
+  assert.deepEqual(exits, [3])
 })

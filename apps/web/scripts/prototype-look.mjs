@@ -43,7 +43,12 @@ for (const state of states) {
   await page.screenshot({ path: shot })
   shots.push(shot)
   if (state === 'populated' && record)
-    writeFileSync(record, JSON.stringify({ path, storage: await page.evaluate(() => Object.fromEntries(Object.entries(localStorage))), answers }))
+    {
+    // The sign-in token stays out of a file that is sent to people: the copy never asks a server, so any word will do.
+    const storage = await page.evaluate(() => Object.fromEntries(Object.entries(localStorage)))
+    if ('fc_token' in storage) storage.fc_token = 'recorded'
+    writeFileSync(record, JSON.stringify({ path, storage, answers }))
+  }
 }
 await browser.close()
 console.log(JSON.stringify({ errors, shots }))

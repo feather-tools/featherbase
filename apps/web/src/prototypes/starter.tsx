@@ -4,7 +4,7 @@
 // The screen: the visits an area manager plans to their stores. All names are made up.
 import { useState } from 'react'
 import {
-  FieldGrid, IconButton, NotInKit, RecordLink, RecordList, RowPersonLabel, StatusPill, X, cx, fmtDate, groupedBy, noGroups, usePrototypeRows,
+  FieldGrid, IconButton, NotInKit, OneLine, RecordLink, RecordList, RowPersonLabel, StatusPill, X, cx, fmtDate, groupedBy, noGroups, usePrototypeRows,
   type ListPlace, type RecordAt, type StatusTone,
 } from '@featherbase/ui-kit'
 
@@ -37,7 +37,7 @@ export default function StoreVisits() {
       place={place} onMove={(to) => setPlace((now) => ({ ...now, ...to }))} start={{ layout: 'table', group: 'status' }} opensFirst={false}
       columns={[
         { name: 'store', label: 'Store', sort: (v) => v.store_name, cell: (v) => <Store of={v} /> },
-        { name: 'by', label: 'Visited By', shows: (room) => room.width > 700, sort: (v) => v.by.name, cell: (v) => <By of={v} /> },
+        { name: 'by', label: 'Visited By', shows: (room) => room.width > 700, sort: (v) => v.by.name, cell: (v) => <OneLine><By of={v} /></OneLine> },
         { name: 'planned', label: 'Planned On', width: '8rem', kind: 'date', newestFirst: true, sort: (v) => v.planned_on, cell: (v) => fmtDate(v.planned_on) },
         { name: 'status', label: 'Status', width: '7rem', sort: (v) => v.status, cell: (v) => <StatusPill tone={TONE[v.status]}>{v.status}</StatusPill> },
       ]}
