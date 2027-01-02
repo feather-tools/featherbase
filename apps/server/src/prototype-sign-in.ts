@@ -2,9 +2,10 @@
 // methods along (a staff service, Google), and anything typed into such a method would be sent to the real service.
 // `pnpm prototype` runs this once the site is up: every method but the local password is switched off. It refuses any
 // database that is not a prototype's scratch one, so it can never switch a real site's sign-in off.
+import { config } from './config'
 import { sql } from './db'
 
-const database = new URL(process.env.DATABASE_URL ?? '').pathname.slice(1)
+const database = new URL(config.databaseUrl).pathname.slice(1)
 if (!/^featherbase_prototype_[0-9a-f]{8}$/.test(database)) {
   console.error(`Not a prototype's scratch database: ${database || '(none)'}. Nothing was changed.`)
   process.exit(1)
