@@ -52,7 +52,7 @@ export default function StoreVisits() {
 function VisitRecord({ visit: v, at }: { visit: Visit; at: RecordAt }) {
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <div className="flex min-h-[3.25rem] shrink-0 items-center gap-2 px-5 pt-1">
+      <div className="flex min-h-13 shrink-0 items-center gap-2 px-5 pt-1">
         <h2 className="m-0 min-w-0 flex-1 truncate text-base font-semibold text-ink">{v.store_name} · {fmtDate(v.planned_on)}</h2>
         <StatusPill tone={TONE[v.status]}>{v.status}</StatusPill>
         <IconButton label="Close" testid="close" onClick={at.close}><X aria-hidden className="size-4" /></IconButton>
