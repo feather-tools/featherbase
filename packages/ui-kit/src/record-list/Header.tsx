@@ -51,11 +51,11 @@ export function Header<R extends RecordRow>({ list, at, groupings, group, words,
         {list.search && <SearchBox label={list.searchLabel ?? 'Search this list'} words={words} short={short} phone={phone} onChange={onWords} />}
         {layouts.length > 1 && !room.phone && <LayoutSwitch layouts={layouts} layout={room.layout} short={short} onChange={onLayout} />}
         {parts.controls}
-        {/* Its word goes before the others': the icon and the line under this one say as much. */}
+        {/* These words go before the others': the icon, and the line under this one, say as much. */}
         <FilterMenu {...filtering} short={short || room.width < 1100} className={cx(thin && 'order-1')} />
         <SortMenu {...sorting} room={room} short={short} className={cx(phone && 'ml-auto', thin && 'order-1')} />
         {groupings.length > 1 && grouped && <button type="button" className={smallButtonClasses(cx('shrink-0 gap-1.5 !px-2.5', phone && !sorts && 'ml-auto', thin && 'order-1'))} aria-haspopup="menu" aria-label={`Group by ${grouped.label}`} data-testid="group-by" onClick={(e) => setMenu(anchorOf(e.currentTarget))}>
-          {!short && <span className="text-ink-subtle">Group:</span>}{grouped.icon}{(!thin || !grouped.icon) && grouped.label}<ChevronDown size={14} aria-hidden /></button>}
+          {!short && room.width >= 1100 && <span className="text-ink-subtle">Group:</span>}{grouped.icon}{(!thin || !grouped.icon) && grouped.label}<ChevronDown size={14} aria-hidden /></button>}
         {parts.more}
       </header>
       {parts.under}

@@ -59,7 +59,7 @@ export function SortMenu<R extends RecordRow>({ by, rows, room, short, sort, onS
       aria-label={first ? `Starred first. ${says || 'Sort'}` : says || 'Sort'} title={[first && 'Starred First', sort && now && `${now.label}: ${ways(now, rows).find(([, dir]) => dir === sort.dir)![0]}`].filter(Boolean).join(', ') || 'Sort this list'}
       onClick={(e) => setMenu(anchorOf(e.currentTarget))}>
       {first && <Star size={14} aria-hidden className="fill-current text-group-amber" />}
-      {sort && now ? <>{!short && <><span className="text-ink-subtle">Sort:</span><span className="max-w-32 truncate">{now.label}</span></>}<Way size={14} aria-hidden /></>
+      {sort && now ? <>{!short && room.width >= 1100 && <><span className="text-ink-subtle">Sort:</span><span className="max-w-32 truncate">{now.label}</span></>}<Way size={14} aria-hidden /></>
         : first ? !short && 'Starred First' : <><ArrowUpDown size={14} aria-hidden />{!short && 'Sort'}</>}
       {!short && <ChevronDown size={14} aria-hidden />}</button>
     {menu && <ChoiceMenu anchor={menu} label="Sort by" width={208} options={options} onClose={() => setMenu(null)} onPick={(_, i) => { setMenu(null); options[i]!.does() }} />}
