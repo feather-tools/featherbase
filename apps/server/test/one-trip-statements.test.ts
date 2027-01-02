@@ -123,6 +123,9 @@ describe('trips to the database for one statement', () => {
     expect(await second(() => sql`select ${'hello'}::text as v`)).toBe(1)
     expect(await second(() => sql`select ${12}::numeric as v`)).toBe(1)
     expect(await second(() => sql`select ${true}::boolean as v`)).toBe(1)
+    // True or false is read the same by every type, so it needs no boolean to go to.
+    expect(await second(() => sql`select ${false}::text as v`)).toBe(1)
+    expect((await sql`select ${false}::text as v, ${true}::boolean as w`)[0]).toEqual({ v: 'false', w: true })
     expect(await second(() => sql`select ${'2027-01-02'}::date as v`)).toBe(1)
     expect(await second(() => sql`select ${null}::jsonb as v`)).toBe(1)
     // A value that says its own type never needed the first trip.
@@ -255,6 +258,10 @@ const BEHIND_ITS_BACK: [was: string, now: string, value: unknown, warm?: unknown
   ['boolean', 'text', true],
   ['boolean', 'bigint', true],
   ['boolean', 'jsonb', false],
+  ['text', 'boolean', true],
+  ['text', 'jsonb', true],
+  ['bigint', 'boolean', false, 1],
+  ['boolean', 'boolean[]', true],
   ['bigint', 'numeric', 7],
   ['bigint', 'jsonb', 7],
   ['bigint', 'jsonb', '{1,2}', 5],
