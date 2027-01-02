@@ -211,6 +211,12 @@ describe('datasets', () => {
       const sent = (await mails()).length
       await pass(4 * HOUR)
       expect(await mails()).toHaveLength(sent)
+      // Mended and loaded, the next problem is told again.
+      await warehouse.alter('alter table {schema}.price_note rename column remark to note')
+      await load(NOTES)
+      await warehouse.alter('alter table {schema}.price_note rename column note to remark')
+      await pass(4 * HOUR)
+      expect(await mails()).toHaveLength(2 * sent)
     })
   })
 
@@ -244,6 +250,26 @@ describe('what may be changed on a dataset', () => {
     await setLoads(admin, PLAN, { loads: 'By Hand' })
     expect(await dataset(PLAN)).toMatchObject({ loads: 'By Hand', runs_at: '05:15', next_load_at: null, chosen: true })
     await expectRefused(admin.post('/api/save_row', { table: 'Dataset', row: { row_id: 'made.up', title: 'Made up', loads: 'By Hand' } }), 417)
+  })
+
+  test('a choice made while the dataset loads is kept, not refused', async ({ admin }) => {
+    await install(admin, await storePlanning([notes()]))
+    const opened = await admin.get<Record<string, unknown>>(`/api/table/Dataset/${encodeURIComponent(NOTES)}`)
+    await note('Today')
+    await load(NOTES)
+    await admin.post('/api/save_row', { table: 'Dataset', row: { ...opened, loads: 'Every Hour' } })
+    expect(await dataset(NOTES)).toMatchObject({ loads: 'Every Hour', row_count: 1, last_outcome: 'Loaded' })
+  })
+
+  test('the clock leaves a dataset of an app that is off, and loads it once the app is back', async ({ admin }) => {
+    await install(admin, await storePlanning([plan({ loads: 'hourly' })]))
+    await publish('Dec-1')
+    await sql`update installed_app set enabled = false where name = ${APP}`
+    await pass(HOUR)
+    expect(await activeSnapshot(PLAN)).toBeNull()
+    await sql`update installed_app set enabled = true where name = ${APP}`
+    await pass(0)
+    expect((await activeSnapshot(PLAN))?.triggered_by).toBe('schedule')
   })
 
   test('an update\'s suggestion applies while nobody has chosen', async ({ admin }) => {

@@ -62,7 +62,7 @@ const NOTHING_LOADED = { run_key: null, last_loaded_at: null, row_count: null, l
 
 /** The dataset's loads are gone (its copy was rebuilt): it says so. */
 export async function forgetLoads(key: string): Promise<void> {
-  await sql`update dataset set ${sql(NOTHING_LOADED)}, updated_at = now() where row_id = ${key}`
+  await sql`update dataset set ${sql(NOTHING_LOADED)} where row_id = ${key}`
 }
 
 export type Attempt =
@@ -70,11 +70,13 @@ export type Attempt =
   | { outcome: 'No New Run' }
   | { outcome: 'Refused' | 'Failed'; problem: string }
 
-/** How a try to load ended, on the dataset's own row. */
+/** How a try to load ended, on the dataset's own row. Its `updated_at` stays:
+ *  that is for a person's change, and moving it would refuse the save of
+ *  someone choosing when the dataset loads while it loads. */
 export async function recordAttempt(key: string, attempt: Attempt): Promise<void> {
   const values = attempt.outcome === 'Loaded' ? { row_count: attempt.rows, run_key: attempt.runKey, last_problem: null, problem_alerted: false }
     : attempt.outcome === 'No New Run' ? { last_problem: null, problem_alerted: false }
       : { last_problem: attempt.problem }
   await sql`update dataset set ${sql({ last_outcome: attempt.outcome, ...values })}, last_tried_at = clock_timestamp(),
-    last_loaded_at = ${attempt.outcome === 'Loaded' ? sql`clock_timestamp()` : sql`last_loaded_at`}, updated_at = now() where row_id = ${key}`
+    last_loaded_at = ${attempt.outcome === 'Loaded' ? sql`clock_timestamp()` : sql`last_loaded_at`} where row_id = ${key}`
 }
