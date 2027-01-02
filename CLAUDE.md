@@ -264,6 +264,12 @@ backlog is excluded unless the owner opts it in.
      it. Don't build it beside the part.
   3. **Only where neither is possible, build it for that screen, and tell the owner before building**: what is
      custom, and why the first two did not do.
+- **Every screen is one of six, or made of them** ([ADR 0039](adr/0039-six-screen-components.md), owner 02-Jan-2027):
+  the Record List (Table, Board, Cards), the Record (beside the list, whole page or window; also the form), the Figures
+  Grid, the Review Queue, the Feed and the Dashboard, with the Data List for what is not a record and the Capture bar
+  for quick entry. Before building a screen, say which of the six it is. A table, a board, a record page or a form made
+  by hand is a bug. Until a component has what a screen needs, the component gains it (#1819); the screen does not get
+  its own. What fits none is built only with the owner's yes, by name.
 - **Every Featherbase record shown on any screen is a RecordLink. A plain-text
   record name is a bug.** The owner's navigation rule (16-Nov-2026, #1227):
   "everything that is a record in FB has to be presented as a link". Use
