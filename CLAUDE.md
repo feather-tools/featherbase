@@ -259,7 +259,7 @@ backlog is excluded unless the owner opts it in.
   In this order:
   1. **Use the shared part.** A list of records is the Record List, with its Table, Board and Cards. Something
      written about a record is written the way a comment is: the same box, with its kinds. The parts are the names in
-     `packages/ui-kit/src/index.ts`, drawn in the look kit's gallery.
+     `packages/ui-kit/src/index.ts`, each with its stories in Storybook.
   2. **Where the part lacks something, extend the platform** (tabs over a list, say), so that every screen gets
      it. Don't build it beside the part.
   3. **Only where neither is possible, build it for that screen, and tell the owner before building**: what is
@@ -286,7 +286,7 @@ backlog is excluded unless the owner opts it in.
   example, a name the kit doesn't export is the story's own page: open the story file for the real use. After changing a kit
   component, run its stories: `... storybook tools test run --stories '[{"storyId":"<id>"}]'`. The same tools are the MCP
   server `storybook` (`.mcp.json`) while `pnpm --filter web storybook` runs. A second worktree sets its own
-  `STORYBOOK_PORT`, for Storybook and for the agent. These tools cover built screens; a prototype uses the look kit, below.
+  `STORYBOOK_PORT`, for Storybook and for the agent. A prototype takes its parts from the same kit, below.
 - **A screen takes its controls from `@featherbase/ui-kit`** (#1990): buttons, fields, text boxes, choices, windows,
   menus and tabs. One drawn by hand misses every later fix to the kit's. What the kit lacks is added to the kit, not to
   the screen, and a stock shadcn part (a `components/ui` folder, Base UI, Radix) is never imported by a screen.
@@ -300,13 +300,17 @@ backlog is excluded unless the owner opts it in.
 - **One chrome** (#1227): the top bar (`TopBar`) and the sidebar (Admin's own,
   or `<featherbase-sidebar>` in an app) are the platform's. An app supplies
   only its nav items and page content, and gives the sidebar an `auto` column.
-- **Every prototype or mockup of a Featherbase screen is drawn with the look
-  kit** (#1408): `packages/ui-kit/look-kit/`. Start from its `README.md` and
-  copy `starter.html`. The kit is plain HTML in the shared components' look, so
-  the screen agreed with users is the screen that gets built. A prototype with
-  its own colours, sidebar or control styles is not ready to be agreed. What
-  the kit lacks is marked "not in the kit" on the prototype and listed in the
-  hand-over, never styled by hand.
+- **A prototype or mockup of a Featherbase screen is a page in a real local Featherbase, made of the kit's parts**
+  (#2034, owner 02-Jan-2027), never a drawing: the real sidebar and top bar, made-up data. `pnpm prototype <name>`
+  starts a scratch site of the checkout's own and prints the address; open it in the Claude browser. A platform screen
+  is one file, `apps/web/src/prototypes/<name>.tsx` (copy `starter.tsx`), shown in the Admin's frame with a switch
+  between populated, empty, loading, failed and no access. An app's screen is prototyped in the app's own code on the
+  issue's branch: `pnpm prototype --watch <app>`. Before showing it, run `pnpm prototype <name> --check`: every state
+  in a headless browser, a picture of each, and it fails on a page error or a broken rule. `--file` makes one HTML
+  file of it for a tablet. A prototype has no control, colour or style of its own
+  (`apps/web/test/prototypes-guard.test.ts`). What the kit lacks goes inside `NotInKit`, built from the nearest parts
+  the kit has: the command lists each one, and so does the hand-over. There is no look kit and no UI Lab any more.
+  The steps are in `docs/GETTING-STARTED.md`, "Prototype a screen".
 
 ### Hard rules
 

@@ -138,48 +138,67 @@ reported separately. With the pnpm fallback, add `--silent` when stdout must
 be only JSON. Help needs no database: `featherbase --help`, or add `--help`
 to any action.
 
-### Prototype with native components
+### Prototype a screen
 
-Before inventing a control, browse `/gallery.html` on the development server.
-Search by name/purpose; each working specimen names its source. Import shared
-controls from `@featherbase/ui-kit` (`packages/ui-kit/src`), with `src/index.css` and the native
-query/router/theme providers. `TabBar` is phone navigation; `ContentTabs` is
-full-content section navigation. `Breadcrumbs` accepts context-preserving links.
-`SearchableList` searches an entire supplied collection, not a loaded page of
-remote results. Its render callback can mount `DataList`; cell callbacks accept
-real `TextInput`/`Select` controls, so an editable mapping needs no second grid.
-
-For the resettable synthetic starter, run from this checkout:
+A prototype is a page in a real local Featherbase, made of the same parts as
+every built screen, with made-up data. It is not a drawing: the sidebar, the top
+bar and the signed-in person are the site's own. One command starts it:
 
 ```bash
-pnpm --filter web exec vite --config vite.prototype.config.ts
+pnpm prototype starter
 ```
 
-Open `/prototype.html` on the printed address (default port 5373; override
-`PROTOTYPE_PORT`). In an Amp orb, run that command as a supervised service and
-share its portal. The prototype server needs no database or credentials and has
-**no live API proxy**. Unknown API/file/socket actions are refused. Its separate
-origin holds synthetic identity and in-memory records; never enter real tokens.
-Normal dev-server launch refuses to initialize this entry. Production builds
-include neither its entry nor its fixtures.
+It needs what `pnpm dev` needs (Node, pnpm, a local Postgres). It starts a
+scratch site of this checkout's own, with its own database
+(`featherbase_prototype_<checkout>`) and its own two ports, fills it with the
+site's made-up data, and prints the address. From nothing that takes about half
+a minute. Sign in once as Administrator / admin. Run it again while the site is
+up and it only prints the address. Ctrl-C stops the site.
 
-`src/gallery/prototype-main.tsx` is the composition point: pass a React screen
-to `createPrototypeRouter` from `PrototypeApp.tsx`. It uses actual `AdminLayout`
-with opt-in wide content; normal routes keep their existing sizing. Use generic
-`ListView`/`FormView` for metadata Tables, `DataList` for non-Table collections.
-`fixtures.ts` defines Lab Project and related Lab Task metadata/records. Scenario
-controls change their responses to populated/empty/loading/error/permission-limited;
-Reset data restores synthetic records, not planning-note drafts. Give every new
-long collection visible search and keep return context in breadcrumbs/URLs.
+**A platform screen** is one file: copy `apps/web/src/prototypes/starter.tsx` to
+`<name>.tsx` and open `pnpm prototype <name>`. Its default export is the screen;
+the page saves as you edit. It is drawn in the Admin's frame, under a strip that
+says it is a prototype and switches between the states a screen is agreed in:
+populated, empty, loading, failed and no access (also `?state=empty` in the
+address). Give the screen its made-up rows through `usePrototypeRows`, so that
+Empty shows its empty state. A prototype exists in development only: a
+production build has none.
 
-For integration, keep those same screen imports, define the corresponding Table
-through the existing API, and open it on the **normal isolated development API**.
-Do not add a live-forwarding switch to fixture mode. The scenario tests in
-`apps/web/test/scenarios/native-prototype-library.test.tsx` compare native
-field order, labels and types across both origins, then save and reload the
-real form. Synthetic approval is not proof of permissions, persistence,
-concurrency or deployment readiness. Grow this library from consumer needs;
-do not fork native renderers or build a second design system.
+**An app's screen** is prototyped in the app's own code, on the issue's branch:
+`pnpm prototype --watch <app>` rebuilds the app on each save; refresh to see it.
+For another site, add `--site <client>/<site>`, and in a client's repository
+`--client-folder`, as for `pnpm dev`.
+
+**Only the kit's parts.** A prototype imports React and `@featherbase/ui-kit`,
+nothing else. Look a part up in Storybook first
+(`pnpm --filter web exec storybook tools docs list`). A control drawn by hand, a
+colour written out or a `style=` fails `apps/web/test/prototypes-guard.test.ts`,
+and the command says so. When the kit lacks a part, build it from the nearest
+parts the kit has inside `<NotInKit part="…">`: the page marks it, the command
+lists it, and it is decided once, as a shared part.
+
+**Before showing it**, run:
+
+```bash
+pnpm prototype <name> --check
+```
+
+It opens the prototype in a headless browser in every state, saves a picture of
+each under `.prototypes/<name>/`, and fails when the page logs an error or the
+file breaks a rule. To hand the prototype to someone without the code, or to
+read it on a tablet:
+
+```bash
+pnpm prototype <name> --file
+```
+
+writes `.prototypes/<name>/<name>.html`: the same page with the server's answers
+recorded into it, one file, no server. It shows what was recorded; nothing in it
+is saved.
+
+A prototype proves the look and the flow, not permissions, saving or what
+happens when two people change one record. Those are proved when the screen is
+built, by its tests.
 
 ### Configuration and troubleshooting
 
