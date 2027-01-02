@@ -18,6 +18,8 @@ export interface DatasetLoad {
 
 export interface DatasetLoadState {
   app_title: string
+  /** The datasets that switch to a new run at the same moment (#2031). */
+  together: { id: string; title: string }[]
   source: string
   can_open_source: boolean
   title: string

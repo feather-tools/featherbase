@@ -7,7 +7,7 @@ import userEvent from '@testing-library/user-event'
 import { afterAll, afterEach, beforeAll } from 'vitest'
 import { sql } from 'server/src/db'
 import { runOneJob } from 'server/src/jobs'
-import { LINES, SALES, Warehouse, dailySales, forecastLines, install, load, removeFolders, writeApp } from 'server/test/read-only-copy-app'
+import { APP, LINES, SALES, Warehouse, dailySales, forecastLines, install, load, removeFolders, writeApp } from 'server/test/read-only-copy-app'
 import { test, expect, renderApp } from './pg-test'
 
 const warehouse = new Warehouse('dataset_page')
@@ -57,6 +57,14 @@ test('the list shows every dataset and offers no New, since an app adds them', a
   await renderApp('/featherbase/admin/table/dataset', admin)
   await waitFor(() => expect(screen.getByTestId('list-rows')).toHaveTextContent(/Forecast Line Day.*Sales Day/), WAIT)
   expect(screen.queryByTestId('list-new')).not.toBeInTheDocument()
+}, 30_000)
+
+test('#2031: datasets that belong together link each other', async ({ admin }) => {
+  await install(admin, await writeApp([dailySales(warehouse.schema, { set: 'daily' }), forecastLines(warehouse.schema, { set: 'daily' })]))
+  await renderApp(`/featherbase/admin/table/dataset/row/${APP}.sales_day`, admin)
+  const together = await screen.findByTestId('dataset-together', {}, WAIT)
+  expect(together).toHaveTextContent('Loads and switches together with Forecast Line Day.')
+  expect(within(together).getByRole('link', { name: 'Forecast Line Day' })).toHaveAttribute('href', `/featherbase/admin/table/dataset/row/${APP}.forecast_line_day`)
 }, 30_000)
 
 test('a look that finds no new run says so', async ({ admin }) => {

@@ -1,7 +1,8 @@
 // #1977 (Option A, picked by Siraj 2-Jan-2027): on a dataset's own page, the
 // two ways to load it and why its last try failed, above the form, whose
 // fields say when it loads; and its past loads, under them.
-import { Button, DataList, Notice, PersonById, StatusPill, cardClasses, fmtCount, type DataColumn, type StatusTone } from '@featherbase/ui-kit'
+import { Fragment } from 'react'
+import { Button, DataList, Notice, PersonById, RecordLink, StatusPill, cardClasses, fmtCount, type DataColumn, type StatusTone } from '@featherbase/ui-kit'
 import { useDatasetLoad, type DatasetLoad } from '../lib/dataset-load'
 import { formatValue, useSettings } from '../lib/settings'
 
@@ -21,6 +22,9 @@ export function DatasetLoads({ dataset }: { dataset: string }) {
           {s.loaded_at ? <>Holds {fmtCount(s.rows)} rows, loaded {when(s.loaded_at)}.</> : <>Not loaded yet.</>}
           {s.no_new_run_at && <> Checked {when(s.no_new_run_at)}: no new run.</>}
           {!s.run_check && <> This dataset has no new-run check, so each load brings every row again.</>}
+          {s.together.length > 0 && <span data-testid="dataset-together"> Loads and switches together with {s.together.map((d, i) => (
+            <Fragment key={d.id}>{i > 0 && ', '}<RecordLink table="Dataset" rowId={d.id} name={d.title} canOpen={s.can_open_dataset} /></Fragment>
+          ))}.</span>}
         </p>
         <div className="flex shrink-0 gap-2">
           {s.run_check && <Button variant="secondary" disabled={Boolean(s.pending)} onClick={() => load(false)} data-testid="dataset-check">Check For A New Run</Button>}

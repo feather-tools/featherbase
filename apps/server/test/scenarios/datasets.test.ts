@@ -6,6 +6,7 @@ import { afterAll, afterEach, beforeAll, describe, expect } from 'vitest'
 import type { TestClient } from 'feather-testing-postgres'
 import { sql } from '../../src/db'
 import { enqueue, loadJobs, runOneJob } from '../../src/jobs'
+import { datasetsDeclaration } from '../../src/app-datasets'
 import { activeSnapshot } from '../../src/dataset-snapshot'
 import { test } from '../pg-test'
 import { scenarioFor } from '../scenario'
@@ -37,14 +38,17 @@ const plan = (more: Record<string, unknown> = {}) => ({
   keys: ['store_code', 'sale_date'], rowKey: ['store_code', 'sale_date'], filters: { store: 'store_code' },
   runKey: `select run_id from ${warehouse.schema}.forecast_run where status = 'official'`, ...more,
 })
-const notes = () => ({
+const notes = (more: Record<string, unknown> = {}) => ({
   name: 'price_notes', source: SOURCE, store: 'json', query: `select store_code, note from ${warehouse.schema}.price_note`,
-  columns: [{ name: 'store_code', type: 'text' }, { name: 'note', type: 'text' }], keys: ['store_code'], filters: { store: 'store_code' },
+  columns: [{ name: 'store_code', type: 'text' }, { name: 'note', type: 'text' }], keys: ['store_code'], filters: { store: 'store_code' }, ...more,
 })
+/** #2031: both, belonging together; each asks the same run check. */
+const together = () => [plan({ set: 'plan' }), notes({ set: 'plan', runKey: plan().runKey })]
 const storePlanning = (datasets: Record<string, unknown>[], version = '1.0.0') => writeApp(datasets, version, { title: 'Store Planning' })
 
 const publish = (run: string) => warehouse.publish(run, [[run, 'N1', 'GJ01', '2027-01-01', '1000.00'], [run, 'N2', 'GJ01', '2027-01-01', '800.00']])
 const note = (text: string) => warehouse.alter(`truncate {schema}.price_note; insert into {schema}.price_note values ('N1', '${text}')`)
+const planRuns = async () => [...new Set((await rows(PLAN)).map((r) => r.run_id))]
 const dataset = async (key: string) => (await sql`select * from dataset where row_id = ${key}`)[0]!
 const heldNotes = async () => {
   const held = await activeSnapshot(NOTES)
@@ -237,6 +241,152 @@ describe('datasets', () => {
       expect(await sql`select 1 from dataset_snapshot where dataset = ${NOTES}`).toEqual([])
       expect(await sql`select 1 from app_dataset_row`).toEqual([])
     })
+  })
+
+  scenario('A new run of datasets that belong together', async ({ admin }, step) => {
+    await step('"Plan by month" and "Price notes" belong together and hold the run "Dec-1"', () => holdDec1(admin))
+    await step('the warehouse has the run "Dec-2"', async () => { await publish('Dec-2'); await note('Of Dec-2') })
+    await step('"Plan by month" is checked for a new run', async () => {
+      await admin.post('/api/load_dataset', { dataset: PLAN })
+      await runLoads()
+    })
+    await step('both hold the run "Dec-2" from the same moment', async () => {
+      expect([await planRuns(), await heldNotes()]).toEqual([['Dec-2'], ['Of Dec-2']])
+      const active = await sql`select distinct activated_at::text from dataset_snapshot where state = 'active' and dataset in (${PLAN}, ${NOTES})`
+      expect(active).toHaveLength(1)
+      expect((await dataset(NOTES)).run_key).toBe((await dataset(PLAN)).run_key)
+    })
+  })
+
+  scenario('One of them is refused', async ({ admin, createUser }, step) => {
+    await step('"Plan by month" and "Price notes" belong together and hold the run "Dec-1"', async () => {
+      await createUser({ email: 'manager@example.test', roles: ['System Manager'] })
+      await holdDec1(admin)
+    })
+    await step('the warehouse has the run "Dec-2", with the column "note" of "Price notes" renamed', async () => {
+      await publish('Dec-2')
+      await warehouse.alter('alter table {schema}.price_note rename column note to remark')
+    })
+    await step('"Plan by month" is checked for a new run', async () => {
+      await admin.post('/api/load_dataset', { dataset: PLAN })
+      await runLoads()
+    })
+    await step('both still hold the run "Dec-1"', async () => {
+      expect([await planRuns(), await heldNotes()]).toEqual([['Dec-1'], ['Of Dec-1']])
+      // What was made of the new plan is gone, not left half way.
+      expect(await sql`select 1 from dataset_snapshot where state = 'building'`).toEqual([])
+    })
+    await step('the page of "Plan by month" says "Price notes" stopped it, and why', async () => {
+      const state = await admin.get<{ failed: { reason: string } }>(`/api/table/Dataset/${encodeURIComponent(PLAN)}:load_state`)
+      expect(state.failed.reason).toContain('Price Notes did not load, and they switch together: the source has no column note')
+      const mails = await sql`select body from email_queue where subject like 'Dataset not loaded%' and recipient = 'manager@example.test'`
+      expect(mails).toHaveLength(1)
+      // Mended, the next look brings both, though the plan's own part had passed.
+      await warehouse.alter('alter table {schema}.price_note rename column remark to note')
+      await note('Of Dec-2')
+      await load(NOTES)
+      expect([await planRuns(), await heldNotes()]).toEqual([['Dec-2'], ['Of Dec-2']])
+      expect(await dataset(PLAN)).toMatchObject({ last_problem: null, problem_alerted: false })
+    })
+  })
+
+  scenario('The time is chosen for one of them', async ({ admin }, step) => {
+    await step('"Plan by month" and "Price notes" belong together', () => holdDec1(admin))
+    await step('a System Manager sets "Price notes" to load daily at 21:30', () => setLoads(admin, NOTES, { loads: 'Daily', runs_at: '21:30' }))
+    await step('"Plan by month" loads daily at 21:30 too', async () => {
+      const [a, b] = [await dataset(PLAN), await dataset(NOTES)]
+      expect(a).toMatchObject({ loads: 'Daily', runs_at: '21:30', chosen: true })
+      expect(a.next_load_at).toEqual(b.next_load_at)
+      // Both are due at that moment, and one load is queued for them.
+      await sql`update dataset set next_load_at = now()`
+      await sql`delete from background_job`
+      await enqueue('load_datasets', {}, { trigger: 'schedule' })
+      await makeQueuedJobsDue()
+      expect(await runOneJob()).toBe(true)
+      expect(await sql`select 1 from background_job where method = 'load_dataset'`).toHaveLength(1)
+    })
+  })
+})
+
+/** Both, belonging together, at their first run. */
+async function holdDec1(admin: TestClient) {
+  await install(admin, await storePlanning(together()))
+  await publish('Dec-1')
+  await note('Of Dec-1')
+  await load(PLAN)
+  expect([await planRuns(), await heldNotes()]).toEqual([['Dec-1'], ['Of Dec-1']])
+}
+
+describe('datasets that belong together', () => {
+  test('only what the new run changed is loaded again, and a look with no new run loads none', async ({ admin }) => {
+    await holdDec1(admin)
+    const plan1 = (await activeSnapshot(PLAN))!.row_id
+    expect(await load(PLAN)).toMatchObject({ status: 'unchanged' })
+    // The notes hold another run than the source names; the plan is at it.
+    await sql`update dataset set run_key = '{"run_id":"Nov-1"}' where row_id = ${NOTES}`
+    await note('Again')
+    expect(await load(PLAN)).toMatchObject({ status: 'loaded', snapshot: plan1 })
+    expect((await activeSnapshot(PLAN))!.row_id).toBe(plan1)
+    expect(await heldNotes()).toEqual(['Again'])
+  })
+
+  test('a dataset that joins a set takes the time chosen for it', async ({ admin }) => {
+    const installed = await storePlanning([plan(), notes()])
+    await install(admin, installed)
+    await setLoads(admin, PLAN, { loads: 'Daily', runs_at: '21:30' })
+    await upgrade(admin, installed, await storePlanning(together(), '1.1.0'), '1.1.0')
+    expect(await dataset(NOTES)).toMatchObject({ loads: 'Daily', runs_at: '21:30', chosen: true })
+  })
+
+  test('one that joins a set nobody chose a time for is due when the set is', async ({ admin }) => {
+    const extra = (more = {}) => ({ ...notes({ loads: 'hourly', ...more }), name: 'store_notes' })
+    const both = () => together().map((d) => ({ ...d, loads: 'hourly' }))
+    const installed = await storePlanning([...both(), extra()])
+    await install(admin, installed)
+    await sql`update dataset set next_load_at = now() + interval '5 minutes' where row_id in (${PLAN}, ${NOTES})`
+    await upgrade(admin, installed, await storePlanning([...both(), extra({ set: 'plan' })], '1.1.0'), '1.1.0')
+    expect(await sql`select distinct next_load_at, chosen from dataset`).toMatchObject([{ chosen: false }])
+  })
+
+  test('with no new run a set is left alone, even one of it that has no run check; Load Now brings all', async ({ admin }) => {
+    await install(admin, await storePlanning([plan({ set: 'plan' }), notes({ set: 'plan' })]))
+    await publish('Dec-1')
+    await note('Of Dec-1')
+    await load(PLAN)
+    await note('Changed since')
+    expect(await load(NOTES)).toMatchObject({ status: 'unchanged' })
+    expect(await heldNotes()).toEqual(['Of Dec-1'])
+    await load(NOTES, { force: true })
+    expect(await heldNotes()).toEqual(['Changed since'])
+  })
+
+  test('one that fails keeps them all, and the one email names it, not the one asked for', async ({ admin, createUser }) => {
+    await createUser({ email: 'manager@example.test', roles: ['System Manager'] })
+    // An empty note divides by zero, in the source, while its rows are read.
+    const query = `select store_code, note || left((1 / length(note))::text, 0) as note from ${warehouse.schema}.price_note`
+    await install(admin, await storePlanning([plan({ set: 'plan' }), notes({ set: 'plan', runKey: plan().runKey, query })]))
+    await publish('Dec-1')
+    await note('Of Dec-1')
+    await load(PLAN)
+    await publish('Dec-2')
+    await note('')
+    // A load the server stopped during, which the next one clears away.
+    await sql`insert into dataset_snapshot (row_id, dataset, state, built_at) values ('half-made', ${NOTES}, 'building', now())`
+    await sql`delete from background_job`
+    await (await import('../../src/dataset-loads')).queueLoad(PLAN, 'schedule')
+    await runLoads()
+    expect([await planRuns(), await heldNotes()]).toEqual([['Dec-1'], ['Of Dec-1']])
+    expect(await sql`select 1 from dataset_snapshot where state = 'building'`).toEqual([])
+    expect(await dataset(PLAN)).toMatchObject({ last_outcome: 'Failed', last_problem: expect.stringContaining('Price Notes did not load, and they switch together: division by zero') })
+    const mails = await sql`select subject, body from email_queue where subject like 'Dataset not loaded%' and recipient = 'manager@example.test'`
+    expect(mails).toMatchObject([{ subject: 'Dataset not loaded: Price Notes', body: expect.stringContaining('It switches together with Plan By Month') }])
+  })
+
+  test('a set is two datasets or more, which suggest one time', () => {
+    const problems = (datasets: unknown[]) => datasetsDeclaration.safeParse(datasets).error?.issues.map((i) => i.message)
+    expect(problems([plan({ set: 'plan' }), notes()])).toEqual(['Only plan_by_month is in the set plan: a set is two datasets or more'])
+    expect(problems([plan({ set: 'plan', loads: 'hourly' }), notes({ set: 'plan' })])).toEqual(['The datasets of the set plan load together, so each suggests the same time to load'])
+    expect(problems(together())).toBeUndefined()
   })
 })
 

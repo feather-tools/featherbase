@@ -14,7 +14,7 @@ import { datasetSourceReadOnly } from './sources/read-only'
 import { getRoles, hasPermission } from './permissions'
 import { registerCollectionAction, registerRowAction } from './actions'
 import { guardRefusal, type DatasetDeclaration, type DatasetGuard, type GuardCounts } from './app-datasets'
-import { activeSnapshot, declaredDataset, forgetMisses, recordMiss } from './dataset-snapshot'
+import { activeSnapshot, declaredDataset, forgetMisses, recordMiss, switchingWith, type DeclaredDataset } from './dataset-snapshot'
 import { Refusal, refuse } from './dataset-refusal'
 import { jsonStore } from './dataset-json-store'
 import { copyStore, queueNewLoad } from './read-only-copy'
@@ -61,6 +61,8 @@ export interface LoadOptions {
   trigger?: string
   /** Load whatever the run check says ("Load now"). */
   force?: boolean
+  /** Told which dataset stopped the load: of a set, not always the one asked for. */
+  onStopped?: (dataset: string) => void
 }
 
 const q = (name: string) => `"${name.replace(/"/g, '""')}"`
@@ -96,88 +98,160 @@ export async function appServing(app: string): Promise<boolean> {
   return !!installed?.enabled && !installed.activation_pending
 }
 
-/** Held for the whole of a load, so a dataset loads once at a time. */
-export const loadLock = (target: string) => `dataset-load:${target}`
+/** Held for the whole of a load, so a dataset loads once at a time; one lock
+ *  for the datasets of a set, which load together (app-removal.ts asks for
+ *  the same names). */
+export function loadLock(target: string): string {
+  const entry = declaredDataset(target)
+  return entry?.dataset.set ? `dataset-set-load:${entry.app}.${entry.dataset.set}` : `dataset-load:${target}`
+}
+
+/** One dataset of a load: what is known of it, then the load made for it. */
+interface Member extends DeclaredDataset {
+  target: string
+  title: string
+  store: DatasetStore
+  /** The load being replaced. */
+  previous: string | null
+  /** The run its source names now, and the one it holds. */
+  runKey: SourceRow | null
+  runKeyText: string | null
+  held: string | null
+  snapshot?: string
+  rows: number
+  bytes: number
+  loadMs: number
+}
 
 /**
  * Load `target` when its run check answers a new run, or always with `force`
  * or when it declares no run check. A refused load (its shape, its key or a
  * guard) answers `refused`; a source that cannot be reached throws, so the
  * job retries. Either way the last good load keeps serving.
+ *
+ * #2031: a dataset of a set is loaded with the rest of it. Each one with a new
+ * run is made and checked out of sight, and they switch in one transaction;
+ * when one is refused or fails, none of them switches.
  */
 export async function loadDataset(target: string, opts: LoadOptions = {}): Promise<LoadOutcome> {
   const entry = declaredDataset(target)
   if (!entry) throw new AppError('NotFoundError', `${target} is not a dataset any installed app declares`)
-  const { app, dataset, version } = entry
-  const store = storeOf(dataset)
+  const { app } = entry
   if (!(await appServing(app))) return { status: 'not_due', reason: `the app ${app} is off or mid-upgrade` }
-  return whileLocked(loadLock(target), async () => {
+  // Thrown once the lock is let go: where the lock is a transaction's, throwing
+  // inside it would undo the record of the failure.
+  let failure: { error: unknown } | undefined
+  const outcome = await whileLocked<LoadOutcome | undefined>(loadLock(target), async () => {
     // Recorded before anything is read: an upgrade after this is caught at the swap.
     const identity = await servingIdentity(app)
-    const [row] = await sql`select run_key from dataset where row_id = ${target}`
-    if (!row) throw new AppError('NotFoundError', `${target} is not a dataset of this site`)
-    for (const half of await sql`select row_id from dataset_snapshot where dataset = ${target} and state = 'building'`)
-      await failLoad(store, target, String(half.row_id), 'interrupted: the server stopped during the load')
-    const done = async (attempt: Attempt, outcome: LoadOutcome) => {
-      await recordAttempt(target, attempt)
-      return outcome
+    const members: Member[] = []
+    for (const key of switchingWith(target)) {
+      const declared = declaredDataset(key)!
+      const [row] = await sql`select title, run_key from dataset where row_id = ${key}`
+      if (!row) throw new AppError('NotFoundError', `${key} is not a dataset of this site`)
+      const store = storeOf(declared.dataset)
+      for (const half of await sql`select row_id from dataset_snapshot where dataset = ${key} and state = 'building'`)
+        await failLoad(store, key, String(half.row_id), 'interrupted: the server stopped during the load')
+      members.push({ ...declared, target: key, title: String(row.title), store, previous: await previousLoad(key, declared.dataset), runKey: null, runKeyText: null,
+        held: row.run_key as string | null, rows: 0, bytes: 0, loadMs: 0 })
     }
-    let snapshot: string | undefined
+    const mine = members.find((m) => m.target === target)!
+    // Whichever is at work, so that a failure is told of the right one.
+    let at = mine
     let activated = false
     try {
-      const source = await getSource(dataset.source)
-      const driver = getDriver(source)
-      if (!driver.describe || !driver.stream || !datasetSourceReadOnly(source))
-        throw new AppError('NotSetUpError', `Data source ${dataset.source} (${source.engine}) cannot load a dataset`)
-      const previous = await previousLoad(target, dataset)
-      const runKey = dataset.runKey ? await currentRun(driver.stream(source, dataset.runKey, [])) : null
-      const runKeyText = runKey ? JSON.stringify(runKey) : null
-      if (runKey && previous && runKeyText === row.run_key && !opts.force)
-        return done({ outcome: 'No New Run' }, { status: 'unchanged', reason: `the run is unchanged (${runKeyText})` })
-
-      const { text, values } = boundQuery(dataset.query, runKey)
-      checkShape(dataset, await describeOrRefuse(() => driver.describe!(source, text, values)))
-      snapshot = randomUUID()
-      await sql`insert into dataset_snapshot (row_id, dataset, definition_version, state, built_at, triggered_by)
-        values (${snapshot}, ${target}, ${version}, 'building', clock_timestamp(), ${opts.trigger ?? null})`
-      const t0 = Date.now()
-      const rows = await store.write(target, dataset, snapshot, driver.stream(source, selectText(dataset, text), values))
-      const loadMs = Date.now() - t0
-      if (rows === 0) refuse('the query returned no rows; the last good load is kept')
-      await store.checkKeys?.(dataset, snapshot)
-      await checkGuards(store, dataset, snapshot, previous, async (column) => {
-        // One row, always: an aggregate. An empty source has no total, which is 0.
-        let total: unknown = null
-        for await (const [first] of driver.stream!(source, `select cast(sum(${q(column)}) as varchar) as total from (${text}) as source`, values)) total = first.total
-        return String(total ?? 0)
-      })
-      await store.ready?.(target, dataset, snapshot)
-      const bytes = await store.bytes(snapshot)
-      await assertStillServing(app, identity, () => activate(store, target, snapshot!, { rows, bytes, loadMs, runKey: runKeyText }))
+      // Every run check first, and one that several share asked once, so the
+      // datasets of a set are all made from the run named at one moment.
+      const runs = new Map<string, SourceRow>()
+      for (at of members) {
+        const { runKey, source } = at.dataset
+        if (!runKey) continue
+        const asked = JSON.stringify([source, runKey])
+        at.runKey = runs.get(asked) ?? await currentRun((await reading(at.dataset)).driver.stream!(await getSource(source), runKey, []))
+        runs.set(asked, at.runKey)
+        at.runKeyText = JSON.stringify(at.runKey)
+      }
+      at = mine
+      const due = members.filter((m) => opts.force || !m.runKey || !m.previous || m.runKeyText !== m.held)
+      // The clock and a check look at the run first: with no new run among
+      // those that can tell, a set is left alone, whatever else is in it.
+      const looked = members.some((m) => m.runKey) && !opts.force
+      if (!due.length || (looked && !due.some((m) => m.runKey || !m.previous))) {
+        for (const m of members) await recordAttempt(m.target, { outcome: 'No New Run' })
+        return { status: 'unchanged', reason: `the run is unchanged (${mine.runKeyText ?? members.find((m) => m.runKey)!.runKeyText})` }
+      }
+      for (at of due) await make(at, opts.trigger)
+      at = mine
+      await assertStillServing(app, identity, () => activate(members, due))
       activated = true
-      await forgetMisses(target)
-      if (dataset.onNewLoad) await queueNewLoad(app, dataset.onNewLoad, target, previous, snapshot)
-      await prune(store, target)
-      return { status: 'loaded', snapshot, previous, rows }
+      for (const m of due) {
+        await forgetMisses(m.target)
+        if (m.dataset.onNewLoad) await queueNewLoad(app, m.dataset.onNewLoad, m.target, m.previous, m.snapshot!)
+        await prune(m.store, m.target)
+      }
+      // A dataset already at the run its set switched to was not loaded again.
+      if (!mine.snapshot) return { status: 'loaded', snapshot: mine.previous!, previous: mine.previous, rows: due.reduce((sum, m) => sum + m.rows, 0) }
+      return { status: 'loaded', snapshot: mine.snapshot, previous: mine.previous, rows: mine.rows }
     } catch (error) {
       // A load that went live stays live, whatever fails after it.
       if (activated) throw error
-      const reason = errorMessage(error)
-      // A failure before a load began (the source unreachable, a refused
-      // shape) is recorded too: it is why the data is old (review, 28-Nov).
-      if (snapshot) await failLoad(store, target, snapshot, reason)
-      else {
-        snapshot = randomUUID()
-        await sql`insert into dataset_snapshot (row_id, dataset, state, built_at, triggered_by, error)
-          values (${snapshot}, ${target}, 'failed', clock_timestamp(), ${opts.trigger ?? null}, ${reason})`
-      }
-      await trimFailures(target)
       const refused = error instanceof Refusal
-      await recordAttempt(target, { outcome: refused ? 'Refused' : 'Failed', problem: reason })
-      if (refused) return { status: 'refused', snapshot, reason: `${dataset.name}: ${reason}` }
-      throw error
+      const reason = errorMessage(error)
+      opts.onStopped?.(at.target)
+      const withIt = `${at.title} did not load, and they switch together: ${reason}`
+      for (const m of members) {
+        const why = m === at ? reason : withIt
+        if (m.snapshot) await failLoad(m.store, m.target, m.snapshot, why)
+        // A failure before a load began (the source unreachable, a refused
+        // shape) is recorded too: it is why the data is old (review, 28-Nov).
+        else if (m === at) {
+          m.snapshot = randomUUID()
+          await sql`insert into dataset_snapshot (row_id, dataset, state, built_at, triggered_by, error)
+            values (${m.snapshot}, ${m.target}, 'failed', clock_timestamp(), ${opts.trigger ?? null}, ${why})`
+        }
+        await trimFailures(m.target)
+        await recordAttempt(m.target, { outcome: refused ? 'Refused' : 'Failed', problem: why })
+      }
+      if (refused) return { status: 'refused', snapshot: mine.snapshot, reason: `${at.dataset.name}: ${reason}` }
+      failure = { error }
     }
   })
+  if (!outcome) throw failure!.error
+  return outcome
+}
+
+/** The dataset's source, when it can be read as a dataset is. */
+async function reading(dataset: DatasetDeclaration) {
+  const source = await getSource(dataset.source)
+  const driver = getDriver(source)
+  if (!driver.describe || !driver.stream || !datasetSourceReadOnly(source))
+    throw new AppError('NotSetUpError', `Data source ${dataset.source} (${source.engine}) cannot load a dataset`)
+  return { source, driver }
+}
+
+/** Make one load, out of every reader's sight, and check it. */
+async function make(m: Member, trigger?: string): Promise<void> {
+  const { dataset, store, target } = m
+  const { source, driver } = await reading(dataset)
+  const { text, values } = boundQuery(dataset.query, m.runKey)
+  checkShape(dataset, await describeOrRefuse(() => driver.describe!(source, text, values)))
+  const snapshot = randomUUID()
+  await sql`insert into dataset_snapshot (row_id, dataset, definition_version, state, built_at, triggered_by)
+    values (${snapshot}, ${target}, ${m.version}, 'building', clock_timestamp(), ${trigger ?? null})`
+  m.snapshot = snapshot
+  const t0 = Date.now()
+  m.rows = await store.write(target, dataset, snapshot, driver.stream!(source, selectText(dataset, text), values))
+  m.loadMs = Date.now() - t0
+  if (m.rows === 0) refuse('the query returned no rows; the last good load is kept')
+  await store.checkKeys?.(dataset, snapshot)
+  await checkGuards(store, dataset, snapshot, m.previous, async (column) => {
+    // One row, always: an aggregate. An empty source has no total, which is 0.
+    let total: unknown = null
+    for await (const [first] of driver.stream!(source, `select cast(sum(${q(column)}) as varchar) as total from (${text}) as source`, values)) total = first.total
+    return String(total ?? 0)
+  })
+  await store.ready?.(target, dataset, snapshot)
+  m.bytes = await store.bytes(snapshot)
 }
 
 /** The run check's one row. */
@@ -250,14 +324,24 @@ async function checkGuards(store: DatasetStore, dataset: DatasetDeclaration, sna
   }
 }
 
-/** The swap: one update of the registry, readers see one load or the other. */
-async function activate(store: DatasetStore, target: string, snapshot: string, made: { rows: number; bytes: number; loadMs: number; runKey: string | null }): Promise<void> {
+/** The swap: one transaction, so a reader of any of them sees them all before
+ *  it or all after it. Those already at the run are only told it was looked at. */
+async function activate(members: readonly Member[], made: readonly Member[]): Promise<void> {
   await withTransaction(async () => {
-    await sql`update dataset_snapshot set state = 'superseded', updated_at = now() where dataset = ${target} and state = 'active'`
-    await sql`update dataset_snapshot set state = 'active', activated_at = clock_timestamp(), row_count = ${made.rows}, bytes = ${made.bytes},
-      load_ms = ${made.loadMs}, updated_at = now() where row_id = ${snapshot}`
-    await store.activated?.(target, snapshot)
-    await recordAttempt(target, { outcome: 'Loaded', rows: made.rows, runKey: made.runKey })
+    // One moment for all that switch here.
+    const [{ at }] = await sql`select clock_timestamp()::text as at`
+    for (const m of members) {
+      if (!made.includes(m)) {
+        await recordAttempt(m.target, { outcome: 'No New Run' })
+        continue
+      }
+      await sql`update dataset_snapshot set state = 'superseded', updated_at = now() where dataset = ${m.target} and state = 'active'`
+      const [live] = await sql`update dataset_snapshot set state = 'active', activated_at = ${at as string}::timestamptz, row_count = ${m.rows}, bytes = ${m.bytes},
+        load_ms = ${m.loadMs}, updated_at = now() where row_id = ${m.snapshot!} and state = 'building' returning row_id`
+      if (!live) throw new Error('the load was given up before it could switch')
+      await m.store.activated?.(m.target, m.snapshot!)
+      await recordAttempt(m.target, { outcome: 'Loaded', rows: m.rows, runKey: m.runKeyText })
+    }
   })
 }
 
@@ -305,7 +389,7 @@ async function mayLoad(user: string, loadRoles: readonly string[]): Promise<bool
 
 export async function pendingLoad(target: string): Promise<'queued' | 'running' | null> {
   const [pending] = await sql`select row_id, job_status from background_job where method = ${LOAD_JOB}
-    and job_status in ('queued', 'running') and payload->>'dataset' = ${target} order by job_status desc limit 1`
+    and job_status in ('queued', 'running') and payload->>'dataset' = any(${switchingWith(target)}) order by job_status desc limit 1`
   if (!pending) return null
   if (pending.job_status === 'running' && !(await loadHeld(target))) {
     // A load the server stopped during (a deploy, a crash) holds no lock: it
@@ -352,16 +436,17 @@ registerJob(LOAD_JOB, async (payload, ctx) => {
   if (!declaredDataset(target)) throw new FinalJobFailure(`${target} is not a dataset any installed app declares`)
   const { alertDatasetProblem } = await import('./dataset-alerts')
   let outcome: LoadOutcome
+  let stopped = target
   try {
     // Who asked, or that the clock did, is what the registry records as having caused the load.
-    outcome = await loadDataset(target, { trigger: payload.requested_by ? String(payload.requested_by) : ctx.job.trigger, force: payload.force === true })
+    outcome = await loadDataset(target, { trigger: payload.requested_by ? String(payload.requested_by) : ctx.job.trigger, force: payload.force === true, onStopped: (dataset) => { stopped = dataset } })
   } catch (error) {
-    if (ctx.job.lastTry) await alertDatasetProblem(target, errorMessage(error))
+    if (ctx.job.lastTry) await alertDatasetProblem(stopped, errorMessage(error))
     throw error
   }
   if (outcome.status === 'refused') {
     ctx.refuse(`Load refused: ${outcome.reason}`)
-    await alertDatasetProblem(target, outcome.reason!)
+    await alertDatasetProblem(stopped, outcome.reason!)
   } else if (outcome.status === 'loaded') ctx.setResult(`Loaded ${outcome.rows} rows as load ${outcome.snapshot}`)
   // The clock looked and there was nothing to do: no record is left (#1978).
   else if (ctx.job.trigger === 'schedule') ctx.leaveNoRecord()
@@ -381,8 +466,12 @@ export async function loadState(user: SessionUser, target: string) {
   const past = await sql`select row_id, state, built_at, row_count, error, triggered_by from dataset_snapshot
     where dataset = ${target} order by built_at desc limit 10`
   const [row] = await sql`select title, app_title, loads, runs_at, run_key, last_loaded_at, row_count, last_tried_at, last_outcome, last_problem from dataset where row_id = ${target}`
+  const others = switchingWith(target).filter((key) => key !== target)
+  const together = others.length ? await sql`select row_id, title from dataset where row_id = any(${others}) order by title` : []
   return {
     app: entry.app,
+    // #2031: the datasets that switch at the same moment as this one.
+    together: together.map((other) => ({ id: String(other.row_id), title: String(other.title) })),
     app_title: row?.app_title ?? entry.app,
     title: row?.title ?? entry.dataset.name,
     source: entry.dataset.source,

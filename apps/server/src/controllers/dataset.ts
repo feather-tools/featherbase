@@ -1,4 +1,5 @@
 import type { TableController } from '../controllers'
+import { sql } from '../db'
 import { AppError } from '../errors'
 import { RUNS_AT } from '../jobs'
 import { nextLoad, type Loads } from '../datasets'
@@ -18,6 +19,12 @@ const controller: TableController = {
       if (row.loads === old.loads && row.runs_at === old.runs_at) return
       row.chosen = true
       row.next_load_at = await nextLoad(row.loads as Loads, row.runs_at as string)
+    },
+    // #2031: the datasets of a set are one load, so the choice is the set's.
+    after_save: async ({ row, old }) => {
+      if (!old?.switches_with || (row.loads === old.loads && row.runs_at === old.runs_at)) return
+      await sql`update dataset set loads = ${row.loads as string}, runs_at = ${row.runs_at as string}, next_load_at = ${row.next_load_at as Date | null},
+        chosen = true, updated_at = now() where app = ${old.app as string} and switches_with = ${old.switches_with as string} and row_id <> ${old.row_id as string}`
     },
     before_rename: async () => {
       throw new AppError('ValidationError', "A dataset's name is its app's")
