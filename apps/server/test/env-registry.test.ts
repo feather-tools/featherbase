@@ -95,6 +95,16 @@ describe('required variables', () => {
     for (const size of ['7', '8.5', 'many']) await expect(started(size)).rejects.toThrow('DATABASE_POOL_SIZE must be a whole number, 8 or more')
   })
 
+  it('#2025: statements go in one trip unless DATABASE_REMEMBER_TYPES switches it off', async () => {
+    const started = async (value: string) => {
+      vi.stubEnv('DATABASE_REMEMBER_TYPES', value)
+      vi.resetModules()
+      return (await import('../src/config')).config.databaseRememberTypes
+    }
+    for (const on of ['', 'true', 'anything']) expect(await started(on)).toBe(true)
+    for (const off of ['false', 'FALSE', ' 0 ', 'off', 'no']) expect(await started(off)).toBe(false)
+  })
+
   it('reads at call time: a variable set after import is seen', () => {
     production({ INSTANCE_ADDRESSES: '' })
     expect(checkVariables({ environment: 'production' }).refusals.join()).toMatch(/INSTANCE_ADDRESSES/)

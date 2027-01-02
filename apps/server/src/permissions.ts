@@ -64,7 +64,21 @@ export async function directRoles(principal: string): Promise<string[]> {
   return (await heldRoleRows([principal])).filter((r) => r.app === null).map((r) => String(r.role))
 }
 
-/** The roles held directly (app null), then the app roles bound to them (#620, D4), per principal. */
+/** The roles held directly (app null), then the app roles bound to them (#620, D4), per principal, then what was given
+ *  (#1772, App Grant).
+ *
+ *  What was given, in force, to the principal or to a role they hold themselves: an app at a level, or one job.
+ *  - A level gives the jobs it holds on this site (app_level_duty, worked out by app-rights.ts). It counts only while
+ *    the app still has it: one an upgrade dropped opens nothing.
+ *  - One more job counts only beside a level, in an app that has levels.
+ *  - A role that was deleted gives nothing, whatever rows still name it.
+ *  - The Admin is no installed app: its jobs are the platform's own roles (app null).
+ *  - app:=level marks the level itself, so "has the app" is one of these roles.
+ *  The role a job or a level is compiled into (app:job, app:=level) is held in no other way: ticked by hand on a person,
+ *  named in the roles everyone gets, or declared by an app as its own, a role of that shape counts for nothing.
+ *
+ *  The reasons stand here and not in the statement: nearly every request sends it, and one of more than 4096 characters
+ *  takes two trips each time (#2025, patches/postgres@4.0.0.patch; test/one-trip-sandboxed.test.ts). */
 function heldRoleRows(principals: string[]) {
   return sql`
     with wanted as (select unnest(${principals}::text[]) as principal),
@@ -83,8 +97,6 @@ function heldRoleRows(principals: string[]) {
       join role ro on ro.row_id = btrim(r)
       where s.table_name = 'System Settings' and s.field = 'everyone_roles'
         and ro.row_id not in ${sql(PLATFORM_ROLES)})
-    -- #1772: the role a job or a level is compiled into (app:job, app:=level) is held only through what was given
-    -- (App Grant), below: ticked by hand on a person, or named in the roles everyone gets, it counts for nothing.
     select principal, role, null as app from held where role !~ '^[a-z][a-z0-9_]{0,30}:'
     union all
     select distinct h.principal, b.app_role as role, b.app from app_role_binding b
@@ -92,7 +104,6 @@ function heldRoleRows(principals: string[]) {
     join held h on h.role = b.bound_role
     where b.bound_role not in ${sql(OPEN_ROLES)}
       and b.app_role not in ${sql(PLATFORM_ROLES)}
-      -- #1772: no app's own role, however it is named, is a job: that shape comes only from what was given, below.
       and b.app_role !~ '^[a-z][a-z0-9_]{0,30}:'
       and jsonb_typeof(a.manifest->'roles') = 'array' and a.manifest->'roles' ? b.app_role
     union all
@@ -107,10 +118,7 @@ function heldRoleRows(principals: string[]) {
       and jsonb_typeof(a.manifest->'orgChartRoles') = 'array' and a.manifest->'orgChartRoles' ? o.app_role
       and jsonb_typeof(a.roles) = 'array' and a.roles ? o.app_role
     union all
-    -- #1772: what was given, in force, to the principal or to a role they hold themselves: an app at a level, or
-    -- one job. A level gives the jobs it holds on this site (app_level_duty, worked out by app-rights.ts). One more
-    -- job counts only beside a level, in an app that has levels. The Admin is no installed app: its jobs are the
-    -- platform's own roles (app null). app:=level marks the level itself, so "has the app" is one of these roles.
+    -- #1772: what was given (above).
     select distinct g.principal, g.app || ':' || g.role as role, case when g.app = 'admin' then null else g.app end as app
     from (
       with reaching as (
@@ -122,10 +130,8 @@ function heldRoleRows(principals: string[]) {
         join featherbase.app_grant x on x.holder_kind = 'role' and x.holder = h.role
         where (x.ends_on is null or x.ends_on >= featherbase.instance_today())
           and h.role not in ${sql(PLATFORM_ROLES)} and h.role !~ '^[a-z][a-z0-9_]{0,30}:'
-          -- A role that was deleted gives nothing, whatever rows still name it.
           and exists (select 1 from role ro where ro.row_id = h.role)
       ),
-      -- A level counts only while the app still has it: one an upgrade dropped opens nothing.
       live as (
         select r.principal, r.app, r.thing from reaching r
         where r.kind = 'level' and exists (select 1 from featherbase.app_level_duty d where d.app = r.app and d.level = r.thing)
@@ -209,17 +215,8 @@ export async function permissionGrants(user: string, table: string, action: Perm
 
 async function permissionGrantsHolding(roles: string[], table: string, action: PermAction, parentPermission?: string, parentColumn?: string): Promise<PermissionGrant[]> {
   // Every operation's at once (#2013): a save asks about reading and writing the same Table.
-  const key = JSON.stringify(['grants', roles, table])
-  const everyOperation = await readOnce(key, () => rightsOnce(key, () => sql`
-    select p.row_id, p.operation, p.scope_mode, p.column_rule, p.owner_app, p.requires_permission, p.parent_permission, p.parent_column,
-      coalesce(array_agg(c.target_column) filter (where c.target_column is not null), '{}') as columns,
-      -- Checked on every read: a column that no longer links to a person of this Table counts for nobody.
-      array(select d.column_name from featherbase.permission_column n join column_def d on d.row_id = n.target_column
-        where n.parent = p.row_id and n.parentfield = 'person_columns' and d.parent = p.ref_table
-          and d.column_type = 'Reference' and d.reference_table = 'Person' order by d.column_name) as people
-    from permission p left join featherbase.permission_column c on c.parent = p.row_id and c.parentfield = 'columns'
-    where p.ref_table = ${table} and p.role in ${sql(roles)}
-    group by p.row_id`))
+  const key = grantsKey(roles, table)
+  const everyOperation = await readOnce(key, () => rightsOnce(key, () => grantRows(roles, [table])))
   const rows = everyOperation.filter((row) => row.operation === (action === 'write' ? 'update' : action))
   const active = new Map(rows.filter((row) => row.owner_app == null || activeApps.has(String(row.owner_app)))
     .map((row) => [String(row.row_id), row]))
@@ -251,6 +248,33 @@ export async function permissionScope(
   action: PermAction,
 ): Promise<PermScope> {
   return permissionScopeHolding(user, await getRoles(user), table, action)
+}
+
+const grantsKey = (roles: string[], table: string) => JSON.stringify(['grants', roles, table])
+
+/** Every grant the roles have on the Tables, whatever its operation. */
+function grantRows(roles: string[], tables: string[]) {
+  return sql`
+    select p.row_id, p.ref_table, p.operation, p.scope_mode, p.column_rule, p.owner_app, p.requires_permission, p.parent_permission, p.parent_column,
+      coalesce(array_agg(c.target_column) filter (where c.target_column is not null), '{}') as columns,
+      -- Checked on every read: a column that no longer links to a person of this Table counts for nobody.
+      array(select d.column_name from featherbase.permission_column n join column_def d on d.row_id = n.target_column
+        where n.parent = p.row_id and n.parentfield = 'person_columns' and d.parent = p.ref_table
+          and d.column_type = 'Reference' and d.reference_table = 'Person' order by d.column_name) as people
+    from permission p left join featherbase.permission_column c on c.parent = p.row_id and c.parentfield = 'columns'
+    where p.ref_table in ${sql(tables)} and p.role in ${sql(roles)}
+    group by p.row_id`
+}
+
+/** #1975: the grants these roles have on many Tables, read in one round trip and remembered for the pass in hand
+ *  (permission-reads.ts), so that asking about each Table afterwards (permissionScope, permissionGrants) sends
+ *  nothing. Outside such a pass it does nothing: each is asked when needed. */
+export async function rememberGrantsOn(roles: string[], tables: string[]): Promise<void> {
+  const asked = [...new Set(tables)]
+  if (!remembering() || !asked.length) return
+  const rows = await grantRows(roles, asked)
+  for (const table of asked)
+    void readOnce(grantsKey(roles, table), async () => rows.filter((row) => row.ref_table === table))
 }
 
 /** permissionScope for a principal whose roles were read already (#1254: once for many people). */

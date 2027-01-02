@@ -17,8 +17,8 @@ import { viewingAs } from './view-as-context'
 export const RIGHTS_TABLES: readonly string[] = ['has_role', 'role', 'person', 'service_account', 'single_value', 'installed_app',
   'app_role_binding', 'app_role_from_org_chart', 'org_chart_role_rule', 'permission', 'permission_column', 'data_scope',
   'table_def', 'column_def',
-  // #1772: an app or a job given to someone, and the jobs each level holds.
-  'app_grant', 'app_level_duty']
+  // #1772: an app or a job given to someone, the jobs each level holds, and the site's own changes to a level.
+  'app_grant', 'app_level_duty', 'app_level_change']
 
 interface Remembered {
   answers: Map<string, Promise<unknown>>
@@ -34,6 +34,13 @@ export async function rememberingRights<T>(work: () => Promise<T>): Promise<T> {
   try { return await request.run(own, work) }
   // What it started and did not wait for lives on, and must not answer from it.
   finally { own.holds = false }
+}
+
+/** #2023: for work that is sometimes a request of its own and sometimes part of one that remembers already (an app's
+ *  read). On its own it remembers for as long as it runs. Inside a request it is part of that one, whose memory stays as
+ *  it stands: it is not started again where the request has changed a right. */
+export function rememberingRightsHere<T>(work: () => Promise<T>): Promise<T> {
+  return request.getStore() ? work() : rememberingRights(work)
 }
 
 /** For work that checks again on purpose without a lock of its own in between (a lock is noticed below): what was

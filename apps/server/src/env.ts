@@ -84,6 +84,8 @@ export const VARIABLES = [
     fix: 'Point it at this environment\'s own Postgres.' },
   { name: 'DATABASE_POOL_SIZE', secret: false, required: 'optional', default: '`20`',
     purpose: 'the most Postgres connections this process keeps for its work, 8 or more; it may open as many again that only hold locks. Tests set 8, so that several test processes fit on one Postgres' },
+  { name: 'DATABASE_REMEMBER_TYPES', secret: false, required: 'optional', default: '`true`',
+    purpose: 'a statement this process has sent before goes to Postgres in one trip instead of two, where the result is sure to be the same (#2025). `false` sends every statement as before: the switch to try first if a statement starts failing with a type error' },
   { name: 'PORT', secret: false, required: 'optional', default: '`8000`', purpose: 'HTTP and WebSocket port' },
   { name: 'WEB_ORIGINS', secret: false, required: 'optional', default: '`http://localhost:5173,http://127.0.0.1:5173`',
     purpose: 'comma-separated CORS allowlist; needed only when the SPA is served from another origin' },

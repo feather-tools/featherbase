@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Card, EmptyState } from '@featherbase/ui-kit'
 import { closedPageAt, needsDutyMessage } from 'shared'
-import { fetchAppCatalog } from '../lib/app-catalog'
+import { CATALOG_ASKED_LATELY, fetchAppCatalog } from '../lib/app-catalog'
 import { onHistoryWrite } from '../lib/bar-address'
 
 // #1772: a page of an app that this person's jobs do not include. The server leaves it out of the sidebar and
@@ -41,7 +41,7 @@ function useSidebarEdge(shown: boolean): number {
 }
 
 export function ClosedPageCover({ app }: { app: { name: string; title: string } }) {
-  const catalog = useQuery({ queryKey: ['app-catalog'], queryFn: fetchAppCatalog })
+  const catalog = useQuery({ queryKey: ['app-catalog'], queryFn: fetchAppCatalog, staleTime: CATALOG_ASKED_LATELY })
   const address = useWholeAddress()
   const closed = closedPageAt(address, catalog.data?.find((entry) => entry.name === app.name)?.closedPages ?? [])
   const left = useSidebarEdge(Boolean(closed))

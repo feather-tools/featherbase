@@ -7,6 +7,7 @@ import { logActivity } from './audit'
 import { ADMIN_DUTIES, NEVER_GIVEN_TABLES, adminDutyForRequest } from './admin-duties'
 import { isActingSystemActor } from './system-actor'
 import { readOnce } from './permission-reads'
+import { rightsOnce } from './rights-once'
 
 // #1772: one way to give access. Three steps, and you stop at the first that is enough.
 //
@@ -157,6 +158,12 @@ export function usesLevels(manifest: Pick<ManifestForRights, 'rights' | 'roles' 
   return Boolean(manifest.rights) || (!(manifest.permissions ?? []).length && !(manifest.roles ?? []).length)
 }
 
+/** Whether an installed app, as its stored row (Installed App) says, is given by level. */
+export function givenByLevel(row: Record<string, unknown> | undefined): boolean {
+  const manifest = row?.manifest as ManifestForRights | null | undefined
+  return Boolean(row?.runtime_package && manifest && Array.isArray(manifest.tables) && usesLevels(manifest))
+}
+
 /** The jobs and levels as they are enforced: `includes` followed, every Table's own jobs added. Throws, in words
  *  an app's author can act on, when the declaration can't be true; `featherbase validate` and every install and
  *  upgrade run it. */
@@ -280,13 +287,15 @@ async function adminRights(): Promise<InstalledRights> {
  *  an app that is not installed, or whose access is still its own roles and grants. */
 export function installedRights(app: string): Promise<InstalledRights | null> {
   // Asked about each person waiting for an app (#1970): once for a read, like their Tables' other facts.
-  return readOnce(JSON.stringify(['app rights', app]), () => readRights(app))
+  // And once for a request (#2013): every page, file and list of apps asks it. A check that asks again on purpose does.
+  const key = JSON.stringify(['app rights', app])
+  return readOnce(key, () => rightsOnce(key, () => readRights(app)))
 }
 async function readRights(app: string): Promise<InstalledRights | null> {
   if (app === ADMIN_APP) return adminRights()
-  const [row] = await sql`select manifest from installed_app where name = ${app} and runtime_package`
-  const manifest = row?.manifest as (ManifestForRights & { title?: string; summary?: string }) | null | undefined
-  if (!manifest || !Array.isArray(manifest.tables) || !usesLevels(manifest)) return null
+  const [row] = await sql`select manifest, runtime_package from installed_app where name = ${app} and runtime_package`
+  if (!givenByLevel(row)) return null
+  const manifest = row!.manifest as ManifestForRights & { title?: string; summary?: string }
   const model = resolveRights(manifest)
   // A Table the app declares may be a line-item Table, which follows its parent, or not here yet.
   const real = new Set((await sql`select name from table_def where name in ${sql(model.tables.length ? model.tables : [''])} and kind = 'table'`).map((r) => String(r.name)))

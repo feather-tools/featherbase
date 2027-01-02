@@ -32,6 +32,19 @@ interface BarControl {
   dependsOn?: string[]
 }
 
+type BarAnswer = { controls: BarControl[] }
+
+/** #2026: for this long an answer is not asked for again, so the parts of the frame that show the pickers (the bar, and
+ *  the page's panel once the app has drawn its sidebar) share one ask per opening of the page. After it, coming back to
+ *  the window asks again, as before. */
+const ASKED_LATELY = 30_000
+
+/** The address keys the pickers in `answer` depend on, each with the value `address` holds for it. */
+function dependsOf(answer: BarAnswer, address: URLSearchParams): string {
+  const keys = [...new Set(answer.controls.flatMap((control) => control.dependsOn ?? []))].sort()
+  return new URLSearchParams(keys.flatMap((key) => (address.has(key) ? [[key, address.get(key)!]] : []))).toString()
+}
+
 /** The controls the bar shows for `app`: those with at least one option, on a page they apply to. */
 export function useBarControls(app: string | undefined) {
   const page = useBarAddress()
@@ -40,18 +53,24 @@ export function useBarControls(app: string | undefined) {
   // Only a key this app's controls depend on asks again: the keys come from the last answer, and
   // every value they hold goes with the request, so a key's change is a new query.
   const queryClient = useQueryClient()
-  const known = queryClient.getQueryData<{ controls: BarControl[] }>(['app_bar', app, 'keys'])
-  const keys = [...new Set((known?.controls ?? []).flatMap((control) => control.dependsOn ?? []))].sort()
-  const depends = new URLSearchParams(keys.flatMap((key) => (address.has(key) ? [[key, address.get(key)!]] : []))).toString()
+  const known = queryClient.getQueryData<BarAnswer>(['app_bar', app, 'keys'])
+  // #2026: before the first answer nobody here knows the keys, so the first ask carries the whole address and the
+  // server takes from it the keys its pickers depend on. Its answer is also the answer for those keys' values.
+  const depends = known ? dependsOf(known, address) : null
   const bar = useQuery({
     queryKey: ['app_bar', app, depends],
     queryFn: async () => {
-      const answer = await api.get<{ controls: BarControl[] }>(`/api/app_bar/${encodeURIComponent(app!)}${depends ? `?${depends}` : ''}`)
+      const sent = depends ?? address.toString()
+      const answer = await api.get<BarAnswer>(`/api/app_bar/${encodeURIComponent(app!)}${sent ? `?${sent}` : ''}`)
+      // The keys are kept for as long as the page is, whoever shows the pickers meanwhile.
+      queryClient.setQueryDefaults(['app_bar', app, 'keys'], { gcTime: Infinity })
       queryClient.setQueryData(['app_bar', app, 'keys'], answer)
+      if (depends === null) queryClient.setQueryData(['app_bar', app, dependsOf(answer, address)], answer)
       return answer
     },
     enabled: Boolean(app),
     retry: false,
+    staleTime: ASKED_LATELY,
   })
   return (bar.data?.controls ?? []).filter((control) =>
     control.options.length > 0 && !(control.hiddenWhen && address.has(control.hiddenWhen)))

@@ -5,7 +5,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { ACCOUNT_CONNECTED_APPS_PATH, ACCOUNT_SIGN_IN_METHODS_PATH, FEATHERBASE_ADMIN_DESTINATION, appHref, personMetaText, type AppTabLink } from 'shared'
 import { SIGN_OUT_INCOMPLETE, api, clearSession, getSessionUser, landingPath, signOut } from '../lib/api'
 import { flushPendingEvents } from '../lib/recents'
-import { fetchAppCatalog } from '../lib/app-catalog'
+import { CATALOG_ASKED_LATELY, fetchAppCatalog } from '../lib/app-catalog'
 import { pageLoad } from '../lib/page-load'
 import { AccountSwitcherSection } from './AccountSwitcherSection'
 import { useBarAddress } from '../lib/bar-address'
@@ -148,6 +148,7 @@ function useAppTabs(context: string | undefined, enabled: boolean): AppTabLink[]
     queryKey: ['app-catalog'],
     queryFn: fetchAppCatalog,
     enabled: enabled && Boolean(context && context !== ADMIN),
+    staleTime: CATALOG_ASKED_LATELY,
   })
   if (!context || context === ADMIN) return []
   return catalog.data?.find((app) => app.name === context)?.tabs ?? []

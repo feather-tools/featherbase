@@ -441,9 +441,17 @@ test("what the app's options depend on goes with the request for them, and chang
       options: north ? [{ value: 'N1', label: 'North One' }, { value: 'N2', label: 'North Two' }] : [{ value: 'S1', label: 'South One' }, { value: 'S2', label: 'South Two' }] }] }) as never
   })
   const bar = openAppPage(reader, '/barproof/?area=south&store=S1')
-  await waitFor(() => expect(asked).toContain('/api/app_bar/barproof?area=south'))
+  // #2026: the first ask carries the whole address, and the server takes what its pickers depend on.
+  await waitFor(() => expect(asked).toEqual(['/api/app_bar/barproof?area=south&store=S1']))
+  await waitFor(() => expect(bar.getByRole('combobox', { name: 'Store' })).toHaveTextContent('South One'))
   act(() => window.history.pushState(null, '', '/barproof/?area=north&store=N2'))
-  await waitFor(() => expect(asked).toContain('/api/app_bar/barproof?area=north'))
+  await waitFor(() => expect(asked).toEqual(['/api/app_bar/barproof?area=south&store=S1', '/api/app_bar/barproof?area=north']))
   await waitFor(() => expect(bar.getByRole('combobox', { name: 'Store' })).toHaveTextContent('North Two'))
+  // A key no picker depends on asks nothing, and going back to an answer just given doesn't either.
+  act(() => window.history.pushState(null, '', '/barproof/?area=north&store=N1&tab=2'))
+  await waitFor(() => expect(bar.getByRole('combobox', { name: 'Store' })).toHaveTextContent('North One'))
+  act(() => window.history.pushState(null, '', '/barproof/?area=south&store=S2'))
+  await waitFor(() => expect(bar.getByRole('combobox', { name: 'Store' })).toHaveTextContent('South Two'))
+  expect(asked).toHaveLength(2)
   vi.restoreAllMocks()
 })

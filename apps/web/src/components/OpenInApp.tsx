@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { adminRecordAt, openRecordIn, tableSlug, withOpenRecord } from 'shared'
 import { buttonClasses, ExternalLink, pageOffered, type RecordPageFor } from '@featherbase/ui-kit'
-import { fetchAppCatalog, type CatalogApp } from '../lib/app-catalog'
+import { CATALOG_ASKED_LATELY, fetchAppCatalog, type CatalogApp } from '../lib/app-catalog'
 import { useBarAddress } from '../lib/bar-address'
 import { keptInAdmin, ownPage } from '../lib/own-page'
 import type { RecentEntry } from '../lib/recents'
@@ -19,6 +19,7 @@ function useCatalog(): CatalogApp[] {
     queryKey: ['app-catalog'],
     queryFn: fetchAppCatalog,
     enabled: Boolean(whoami),
+    staleTime: CATALOG_ASKED_LATELY,
   }).data ?? []
 }
 const pageIn = (app: CatalogApp, table: string, row: string) =>

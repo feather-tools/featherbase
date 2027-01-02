@@ -367,7 +367,9 @@ export async function executeRuntimeRead(app: string, name: string, input: unkno
       }
       if (outbound) {
         // #967: the one chance to read documents before the transaction closes.
-        const prepared = handler.prepare ? (await inTransaction(handler.prepare)).answer.result : undefined
+        // #2023: it only reads, as the handler of a read that is not outbound does, so it is a pass like that one.
+        const prepare = handler.prepare
+        const prepared = prepare ? (await withStablePermissionReads(() => inTransaction(prepare))).answer.result : undefined
         return { outbound: { handler, contribution, frozen: { authorization, payload, setup, provenance, prepared }, identity: await servingIdentity(app) } }
       }
       // #1254: a read writes nothing, so its permission facts (who holds which role, what each Table's policy

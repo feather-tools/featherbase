@@ -6,7 +6,8 @@ import { AppNotRunningError, appOperation, assertAppAvailable } from './app-life
 import { actionTransaction } from './action-transaction'
 import { assertPermission, getRoles, getScopeMap, isPrivileged } from './permissions'
 import { hasApp, installedRights, readRefusal, usableActions } from './app-rights'
-import { askRightsAgain } from './rights-once'
+import { askRightsAgain, rememberingRightsHere } from './rights-once'
+import { withStablePermissionReads } from './permission-reads'
 import { getMeta, type TableMeta } from './meta'
 import { tableRelation, type TableDef } from './table-engine'
 import { AppError } from './errors'
@@ -256,7 +257,10 @@ export function withAppAuthorization<T>(request: AccessRequest,
   return appOperation(async () => {
     try {
       // #1974: a read or a discovery takes a read's place, not one kept for saves.
-      return await (request.kind === 'action' ? actionTransaction : withReadTransaction)(async () => {
+      // #2023: and remembers what the caller may do for as long as it holds this transaction, so never while an
+      // outbound handler waits outside it. Each check below (currentAccess) still asks everything again.
+      const inReadTransaction = <R>(work: () => Promise<R>) => rememberingRightsHere(() => withReadTransaction(work))
+      return await (request.kind === 'action' ? actionTransaction : inReadTransaction)(async () => {
         const contribution = request.contribution
         if (!contribution) refuseAppAccess('configuration')
         const { declaration, resolver, authorizer } = contribution
@@ -272,7 +276,9 @@ export function withAppAuthorization<T>(request: AccessRequest,
             { version: 1, policy: 'stores', storeTable: policy.storeTable, storeCodes }, false)
         }
         let payload = request.payload
-        const resolved = policy.kind === 'person_scope' ? await callerPlaces(request, contribution, payload) : undefined
+        // #2023: the places step only reads, so what each of its lists asks about a Table is read once. The pass ends
+        // here, before the checks below: one that spanned a check would answer it from memory.
+        const resolved = policy.kind === 'person_scope' ? await withStablePermissionReads(() => callerPlaces(request, contribution, payload)) : undefined
         const places = resolved?.places
         let requested: readonly string[] | undefined
         if (policy.kind === 'stores') {

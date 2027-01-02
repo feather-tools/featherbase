@@ -2,7 +2,7 @@ import { CUT_OFF_ANSWER, inAdmin, type SignInMethodKind } from 'shared'
 import { hasShownAdmin } from './admin-shown'
 import { setViewedPerson, viewedPerson } from './viewing-as'
 import { followDevice } from '@featherbase/ui-kit/theme'
-import { forgetPlatformReads, forgetUnsentWords, platformCallsForThisPage, platformCallsOf } from '@featherbase/ui-kit'
+import { appVersionsOfThisPage, forgetPlatformReads, forgetUnsentWords, platformCallsForThisPage, platformCallsOf } from '@featherbase/ui-kit'
 import { listen } from './realtime'
 import { clearVisitJournal } from './recents'
 import { forgetPerson } from '@featherbase/ui-kit/tab-memory'
@@ -130,7 +130,8 @@ export async function send(path: string, init: RequestInit = {}): Promise<Respon
   if (token && endpoint !== '/api/runtime_app_versions' &&
       !PUBLIC_API_PATHS.has(endpoint)) {
     if (runtimeSnapshot?.token !== token) {
-      const asked = { token, versions: request<string[]>('/api/runtime_app_versions') }
+      // #2026: asked once for this load of the page, with the UI kit and the SDK on an app's page.
+      const asked = { token, versions: appVersionsOfThisPage(() => request<string[]>('/api/runtime_app_versions')) }
       runtimeSnapshot = asked
       // A list that did not come is asked for again by the next call; kept, it would fail every call until a reload.
       asked.versions.catch(() => { if (runtimeSnapshot === asked) runtimeSnapshot = undefined })

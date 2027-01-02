@@ -15,7 +15,7 @@ import { appOperation, provisionApp, withAppIdentity, activeApps } from './app-l
 import { ADMIN_APP, WHY_DEFAULT_LABEL, WHY_LABEL, APP_ACCENTS, APP_TAB_ICONS, SIDEBAR_ICONS, SIDEBAR_LABEL_MAX, isSidebarAddress, namesDefaultPiece, sidebarSectionsUnder, sidebarAddressUnder, APP_TAB_LABEL_MAX, APP_TAB_PATH, RESERVED_APP_ROOTS, appHref, appTabLinks, type SidebarSection, type AppScopeProvider, type AppScopeResolver, type AppProductAuthorizer, type AppOperationDeclaration, type RuntimeActionHandler, type RuntimeReadHandler, type RuntimeJobHandler } from 'shared'
 import { callerDocuments, callerRoles, executeRuntimeAction, executeRuntimeRead, type DeclaredOperations, linkedTables } from './runtime-actions'
 import { approvalTypesDeclaration, baseTablesDeclaration, baseTablesReader } from './change-proposals'
-import { closedPages, hasApp, installedRights, resolveRights, rightsDeclaration, syncAppRights } from './app-rights'
+import { closedPages, hasApp, resolveRights, rightsDeclaration, syncAppRights } from './app-rights'
 import { actionDeclaration, readDeclaration, scopeProviderDeclaration, validateOperationFacts, freezeJson, type DeclaredAppOperation } from './app-access'
 import type { ScopeProviderBinding } from './person-scope'
 import { loadAppSetup, secretEntries, secretsDeclaration, settingsDeclaration } from './app-settings'
@@ -1466,16 +1466,16 @@ export async function appCatalog(user: string) {
 
 /** Whether `user` may open the app's own pages: installed, active, with pages of its own this process serves, its entry
  *  Table readable and its gate passed. The app switcher lists exactly these. */
-async function opensApp(item: { active: boolean; ownPages?: boolean }, pkg: RuntimePackage, user: string) {
+async function opensApp(item: InstalledApps[number], pkg: RuntimePackage, user: string) {
   if (!item.active || !item.ownPages || !pkg.clientRoot) return false
   // #1772: an app given by level opens for whoever has it, and for System Managers.
-  return await mayUseApp(pkg, user) && await passesGate(pkg, user)
+  return await mayUseApp(item, pkg, user) && await passesGate(pkg, user)
 }
 
 /** Whether the app is `user`'s to use. #1772: an app given by level is whoever's has it, and a System Manager's;
  *  any other app is whoever's can read its entry Table. */
-async function mayUseApp(pkg: RuntimePackage, user: string) {
-  return (await installedRights(pkg.name)) ? (await isPrivileged(user)) || (await hasApp(user, pkg.name)) : await hasPermission(user, pkg.entryTable, 'read')
+async function mayUseApp(item: InstalledApps[number], pkg: RuntimePackage, user: string) {
+  return item.byLevel ? (await isPrivileged(user)) || (await hasApp(user, pkg.name)) : await hasPermission(user, pkg.entryTable, 'read')
 }
 
 /** The installed apps as `listInstalledApps` gives them: a caller asking about many people lists them once (#1970). */
@@ -1487,6 +1487,17 @@ export async function canOpenApp(user: string, app: string, installed?: Installe
   const item = (installed ?? await listInstalledApps()).find(({ name }) => name === app)
   const pkg = packages.get(app)
   return !!item && !!pkg && opensApp(item, pkg, user)
+}
+
+/** #2024: the apps `user` may open, by name and title, in the catalog's order: exactly the apps `appCatalog` lists,
+ *  with none of an entry's other parts worked out (areas, tabs, sidebar). */
+export async function openableApps(user: string): Promise<{ name: string; title: string }[]> {
+  const apps = []
+  for (const item of await listInstalledApps()) {
+    const pkg = packages.get(item.name)
+    if (pkg && await opensApp(item, pkg, user)) apps.push({ name: pkg.name, title: pkg.title })
+  }
+  return apps
 }
 
 /** #1282: the names of the apps `user` may open, as the app switcher lists them. */
@@ -1506,7 +1517,7 @@ export async function workedOutDeclarationFor(table: string, user: string): Prom
     const pkg = packages.get(item.name)
     const sections = table === 'Person' ? pkg?.manifest.people?.sections : undefined
     if (!item.active || !pkg || !sections) continue
-    if (!(await mayUseApp(pkg, user)) || !(await passesGate(pkg, user))) return null
+    if (!(await mayUseApp(item, pkg, user)) || !(await passesGate(pkg, user))) return null
     return { app: pkg.name, version: pkg.version, read: sections }
   }
   return null
@@ -1520,7 +1531,7 @@ export async function whyDeclarationFor(table: string, user: string): Promise<{ 
     const pkg = packages.get(item.name)
     const why = pkg && Object.hasOwn(pkg.manifest.why ?? {}, table) ? pkg.manifest.why![table]! : undefined
     if (!item.active || !pkg || !why) continue
-    if (!(await mayUseApp(pkg, user)) || !(await passesGate(pkg, user))) return null
+    if (!(await mayUseApp(item, pkg, user)) || !(await passesGate(pkg, user))) return null
     return { app: pkg.name, version: pkg.version, explain: why.explain, may: why.may, label: why.label ?? WHY_DEFAULT_LABEL }
   }
   return null
@@ -1540,7 +1551,7 @@ export async function recordsDeclarationFor(table: string, user: string): Promis
     const pkg = packages.get(item.name)
     const records = pkg && Object.hasOwn(pkg.manifest.records ?? {}, table) ? pkg.manifest.records![table]! : undefined
     if (!item.active || !pkg || !records) continue
-    if (!(await mayUseApp(pkg, user)) || !(await passesGate(pkg, user))) return null
+    if (!(await mayUseApp(item, pkg, user)) || !(await passesGate(pkg, user))) return null
     return { app: pkg.name, version: pkg.version, describe: records.describe, previews: records.previews ?? {} }
   }
   return null
@@ -1619,8 +1630,8 @@ export async function appBar(name: string, user: string, address: Readonly<Recor
   // The request holds no lifecycle lock (index.ts), so the check takes its
   // own; each read below takes it again only while it authorizes.
   const pkg = await appOperation(async () => {
-    if (!(await appCatalog(user)).some((entry) => entry.name === name))
-      throw new AppError('NotFoundError', 'App is unavailable')
+    // #2024: asked about this app only; no other app's gate runs for it.
+    if (!(await canOpenApp(user, name))) throw new AppError('NotFoundError', 'App is unavailable')
     return packages.get(name)!
   })
   const controls = []
@@ -1643,10 +1654,18 @@ export async function appBar(name: string, user: string, address: Readonly<Recor
   return { controls }
 }
 
+/** #2024: whether a file of an app's page carries a hash of its content in its name, as its build writes them:
+ *  under `assets/`, eight characters before the extension (`assets/index-Ddkyu00a.js`). Such a file never changes
+ *  under its name, so a browser may keep it. A name of eight plain lower-case letters is taken for a word. */
+export function hasContentHash(file: string): boolean {
+  const hash = /^assets\/(?:.*\/)?[^/]+[-.]([A-Za-z0-9_-]{8})\.[A-Za-z0-9]+$/.exec(file.split(sep).join('/'))?.[1]
+  return !!hash && /[A-Z0-9_]/.test(hash)
+}
+
+/** One of an app's own files, for someone who may open the app. The check is made on every call and is about this app
+ *  only (#2024): whatever a browser keeps of an earlier answer, nothing is read here for someone it refuses. */
 export async function appAsset(name: string, asset: string, user: string, clientNavigation = false) {
-  const catalog = await appCatalog(user)
-  if (!catalog.some((entry) => entry.name === name))
-    throw new AppError('NotFoundError', 'App is unavailable')
+  if (!(await canOpenApp(user, name))) throw new AppError('NotFoundError', 'App is unavailable')
   const pkg = packages.get(name)!
   try {
     let file: string
@@ -1659,7 +1678,10 @@ export async function appAsset(name: string, asset: string, user: string, client
     }
     // A fallback index.html that is not a file fails readFile below: not found.
     const clientEntry = file === await contained(pkg.clientRoot!, 'index.html')
-    return { file, bytes: await readFile(file), catalog, clientEntry, frameOrigins: pkg.manifest.frameOrigins ?? [], accent: pkg.manifest.accent }
+    return { file, bytes: await readFile(file), clientEntry, hashed: hasContentHash(relative(pkg.clientRoot!, file)),
+      // What the page's frame says of the app, as its catalog entry does.
+      title: pkg.title, tabs: Boolean(pkg.manifest.tabs?.items.length),
+      frameOrigins: pkg.manifest.frameOrigins ?? [], accent: pkg.manifest.accent }
   } catch {
     throw new AppError('NotFoundError', 'App asset not found')
   }

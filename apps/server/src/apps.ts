@@ -7,6 +7,7 @@ import { linksToPerson, notAPersonColumn, readLegacyPermission, type ColumnLevel
 import { createTable, tableLinkBlockers, tableRelation, quoteRelation } from './table-engine'
 import { adoptionLine, declareAppTable, existingLast, type Adoption } from './table-adoption'
 import { logActivity } from './audit'
+import { givenByLevel } from './app-rights'
 import { asNameList, declaresOwnPages } from './installed-app-ledger'
 import { ensureHomePageForTable } from './home-pages'
 import { getMeta, invalidateMeta, physicalRowKey } from './meta'
@@ -512,6 +513,8 @@ export async function listInstalledApps() {
     available: !r.runtime_package || available.get(r.name as string)?.runtime_package === true,
     active: activeApps.has(r.name as string) && r.enabled !== false,
     ownPages: declaresOwnPages(r),
+    // #1772: whether who has the app is who was given it, or who may read its entry Table.
+    byLevel: givenByLevel(r),
   }))
 }
 

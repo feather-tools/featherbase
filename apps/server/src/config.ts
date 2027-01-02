@@ -44,6 +44,8 @@ export const config = {
     `postgres://postgres:postgres@127.0.0.1:5432/${defaultDatabase}`,
   /** The most connections for the server's work (db.ts); half as many again for each kind of lock. */
   databasePoolSize: poolSize(readVariable('DATABASE_POOL_SIZE')),
+  /** #2025: a statement the client has sent before goes in one trip, not two (db.ts). On unless switched off. */
+  databaseRememberTypes: !['false', '0', 'off', 'no'].includes(readVariable('DATABASE_REMEMBER_TYPES')?.trim().toLowerCase() ?? ''),
   // API-008: origins allowed to call the API cross-origin (the Admin dev
   // server by default; comma-separated WEB_ORIGINS overrides).
   allowedOrigins: (
