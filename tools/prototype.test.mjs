@@ -98,3 +98,12 @@ test('a site that ends by itself ends the run with its exit code', () => {
   site.emit('exit', 3)
   assert.deepEqual(exits, [3])
 })
+
+test('switching outside sign-in off refuses any database that is not a prototype\'s scratch one', async () => {
+  const { spawnSync } = await import('node:child_process')
+  const { fileURLToPath } = await import('node:url')
+  const server = fileURLToPath(new URL('../apps/server', import.meta.url))
+  const run = spawnSync(process.execPath, ['--import', 'tsx', 'src/prototype-sign-in.ts'], { cwd: server, env: { ...process.env, DATABASE_URL: 'postgres://nobody:nothing@127.0.0.1:1/featherbase' }, encoding: 'utf8' })
+  assert.equal(run.status, 1)
+  assert.match(run.stderr, /Not a prototype's scratch database: featherbase\. Nothing was changed\./)
+})

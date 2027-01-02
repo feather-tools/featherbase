@@ -153,6 +153,14 @@ function startSite(command, site, ports, onSpawn) {
   })
 }
 
+/** Switches every sign-in method but the local password off on the scratch site (apps/server/src/prototype-sign-in.ts). */
+function localSignInOnly(databaseUrl) {
+  const result = spawnSync(process.execPath, ['--import', 'tsx', 'src/prototype-sign-in.ts'], { cwd: join(root, 'apps/server'), env: { ...process.env, DATABASE_URL: databaseUrl }, encoding: 'utf8' })
+  if (result.status !== 0) throw new PrototypeError(`Could not switch the outside sign-in methods off: ${(result.stderr || result.stdout).trim()}`)
+  const { off } = JSON.parse(result.stdout.trim().split('\n').pop())
+  if (off.length) console.log(`\n==> Sign-in is local only here: ${off.join(', ')} switched off, so nothing typed on this site reaches a real service`)
+}
+
 /**
  * Stops a site this run started, and ends this run when the site ends by itself. While this run is the one stopping
  * it, the site's end is not the run's: the run goes on to say what it found and to exit with that.
@@ -228,6 +236,7 @@ export async function main(argv) {
       stopper = siteStopper(child, () => rmSync(stateFile(), { force: true }))
       for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(signal, () => void stopper.stop().then(() => process.exit(0)))
     })
+    localSignInOnly(site.databaseUrl)
     delete state.starting
     writeFileSync(stateFile(), `${JSON.stringify(state)}\n`)
   }
