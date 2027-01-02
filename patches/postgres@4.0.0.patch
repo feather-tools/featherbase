@@ -1,0 +1,315 @@
+diff --git a/src/connection.js b/src/connection.js
+index 7267206be7375632836321377353d38d56c8c4e0..5eff542e14fa2a36961270fe523bf04c612aa662 100644
+--- a/src/connection.js
++++ b/src/connection.js
+@@ -17,6 +17,10 @@ const text = p.text
+     , unknown = 100
+     , states = new WeakMap()
+     , after = 16
++    // featherbase #2025: a statement that is none of these may change what a statement text means (a Table's shape).
++    , plain = /^(?:\s|--.*\n|\/\*[\s\S]*?\*\/|\()*(?:select|with|insert|update|delete|values|begin|start|commit|end|abort|rollback|savepoint|release|set|reset|show|lock|fetch|move|close|declare|copy|listen|unlisten|notify|explain)\b/i
++    , undoing = /^\s*(?:rollback|abort)\b/i
++    , several = /;\s*\S/
+ 
+ let ids = 1
+   , compiles = true
+@@ -33,6 +37,7 @@ export function Connection(ready, options, events) {
+       , prepared = new Map()
+       , out = p.Writer()
+       , frames = p.Frames(frame, socket.shared, error => (connection.fatal = error, socket.destroy()))
++      , memory = events.remembered
+ 
+   let blocker = null
+     , rolling = false
+@@ -47,6 +52,7 @@ export function Connection(ready, options, events) {
+     , epoch = 0
+     , headSince = 0
+     , notables = 0
++    , shaped = false
+ 
+   const connection = {
+     id: ids++,
+@@ -156,6 +162,7 @@ export function Connection(ready, options, events) {
+ 
+     const mark = out.length
+     let result
++    memory && noticed(x.text || (x.statement ? x.statement.text : ''))
+     try {
+       result = x.write(x)
+     } catch (error) {
+@@ -192,6 +199,17 @@ export function Connection(ready, options, events) {
+     x.trace && wrote(x)
+   }
+ 
++  // featherbase #2025: what is remembered is forgotten when this connection sends a statement that may change what a
++  // text means, and again when the transaction it did so in ends (ReadyForQuery) or undoes part of itself, since the
++  // change may be undone with it.
++  function noticed(text) {
++    if (!plain.test(text) || several.test(text) || text.includes('search_path'))
++      shaped = true
++    else if (!shaped || !undoing.test(text))
++      return
++    memory.forget()
++  }
++
+   function sync(x, refuse) {
+     if (x.synced)
+       return
+@@ -312,6 +330,7 @@ export function Connection(ready, options, events) {
+ 
+     if (x.retried) {
+       x.verify = true
++      memory && !name && (memory.asked++, x.gen = memory.gen)
+       p.parse(out, '', statement.text, built.oids)
+       p.describe(out, 'S', '')
+       p.flush(out)
+@@ -320,22 +339,85 @@ export function Connection(ready, options, events) {
+     }
+ 
+     const typed = !inferred(built)
++        , remembers = !typed && !!memory && !name
++        , known = remembers && !query.cursorFn && !x.streaming ? recall(statement.text, built) : null
+     name && (x.fresh = Entry(name, x, typed ? built.oids : null))
+     current && p.close(out, 'S', name)
+-    parse(x, name, statement.text, built.oids)
++    parse(x, name, statement.text, known ? known.oids : built.oids)
+     p.describe(out, 'S', name)
++    remembers && (memory.sent++, x.gen = memory.gen)
+ 
+-    if (!typed) {
++    if (!typed && !known) {
++      remembers && memory.asked++
+       p.flush(out)
+       x.describing = true
+       return
+     }
+ 
+     x.learn = true
+-    x.values = serialize(built.oids, built, x.fresh || {})
++    x.recalled = !!known
++    x.values = known ? known.values : serialize(built.oids, built, x.fresh || {})
+     run(x, name)
+   }
+ 
++  // featherbase #2025: the statement and its values in one trip, from the types the server gave this text before. They
++  // may be out of date (another server changed the column), so this answers only where what is sent does not depend on
++  // them being right: the server then gives what two trips give, or refuses. Otherwise null, and the types are asked.
++  //   nothing (null)         sent as nothing, whatever the type
++  //   a value of given type  as before (sql.json, sql.typed), if the server gave that type too
++  //   a finite number        every type writes it the same way; no type is declared, the server works it out as before
++  //   text for a text type   declared as that type: a column that has become anything but text refuses it
++  //   other text             written as it is, no type declared; only JSON would write it otherwise, so not text that
++  //                          JSON or a list could read
++  //   true or false          for boolean only, declared: nothing but text takes a boolean, and as 'true' or 'false'
++  //   a list                 for text[] only, declared
++  // A date, JSON, bytes, a bigint, an object, a list of anything else: null.
++  function recall(text, built) {
++    const known = memory.get(text)
++        , given = built.oids
++        , values = built.values
++
++    if (!known || known.length !== given.length)
++      return null
++
++    const oids = given.slice()
++        , out = new Array(values.length)
++
++    for (let i = 0; i < values.length; i++) {
++      const v = values[i]
++          , oid = known[i]
++          , kind = typeof v
++
++      if (given[i]) {
++        if (given[i] !== oid)
++          return null
++        out[i] = v === null ? null : events.serializer(oid)(v)
++      } else if (v === null) {
++        out[i] = null
++      } else if (oid === 114 || oid === 3802 || oid === 199 || oid === 3807) {
++        return null
++      } else if (kind === 'number') {
++        if (!isFinite(v) || (out[i] = events.serializer(oid)(v)) !== '' + v)
++          return null
++      } else if (kind === 'string') {
++        if (oid === 25 || oid === 1043)
++          oids[i] = oid
++        else if (jsonish(v))
++          return null
++        if ((out[i] = events.serializer(oid)(v)) !== v)
++          return null
++      } else if ((kind === 'boolean' && oid === 16) || (oid === 1009 && Array.isArray(v))) {
++        oids[i] = oid
++        out[i] = events.serializer(oid)(v)
++      } else {
++        return null
++      }
++      out[i] === null || out[i] === undefined || typeof out[i] === 'string' || out[i] instanceof Uint8Array || Buffer.byteLength(out[i])
++    }
++
++    return { oids, values: out }
++  }
++
+   function parse(x, name, text, oids) {
+     p.parse(out, name, text, oids)
+     x.parses.push(name)
+@@ -398,6 +480,8 @@ export function Connection(ready, options, events) {
+         , params = x.params || []
+         , columns = x.columns || []
+ 
++    memory && !name && x.gen === memory.gen && memory.set(x.statement.text, params)
++
+     try {
+       if (x.verify) {
+         const previous = x.previous
+@@ -519,6 +603,7 @@ export function Connection(ready, options, events) {
+     blocker = null
+     fence = null
+     notables = 0
++    shaped && (shaped = false, memory.forget())
+     closed = Errors.connection(closing ? 'CONNECTION_DESTROYED' : 'CONNECTION_CLOSED', options, ready.host, ready.port)
+     closed.cause = connection.fatal || error || undefined
+     const head = sent[0]
+@@ -789,6 +874,7 @@ export function Connection(ready, options, events) {
+ 
+   function ReadyForQuery(x, start) {
+     status = p.readyForQuery(x, start)
++    shaped && status === 'I' && (shaped = false, memory.forget())
+     frames.own(false)
+     const item = sent.shift()
+     options.scheduler && timed(item)
+@@ -850,6 +936,14 @@ export function Connection(ready, options, events) {
+ 
+   function failed(x) {
+     const entry = x.kind === 'query' ? x.entry : null
++
++    // featherbase #2025: refused before it ran, when sent from remembered types: they are forgotten, and outside a
++    // transaction the statement is asked the old way, so a type that went out of date is never the caller's error.
++    if (x.recalled && !x.bound) {
++      memory.delete(x.statement.text)
++      if (retryable(x))
++        return again(x, null)
++    }
+     const parsing = x.fresh || (entry && entry.owner === x && entry.state === 'parsing')
+ 
+     if (x.error.code === '42P05' && x.kind === 'query' && x.statement.name && parsing) {
+@@ -1136,6 +1230,8 @@ function Exchange(kind, query, lease, write) {
+     alone: !!(query && query.alone),
+     describing: false,
+     learn: false,
++    recalled: false,
++    gen: -1,
+     verify: false,
+     synced: false,
+     bound: false,
+@@ -1159,6 +1255,21 @@ function Exchange(kind, query, lease, write) {
+   }
+ }
+ 
++// featherbase #2025: could the server read this text as JSON, or as a list? Then what it means depends on the type.
++function jsonish(s) {
++  const c = s.trimStart()[0]
++  if (c === '{' || c === '[')
++    return true
++  if (c === undefined || (c !== '"' && c !== '-' && c !== 't' && c !== 'f' && c !== 'n' && (c < '0' || c > '9')))
++    return false
++  try {
++    JSON.parse(s)
++    return true
++  } catch (_) {
++    return false
++  }
++}
++
+ function Entry(name, owner, oids) {
+   return { name, owner, oids, columns: null, serializers: null, state: 'parsing', version: -1 }
+ }
+diff --git a/src/index.js b/src/index.js
+index 1f46d328b22fc1a260cc5624fd656a306e214e2f..5a32b368620efbbb6cbc617212af23ce698a6c34 100644
+--- a/src/index.js
++++ b/src/index.js
+@@ -441,6 +441,7 @@ function parseOptions(a, b) {
+     debug           : false,
+     fetch_types     : true,
+     infer           : false,
++    remember_types  : false,
+     publications    : 'alltables',
+     slot            : null,
+     target_session_attrs: null
+@@ -497,6 +498,7 @@ function parseOptions(a, b) {
+   }
+ 
+   options.infer = options.infer === true || options.infer === 'true'
++  options.remember_types = options.remember_types === true || options.remember_types === 'true'
+   options.max === 1 && (options.scheduler = false)
+   return options
+ }
+diff --git a/src/pool.js b/src/pool.js
+index 48f679c12dd187c3e9a2f1c01f35b98e89877fe3..257e34e22f67107d993d3901895b56459faf7ac7 100644
+--- a/src/pool.js
++++ b/src/pool.js
+@@ -17,6 +17,7 @@ export function Pool(options, types) {
+         parser: types.parser,
+         decoder: types.decoder,
+         serializer: types.serializer,
++        remembered: options.remember_types ? (options.remembered = Remembered()) : null,
+         onready,
+         onclose,
+         onnotify: options.onnotify,
+@@ -812,3 +813,39 @@ function Statements(scheduler) {
+     map.clear()
+   }
+ }
++
++// featherbase #2025: the parameter types the server gave each unnamed statement text, one memory for the pool, so that a
++// later use of the text can go in one trip (connection.js, recall). Bounded: the text used longest ago goes first, and
++// a very long text is not kept. `gen` changes each time everything is forgotten, so that an answer on its way is not kept.
++// `sent` counts the statements that had a value of no given type, `asked` those of them that took the trip to ask.
++function Remembered() {
++  const map = new Map()
++  const x = {
++    gen: 0,
++    sent: 0,
++    asked: 0,
++    get size() {
++      return map.size
++    },
++    get(text) {
++      const oids = map.get(text)
++      oids && (map.delete(text), map.set(text, oids))
++      return oids
++    },
++    set(text, oids) {
++      if (text.length > 4096)
++        return
++      map.delete(text)
++      map.set(text, oids)
++      map.size > 2000 && map.delete(map.keys().next().value)
++    },
++    delete(text) {
++      map.delete(text)
++    },
++    forget() {
++      map.clear()
++      x.gen++
++    }
++  }
++  return x
++}
+diff --git a/types/index.d.ts b/types/index.d.ts
+index 959b4f1b65e2b60d4730d4aa14724990c9c0bf5e..5639bcc46f7a2d19b43b2d5fbcac74d1e54c9a96 100644
+--- a/types/index.d.ts
++++ b/types/index.d.ts
+@@ -285,6 +285,13 @@ declare namespace postgres {
+     infer?: boolean | undefined
+     /** Fetches array types and the types of columns it does not know @default true */
+     fetch_types?: boolean | undefined
++    /**
++     * featherbase #2025 (patch): remembers the parameter types the server gave each unnamed statement, and sends a
++     * later use of the same text in one trip instead of two. Only where the result is what two trips give, or an
++     * error: see `recall` in src/connection.js. false is the library as published.
++     * @default false
++     */
++    remember_types?: boolean | undefined
+     /** Custom types; see the README */
+     types?: T | undefined
+ 

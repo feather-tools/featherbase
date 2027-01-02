@@ -41,7 +41,6 @@ describe('the server\'s own statements', () => {
     await list(); await clerk.get(row); await (await save(100))()
 
     const counts = { list: await during(list), row: await during(() => clerk.get(row)), save: await during(await save(101)) }
-    console.info('[#2025] statements with values, and how many asked their types first:', JSON.stringify(counts))
     for (const { sent, asked } of Object.values(counts)) {
       expect(sent).toBeGreaterThan(0)
       // Most go in one trip. What still asks: a value whose text depends on its type (a date, JSON, a number as text).
