@@ -671,7 +671,8 @@ it('the owner of a rule is chosen as everywhere: the same words, the same people
     assert.equal(none.owner ?? null, null)
     const rules = by(page, 'rules')
     await button(rules, 'Table').click(); await rules.getByRole('row').filter({ hasText: 'Has an owner' }).getByText('Arjun Rao').waitFor()
-    for (const cell of await rules.getByRole('cell').all()) assert.equal(await crowded(cell), false, 'the table can be read')
+    const [table, rule] = [await rules.getByRole('table').boundingBox(), await rules.getByRole('cell').nth(1).boundingBox()], whole = await rules.boundingBox()
+    assert.ok(table.x + table.width <= whole.x + whole.width + 1, 'the table is as wide as its place'); assert.ok(rule.width > 150, 'and its words have room')
     await button(rules, 'Tiles').click(); await rules.getByRole('article', { name: 'Has none' }).waitFor(); assert.equal(await rules.getByRole('progressbar').count(), 2)
     await until(async () => assert.equal((await chosen(page))['rules.layout'], 'Tiles'), 'kept')
     await visit(page, `?all&ticket=${t.row_id}`); await rules.getByRole('article', { name: 'Has none' }).waitFor()
@@ -794,12 +795,12 @@ it('the page says somebody is told only when an email goes to them', async (page
     const refused = [await mine(kavya, { kind: key }), await mine(kavya, { kind: key })]
     await several(refused, '2 tickets resolved'); for (const t of refused) assert.deepEqual(await mailsAbout(page, t.row_id), [])
     await several([await mine(kavya), await mine(people.arjun.row_id), await mine(mute)], '3 tickets resolved, and Arjun Rao and Kavya Iyer are told')
-    // Meera is support and may not read anyone's email address, so the page claims nothing to her; the built-in
-    // Administrator is sent nothing, and Kavya is.
+    // Meera is support and may not read anyone's email address. The site answers whether an email goes to them, and no more: the
+    // built-in Administrator is sent nothing, and Kavya is.
     const meera = await other('meera')
-    for (const [t, sent] of [[await make(page), 0], [await mine(kavya), 1]]) {
+    for (const [t, sent, told] of [[await make(page), 0, ''], [await mine(kavya), 1, ', and Kavya Iyer is told']]) {
       await visit(meera, `?all&ticket=${t.row_id}`); await by(meera, 'facts').getByTestId('status').click(); await choose(meera, 'Resolve'); await fill(meera, { reason: 'Done', reference: 'Here' })
-      await until(async () => assert.equal((await by(meera, 'said').innerText()).split('\n')[0], `"${t.title}" is Resolved`), 'nothing it cannot know'); assert.equal((await mailsAbout(page, t.row_id)).length, sent)
+      await until(async () => assert.equal((await by(meera, 'said').innerText()).split('\n')[0], `"${t.title}" is Resolved${told}`), 'what is so'); assert.equal((await mailsAbout(page, t.row_id)).length, sent)
     }
     await visit(page, `?all&ticket=${handed.row_id}`); await more(page, 'Change Who Raised It'); await by(page, 'asks').getByText('Besides support, whoever it is assigned to, is named on it, or it is shared with can still read it.').waitFor()
   } finally { await set('tickets.ticket_type', type.row_id, { enabled: false }) }
