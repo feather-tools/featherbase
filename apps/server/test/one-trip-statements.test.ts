@@ -184,6 +184,27 @@ describe('what is stored and read back is the same with the option on and off', 
     }
   })
 
+  // What the server gives a text depends on the types the caller declared (sql.typed), so what is learned from a use
+  // with a declared type says nothing about a use without one.
+  it('a text once used with a declared type, then without: as two trips', async () => {
+    await other.unsafe(`create table ${SCHEMA}.padded (c char(5)); insert into ${SCHEMA}.padded values ('ab')`)
+    const asked = async (sql: postgres.Sql) => {
+      const answers: unknown[] = []
+      for (let round = 0; round < 3; round++) {
+        await sql.unsafe('select $1::jsonb as v, $2::int as w', [sql.typed('{"a":1}', 25), 1] as never[])
+        answers.push(await sql.unsafe('select $1::jsonb as v, $2::int as w', ['7', 1]))
+        await sql.unsafe('select $1 || $2 as v', [sql.typed(['a'], 1009), ['b']] as never[])
+        answers.push(await sql.unsafe('select $1 || $2 as v', [['a', 'b'], ['c']] as never[]))
+        await sql.unsafe(`select count(*)::int as n from ${SCHEMA}.padded where c = $1 and $2::int = 1`, [sql.typed('x', 25), 1] as never[])
+        answers.push(await sql.unsafe(`select count(*)::int as n from ${SCHEMA}.padded where c = $1 and $2::int = 1`, ['ab   ', 1]))
+      }
+      return answers
+    }
+    const today = await asked(off)
+    expect(today.slice(0, 3)).toEqual([[{ v: '7', w: 1 }], [{ v: '{"a","b"}{"c"}' }], [{ n: 1 }]])
+    expect(await asked(on)).toEqual(today)
+  })
+
   it('inside a transaction and inside a savepoint', async () => {
     const table = `${SCHEMA}.nested`
     await other.unsafe(`create table ${table} (t text, i bigint)`)
