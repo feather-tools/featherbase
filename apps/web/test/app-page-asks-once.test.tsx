@@ -1,7 +1,8 @@
 // #2026: one opening of an app's page asks the server for each thing once. The page is mounted the way the served
 // document mounts it: the platform's bar first, the shared sidebar beside the page, and then the app's own code, which
 // reads through the UI kit's page client and the SDK. What is counted is every request that leaves the page.
-import { resolve } from 'node:path'
+import { readFileSync, readdirSync } from 'node:fs'
+import { join, resolve } from 'node:path'
 import { act, waitFor, within } from '@testing-library/react'
 import { afterEach, vi } from 'vitest'
 import { SHORTCUT_SETTINGS } from 'shared'
@@ -120,6 +121,17 @@ test("one opening of an app's page asks for the app catalog once, for the sideba
   addSidebar(host)
   await drawn(host)
   expect(times(asked, '/api/app_catalog')).toBe(1)
+})
+
+// A part that reads the catalog without the shared keep-for time asks again as it is drawn, whatever the others do, and
+// which parts a page draws depends on the person (their recently opened pages, say): so it is every reader's to name.
+test('every part of the frame that reads the app catalog keeps an answer as long as the others do', () => {
+  const sources = (readdirSync('src', { recursive: true }) as string[]).filter((file) => /\.tsx?$/.test(file) && !/\.(test|stories)\./.test(file))
+  const without = sources.flatMap((file) => {
+    const lines = readFileSync(join('src', file), 'utf8').split('\n')
+    return lines.flatMap((line, at) => (line.includes("queryKey: ['app-catalog']") && !line.includes('invalidateQueries') && !lines.slice(at, at + 5).join('\n').includes('staleTime: CATALOG_ASKED_LATELY') ? [`${file}:${at + 1}`] : []))
+  })
+  expect(without).toEqual([])
 })
 
 test("one opening of an app's page asks for the person's shortcut learning once", async ({ admin, createUser }) => {
