@@ -35,8 +35,8 @@ export const LOCK_CONNECTIONS = Math.floor(CONNECTIONS / 2)
 // sent them: two trips for every statement with a value. It now remembers the types Postgres gave a statement's text,
 // and sends the statement and its values together from the second use on (patches/postgres@4.0.0.patch, `recall`).
 // Nothing is prepared, so no plan can go stale (META-004). What it remembers may go out of date (another server changes
-// a column), so a statement goes in one trip only where that cannot change the result: text, numbers, true or false,
-// nothing and lists of text. A date, JSON and a number written as text are asked as before. The client forgets what it
+// a column), so a statement goes in one trip only where that cannot change the result: text, numbers, dates, true or
+// false, nothing and lists of text. JSON and a number written as text are asked as before. The client forgets what it
 // knows when it sends a statement that may change a Table; a statement Postgres refuses from remembered types is asked
 // the old way. DATABASE_REMEMBER_TYPES=false switches it off. The client of a Data Source never has it.
 export const ONE_TRIP = { remember_types: config.databaseRememberTypes }
