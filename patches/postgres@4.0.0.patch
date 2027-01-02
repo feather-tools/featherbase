@@ -1,5 +1,5 @@
 diff --git a/src/connection.js b/src/connection.js
-index 7267206be7375632836321377353d38d56c8c4e0..3ccc77e2523844d45583551cbfab555562eefb1c 100644
+index 7267206be7375632836321377353d38d56c8c4e0..91c508e63efe7f2c37f74dbd48bd37ae1a9779fa 100644
 --- a/src/connection.js
 +++ b/src/connection.js
 @@ -17,6 +17,10 @@ const text = p.text
@@ -29,15 +29,16 @@ index 7267206be7375632836321377353d38d56c8c4e0..3ccc77e2523844d45583551cbfab5555
  
    const connection = {
      id: ids++,
-@@ -156,6 +162,7 @@ export function Connection(ready, options, events) {
+@@ -156,6 +162,8 @@ export function Connection(ready, options, events) {
  
      const mark = out.length
      let result
-+    memory && noticed(x.text || (x.statement ? x.statement.text : ''))
++    const text = memory && (x.text || (x.statement && x.statement.text))
++    text && noticed(text)
      try {
        result = x.write(x)
      } catch (error) {
-@@ -192,6 +199,17 @@ export function Connection(ready, options, events) {
+@@ -192,6 +200,17 @@ export function Connection(ready, options, events) {
      x.trace && wrote(x)
    }
  
@@ -55,7 +56,7 @@ index 7267206be7375632836321377353d38d56c8c4e0..3ccc77e2523844d45583551cbfab5555
    function sync(x, refuse) {
      if (x.synced)
        return
-@@ -312,6 +330,7 @@ export function Connection(ready, options, events) {
+@@ -312,6 +331,7 @@ export function Connection(ready, options, events) {
  
      if (x.retried) {
        x.verify = true
@@ -63,7 +64,7 @@ index 7267206be7375632836321377353d38d56c8c4e0..3ccc77e2523844d45583551cbfab5555
        p.parse(out, '', statement.text, built.oids)
        p.describe(out, 'S', '')
        p.flush(out)
-@@ -320,22 +339,89 @@ export function Connection(ready, options, events) {
+@@ -320,22 +340,89 @@ export function Connection(ready, options, events) {
      }
  
      const typed = !inferred(built)
@@ -156,7 +157,7 @@ index 7267206be7375632836321377353d38d56c8c4e0..3ccc77e2523844d45583551cbfab5555
    function parse(x, name, text, oids) {
      p.parse(out, name, text, oids)
      x.parses.push(name)
-@@ -398,6 +484,8 @@ export function Connection(ready, options, events) {
+@@ -398,6 +485,8 @@ export function Connection(ready, options, events) {
          , params = x.params || []
          , columns = x.columns || []
  
@@ -165,7 +166,7 @@ index 7267206be7375632836321377353d38d56c8c4e0..3ccc77e2523844d45583551cbfab5555
      try {
        if (x.verify) {
          const previous = x.previous
-@@ -519,6 +607,7 @@ export function Connection(ready, options, events) {
+@@ -519,6 +608,7 @@ export function Connection(ready, options, events) {
      blocker = null
      fence = null
      notables = 0
@@ -173,7 +174,7 @@ index 7267206be7375632836321377353d38d56c8c4e0..3ccc77e2523844d45583551cbfab5555
      closed = Errors.connection(closing ? 'CONNECTION_DESTROYED' : 'CONNECTION_CLOSED', options, ready.host, ready.port)
      closed.cause = connection.fatal || error || undefined
      const head = sent[0]
-@@ -789,6 +878,7 @@ export function Connection(ready, options, events) {
+@@ -789,6 +879,7 @@ export function Connection(ready, options, events) {
  
    function ReadyForQuery(x, start) {
      status = p.readyForQuery(x, start)
@@ -181,7 +182,7 @@ index 7267206be7375632836321377353d38d56c8c4e0..3ccc77e2523844d45583551cbfab5555
      frames.own(false)
      const item = sent.shift()
      options.scheduler && timed(item)
-@@ -850,6 +940,14 @@ export function Connection(ready, options, events) {
+@@ -850,6 +941,14 @@ export function Connection(ready, options, events) {
  
    function failed(x) {
      const entry = x.kind === 'query' ? x.entry : null
@@ -196,7 +197,7 @@ index 7267206be7375632836321377353d38d56c8c4e0..3ccc77e2523844d45583551cbfab5555
      const parsing = x.fresh || (entry && entry.owner === x && entry.state === 'parsing')
  
      if (x.error.code === '42P05' && x.kind === 'query' && x.statement.name && parsing) {
-@@ -1136,6 +1234,8 @@ function Exchange(kind, query, lease, write) {
+@@ -1136,6 +1235,8 @@ function Exchange(kind, query, lease, write) {
      alone: !!(query && query.alone),
      describing: false,
      learn: false,
@@ -205,7 +206,7 @@ index 7267206be7375632836321377353d38d56c8c4e0..3ccc77e2523844d45583551cbfab5555
      verify: false,
      synced: false,
      bound: false,
-@@ -1159,6 +1259,21 @@ function Exchange(kind, query, lease, write) {
+@@ -1159,6 +1260,21 @@ function Exchange(kind, query, lease, write) {
    }
  }
  

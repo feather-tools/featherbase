@@ -170,7 +170,7 @@ overrides:
 
 patchedDependencies:
   '@fission-ai/openspec@2.0.0': 4c9733a97d3917e36ceb809b32ae3e488ae97329c3ec8a584a0f672f86f70a57
-  postgres@4.0.0: ee4e2f4f33e342a7e5a2fbf4b8daae9036faa0cd594a4a4f6357d88c0d01b82b
+  postgres@4.0.0: edb2e82ee39be005a4807f2dcf587e04ea893ff9bf3484fed4a3757136ea98f4
 
 importers:
 
@@ -211,7 +211,7 @@ importers:
         version: 1.64.1
       postgres:
         specifier: ^4.0.0
-        version: 4.0.0(patch_hash=ee4e2f4f33e342a7e5a2fbf4b8daae9036faa0cd594a4a4f6357d88c0d01b82b)
+        version: 4.0.0(patch_hash=edb2e82ee39be005a4807f2dcf587e04ea893ff9bf3484fed4a3757136ea98f4)
       shared:
         specifier: workspace:*
         version: link:../../packages/shared
@@ -363,7 +363,7 @@ importers:
         version: 18.0.0(supports-color@7.2.0)
       postgres:
         specifier: ^4.0.0
-        version: 4.0.0(patch_hash=ee4e2f4f33e342a7e5a2fbf4b8daae9036faa0cd594a4a4f6357d88c0d01b82b)
+        version: 4.0.0(patch_hash=edb2e82ee39be005a4807f2dcf587e04ea893ff9bf3484fed4a3757136ea98f4)
       server:
         specifier: workspace:*
         version: link:../server
@@ -6249,7 +6249,7 @@ snapshots:
       picocolors: 1.1.1
       source-map-js: 1.2.2
 
-  postgres@4.0.0(patch_hash=ee4e2f4f33e342a7e5a2fbf4b8daae9036faa0cd594a4a4f6357d88c0d01b82b): {}
+  postgres@4.0.0(patch_hash=edb2e82ee39be005a4807f2dcf587e04ea893ff9bf3484fed4a3757136ea98f4): {}
 
   pretty-format@27.5.1:
     dependencies:
