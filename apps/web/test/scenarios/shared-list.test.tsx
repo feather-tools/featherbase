@@ -321,6 +321,46 @@ scenario('Pick and sort the Jobs as cards', async ({ admin, createUser }, step) 
   })
 })
 
+scenario('Asha sees only the Jobs that are done', async ({ admin, createUser }, step) => {
+  await step('two Jobs in the stage "Open" and one in "Done"', () => jobs(admin, [FENCE], [GATE], ['Sweep the yard', 'Done']))
+  await open(await planner(createUser))
+  await step('Asha filters the list by the stage "Done", which says it has 1', async () => {
+    await click(screen.getByRole('button', { name: 'Filter' }))
+    const done = await screen.findByRole('menuitem', { name: /^Done/ })
+    expect(done).toHaveTextContent(/^Done1$/)
+    await click(done)
+  })
+  await step('only that Job is listed, and "Stage: Done" stands above the list', () => {
+    expect(rows()).toEqual(['Sweep the yard'])
+    expect(screen.getByTestId('filters')).toHaveTextContent('Stage: Done')
+  })
+  await step('when she takes that away, all three are listed', async () => {
+    await click(screen.getByRole('button', { name: 'Remove Stage filter' }))
+    expect(rows()).toEqual([FENCE, GATE, 'Sweep the yard'])
+    expect(screen.queryByTestId('filters')).toBeNull()
+  })
+})
+
+scenario('Asha adds an Item while the list is filtered', async ({ admin }, step) => {
+  await step('Asha has filtered the list of Items by the shelf "Top"', async () => {
+    await installApps(admin, 'pantry')
+    for (const [item_name, shelf] of [['Rice', 'Top'], ['Salt', 'Bottom']]) await admin.post('/api/save_row', { table: 'pantry.item', row: { item_name, shelf } })
+    openPage('pantry', admin, { page: <ToastProvider><RecordList table="pantry.item" /></ToastProvider> })
+    await screen.findByTestId('record-list', {}, LONG)
+    await click(screen.getByRole('button', { name: 'Filter' }))
+    // Supplier is offered too, so the list asks by what first.
+    if (!screen.queryByRole('menuitem', { name: /^Top/ })) await choose('Shelf')
+    await click(await screen.findByRole('menuitem', { name: /^Top/ }))
+    expect(rows()).toEqual(['Rice'])
+  })
+  await step('she adds the Item "Tamarind" at the top of the list', () => userEvent.type(screen.getByRole('combobox', { name: 'Add Item' }), 'Tamarind{Enter}'))
+  await step('the filter is gone, and "Tamarind" is listed', async () => {
+    await waitFor(() => expect(rows()).toContain('Tamarind'), LONG)
+    expect(screen.queryByTestId('filters')).toBeNull()
+    expect(rows()).toHaveLength(3)
+  })
+})
+
 scenario('Asha finds the Job she added last', async ({ admin, createUser }, step) => {
   let asha: TestClient
   await step('Jobs added in the order "One", "Two" and "Three", in a list that shows no date', async () => {

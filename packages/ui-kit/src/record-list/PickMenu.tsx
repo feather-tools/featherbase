@@ -72,8 +72,8 @@ export function PickMenu({ anchor, label, width = 320, held = false, scrolls = f
 }
 
 /** One line of a short menu. `on`: it is the one in force. `bad`: it takes something away. `under`: it starts a part of the
- *  menu, under a line and this heading. */
-export interface PickOption { label: string; under?: string; icon?: ReactNode; on?: boolean; bad?: boolean; disabled?: boolean }
+ *  menu, under a line and this heading. `note`: a few quiet words at its end, such as how many there are. */
+export interface PickOption { label: string; under?: string; note?: string; icon?: ReactNode; on?: boolean; bad?: boolean; disabled?: boolean }
 /** A short list, such as the statuses. The arrow keys move through it. */
 export function ChoiceMenu({ anchor, label, options, width = 192, onPick, onClose }: { anchor: Anchor; label: string; options: PickOption[]; width?: number; onPick: (label: string, at: number) => void; onClose: () => void }) {
   const [at, setAt] = useState(0)
@@ -89,10 +89,10 @@ export function ChoiceMenu({ anchor, label, options, width = 192, onPick, onClos
           setAt(next)
           ;e.currentTarget.querySelectorAll<HTMLElement>('[role=menuitem]')[next]?.focus()
         }}>
-        {options.map(({ label: words, under, icon, on, bad, disabled }, i) => (<Fragment key={words}>
+        {options.map(({ label: words, under, note, icon, on, bad, disabled }, i) => (<Fragment key={words}>
           {under && <div role="presentation" className="mt-1 border-t border-border px-3 pt-2 pb-1 text-xs text-ink-subtle">{under}</div>}
           <button ref={i === 0 ? first : undefined} type="button" role="menuitem" aria-disabled={disabled || undefined} aria-current={on || undefined} className={cx(menuItemClasses(), 'gap-2', disabled && 'opacity-50')}
-            onClick={() => { if (!disabled) onPick(words, i) }}>{icon}<span className={cx('flex-1 text-left', bad && 'text-negative')}>{words}</span>{on && <Check size={15} aria-hidden />}</button>
+            onClick={() => { if (!disabled) onPick(words, i) }}>{icon}<span className={cx('flex-1 text-left', bad && 'text-negative')}>{words}</span>{note && <span className="text-ink-subtle tabular-nums">{note}</span>}{on && <Check size={15} aria-hidden />}</button>
         </Fragment>))}
       </div>
     </PickMenu>

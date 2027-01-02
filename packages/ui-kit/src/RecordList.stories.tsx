@@ -108,6 +108,18 @@ export const PickAndSortCards: Story = {
     await expect(canvas.getByTestId('selection-bar')).toHaveTextContent('4 selected')
   },
 }
+/** Every list can show only part of itself, by whatever it can be grouped by: a page declares nothing for it. */
+export const ShowOnlyOneStage: Story = {
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement), all = canvas.getAllByTestId('row').length
+    await userEvent.click(canvas.getByRole('button', { name: 'Filter' }))
+    await userEvent.click(canvas.getByRole('menuitem', { name: /^Doing/ }))
+    await expect(canvas.getByTestId('filters')).toHaveTextContent('Stage: Doing')
+    await expect(canvas.getAllByTestId('row').length).toBeLessThan(all)
+    await userEvent.click(canvas.getByRole('button', { name: 'Remove Stage filter' }))
+    await expect(canvas.getAllByTestId('row')).toHaveLength(all)
+  },
+}
 /** The open job is archived: the next one opens, ready to be worked through. */
 export const NextOpensWhenGone: Story = {
   play: async ({ canvasElement }) => {

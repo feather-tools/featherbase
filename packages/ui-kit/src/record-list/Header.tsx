@@ -6,6 +6,7 @@ import { inputClasses } from '../Field'
 import { ChevronDown, LayoutDashboard, PanelLeft, Rows3, Search, X, type LucideIcon } from '../icons'
 import { IconButton, Named, smallButtonClasses } from './parts'
 import { ChoiceMenu, anchorOf } from './PickMenu'
+import { FilterLine, FilterMenu, type Kept } from './FilterMenu'
 import { SortMenu } from './SortMenu'
 import type { Anchor, ListAt, RecordGrouping, RecordListPieces, RecordRow } from './types'
 
@@ -19,12 +20,14 @@ const LayoutIcon = ({ of }: { of: RecordLayout }) => {
 
 // An app's stylesheet stands above this one: its plain `flex-1` would win over a class for small screens here, so what
 // differs on a phone is chosen, not overridden. For the same reason a hover's colour is `!` important.
-export function Header<R extends RecordRow>({ list, at, groupings, group, words, sorting, onEntered, onWords, onLayout, onGroup }: {
+export function Header<R extends RecordRow>({ list, at, groupings, group, words, sorting, filtering, onEntered, onWords, onLayout, onGroup }: {
   list: RecordListPieces<R>; at: ListAt; groupings: RecordGrouping<R>[]; group: string
   /** What is searched for; null while nobody searches. */
   words: string | null; onWords: (words: string | null) => void
   /** What the list can be sorted by, its rows, and how it is sorted now. */
   sorting: Pick<Parameters<typeof SortMenu<R>>[0], 'by' | 'rows' | 'sort' | 'onSort' | 'starred'>
+  /** What part of the list shows, and every row it can show. */
+  filtering: { groupings: RecordGrouping<R>[]; rows: () => R[]; filters: Kept[]; onChange: (filters: Kept[]) => void }
   /** Enter was pressed in the page's own box that adds a row. */
   onEntered: () => void
   onLayout: (layout: RecordLayout) => void; onGroup: (group: string) => void
@@ -48,12 +51,15 @@ export function Header<R extends RecordRow>({ list, at, groupings, group, words,
         {list.search && <SearchBox label={list.searchLabel ?? 'Search this list'} words={words} short={short} phone={phone} onChange={onWords} />}
         {layouts.length > 1 && !room.phone && <LayoutSwitch layouts={layouts} layout={room.layout} short={short} onChange={onLayout} />}
         {parts.controls}
+        {/* Its word goes before the others': the icon and the line under this one say as much. */}
+        <FilterMenu {...filtering} short={short || room.width < 1100} className={cx(thin && 'order-1')} />
         <SortMenu {...sorting} room={room} short={short} className={cx(phone && 'ml-auto', thin && 'order-1')} />
         {groupings.length > 1 && grouped && <button type="button" className={smallButtonClasses(cx('shrink-0 gap-1.5 !px-2.5', phone && !sorts && 'ml-auto', thin && 'order-1'))} aria-haspopup="menu" aria-label={`Group by ${grouped.label}`} data-testid="group-by" onClick={(e) => setMenu(anchorOf(e.currentTarget))}>
           {!short && <span className="text-ink-subtle">Group:</span>}{grouped.icon}{(!thin || !grouped.icon) && grouped.label}<ChevronDown size={14} aria-hidden /></button>}
         {parts.more}
       </header>
       {parts.under}
+      <FilterLine {...filtering} />
       {menu && <ChoiceMenu anchor={menu} label="Group by" options={groupings.map((g) => ({ label: g.label, icon: g.icon, on: g.name === group }))} onClose={() => setMenu(null)}
         onPick={(label) => { setMenu(null); onGroup(groupings.find((g) => g.label === label)!.name) }} />}
     </>

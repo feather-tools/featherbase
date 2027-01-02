@@ -15,6 +15,7 @@ import { RecordPanel } from './RecordPanel'
 import { CardRows, TableRows } from './Rows'
 import { noGroups } from './groupings'
 import { NO_GROUPS, TWO_CLICKS, nextToOpen, offeredLayouts, saysAll, sortRows, stepFrom } from './rules'
+import { keptRows, type Kept } from './FilterMenu'
 import { sortables } from './SortMenu'
 import { useAdded } from './added'
 import { useListStars } from './stars'
@@ -39,7 +40,7 @@ export function OneList<R extends RecordRow>({ list: given }: { list: RecordList
   const [own, setOwn] = useState<ListPlace>({ open: null, full: false, layout: null, group: null })
   const asked = list.place ?? own, place = draw ? asked : { ...asked, open: null, full: false }
   // Kept here: a record on the whole page and back leaves the search as it was.
-  const [words, setWords] = useState<string | null>(null)
+  const [words, setWords] = useState<string | null>(null), [filters, setFilters] = useState<Kept[]>([])
   const move = (to: Partial<ListPlace>, replace = false) => { if (list.onMove) list.onMove(to, replace); else setOwn((now) => ({ ...now, ...to })) }
   const opening = useOpening({
     name: list.name, table: list.table, start: list.start, besideFor: list.besideFor, layouts, groups: groupings.map((g) => g.name),
@@ -73,13 +74,13 @@ export function OneList<R extends RecordRow>({ list: given }: { list: RecordList
   const record = row && draw && draw(row, at)
   if (row && phone && !list.instead) return <Beside phone label={list.recordLabel}><div key={row.row_id} className="contents">{record}</div></Beside>
   if (row && draw && place.full && !list.instead) return <FullPage key={row.row_id} label={list.recordLabel} onLeave={() => move({ full: false })}>{draw(row, { ...at, full: true })}</FullPage>
-  const show = (id: string) => { setWords(null); keepBeside(true); move({ open: id, full: false }) }
+  const show = (id: string) => { setWords(null); setFilters([]); keepBeside(true); move({ open: id, full: false }) }
   const instead = typeof list.instead === 'function' ? list.instead(show) : list.instead
   const beside = something && !phone && (instead || record || <Missing list={list} onClose={at.close} />)
   const share = cards ? opening.now.cardsWidth : opening.now.width
   return (
     <div ref={box} className="flex min-h-0 min-w-0 flex-1" onClickCapture={second}>
-      {!(list.aside && row) && <ListPane opens={Boolean(draw)} {...{ list, all, opening, place, row, move, memory, phone, words, setWords, keepBeside, onClose: at.close }} style={cards && beside && share ? { width: `${100 - share}%` } : undefined} />}
+      {!(list.aside && row) && <ListPane opens={Boolean(draw)} {...{ list, all, opening, place, row, move, memory, phone, words, setWords, filters, setFilters, keepBeside, onClose: at.close }} style={cards && beside && share ? { width: `${100 - share}%` } : undefined} />}
       {beside && !(list.aside && row) && <Divider label={cards ? 'Width of the cards' : 'Width of the open record'} now={share} within={cards ? [40, 82] : [28, 70]}
         onChange={cards ? opening.setCardsWidth : opening.setWidth} />}
       {beside && <Beside cards={cards} label={list.recordLabel} style={share && !cards ? { width: `${share}%` } : undefined}><div key={list.instead ? '' : place.open} className="contents">{beside}</div></Beside>}
@@ -133,13 +134,13 @@ interface PaneProps<R extends RecordRow> {
   /** Its rows, before any search. */ all: R[]
   /** Whether a row opens its record. */ opens: boolean
   opening: Opening; place: ListPlace; /** The open record, while it is here. */ row?: R; move: (to: Partial<ListPlace>, replace?: boolean) => void
-  memory: { current: Memory }; phone: boolean; words: string | null; setWords: (words: string | null) => void; onClose: () => void; keepBeside: (on: boolean) => void; style?: { width: string }
+  memory: { current: Memory }; phone: boolean; words: string | null; setWords: (words: string | null) => void; filters: Kept[]; setFilters: (filters: Kept[]) => void; onClose: () => void; keepBeside: (on: boolean) => void; style?: { width: string }
 }
-function ListPane<R extends RecordRow>({ list, all, opens, opening, place, row, move, memory, phone, words, setWords, onClose, keepBeside, style }: PaneProps<R>) {
+function ListPane<R extends RecordRow>({ list, all, opens, opening, place, row, move, memory, phone, words, setWords, filters, setFilters, onClose, keepBeside, style }: PaneProps<R>) {
   const { groupings, layouts, instead } = list, { layout, group, sort } = opening.now, { open } = place
   const area = useRef<HTMLElement>(null), width = useWidth(area)
   const added = useAdded(all.map((r) => r.row_id), open)
-  const seeking = (words ?? '').trim()
+  const seeking = (words ?? '').trim(), narrowed = Boolean(seeking || filters.length)
 
   const board = layout === 'board' && !phone, cards = layout === 'cards', beside = !phone && Boolean(open || instead)
   const grouping = groupings.find((g) => g.name === group) ?? groupings[0]!
@@ -147,11 +148,12 @@ function ListPane<R extends RecordRow>({ list, all, opens, opening, place, row, 
   const stars = useListStars<R>(list, opening), settled = opening.settled && stars.settled
   const sorted = (rows: R[]) => stars.order(sort && sorts ? sortRows(rows, sort.dir, sorts) : rows)
   const groupsOf = (rows: R[]) => grouping.groups(rows, { board })
-  const rowsNow = typeof list.rows === 'function' ? list.rows(Boolean(seeking)) : list.rows
+  const allRows = (searching: boolean) => (typeof list.rows === 'function' ? list.rows(searching) : list.rows)
+  const rowsNow = keptRows(allRows(narrowed), filters, groupings)
   const groups = groupsOf(sorted(seeking && list.search ? rowsNow.filter((r) => saysAll(seeking, list.search!(r))) : rowsNow))
   const shown = groups.flatMap((g) => g.rows), ids = shown.map((r) => r.row_id)
-  // What a search hides has not left the list.
-  const whole = seeking ? groupsOf(sorted(typeof list.rows === 'function' ? list.rows(false) : list.rows)).flatMap((g) => g.rows.map((r) => r.row_id)) : ids
+  // What a search or a filter hides has not left the list.
+  const whole = narrowed ? groupsOf(sorted(allRows(false))).flatMap((g) => g.rows.map((r) => r.row_id)) : ids
   const scope = `${list.name}:${group}`, selection = useRangeSelection(scope, board ? [] : ids, list.settled), before = useRef(memory.current.picked)
   useEffect(() => { if (before.current?.scope === scope && before.current.settled === list.settled) selection.select(before.current.ids) }, [])
   useEffect(() => { memory.current.picked = { scope, settled: list.settled, ids: selection.selected } })
@@ -213,9 +215,9 @@ function ListPane<R extends RecordRow>({ list, all, opens, opening, place, row, 
 
   // `short`: the open record leaves the list little room, so words that have an icon go. `thin`: what a list is for, its
   // names, keeps the room, and the box that adds a row gets a line of its own.
-  const addedNow = (id?: string) => { setWords(null); added.now(id) }
+  const addedNow = (id?: string) => { setWords(null); setFilters([]); added.now(id) }
   const sortable = Boolean(by.length || stars.choice), busy = Boolean(list.search || groupings.length > 1 || layouts.length > 1 || sortable), room: ListRoom = { width, beside, phone, layout, group }
-  const at: ListAt = { room, short: busy && width < (list.back ? 760 : 660) + (sortable ? 150 : 0), thin: busy && !phone && width < 440, added: addedNow, toDefault: opening.chosen ? opening.toDefault : undefined }
+  const at: ListAt = { room, short: busy && width < (list.back ? 760 : 660) + (sortable ? 150 : 0) + (groupings.some((g) => g.name !== NO_GROUPS) ? 90 : 0), thin: busy && !phone && width < 440, added: addedNow, toDefault: opening.chosen ? opening.toDefault : undefined }
   /** Keeps the choice for this person. The address says only what is out of the ordinary, so that a link to it shows the same. */
   function reshape(to: { layout?: RecordLayout; group?: string }) {
     if (to.layout) opening.setLayout(to.layout)
@@ -229,11 +231,11 @@ function ListPane<R extends RecordRow>({ list, all, opens, opening, place, row, 
   return (
     <section ref={area} tabIndex={closes ? -1 : undefined} aria-label={list.label} data-testid={list.testid ?? 'record-list'} style={style}
       className={cx('flex min-h-0 flex-col bg-surface', closes && 'outline-none', narrow ? cx('shrink-0 border-r border-border', !style && 'w-80') : 'min-w-0 flex-1')}>
-      <AddingToList value={{ added: addedNow, ...(list.search && { search: (typed) => setWords(typed) }) }}><Header list={list} at={at} groupings={groupings.filter((g) => !board || g.name !== NO_GROUPS)} group={group} words={words} onWords={setWords} sorting={{ by, rows: all, sort, onSort: opening.setSort, starred: stars.choice }} onEntered={added.expect}
+      <AddingToList value={{ added: addedNow, ...(list.search && { search: (typed) => setWords(typed) }) }}><Header list={list} at={at} groupings={groupings.filter((g) => !board || g.name !== NO_GROUPS)} group={group} words={words} onWords={setWords} sorting={{ by, rows: all, sort, onSort: opening.setSort, starred: stars.choice }} filtering={{ groupings, rows: () => allRows(true), filters, onChange: setFilters }} onEntered={added.expect}
         onLayout={(to) => reshape({ layout: to })} onGroup={(to) => reshape({ group: to })} /></AddingToList>
-      {board && !(seeking && !ids.length) ? <Lanes {...drawn} grouping={grouping} />
-        : phone || narrow ? <CardRows {...drawn} {...inHand} searching={Boolean(seeking)} />
-          : <TableRows {...drawn} {...inHand} searching={Boolean(seeking)} />}
+      {board && !(narrowed && !ids.length) ? <Lanes {...drawn} grouping={grouping} />
+        : phone || narrow ? <CardRows {...drawn} {...inHand} searching={narrowed} />
+          : <TableRows {...drawn} {...inHand} searching={narrowed} />}
     </section>
   )
 }
