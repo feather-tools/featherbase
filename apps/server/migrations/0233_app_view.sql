@@ -3,6 +3,9 @@
 -- and by its own clock when. A blank ready time means the page never said the view was ready; a blank end means no
 -- ending was heard (a killed browser, a lost connection), and is never guessed.
 -- Plain text columns, not Reference columns: a row here must never stop a person or a row being deleted.
+--
+-- Changes: Each time a person opens a view in an app is recorded: when it was ready, and for how long it was on screen.
+-- Can be undone: yes. It only adds the record of openings.
 create table if not exists featherbase.app_view (
   row_id character varying(140) not null primary key,
   created_by character varying(140) default 'Administrator' not null,
