@@ -1,5 +1,5 @@
 diff --git a/src/connection.js b/src/connection.js
-index 7267206be7375632836321377353d38d56c8c4e0..acf6e60ba44c4f83a2ed99f8a84d8e198ff50247 100644
+index 7267206be7375632836321377353d38d56c8c4e0..872d354133d9302bcfde7257fffd02a56bf6371c 100644
 --- a/src/connection.js
 +++ b/src/connection.js
 @@ -17,6 +17,10 @@ const text = p.text
@@ -193,22 +193,24 @@ index 7267206be7375632836321377353d38d56c8c4e0..acf6e60ba44c4f83a2ed99f8a84d8e19
      frames.own(false)
      const item = sent.shift()
      options.scheduler && timed(item)
-@@ -850,6 +952,14 @@ export function Connection(ready, options, events) {
+@@ -850,6 +952,16 @@ export function Connection(ready, options, events) {
  
    function failed(x) {
      const entry = x.kind === 'query' ? x.entry : null
 +
-+    // featherbase #2025: refused before it ran, when sent from remembered types: they are forgotten, and outside a
-+    // transaction the statement is asked the old way, so a type that went out of date is never the caller's error.
-+    if (x.recalled && !x.bound) {
-+      memory.delete(x.key)
++    // featherbase #2025: refused before it ran, when sent from remembered types: everything remembered is forgotten
++    // (what made one text out of date has likely changed others, and inside a transaction each would fail it anew),
++    // and outside a transaction the statement is asked the old way, so a type out of date is never the caller's error.
++    // (25P02 is no refusal of this statement: its transaction had failed already.)
++    if (x.recalled && !x.bound && x.error.code !== '25P02') {
++      memory.forget()
 +      if (retryable(x))
 +        return again(x, null)
 +    }
      const parsing = x.fresh || (entry && entry.owner === x && entry.state === 'parsing')
  
      if (x.error.code === '42P05' && x.kind === 'query' && x.statement.name && parsing) {
-@@ -1136,6 +1246,9 @@ function Exchange(kind, query, lease, write) {
+@@ -1136,6 +1248,9 @@ function Exchange(kind, query, lease, write) {
      alone: !!(query && query.alone),
      describing: false,
      learn: false,
@@ -218,7 +220,7 @@ index 7267206be7375632836321377353d38d56c8c4e0..acf6e60ba44c4f83a2ed99f8a84d8e19
      verify: false,
      synced: false,
      bound: false,
-@@ -1159,6 +1272,21 @@ function Exchange(kind, query, lease, write) {
+@@ -1159,6 +1274,21 @@ function Exchange(kind, query, lease, write) {
    }
  }
  
@@ -261,7 +263,7 @@ index 1f46d328b22fc1a260cc5624fd656a306e214e2f..5a32b368620efbbb6cbc617212af23ce
    return options
  }
 diff --git a/src/pool.js b/src/pool.js
-index 48f679c12dd187c3e9a2f1c01f35b98e89877fe3..257e34e22f67107d993d3901895b56459faf7ac7 100644
+index 48f679c12dd187c3e9a2f1c01f35b98e89877fe3..0b0da22d215bacc393d2fbff4e548d11b0d0e3d3 100644
 --- a/src/pool.js
 +++ b/src/pool.js
 @@ -17,6 +17,7 @@ export function Pool(options, types) {
@@ -272,7 +274,7 @@ index 48f679c12dd187c3e9a2f1c01f35b98e89877fe3..257e34e22f67107d993d3901895b5645
          onready,
          onclose,
          onnotify: options.onnotify,
-@@ -812,3 +813,39 @@ function Statements(scheduler) {
+@@ -812,3 +813,36 @@ function Statements(scheduler) {
      map.clear()
    }
  }
@@ -301,9 +303,6 @@ index 48f679c12dd187c3e9a2f1c01f35b98e89877fe3..257e34e22f67107d993d3901895b5645
 +      map.delete(text)
 +      map.set(text, oids)
 +      map.size > 2000 && map.delete(map.keys().next().value)
-+    },
-+    delete(text) {
-+      map.delete(text)
 +    },
 +    forget() {
 +      map.clear()
