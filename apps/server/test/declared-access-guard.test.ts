@@ -12,6 +12,7 @@ import { describe } from 'vitest'
 import { expect, test } from './pg-test'
 import { sandboxRequest } from './pg-test-shared'
 import { expectRefused } from './fixtures'
+import { ADMIN_DUTIES } from '../src/admin-duties'
 import { entryPoints, type EntryPoint } from '../src/declared-access'
 import { app } from '../src/index'
 
@@ -222,14 +223,14 @@ const FOR_SYSTEM_MANAGERS = [
   'DELETE /api/identities/:identityId',
   'DELETE /api/table_def/:name',
   'GET /api/app_catalog/closed',
+  'GET /api/app_rights/app/:app',
+  'GET /api/app_rights/apps',
+  'GET /api/app_rights/person/:person',
   'GET /api/apps',
   'GET /api/export_customizations/:table',
   'GET /api/identifier_systems/:key/defaults',
-  'GET /api/instance-health',
   'GET /api/instance-settings/export',
   'GET /api/leaver_sign_in/status',
-  'GET /api/motherduck_accounts/:id/check',
-  'GET /api/motherduck_accounts/linking',
   'GET /api/people/:id/identities',
   'GET /api/people/:id/scope',
   'GET /api/people/waiting_for_access/count',
@@ -238,6 +239,12 @@ const FOR_SYSTEM_MANAGERS = [
   'PATCH /api/identities/:identityId',
   'PATCH /api/service_accounts/:id',
   'POST /api/activate_app_upgrade',
+  'POST /api/app_rights/allow',
+  'POST /api/app_rights/change_level',
+  'POST /api/app_rights/disallow',
+  'POST /api/app_rights/give',
+  'POST /api/app_rights/reset_level',
+  'POST /api/app_rights/take',
   'POST /api/apps/prepare-install',
   'POST /api/enqueue_job',
   'POST /api/identities/:id/resend_invitation',
@@ -246,8 +253,6 @@ const FOR_SYSTEM_MANAGERS = [
   'POST /api/instance-settings/apply',
   'POST /api/instance-settings/variables',
   'POST /api/leaver_sign_in/refresh',
-  'POST /api/motherduck_accounts/:id/decide',
-  'POST /api/motherduck_accounts/sync',
   'POST /api/people/:id/identities',
   'POST /api/people/:id/password_invite',
   'POST /api/permissions/:table',
@@ -256,7 +261,6 @@ const FOR_SYSTEM_MANAGERS = [
   'POST /api/queue_email',
   'POST /api/reapply_custom_fields',
   'POST /api/remove_app',
-  'POST /api/retry_job',
   'POST /api/run_auto_email_report',
   'POST /api/send_test_email',
   'POST /api/service_accounts',
@@ -273,6 +277,17 @@ const FOR_SYSTEM_MANAGERS = [
   'PUT /api/table_def/:name/id_pattern',
 ]
 
+/** #1772: a System Manager, or whoever holds the Admin's job that names the route (`access.adminDuty`). A route
+ *  joins only on purpose, as one leaves the list above. */
+const FOR_ADMIN_DUTIES: Record<string, string> = {
+  'GET /api/instance-health': 'Watch Health And Jobs',
+  'GET /api/motherduck_accounts/:id/check': 'Link MotherDuck Accounts',
+  'GET /api/motherduck_accounts/linking': 'Link MotherDuck Accounts',
+  'POST /api/motherduck_accounts/:id/decide': 'Link MotherDuck Accounts',
+  'POST /api/motherduck_accounts/sync': 'Link MotherDuck Accounts',
+  'POST /api/retry_job': 'Watch Health And Jobs',
+}
+
 /** `assertSystemManager(` placed by hand, per file under src/, on 1-Jan-2027. The declared form's own call
  *  (declared-access.ts) is the one that stays. */
 const HAND_PLACED: Record<string, number> = {
@@ -281,6 +296,7 @@ const HAND_PLACED: Record<string, number> = {
   'actions/master-sync-actions.ts': 1,
   'actions/motherduck-actions.ts': 9,
   'actions/source-actions.ts': 3,
+  'app-rights-routes.ts': 1, // why: only when the person asked about is someone else
   'controllers/data-source.ts': 2,
   'controllers/scheduled-job.ts': 2,
   'copy-refresh.ts': 1,
@@ -324,6 +340,15 @@ describe('every way in says who may call it', () => {
     // No body is sent: a handler that ran would answer for the missing body, not with this refusal.
     for (const entry of forManagers)
       await expectRefused(person.fetch(asked(entry), { method: entry.method }), 403, 'Requires the System Manager role')
+  })
+
+  test('a route an Admin job opens names that job to everyone without it, before its handler runs', async ({ createUser }) => {
+    const forJobs = routes.filter((entry) => entry.access?.who === 'admin-duty')
+    expect(named(forJobs)).toEqual(Object.keys(FOR_ADMIN_DUTIES).sort())
+    expect(ADMIN_DUTIES.flatMap((duty) => duty.routes.map((route) => [route, duty.name])).sort(), 'every route a job names is declared').toEqual(Object.entries(FOR_ADMIN_DUTIES).sort())
+    const person = await createUser()
+    for (const entry of forJobs)
+      await expectRefused(person.fetch(asked(entry), { method: entry.method }), 403, `This needs the job ${FOR_ADMIN_DUTIES[entry.route]} in the Admin`)
   })
 
   test('System Manager checks placed by hand only go down', () => {

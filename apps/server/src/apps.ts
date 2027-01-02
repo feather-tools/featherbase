@@ -7,6 +7,7 @@ import { linksToPerson, notAPersonColumn, readLegacyPermission, type ColumnLevel
 import { createTable, tableLinkBlockers, tableRelation, quoteRelation } from './table-engine'
 import { adoptionLine, declareAppTable, existingLast, type Adoption } from './table-adoption'
 import { logActivity } from './audit'
+import { givenByLevel } from './app-rights'
 import { asNameList, declaresOwnPages } from './installed-app-ledger'
 import { ensureHomePageForTable } from './home-pages'
 import { getMeta, invalidateMeta, physicalRowKey } from './meta'
@@ -512,6 +513,8 @@ export async function listInstalledApps() {
     available: !r.runtime_package || available.get(r.name as string)?.runtime_package === true,
     active: activeApps.has(r.name as string) && r.enabled !== false,
     ownPages: declaresOwnPages(r),
+    // #1772: whether who has the app is who was given it, or who may read its entry Table.
+    byLevel: givenByLevel(r),
   }))
 }
 
@@ -656,6 +659,10 @@ async function materialize(manifest: AppManifest, stored: unknown): Promise<Inst
             ${sql.json(access.perms)}, ${sql.json(access.waiting as never)}, ${sql.json(fixtures as never)},
             ${sql.json(provisioned.sources)},
             ${stored == null ? null : sql.json(stored as never)})`
+  // #1772: nobody has the app yet, so this compiles nothing; it clears what an earlier install of the name left.
+  if (manifest.runtime_package) await (await import('./app-rights')).syncAppRights(manifest.name)
+  // An app can take a site-made Table as its own: the Admin's jobs on such a Table end.
+  await (await import('./app-rights')).syncAppRights((await import('shared')).ADMIN_APP)
   // After the ledger row: a runtime app's job runs only while its app is
   // installed and enabled, so its first run is queued once the app is.
   await ensureSchedulerJobs(manifest)
@@ -891,6 +898,8 @@ async function uninstallAppImpl(name: string): Promise<{ name: string; removed: 
     await (await import('./app-role-bindings')).removeRoleBindings(name, 'Administrator')
     await sql`delete from installed_app where name = ${name}`
   })
+  // #1772: who had it, and the roles and grants compiled from its levels.
+  await (await import('./app-rights')).forgetAppRights(name)
   return { name, removed: tables }
 }
 

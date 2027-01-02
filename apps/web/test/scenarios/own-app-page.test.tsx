@@ -132,6 +132,28 @@ describe("the Admin's address, from outside", () => {
     })
   })
 
+  test("a page of the app closed by the person's jobs is no place to send someone who can use the Admin (#1772)", async ({ admin, createUser }) => {
+    const t = await aTicket(admin, createUser)
+    await admin.put('/api/stars', { table: 'tickets.ticket', row_id: t.ticket.row_id })
+    // Tickets closes no page of its own, so the catalog says this one is closed to whoever asks.
+    const real = globalThis.fetch
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const answer = await real(input, init)
+      if (input !== '/api/app_catalog') return answer
+      const apps = await answer.json() as { name: string }[]
+      return Response.json(apps.map((app) => (app.name === 'tickets' ? { ...app, closedPages: [{ address: ticketPage(t), title: 'Ticket', needs: ['Answer Tickets'] }] } : app)))
+    })
+    await load(ticketInAdmin(t), admin)
+    await adminForm()
+    expect(sentOn).not.toHaveBeenCalled()
+    expect(screen.queryByTestId('open-in-app')).toBeNull()
+    await load(STARRED_PATH, admin)
+    expect(await within(await screen.findByTestId('starred-page')).findByRole('link', { name: new RegExp(ALARM) })).toHaveAttribute('href', ticketInAdmin(t))
+    // Without the Admin there is only the app, which names the job that opens the page.
+    await load(ticketInAdmin(t), t.people.Anjali!)
+    await waitFor(() => expect(sentOn.mock.calls).toEqual([[ticketPage(t)]]))
+  })
+
   test("a record of an app that is switched off stays in the Admin, which says why it can't be shown", async ({ admin, createUser }) => {
     const t = await aTicket(admin, createUser)
     await admin.post('/api/set_app_enabled', { name: 'tickets', enabled: false })

@@ -67,6 +67,25 @@ test('the logins are listed by where they stand; the one open shows its login an
   expect(within(login).getAllByRole('radio').map((each) => each.getAttribute('aria-label'))).toEqual(['Priya Raman', 'Priyanka S', DONT])
 })
 
+test('#1772 whoever holds the job is told that someone has an email they may not read, not that there is none', async ({ admin, createUser }) => {
+  await accounts()
+  await makePerson({ full_name: 'Priya Rao', email: 'priya.rao@lakeside.example' })
+  const asha = await createUser({ roles: [], fullName: 'Asha Menon' })
+  await admin.post('/api/app_rights/allow', { person: asha.user, app: 'admin', duty: 'link_motherduck_accounts' })
+  await renderApp(PAGE, asha)
+  await open('md-priya')
+  const line = (await screen.findByRole('radio', { name: 'Priya Rao' })).closest('label')!
+  expect(line).toHaveTextContent('Email not shown to you')
+  expect(line).toHaveTextContent('Priya Rao has another email here')
+  // She may open neither people nor tickets, so their names are words and not links that would be refused.
+  const page = within(screen.getByTestId('link-motherduck-accounts'))
+  for (const closed of ['Priya Rao', 'Done Person', 'FT-1396A']) {
+    expect(page.getAllByText(closed).length).toBeGreaterThan(0)
+    expect(page.queryByRole('link', { name: new RegExp(closed) })).toBeNull()
+  }
+  expect(screen.getByTestId('link-motherduck-accounts')).not.toHaveTextContent('priya.rao@lakeside.example')
+})
+
 test('picking saves nothing; a doubtful pick waits for a reason; the next login opens, and a linked one can be unlinked', async ({ admin }) => {
   const { priya } = await accounts()
   await renderApp(PAGE, admin)

@@ -64,7 +64,21 @@ export async function directRoles(principal: string): Promise<string[]> {
   return (await heldRoleRows([principal])).filter((r) => r.app === null).map((r) => String(r.role))
 }
 
-/** The roles held directly (app null), then the app roles bound to them (#620, D4), per principal. */
+/** The roles held directly (app null), then the app roles bound to them (#620, D4), per principal, then what was given
+ *  (#1772, App Grant).
+ *
+ *  What was given, in force, to the principal or to a role they hold themselves: an app at a level, or one job.
+ *  - A level gives the jobs it holds on this site (app_level_duty, worked out by app-rights.ts). It counts only while
+ *    the app still has it: one an upgrade dropped opens nothing.
+ *  - One more job counts only beside a level, in an app that has levels.
+ *  - A role that was deleted gives nothing, whatever rows still name it.
+ *  - The Admin is no installed app: its jobs are the platform's own roles (app null).
+ *  - app:=level marks the level itself, so "has the app" is one of these roles.
+ *  The role a job or a level is compiled into (app:job, app:=level) is held in no other way: ticked by hand on a person,
+ *  named in the roles everyone gets, or declared by an app as its own, a role of that shape counts for nothing.
+ *
+ *  The reasons stand here and not in the statement: nearly every request sends it, and one of more than 4096 characters
+ *  takes two trips each time (#2025, patches/postgres@4.0.0.patch; test/one-trip-sandboxed.test.ts). */
 function heldRoleRows(principals: string[]) {
   return sql`
     with wanted as (select unnest(${principals}::text[]) as principal),
@@ -83,13 +97,14 @@ function heldRoleRows(principals: string[]) {
       join role ro on ro.row_id = btrim(r)
       where s.table_name = 'System Settings' and s.field = 'everyone_roles'
         and ro.row_id not in ${sql(PLATFORM_ROLES)})
-    select principal, role, null as app from held
+    select principal, role, null as app from held where role !~ '^[a-z][a-z0-9_]{0,30}:'
     union all
     select distinct h.principal, b.app_role as role, b.app from app_role_binding b
     join installed_app a on a.name = b.app and a.enabled and not a.activation_pending
     join held h on h.role = b.bound_role
     where b.bound_role not in ${sql(OPEN_ROLES)}
       and b.app_role not in ${sql(PLATFORM_ROLES)}
+      and b.app_role !~ '^[a-z][a-z0-9_]{0,30}:'
       and jsonb_typeof(a.manifest->'roles') = 'array' and a.manifest->'roles' ? b.app_role
     union all
     -- #1453: an app role from the org chart, while a System Manager's rule turns it on, the app still declares it
@@ -99,8 +114,41 @@ function heldRoleRows(principals: string[]) {
     join org_chart_role_rule r on r.app = o.app and r.app_role = o.app_role
     join installed_app a on a.name = o.app and a.enabled and not a.activation_pending
     where o.app_role not in ${sql(PLATFORM_ROLES)}
+      and o.app_role !~ '^[a-z][a-z0-9_]{0,30}:'
       and jsonb_typeof(a.manifest->'orgChartRoles') = 'array' and a.manifest->'orgChartRoles' ? o.app_role
       and jsonb_typeof(a.roles) = 'array' and a.roles ? o.app_role
+    union all
+    -- #1772: what was given (above).
+    select distinct g.principal, g.app || ':' || g.role as role, case when g.app = 'admin' then null else g.app end as app
+    from (
+      with reaching as (
+        select w.principal, x.app, x.kind, x.thing from wanted w
+        join featherbase.app_grant x on x.holder_kind = 'person' and x.holder = w.principal
+        where x.ends_on is null or x.ends_on >= featherbase.instance_today()
+        union
+        select h.principal, x.app, x.kind, x.thing from held h
+        join featherbase.app_grant x on x.holder_kind = 'role' and x.holder = h.role
+        where (x.ends_on is null or x.ends_on >= featherbase.instance_today())
+          and h.role not in ${sql(PLATFORM_ROLES)} and h.role !~ '^[a-z][a-z0-9_]{0,30}:'
+          and exists (select 1 from role ro where ro.row_id = h.role)
+      ),
+      live as (
+        select r.principal, r.app, r.thing from reaching r
+        where r.kind = 'level' and exists (select 1 from featherbase.app_level_duty d where d.app = r.app and d.level = r.thing)
+      )
+      select r.principal, r.app, '=' || r.thing as role from live r
+      union
+      select r.principal, r.app, d.duty from reaching r
+      join featherbase.app_level_duty d on d.app = r.app and d.level = r.thing and d.duty <> ''
+      where r.kind = 'level'
+      union
+      select r.principal, r.app, r.thing from reaching r
+      where r.kind = 'duty' and (
+        not exists (select 1 from featherbase.app_level_duty d where d.app = r.app)
+        or exists (select 1 from live l where l.principal = r.principal and l.app = r.app))
+    ) g
+    left join installed_app a on a.name = g.app and a.enabled and not a.activation_pending
+    where g.app = 'admin' or a.name is not null
     order by principal, app nulls first, role`
 }
 

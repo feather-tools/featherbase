@@ -172,7 +172,8 @@ describe('adding to an app that was written by hand', () => {
     await run('make:read', 'low_parts', '--table', 'workshop.part')
     expect(json('workshop/featherbase.json').reads.tables).toEqual(['workshop.repair', 'workshop.part'])
     edit('workshop/featherbase.json', (app) => { delete app.roles; delete app.permissions })
-    expect((await run('make:table', 'shelf')).stdout).toContain('The app declares no role')
+    // #1772: such an app is given by level, so nothing has to be added for someone to reach it.
+    expect((await run('make:table', 'shelf')).stdout).toContain('The app declares no role, so people are given it by level')
   })
 })
 

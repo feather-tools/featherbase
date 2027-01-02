@@ -3,7 +3,8 @@ import { Navigate } from '@tanstack/react-router'
 import { getSessionUser } from '../lib/api'
 import { TopBar } from '../components/TopBar'
 import { Card, EmptyState, Skeleton, buttonClasses } from '@featherbase/ui-kit'
-import { useCapabilities } from '../lib/session'
+import { ADMIN_APP_TITLE, ADMIN_PAGE_DUTY, adminPageTitle, needsDutyMessage } from 'shared'
+import { opensAdminPage, useCapabilities } from '../lib/session'
 import { useAccessRequest } from '../lib/access-request'
 
 // #410: the shell shows only what the person can use. The server already
@@ -36,6 +37,22 @@ export function ManageOnly({ children }: { children: React.ReactNode }) {
   const caps = useCapabilities()
   if (!caps) return null
   return caps.manage ? <>{children}</> : <Navigate to="/featherbase/admin" replace />
+}
+
+/** #1772: wraps an Admin page that a job opens. A System Manager and whoever holds the job see it. Anyone else is
+ *  told which job would open it, and is not sent away: the answer to a small need is a small right. */
+export function AdminPageByDuty({ slug, children }: { slug: string; children: React.ReactNode }) {
+  const caps = useCapabilities()
+  if (!caps) return null
+  if (opensAdminPage(caps, slug)) return <>{children}</>
+  const duty = ADMIN_PAGE_DUTY[slug]
+  return (
+    <div className="flex justify-center p-6">
+      <Card className="w-full max-w-md" data-testid="needs-duty" data-duty={duty.key}>
+        <EmptyState title={`You Can't Open ${adminPageTitle(slug) ?? 'This Page'}`} body={needsDutyMessage(duty.name, ADMIN_APP_TITLE)} />
+      </Card>
+    </div>
+  )
 }
 
 /** The root sends a person to a page the server serves (an app's address), by a full page load. */

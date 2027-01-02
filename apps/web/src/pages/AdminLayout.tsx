@@ -9,7 +9,7 @@ import { ACCOUNT_CONNECTED_APPS_PATH, ACCOUNT_SIGN_IN_METHODS_PATH, adminPageNee
 import { ApiError, getSessionUser } from '../lib/api'
 import { actionForLocation, recordAction } from '../lib/recents'
 import { useHomePages } from '../lib/home-pages'
-import { useCapabilities, useShellKind } from '../lib/session'
+import { opensAdminPage, useCapabilities, useShellKind } from '../lib/session'
 import { ThemeChoiceProvider } from '../lib/theme-choice'
 import { ActionDisclosure } from '@featherbase/ui-kit'
 import { TopBar } from '../components/TopBar'
@@ -95,7 +95,7 @@ export function AdminShell({ fillHeight, account = false }: { fillHeight: boolea
     // and is never offered back.
     // The same rule for a page only a System Manager can open: anyone else is
     // sent home, so the page is never offered back to them (#476).
-    if (action?.kind === 'page' && adminPageNeedsManage(action.key.slice('page:'.length)) && !canManage) return
+    if (action?.kind === 'page' && adminPageNeedsManage(action.key.slice('page:'.length)) && !opensAdminPage(caps, action.key.slice('page:'.length))) return
     const tableSegment = /^\/featherbase\/admin\/table\/([^/]+)/.exec(location.pathname)?.[1]
     if (!tableSegment) {
       if (action) recordAction(user.row_id, action)

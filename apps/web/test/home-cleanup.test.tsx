@@ -160,7 +160,7 @@ test('a System Manager sees Data and Settings in the sidebar, each link with its
   await openSettings()
   expect(groupLinks('settings-group-data')).toEqual(['New Table', 'Import Data', 'Past Imports', 'Glossary'])
   // #489 item 6: Sign-In Methods is in the Account menu only.
-  expect(groupLinks('settings-group-access')).toEqual(['Access Tokens', 'Waiting For Access', 'Leavers Who Can Still Sign In', 'Link MotherDuck Accounts'])
+  expect(groupLinks('settings-group-access')).toEqual(['Access Tokens', 'Apps And Access', 'Waiting For Access', 'Leavers Who Can Still Sign In', 'Link MotherDuck Accounts'])
 })
 
 test('a person with only a Table grant keeps today’s links, and no management ones', async ({ admin, createUser }) => {

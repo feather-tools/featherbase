@@ -29,6 +29,8 @@ interface HealthCheckView {
   title: string
   ok: boolean
   state: 'ready' | 'optional' | 'setup-needed' | 'fault'
+  /** #1772: the result is kept for System Managers; this viewer is shown only that the check exists. */
+  reserved?: boolean
   severity: Severity
   message: string
   why: string
@@ -183,7 +185,9 @@ function SystemManagerEmailAction() {
 }
 
 function CheckCard({ check }: { check: HealthCheckView }) {
-  const state = check.state === 'optional' ? { label: 'Optional', tone: 'neutral' as const }
+  // #1772: a check whose result is kept for System Managers; a watcher is shown only that it exists.
+  const state = check.reserved ? { label: 'For System Managers', tone: 'neutral' as const }
+    : check.state === 'optional' ? { label: 'Optional', tone: 'neutral' as const }
     : check.state === 'setup-needed' ? { label: 'Setup needed', tone: 'opportunity' as const }
     : stateOf(check.ok, check.severity)
   return (

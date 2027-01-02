@@ -7,6 +7,7 @@
 // (test/declared-access-guard.test.ts). "Anyone signed in" and "public" are said on purpose too,
 // never by leaving the declaration out.
 import type { Hono, MiddlewareHandler } from 'hono'
+import { assertAdminRequest } from './app-rights'
 import { AppError } from './errors'
 import { assertSystemManager } from './permissions'
 import { who, type Env } from './route-context'
@@ -18,6 +19,8 @@ export type Access =
   | { who: 'signed-in' }
   /** Only a System Manager (or the Administrator). */
   | { who: 'system-manager' }
+  /** #1772: a System Manager, or whoever holds the Admin's job that names this route (admin-duties.ts). */
+  | { who: 'admin-duty' }
 
 const declared = new WeakMap<object, Access>()
 
@@ -38,6 +41,11 @@ export const access = {
   }),
   systemManager: declare({ who: 'system-manager' }, async (c, next) => {
     await assertSystemManager(who(c))
+    await next()
+  }),
+  /** The job is found by the route as registered, so the two can't name different ones. */
+  adminDuty: declare({ who: 'admin-duty' }, async (c, next) => {
+    await assertAdminRequest(who(c), `${c.req.method === 'HEAD' ? 'GET' : c.req.method} ${c.req.routePath}`)
     await next()
   }),
 }

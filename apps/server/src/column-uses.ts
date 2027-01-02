@@ -2,8 +2,9 @@
 // columns it works on in a place of its own; this is the one place that reads them all. It refuses nothing: it shows,
 // and the person decides. It runs as the person: a use in a record they may not open is not named, only that there is
 // more. What a rename carries is table-rename.ts's renameColumn; each use here says whether it is carried.
-import { MAX_RELATED_DEPTH, RELATED_OPS, appHref, checkPageHtml, namingColumn, pageHref, rowHref, tableHref } from 'shared'
+import { ADMIN_APP, DUTY_WORD, MAX_RELATED_DEPTH, RELATED_OPS, appHref, checkPageHtml, namingColumn, pageHref, rowHref, tableHref } from 'shared'
 import { policyColumns } from './access-policy'
+import { ADMIN_DUTIES } from './admin-duties'
 import { sql } from './db'
 import { AppError, orWhenRefused } from './errors'
 import { getBacklinks, getMeta, resolveTableName, type ColumnDef, type TableMeta } from './meta'
@@ -304,16 +305,22 @@ async function inRules({ meta, col, names }: Asked): Promise<Found[]> {
 
 // ---- Who may do what ---------------------------------------------------------
 
-async function inAccess({ column, meta }: Asked): Promise<Found[]> {
+async function inAccess({ manages, column, meta, col }: Asked): Promise<Found[]> {
   // A permission names a column by its id, which a rename leaves alone.
   const rows = await sql`select p.row_id, p.role, p.operation, p.parent_column = ${column.row_id} as nested,
       bool_or(c.parentfield = 'person_columns') as person
     from permission p left join featherbase.permission_column c on c.parent = p.row_id and c.target_column = ${column.row_id}
-    where c.row_id is not null or p.parent_column = ${column.row_id}
+    where (c.row_id is not null or p.parent_column = ${column.row_id})
+      -- #1772: a grant compiled from a job (app:job) is no record anyone keeps: the job or the app's rule is said instead.
+      and p.role !~ '^[a-z][a-z0-9_]{0,30}:'
     group by p.row_id order by p.role, p.operation`
-  return rows.map((row) => ({ kind: 'Permission', name: `${row.role} may ${row.operation} ${meta.label || meta.name}`, after_rename: 'follows',
+  const jobs = ADMIN_DUTIES.flatMap((duty): Found[] => {
+    const how = duty.columns[meta.name]?.includes(col) ? 'lets its holders change it' : duty.readable?.[meta.name]?.includes(col) ? 'lets its holders read it' : null
+    return how ? [{ kind: DUTY_WORD.one, name: duty.name, how, after_rename: 'keeps', seen: manages, href: `/featherbase/admin/access/app/${ADMIN_APP}` }] : []
+  })
+  return rows.map((row): Found => ({ kind: 'Permission', name: `${row.role} may ${row.operation} ${meta.label || meta.name}`, after_rename: 'follows',
     how: row.person ? 'a row is theirs when it names them' : row.nested ? 'reaches the rows inside it' : 'lists it among the columns they reach',
-    record: { table: 'Permission', row_id: String(row.row_id) } }))
+    record: { table: 'Permission', row_id: String(row.row_id) } })).concat(jobs)
 }
 
 // ---- Apps and pages ----------------------------------------------------------
@@ -334,6 +341,9 @@ async function inApps(asked: Asked): Promise<Found[]> {
     if (manifest.scopedTables?.some((t) => names.has(t.table) && has([...t.keys, ...Object.values(t.filters)]))) say('limits the rows people reach by it')
     if (manifest.areas?.some((area) => area.levels.some((level) => names.has(level.table)
       && (level.title === col || level.parent === col || filtersReach(asked, level.filters, level.table))))) say('draws its areas by it')
+    // #1772: what the app says of it in its jobs and actions.
+    if (of(manifest.rights?.onlyByActions).some(has)) say('lets only its actions set it')
+    if (Object.values(manifest.rights?.actions ?? {}).some((action) => action.on && names.has(action.on) && Object.hasOwn(action.when ?? {}, col))) say('shows its buttons by it')
     const checking = [...Object.entries(manifest.actions && 'operations' in manifest.actions ? manifest.actions.operations : {}), ...Object.entries(manifest.reads?.operations ?? {})]
       .filter(([, operation]) => factsIn(operation).some((fact) => names.has(fact.table) && has(fact.columns))).map(([name]) => name)
     if (checking.length) say(`checks who may run ${checking.join(', ')} by it`)

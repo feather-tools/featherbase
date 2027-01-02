@@ -46,7 +46,7 @@ import { FIRST_SIGN_IN_PATH, keepWaitingSignIn, linkToStaff, staffServices, wait
 import { claimedPurpose, googleAuthorizeUrl, mockConsentHtml, mockApproveRedirect, exchangeCode, googleAvailable, newLoginChallenge, codeChallengeFor, verifyState, oauthClientId, assertSignInAvailable, assertMockProviderAllowed, OAUTH_CALLBACK_PATH, mintHandoffCode, redeemHandoffCode, bindHandoffTicket, newHandoffNonce, nonceHash, ticketForTarget } from './oauth'
 import { ADMIN, addressRedirect, linkAddress, matchAddress, requestHost, adminLinkOrigin } from './instance-addresses'
 import { USERNAME_RE, methodOfKind, type SignInMethod } from './identities'
-import { assertPermission, assertSystemManager, countingShares, getRoles, hasPermission, hasSharedRow, includesColumn, permissionScope, permittedColumns, tableAccessFor } from './permissions'
+import { assertPermission, assertSystemManager, countingShares, getRoles, hasPermission, isPrivileged, hasSharedRow, includesColumn, permissionScope, permittedColumns, tableAccessFor } from './permissions'
 import { isSensitiveColumn } from './sensitive-columns'
 import { getVisibleHomePages } from './home-pages'
 import { landingAfterSignIn, openAdminFor } from './landing'
@@ -112,14 +112,14 @@ import { clientAddress, publicLimit, passwordAttempt, forgive } from './pre-auth
 import { deliverAutoEmailReport } from './auto-email-report'
 import { pinChartToDashboard } from './report-chart'
 import { registerApp, loadInstalledApps, isInstalled, installedAppNames } from './apps'
-import { packageTitle, openableApps, appAsset, appsUpdating } from './runtime-packages'
+import { packageTitle, openableApps, appAsset, closedAppPages, appsUpdating } from './runtime-packages'
 import { discoverAppLibrary } from './app-library'
 import { appPathsFromEnvironment, deliverApp, deliveryKeyMatches } from './app-delivery'
 import { documentActivity } from './document-activity'
-import { ACCOUNT_SIGN_IN_METHODS_PATH, APP_ROOT_PATTERN, LEGACY_HUMAN_ROOT_PATTERN, adminPathTitle, appHref, rowHref, tableHref } from 'shared'
+import { ACCOUNT_SIGN_IN_METHODS_PATH, APP_ROOT_PATTERN, LEGACY_HUMAN_ROOT_PATTERN, adminPathTitle, appHref, closedPageAt, needsDutyMessage, rowHref, tableHref } from 'shared'
 import { appOperation, appOperationApart, ofAvailableApps, withAppClientVersion, withInstalledAppVersions } from './app-lifecycle'
 import { agentMark } from './agent-context'
-import { barAddress, composeRuntimeShell } from './runtime-shell'
+import { barAddress, closedPageDocument, composeRuntimeShell } from './runtime-shell'
 import { CRASH_REPORT_BYTES, crashForTheLog, siteUpdatingPage, siteVersion, takesReport } from './site-version'
 import { servePlatformModules, withPlatformModules } from './platform-modules'
 import { servePageFrame } from './page-frame'
@@ -142,6 +142,8 @@ import { peopleRoutes } from './people-routes'
 import { tableDefRoutes } from './table-def-routes'
 import { pageRoutes } from './page-routes'
 import { starRoutes } from './star-routes'
+import { appRightsRoutes } from './app-rights-routes'
+import { dutiesByApp } from './app-rights'
 import { appChoiceRoutes } from './app-choice-routes'
 import { shareRoutes } from './share-routes'
 import { readsRow } from './runtime-mail'
@@ -1051,6 +1053,14 @@ app.get('*', async (c, next) => {
     }
     const { file, bytes, clientEntry, hashed, title, tabs, frameOrigins, accent } = resource
     if (path.extname(file) === '.html') c.set('frameOrigins', frameOrigins)
+    // #1772: a page of the app that this person's jobs do not include is not served: the answer names the job,
+    // under the same bar and sidebar. (A page named only by a #hash never reaches the server; the bar closes it.)
+    const shut = path.extname(file) === '.html' && clientEntry && user
+      ? closedPageAt(`${url.pathname}${url.search}`, await closedAppPages(user.row_id, name)) : undefined
+    if (shut) {
+      const page = closedPageDocument(shut.title, needsDutyMessage(shut.needs, title))
+      return c.html(withPlatformModules(composeRuntimeShell(page, { name, title, tabs, accent, bar: barAddress(webDist) })), 403, { 'Cache-Control': 'no-store' })
+    }
     const types: Record<string, string> = {
       '.html': 'text/html',
       '.js': 'text/javascript',
@@ -1101,7 +1111,8 @@ app.get('/api/whoami', async (c) => {
   return c.json({
     ...user,
     roles,
-    capabilities: { manage, admin: access.admin, own_grant: access.ownGrant, tables: access.readable, creatable: access.creatable, deletable: access.deletable, archived },
+    // #1772: `duties`: the jobs this person holds, by app, so the shell offers the pages they open.
+    capabilities: { manage, admin: access.admin, own_grant: access.ownGrant, tables: access.readable, creatable: access.creatable, deletable: access.deletable, archived, duties: await dutiesByApp(roles) },
     // #671: the installed apps this person can open, so the shared top bar can
     // lead to and name them without asking an Admin endpoint.
     apps: await openableApps(user.row_id),
@@ -1505,11 +1516,13 @@ app.get('/api/instance-settings/managed/:table/:name', async (c) => {
 })
 
 // Instance health (#465 D8): every check with its state, why it matters, how
-// to fix it and its history. System Manager only. Reading it also records any
+// to fix it and its history. A System Manager, or (#1772) the job Watch Health And Jobs. Reading it also records any
 // check whose state changed, so the history matches what the banner showed.
-app.get('/api/instance-health', access.systemManager, async (c) => {
-  const { instanceHealth } = await import('./instance-health')
-  return c.json(await instanceHealth())
+app.get('/api/instance-health', access.adminDuty, async (c) => {
+  const { instanceHealth, healthForWatcher } = await import('./instance-health')
+  const health = await instanceHealth()
+  // #1772: someone who watches health by a job, and is no System Manager, is not told every result.
+  return c.json((await isPrivileged(who(c))) ? health : healthForWatcher(health))
 })
 
 // First-run setup (#465 D9): the built-in Administrator names the people who
@@ -1583,6 +1596,7 @@ app.route('/', agentAuthRoutes)
 app.route('/', tableDefRoutes)
 app.route('/', pageRoutes)
 app.route('/', starRoutes)
+app.route('/', appRightsRoutes)
 app.route('/', appChoiceRoutes)
 app.route('/', shareRoutes)
 app.route('/', chartRoutes)
@@ -2091,7 +2105,7 @@ app.post('/api/enqueue_job', access.systemManager, async (c) => {
 })
 
 // JOB-004: retry a failed job from the Admin.
-app.post('/api/retry_job', access.systemManager, async (c) => {
+app.post('/api/retry_job', access.adminDuty, async (c) => {
   const { row_id: name } = (await c.req.json().catch(() => ({}))) as { row_id?: string }
   if (!name) throw new AppError('ValidationError', 'Expected { row_id }')
   const retried = await retryJob(name)

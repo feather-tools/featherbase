@@ -1,4 +1,4 @@
-import { adminRecordAt, tableSlug } from 'shared'
+import { adminRecordAt, closedPageAt, tableSlug } from 'shared'
 import { adminIsShown, hasShownAdmin } from './admin-shown'
 import { ApiError, api, landingPath } from './api'
 import { fetchAppCatalog, type CatalogApp } from './app-catalog'
@@ -19,21 +19,27 @@ import type { Capabilities } from './session'
 // 5. For someone who can use the Admin it also stays when the record is missing or retired, which the app may not show and
 //    the Admin says; and when the address was sent on moments ago in this tab and is here again: never back and forth.
 //    Someone who can't use the Admin has nothing to stay for: the app says what it has.
+//    So too when the person's jobs close that page to them (#1772): the Admin still shows the record, and to anyone
+//    without the Admin the app names the job that opens the page.
 // 6. It stays when the server hasn't answered all this in three seconds (fifteen for someone who lands in an app), rather than
 //    leave the page empty.
 //
 // On an app's page none of this applies: a record opens inside the app the person is in (#1744).
 
-/** The page of the app a Table belongs to, for one of its rows. `table`: its name, or as an address spells it. */
-export const ownPage = (apps: readonly CatalogApp[], table: string, row: string) => ownPageOf(apps, table, row)?.page
+/** The page of the app a Table belongs to, for one of its rows. `table`: its name, or as an address spells it. `admin`:
+ *  whether the person can use the Admin. */
+export const ownPage = (apps: readonly CatalogApp[], table: string, row: string, admin: boolean) => ownPageOf(apps, table, row, admin)?.page
 
-function ownPageOf(apps: readonly CatalogApp[], table: string, row: string): { table: string; page: string } | undefined {
+/** Whether an app's page is no place to send this person: closed by their jobs, while the Admin shows them the record. */
+export const keptInAdmin = (app: CatalogApp, page: string, admin: boolean): boolean => admin && !!closedPageAt(page, app.closedPages ?? [])
+
+function ownPageOf(apps: readonly CatalogApp[], table: string, row: string, admin: boolean): { table: string; page: string } | undefined {
   const slug = tableSlug(table)
   const app = apps.find((one) => slug.startsWith(`${tableSlug(one.name)}.`))
   const declared = Object.entries(app?.recordPages ?? {}).find(([name]) => tableSlug(name) === slug)
   const page = declared?.[1].replaceAll('{row}', encodeURIComponent(row))
   // An app may name the Admin's own page as its page.
-  return declared && page && !adminRecordAt(page) ? { table: declared[0], page } : undefined
+  return app && declared && page && !adminRecordAt(page) && !keptInAdmin(app, page, admin) ? { table: declared[0], page } : undefined
 }
 
 type AdminRecord = NonNullable<ReturnType<typeof adminRecordAt>>
@@ -78,7 +84,7 @@ const isThere = (table: string, row: string): Promise<boolean> =>
 
 async function askPage(record: AdminRecord): Promise<{ page: string; times: number } | undefined> {
   const [apps, { capabilities }] = await Promise.all([fetchAppCatalog(), api.get<{ capabilities: Capabilities }>('/api/whoami')])
-  const own = ownPageOf(apps, record.slug, record.row)
+  const own = ownPageOf(apps, record.slug, record.row, capabilities.admin)
   if (!own) return
   if (!capabilities.admin) return { page: own.page, times: TIMES.cannot }
   if (await isThere(own.table, record.row)) return { page: own.page, times: TIMES.canStay }

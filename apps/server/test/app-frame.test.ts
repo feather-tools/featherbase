@@ -212,4 +212,6 @@ describe('what opening a page of an app asks of the database', () => {
 const BAR_ASKS = 42
 const FILE_ASKS = 27
 const PAGE_ASKS = 28
-const WHOAMI_ASKS = 32
+// #1772: two more, for the app with a gate: each time it is checked that the caller may make the gate's read, whether the
+// app is given by levels and jobs is asked again like the rest, since it decides the answer.
+const WHOAMI_ASKS = 34

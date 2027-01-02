@@ -87,9 +87,11 @@ describe('what one read of an app asks of the database', () => {
   }, LONG)
 })
 // It was 53: the three lists of the places step each asked again what the check before them had, and counted rows.
-const ROUNDS_CAP = 36
+// #1772: and two more in each read, one for each time it is checked that the caller may make it: whether the app is given
+// by levels and jobs, which decides the answer, so it is asked again like the rest.
+const ROUNDS_CAP = 38
 // It was 72: each of the prepare step's three reads asked again who the reader is and what they may do.
-const SENT_CAP = 31
+const SENT_CAP = 33
 
 describe('the answers are the same as before', () => {
   test('someone with places gets them, and the rows they may read', async ({ admin, createUser }) => {

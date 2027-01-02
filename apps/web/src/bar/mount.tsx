@@ -13,6 +13,7 @@ import { moveInApp } from '../lib/app-moves'
 import { BarAddressContext, useDocumentAddress } from '../lib/bar-address'
 import { followOpenRecord, type OpenRecords } from './open-record'
 import { RecordPane } from './RecordPane'
+import { ClosedPageCover } from './ClosedPageCover'
 import { watchApp } from './app-stopped'
 import { LoadAgainNotice, Undrawn } from '../components/LoadAgain'
 import { paintSavedTheme } from '../lib/theme'
@@ -144,6 +145,7 @@ function Bar({ app, records, accent }: { app: { name: string; title: string }; r
         </Undrawn>
         <LinksToTheAdmin app={app.name} />
         <RecordPane app={app.title} records={records} accent={accent} />
+        <ClosedPageCover app={app} />
       </ThemeChoiceProvider>
     </BarAddressContext.Provider>
   )

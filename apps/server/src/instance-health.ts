@@ -528,13 +528,16 @@ async function holdHistory(): Promise<void> {
 /** Run the checks and record what changed, as one step under the history
  *  lock, timed after the lock is held: an observation that started earlier
  *  can never be recorded after a later one (Codex review). The scheduled job
- *  and the health page both observe through here. */
+ *  and the health page both observe through here. `recorded` leaves out the
+ *  checks kept for System Managers: the health job says it, to whoever may
+ *  watch the jobs (#1772). */
 export async function observeHealth(opts: HealthCheckOptions = {}): Promise<{ checks: HealthCheck[]; recorded: number; at: Date }> {
   return withTransaction(async () => {
     await holdHistory()
     const at = opts.now ?? new Date()
     const checks = await runHealthChecks({ ...opts, now: at })
-    const recorded = await recordHealthTransitions(checks, at)
+    const recorded = await recordHealthTransitions(checks.filter((c) => !KEPT_FOR_MANAGERS.has(c.key)), at)
+    await recordHealthTransitions(checks.filter((c) => KEPT_FOR_MANAGERS.has(c.key)), at)
     return { checks, recorded, at }
   })
 }
@@ -570,8 +573,26 @@ interface HealthHistoryEntry {
   until: string | null
 }
 
+/** Checks whose result only a System Manager is told (#1772): a watcher who is no System Manager sees that the
+ *  check exists and is kept for them, and nothing that says how it went. */
+export const KEPT_FOR_MANAGERS = new Set(['administrator-password'])
+export const KEPT_MESSAGE = 'Only a System Manager is told the result of this check.'
+
+/** Instance Health as someone who only watches it is shown it: the kept checks carry no result, no history and no
+ *  fix, come last, and count for nothing in the totals. */
+export function healthForWatcher(health: InstanceHealth): InstanceHealth {
+  const shown = health.checks.filter((check) => !KEPT_FOR_MANAGERS.has(check.key))
+  const kept = health.checks.filter((check) => KEPT_FOR_MANAGERS.has(check.key))
+    .map((check) => ({ key: check.key, title: check.title, ok: true, state: 'optional' as const, severity: 'warning' as const, message: KEPT_MESSAGE, why: check.why, fix: null, since: null, history: [], reserved: true }))
+  const failing = shown.filter((check) => check.state === 'fault')
+  return {
+    ...health, checks: [...shown, ...kept], failing: failing.length, setup_needed: shown.filter((check) => check.state === 'setup-needed').length,
+    worst: failing.some((check) => check.severity === 'error') ? 'error' : failing.length ? 'warning' : null,
+  }
+}
+
 interface InstanceHealth {
-  checks: (HealthCheck & { since: string | null; history: HealthHistoryEntry[] })[]
+  checks: (HealthCheck & { since: string | null; history: HealthHistoryEntry[]; reserved?: boolean })[]
   /** How many checks are not passing. */
   failing: number
   setup_needed: number

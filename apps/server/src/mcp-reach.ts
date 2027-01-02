@@ -256,6 +256,18 @@ export const REACH: Readonly<Record<string, Reach>> = {
   'GET /api/identifiers': out('access'),
   'GET /api/identifier_systems/:key/defaults': out('access'),
   'POST /api/setup/system-managers': out('access'),
+  // #1772: who has which app, level and job.
+  'GET /api/app_rights/apps': out('access'),
+  'GET /api/app_rights/app/:app': out('access'),
+  'GET /api/app_rights/person/:person': out('access'),
+  'GET /api/app_rights/why/:person/:app': out('access'),
+  'POST /api/app_rights/give': out('access'),
+  'POST /api/app_rights/take': out('access'),
+  'POST /api/app_rights/allow': out('access'),
+  'POST /api/app_rights/disallow': out('access'),
+  'POST /api/app_rights/change_level': out('access'),
+  'POST /api/app_rights/reset_level': out('access'),
+  'GET /api/app_rights/record_actions/:table/:row': out('screen', 'list_app_actions lists what an app lets a person do.'),
 
   // Running the instance.
   'GET /api/apps': out('operator'),

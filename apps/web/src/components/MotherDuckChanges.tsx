@@ -2,6 +2,7 @@ import { useId } from 'react'
 import { useMutation } from '@tanstack/react-query'
 import { Button, Comments, Field, Notice, PersonPicker, RecordLink, RecordList, Select, StatusPill, TextArea, TextInput, fmtDate, groupedBy, labelClasses, noGroups, type DoneChange, type ListHeader, type ListPlace, type RecordAt } from '@featherbase/ui-kit'
 import { ApiError, api } from '../lib/api'
+import { useCanReadTable } from '../lib/session'
 import { ACCOUNT, Facts, Heading, OpenRecord, RowName, whyNot, type Drafts } from './MotherDuckParts'
 
 // #1919, #2021: the changes the MotherDuck sync found, those nobody has explained first. MotherDuck says only that an
@@ -55,7 +56,7 @@ function ChangeRecord({ change: c, at, draft, onDraft, onSaid, onRefused, openLo
   change: MotherDuckChange; at: RecordAt; draft?: Said; onDraft: (draft: Said | undefined) => void; onSaid: (done: DoneChange) => void; onRefused: () => void
   openLogin: { href: (account: string) => string; go: (account: string) => void }
 }) {
-  const said = draft ?? soFar(c), change = (to: Partial<Said>) => onDraft({ ...said, ...to }), askedId = useId(), other = said.reason === 'Other'
+  const said = draft ?? soFar(c), change = (to: Partial<Said>) => onDraft({ ...said, ...to }), askedId = useId(), opensPeople = useCanReadTable('Person') ?? false, other = said.reason === 'Other'
   const saving = useMutation({
     mutationFn: () => save(c.row_id, said, c.updated_at),
     onSuccess: ({ updated_at }) => {
@@ -75,7 +76,7 @@ function ChangeRecord({ change: c, at, draft, onDraft, onSaid, onRefused, openLo
       <h2 className="m-0 text-xl font-semibold wrap-anywhere text-ink" data-testid="md-change" data-username={c.username}>{nameOf(c)}</h2>
       <Facts of={[
         ['Login', <RecordLink table={ACCOUNT} rowId={c.account} name={c.username} href={openLogin.href(c.account)} onNavigate={() => openLogin.go(c.account)} />], ['Email', c.email], ['Found On', found(c)],
-        ...(c.reason ? [['Reason', c.reason], ['Details', c.details], ['Asked By', c.asked_by && <RecordLink table="Person" rowId={c.asked_by.id} name={c.asked_by.name} />],
+        ...(c.reason ? [['Reason', c.reason], ['Details', c.details], ['Asked By', c.asked_by && <RecordLink table="Person" canOpen={opensPeople} rowId={c.asked_by.id} name={c.asked_by.name} />],
           ['Made By', c.our_team && 'Our team'], ['Ticket', c.ticket ?? (c.our_team && 'No ticket yet')]] as [string, React.ReactNode][] : []),
       ]} />
       {!c.reason && <section aria-label="Why it changed"><Heading>Why It Changed</Heading>

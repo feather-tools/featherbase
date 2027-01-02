@@ -49,7 +49,7 @@ const KNOWN = /^Minified React error #\d{1,4}|^Element type is invalid|^Cannot (
 const PLACE = /(?:https?:\/\/[^/\s)]+)?(\/[\w./@-]+\.m?js)(?:\?[^:\s)]*)?:(\d{1,7}):(\d{1,7})/g
 /** The words the kinds of page are made of: the Admin's (web's own test checks its router against these), and the bar's. */
 export const PAGE_WORDS = new Set((
-  '$action $name $person $table access access-tokens account act-as-sessions admin all-tables apps calendar ' +
+  '$action $name $person $table access access-tokens account act-as-sessions admin all-tables app apps calendar ' +
   'checklist connect connected-apps copy dashboard explore featherbase find-person first-sign-in gantt glossary ' +
   'home import imports instance-health jobs kanban leavers-who-can-sign-in link-motherduck-accounts login merge ' +
   'naming new new-table oauth-callback page people person print remove report reset-password row run ' +

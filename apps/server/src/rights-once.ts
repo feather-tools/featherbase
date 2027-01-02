@@ -16,7 +16,9 @@ import { viewingAs } from './view-as-context'
 /** Every Table the remembered answers are read from. */
 export const RIGHTS_TABLES: readonly string[] = ['has_role', 'role', 'person', 'service_account', 'single_value', 'installed_app',
   'app_role_binding', 'app_role_from_org_chart', 'org_chart_role_rule', 'permission', 'permission_column', 'data_scope',
-  'table_def', 'column_def']
+  'table_def', 'column_def',
+  // #1772: an app or a job given to someone, the jobs each level holds, and the site's own changes to a level.
+  'app_grant', 'app_level_duty', 'app_level_change']
 
 interface Remembered {
   answers: Map<string, Promise<unknown>>

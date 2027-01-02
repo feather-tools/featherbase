@@ -75,14 +75,15 @@ peopleRoutes.post('/api/leaver_sign_in/refresh', access.systemManager, async (c)
 // #1396: MotherDuck Accounts › Link to people. The list the screen works from
 // (a link itself is the account's Person, saved like any row), and Close their
 // tickets now, which queues the sync that closes a linked account's ticket.
-peopleRoutes.get('/api/motherduck_accounts/linking', access.systemManager, async (c) => {
+// #1772: for a System Manager, or whoever holds the Admin's job Link MotherDuck Accounts.
+peopleRoutes.get('/api/motherduck_accounts/linking', access.adminDuty, async (c) => {
   return c.json({ accounts: await reviewedAccounts(who(c)), ...(await accountChanges()) })
 })
 // #1922: one person against one login, and what was decided about it.
-peopleRoutes.get('/api/motherduck_accounts/:id/check', access.systemManager, async (c) => {
+peopleRoutes.get('/api/motherduck_accounts/:id/check', access.adminDuty, async (c) => {
   return c.json(await checkedPick(who(c), c.req.param('id'), c.req.query('person') ?? ''))
 })
-peopleRoutes.post('/api/motherduck_accounts/:id/decide', access.systemManager, async (c) => {
+peopleRoutes.post('/api/motherduck_accounts/:id/decide', access.adminDuty, async (c) => {
   const said = z.object({ person: z.string().nullish(), outside_kind: z.enum(OUTSIDE_KINDS).nullish(), put_back: z.boolean().optional(),
     undo: z.object({ answered: z.array(z.object({ row_id: z.string(), updated_at: z.string() })).max(500) }).optional(), why: z.string().max(2000).optional(),
     asked_by: z.string().nullish(), ticket: z.string().max(2000, 'Keep it under 2,000 characters').optional(), updated_at: z.string() }).safeParse(await c.req.json().catch(() => null))
@@ -91,7 +92,7 @@ peopleRoutes.post('/api/motherduck_accounts/:id/decide', access.systemManager, a
   if (!said.success) throw new AppError('ValidationError', 'That is not a decision about a MotherDuck account')
   return c.json(await decideAccount(who(c), c.req.param('id'), said.data satisfies Decision))
 })
-peopleRoutes.post('/api/motherduck_accounts/sync', access.systemManager, async (c) => {
+peopleRoutes.post('/api/motherduck_accounts/sync', access.adminDuty, async (c) => {
   await enqueue(MOTHERDUCK_ACCOUNT_JOB, {}, { maxAttempts: 1 })
   return c.json({ queued: true }, 202)
 })

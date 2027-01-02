@@ -110,8 +110,10 @@ describe('#2010: what a narrow reader is told', () => {
     await world(admin, createUser)
     await app(admin)
     await pageDefault(admin)
-    await grantRole(admin, { role: 'Cur App Reader', table: 'curapp.note', can_read: true })
-    const { uses } = await usesOf(await createUser({ roles: ['Cur Reader', 'Cur App Reader'] }))
+    // #1772: an app that declares no role is opened by being given it.
+    const reader = await createUser({ roles: ['Cur Reader'] })
+    await admin.post('/api/app_rights/give', { person: reader.user, app: 'curapp' })
+    const { uses } = await usesOf(reader)
     expect(uses.filter((use) => use.kind !== 'Column').map((use) => [use.name, use.href])).toEqual([['The list "mine" in Cur App', '/curapp/'], ['Cur App', '/curapp/']])
   })
 

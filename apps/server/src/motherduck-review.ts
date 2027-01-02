@@ -18,7 +18,8 @@ import { recordBeside } from './record-history'
 export interface Check { tone: 'wrong' | 'unsure'; short: string; words: string }
 /** Where the login's email is: at one of the group's domains, outside it, or not to be told. */
 export interface EmailDomain { name: string | null; is: 'group' | 'outside' | 'unknown'; company?: string }
-export interface Candidate { person: string; name: string; label?: PersonLabel; email: string | null; match: 'email' | 'name' | 'near' | 'chosen'; checks: Check[] }
+/** `email_kept`: they have an email, which this viewer may not read; the checks still compare it. */
+export interface Candidate { person: string; name: string; label?: PersonLabel; email: string | null; email_kept?: true; match: 'email' | 'name' | 'near' | 'chosen'; checks: Check[] }
 export interface ReviewedAccount {
   row_id: string; username: string; full_name: string | null; email: string | null; roles: string | null
   account_status: string; service_account: boolean; outside_kind: OutsideKind | null; review_ticket: string | null
@@ -62,6 +63,10 @@ type Account = { full_name: string | null; email: string | null; roles: string |
 type Found = Omit<Candidate, 'checks' | 'label'> & { label?: PersonLabel; differs?: boolean }
 const wordsOf = (name: string) => name.toLowerCase().split(/[^a-z]+/).filter((word) => word.length > 2)
 
+/** #1772: whoever holds the job Link MotherDuck Accounts reviews without reading people. A label has the email only of
+ *  someone its viewer may read. */
+const emailKept = (who: Found): boolean => Boolean(who.email && !who.label?.email)
+
 /** What speaks against `who` being the one who uses this login. `alike`: how many others it reads as. */
 function checksOf(account: Account, who: Found, alike: number, { staffRoles, describes }: Rules): Check[] {
   const checks: Check[] = []
@@ -78,7 +83,7 @@ function checksOf(account: Account, who: Found, alike: number, { staffRoles, des
     else checks.push({ tone: 'unsure', short: who.match === 'name' ? 'Only the name' : 'Near name', words: `Only the name ${who.match === 'name' ? 'matches' : 'is alike'}${alike ? `, and ${alike} ${alike === 1 ? 'other person reads' : 'other people read'} like it` : ''}` })
     if (!who.email) checks.push({ tone: 'unsure', short: 'No email to compare', words: `There is no email for ${who.name} to compare` })
   }
-  if (who.email && who.match !== 'email') checks.push({ tone: 'unsure', short: 'Another email', words: `${who.name} has another email here: ${who.email}` })
+  if (who.email && who.match !== 'email') checks.push({ tone: 'unsure', short: 'Another email', words: `${who.name} has another email here${emailKept(who) ? '' : `: ${who.email}`}` })
   const staffRole = account.domain.is === 'outside' ? (account.roles ?? '').split(',').map((role) => role.trim()).find((role) => staffRoles.includes(role.toLowerCase())) : undefined
   if (staffRole) checks.push({ tone: 'unsure', short: 'Staff role', words: `The login has the staff role ${staffRole}` })
   return checks
@@ -114,7 +119,7 @@ async function found(logins: { row_id: string; username: string; full_name: stri
 }
 
 const checked = (account: Account, { differs, ...who }: Found, all: Found[], set: Rules): Candidate =>
-  ({ ...who, checks: checksOf(account, { ...who, differs }, all.filter((other) => other.person !== who.person && other.match !== 'chosen').length, set) })
+  ({ ...who, ...(emailKept(who) ? { email: null, email_kept: true as const } : {}), checks: checksOf(account, { ...who, differs }, all.filter((other) => other.person !== who.person && other.match !== 'chosen').length, set) })
 
 /** Every account as the review shows it, or the one asked for. */
 export async function reviewedAccounts(viewer: string, only?: string): Promise<ReviewedAccount[]> {

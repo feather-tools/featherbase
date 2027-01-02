@@ -1,0 +1,26 @@
+{
+  "manifestVersion": 1,
+  "platformVersion": "2026-10",
+  "name": "lending",
+  "version": "1.0.0",
+  "title": "Lending Shelf",
+  "summary": "Things the office lends out, and who has them",
+  "entryTable": "lending.item",
+  "tables": [
+    {
+      "name": "lending.item", "label": "Item", "module": "Lending Shelf", "id_pattern": "ITEM-.####", "title_column": "item_name",
+      "columns": [
+        { "column_name": "item_name", "label": "Item", "column_type": "Data", "reqd": true, "in_list_view": true },
+        { "column_name": "kind", "label": "Kind", "column_type": "Choice", "choices": "Book\nProjector\nCamera\nTool", "in_list_view": true }
+      ]
+    },
+    {
+      "name": "lending.loan", "label": "Loan", "module": "Lending Shelf", "id_pattern": "LOAN-.####", "title_column": "borrower",
+      "columns": [
+        { "column_name": "item", "label": "Item", "column_type": "Reference", "reference_table": "lending.item", "reqd": true, "in_list_view": true },
+        { "column_name": "borrower", "label": "Borrower", "column_type": "Data", "reqd": true, "in_list_view": true },
+        { "column_name": "due_back", "label": "Due Back", "column_type": "Date", "in_list_view": true }
+      ]
+    }
+  ]
+}

@@ -2,6 +2,7 @@ import { useState, type ReactNode } from 'react'
 import { Button, IconButton, PersonLabel, RecordLink, StatusPill, X, cx, type RecordAt, type StatusTone } from '@featherbase/ui-kit'
 import type { OutsideKind, PersonLabel as PersonLabelFacts } from 'shared'
 import { ApiError, api } from '../lib/api'
+import { useCanReadTable } from '../lib/session'
 
 // #1396, #1922, #2021: what the two lists of Link MotherDuck Accounts share: a login as the server answers it, the one
 // thing to know of it, how it is decided, and the parts both open records are drawn with.
@@ -9,7 +10,8 @@ import { ApiError, api } from '../lib/api'
 export const ACCOUNT = 'MotherDuck Account'
 
 export interface Check { tone: 'wrong' | 'unsure'; short: string; words: string }
-export interface Candidate { person: string; name: string; label?: PersonLabelFacts; email: string | null; match: 'email' | 'name' | 'near' | 'chosen'; checks: Check[] }
+/** `email_kept`: they have an email, which the viewer may not read (#1772). */
+export interface Candidate { person: string; name: string; label?: PersonLabelFacts; email: string | null; email_kept?: true; match: 'email' | 'name' | 'near' | 'chosen'; checks: Check[] }
 export interface Account {
   row_id: string; username: string; full_name: string | null; email: string | null; roles: string | null
   account_status: 'Active' | 'Deprovisioned' | 'Removed'; service_account: boolean; outside_kind: OutsideKind | null; review_ticket: string | null
@@ -70,8 +72,9 @@ export function useDrafts<T>(): Drafts<T> {
 export const RowName = ({ table, row, name }: { table: string; row: string; name: string }) =>
   <span className="block min-w-0 truncate [&_a]:text-ink"><RecordLink table={table} rowId={row} name={name} onNavigate={() => undefined} /></span>
 
+/** #1772: whoever holds the job may open neither people nor tickets: those are words for them, here and in both records. */
 export const Person = ({ who, layout = 'inline' }: { who: { id: string; name: string; label?: PersonLabelFacts }; layout?: 'inline' | 'stacked' }) =>
-  <PersonLabel rowId={who.id} name={who.name} label={who.label} layout={layout} className="w-full" />
+  <PersonLabel rowId={who.id} name={who.name} label={who.label} canOpen={useCanReadTable('Person') ?? false} layout={layout} className="w-full" />
 
 export const Pill = ({ of }: { of?: { tone: StatusTone; words: string } }) => of && <StatusPill tone={of.tone}>{of.words}</StatusPill>
 

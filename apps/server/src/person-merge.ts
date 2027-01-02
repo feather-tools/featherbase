@@ -2,14 +2,15 @@
 // (`replaced_by`); what named it as a person now names the kept one. Which columns those are comes from the person
 // registry (person-registry.ts), so a new Table or column is covered without a list here. Nothing is deleted: a row the
 // kept person already has, or that the database will not let move, stays on the closed record and is counted.
-import type { MergeInto, MergePreview, MergeSide, MergeState, MergeUndone } from 'shared'
+import { DUTY_WORD, type MergeInto, type MergePreview, type MergeSide, type MergeState, type MergeUndone } from 'shared'
 import { sql, withTransaction } from './db'
 import { AppError } from './errors'
 import { logActivity } from './audit'
 import { anyTableLinkColumns } from './any-table-link'
+import { dutyRole, installedRights } from './app-rights'
 import { lockWaysIn } from './identities'
 import { isServiceAccountId, opaqueId } from './opaque-id'
-import { hasPermission, isPrivileged } from './permissions'
+import { getRoles, hasPermission, isPrivileged } from './permissions'
 import { ownCodes } from './person-codes'
 import { personLabels, readablePeople } from './person-labels'
 import { classifyColumns } from './person-registry'
@@ -58,6 +59,9 @@ export const MERGE_FATE: Record<string, Record<string, 'move' | 'stays'>> = {
   // Rebuilt from the employee records.
   leaver_sign_in: { person: 'stays' },
   // Who did what, as it was written.
+  // (#1772: the apps and jobs a person was given move too, by app_grant's `holder`: see mergeTargets.)
+  app_grant: { given_by: 'stays' },
+  app_level_change: { changed_by: 'stays' },
   access_approval: { person: 'stays', approved_by: 'stays' },
   access_log: { user: 'stays' },
   activity_log: { user: 'stays' },
@@ -138,6 +142,8 @@ export async function mergeTargets(): Promise<{ targets: Target[]; generated: Ma
   // Who may see the closed person's record, or has it shared with them, sees the kept one: it is the one in use.
   targets.push({ schema: PLATFORM_SCHEMA, relation: 'data_scope', column: 'for_value', when: { column: 'allow_table', value: 'Person' }, table: 'Data Scope' })
   targets.push({ schema: PLATFORM_SCHEMA, relation: 'share', column: 'share_name', when: { column: 'share_table', value: 'Person' }, table: 'Share' })
+  // #1772: an app or a job given to the person. Where both have a level in an app, the kept person's own stays.
+  targets.push({ schema: PLATFORM_SCHEMA, relation: 'app_grant', column: 'holder', when: { column: 'holder_kind', value: 'person' }, table: null })
   // A Settings Table keeps its values in one relation, a row per field: a field that names this person follows them.
   targets.push({ schema: PLATFORM_SCHEMA, relation: 'single_value', column: 'value', table: 'Settings' })
   return { targets, generated }
@@ -259,7 +265,17 @@ async function beyondThem(user: string, records: string[]): Promise<AppError | n
   const [more] = await sql`
     select 1 from has_role theirs where theirs.parenttype = 'Person' and theirs.parent = any(${records})
       and not exists (select 1 from has_role mine where mine.parenttype = 'Person' and mine.parent = ${user} and mine.role = theirs.role) limit 1`
-  return more ? new AppError('PermissionError', 'One of these records holds a role you do not hold. Ask a System Manager to merge them.') : null
+  if (more) return new AppError('PermissionError', 'One of these records holds a role you do not hold. Ask a System Manager to merge them.')
+  // #1772: nor an app or a job they do not have. A level counts as the jobs it holds here, so a higher level covers a
+  // lower one; one with no job counts as having the app.
+  const given = await sql<{ app: string; duty: string }[]>`
+    select distinct g.app, coalesce(d.duty, case when g.kind = 'duty' then g.thing else '' end) as duty
+    from featherbase.app_grant g
+    left join featherbase.app_level_duty d on g.kind = 'level' and d.app = g.app and d.level = g.thing
+    where g.holder_kind = 'person' and g.holder = any(${records}) and (g.ends_on is null or g.ends_on >= featherbase.instance_today())`
+  const held = await getRoles(user)
+  const lacks = given.some(({ app, duty }) => (duty ? !held.includes(dutyRole(app, duty)) : !held.some((role) => role.startsWith(`${app}:=`))))
+  return lacks ? new AppError('PermissionError', `One of these records was given an app or a ${DUTY_WORD.lower} you do not have. Ask a System Manager to merge them.`) : null
 }
 
 async function sideOf(person: PersonRow, viewer: string): Promise<MergeSide> {
@@ -319,6 +335,14 @@ export async function previewMerge(user: string, closedId: string, keptId: strin
         and not exists (select 1 from data_scope k where k.person = ${keptId} and k.allow_table = c.allow_table)`
     if (narrowed.length)
       notes.push(`${close.name} sees only some rows of ${narrowed.map((r) => r.allow_table).join(', ')}. After the merge ${keep.name} will be limited to those rows too.`)
+    const levels = await sql<{ app: string }[]>`
+      select c.app from featherbase.app_grant c join featherbase.app_grant k
+        on k.holder_kind = 'person' and k.holder = ${keptId} and k.app = c.app and k.kind = 'level'
+      where c.holder_kind = 'person' and c.holder = ${closedId} and c.kind = 'level' and (c.thing, c.ends_on) is distinct from (k.thing, k.ends_on) order by c.app`
+    if (levels.length) {
+      const titles = await Promise.all(levels.map(async ({ app }) => (await installedRights(app))?.title ?? app))
+      notes.push(`Both were given ${titles.join(', ')}. ${keep.name} keeps its own level there; ${close.name}'s is not carried over.`)
+    }
     const [{ tokens }] = await sql<{ tokens: number }[]>`select count(*)::int as tokens from access_token where person = ${closedId} and revoked_at is null`
     if (tokens) notes.push(`${close.name} has ${tokens} access ${tokens === 1 ? 'token' : 'tokens'}. They are not moved and stop working.`)
     if (!closed!.enabled) notes.push(`${close.name} is already switched off.`)

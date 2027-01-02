@@ -1,0 +1,14 @@
+{
+  "packages": [
+    "platform:test-apps/claims",
+    "platform:test-apps/lending"
+  ],
+  "madeUpData": "platform:tools/seed-rights-trial.mjs",
+  "settings": {},
+  "environments": {
+    "local": { "settings": {} },
+    "dev": { "settings": {} },
+    "staging": { "settings": {} },
+    "production": { "settings": {} }
+  }
+}

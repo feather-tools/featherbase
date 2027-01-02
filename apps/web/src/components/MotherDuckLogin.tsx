@@ -3,6 +3,7 @@ import { useMutation, useQuery } from '@tanstack/react-query'
 import { Button, Comments, Field, Notice, PersonPicker, RecordLink, RecordStar, Segmented, StatusPill, TextArea, TextInput, cx, fmtDate, labelClasses, type RecordAt } from '@featherbase/ui-kit'
 import { OUTSIDE_KINDS, type OutsideKind, type PersonLabel as PersonLabelFacts } from 'shared'
 import { ApiError, api } from '../lib/api'
+import { useCanReadTable } from '../lib/session'
 import { ACCOUNT, Facts, Heading, OpenRecord, Person, Pill, decide, toKnow, whyNot, type Account, type Candidate, type Decided, type Decision } from './MotherDuckParts'
 
 // #1922, #2021: one MotherDuck login, open beside the list: what MotherDuck says of it, who it may belong to with what
@@ -44,6 +45,7 @@ export function MotherDuckLogin({ account: a, at, draft, onDraft, onDecided, onR
   if (a.person && !rows.some((who) => who.person === a.person!.id)) rows.push({ person: a.person.id, name: a.person.name, label: a.person.label, email: null, match: 'chosen' })
   if (other && found.data && !rows.some((who) => who.person === other)) rows.push(found.data)
   const who = rows.find((each) => each.person === pick), dont = pick === DONT_LINK, nobody = pick === NOBODY
+  const opensTickets = useCanReadTable('tickets.ticket') ?? false
   const needsWhy = Boolean(who?.checks?.length), unsaved = isUnsaved(a, draft)
 
   const to = (): { decision: Decision; words: string } => dont ? { decision: { outside_kind: kind }, words: `will not be linked: ${kind}` }
@@ -75,7 +77,7 @@ export function MotherDuckLogin({ account: a, at, draft, onDraft, onDecided, onR
       <Facts of={[
         ['Name', a.full_name], ['Email', <Email of={a} />], ['Roles', a.roles],
         ['In MotherDuck', `${a.account_status}, ${a.first_listed_on ? `since ${fmtDate(a.first_listed_on)}` : 'not known since when'}${a.service_account ? '. A program uses it' : ''}`],
-        ['Ticket', a.review_ticket && <><RecordLink table="tickets.ticket" rowId={a.review_ticket} name={a.review_ticket} /> <span className="text-ink-muted">· {now ? 'the sync closes it on its daily run' : 'the sync closes it once this is decided'}</span></>],
+        ['Ticket', a.review_ticket && <><RecordLink table="tickets.ticket" canOpen={opensTickets} rowId={a.review_ticket} name={a.review_ticket} /> <span className="text-ink-muted">· {now ? 'the sync closes it on its daily run' : 'the sync closes it once this is decided'}</span></>],
       ]} />
 
       <section id={ids.belongs} aria-label="Who it belongs to"><Heading>Who It Belongs To</Heading>
@@ -83,7 +85,7 @@ export function MotherDuckLogin({ account: a, at, draft, onDraft, onDecided, onR
         <div role="radiogroup" aria-label="Who it belongs to">
           {rows.map((each) => option(each.person, each.name, <>
             <span className="flex items-start justify-between gap-3"><span className="min-w-0 flex-1"><Person who={{ ...each, id: each.person }} layout="stacked" /></span><span className="shrink-0 text-xs text-ink-muted">{MATCH[each.match]}</span></span>
-            <span className="mt-1.5 flex flex-wrap items-center gap-1.5 text-xs text-ink-muted">{(each.label?.standing && STAFF[each.label.standing]) ?? 'Staff list: not known'}{each.checks && <> · {each.email ?? 'No email'}</>}
+            <span className="mt-1.5 flex flex-wrap items-center gap-1.5 text-xs text-ink-muted">{(each.label?.standing && STAFF[each.label.standing]) ?? 'Staff list: not known'}{each.checks && <> · {each.email ?? (each.email_kept ? 'Email not shown to you' : 'No email')}</>}
               {each.checks?.length === 0 && <StatusPill tone="positive">Checks pass</StatusPill>}
               {each.checks?.map((check) => <span key={check.words} data-testid="md-check" data-tone={check.tone} className={cx('rounded-control px-2 py-0.5 font-medium wrap-anywhere', check.tone === 'wrong' ? 'bg-negative-tint text-negative' : 'bg-caution-tint text-caution')}>{check.words}</span>)}</span>
           </>))}

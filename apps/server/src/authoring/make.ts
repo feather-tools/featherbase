@@ -6,6 +6,8 @@
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { basename, dirname, join, relative, resolve, sep } from 'node:path'
 import { repoNameOf } from '../../../../tools/instance-apps.mjs'
+import { DUTY_WORD } from 'shared'
+import { usesLevels } from '../app-rights'
 import { COLUMN_TYPE_VALUES } from '../meta'
 import { SUPPORTED_PLATFORM_VERSIONS } from '../runtime-packages'
 import { RESERVED_COLUMNS, TABLE_NAME } from '../table-engine'
@@ -281,7 +283,9 @@ async function makeTable({ cwd, app: folder, name: asked, columns }: Request): P
   declare(app, (text) => append(text, ['tables'], table))
   if (grant) declare(app, (text) => append(text, ['permissions'], grant))
   const next = [...linksOutside(owner, table.columns, [...names, table.name]), ...addStep(app, `add_${name}`, [{ kind: 'addTable', table }])]
-  next.push(grant ? `${roles[0]} may read, create and change its rows: see "permissions" in featherbase.json.` : 'The app declares no role, so only System Managers reach it: add a role and a grant to featherbase.json.')
+  next.push(grant ? `${roles[0]} may read, create and change its rows: see "permissions" in featherbase.json.` : usesLevels(app.declaration)
+    ? `The app declares no role, so people are given it by level: see its ${DUTY_WORD.lowerMany} in Apps And Access. Under "rights", featherbase.json can say which ${DUTY_WORD.lowerMany} there are.`
+    : 'The app declares no role, so only System Managers reach it: add a role and a grant to featherbase.json.')
   return finish(app, next)
 }
 

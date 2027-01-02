@@ -11,6 +11,7 @@ import { QueryCount, countingQueries } from '../src/query-count'
 import { createUserWithRole, expectRefused, grantRole, makePerson, makeTable, patchDoc } from './fixtures'
 import { config } from '../src/config'
 import { sql, withTransaction } from '../src/db'
+import { allowDuty } from '../src/app-rights'
 import { clearControllers, registerController } from '../src/controllers'
 import { saveDoc } from '../src/document'
 import { tableAccessPolicy } from '../src/mandatory-access'
@@ -97,6 +98,21 @@ describe('inside one request', () => {
       expect(await mayRead()).toBe(false)
       await give()
       expect(await mayRead()).toBe(true)
+    })
+  })
+
+  test('an Admin job given (#1772) counts at once, and so does taking it away in plain SQL', async ({ admin, createUser }) => {
+    const { user } = await createUser({ roles: [] }) as TestClient & { user: string }
+    const holds = async () => (await getRoles(user)).includes('admin:watch_health_and_jobs')
+    await rememberingRights(async () => {
+      expect(await holds()).toBe(false)
+      await allowDuty('Administrator', { person: user, app: 'admin', duty: 'watch_health_and_jobs' })
+      expect(await holds()).toBe(true)
+    })
+    await rememberingRights(async () => {
+      expect(await holds()).toBe(true)
+      await sql`delete from featherbase.app_grant where holder = ${user}`
+      expect(await holds()).toBe(false)
     })
   })
 
@@ -335,8 +351,9 @@ describe('a statement that may change a right', () => {
       await hasPermission(clerk.user!, table.name, 'read')
       await getScopeMap(clerk.user!)
     })
-    const read = [...new Set(asked.flatMap((text) => [...text.matchAll(/featherbase\.(\w+)/g)].map((found) => found[1]!)))]
-    expect(read).toEqual(expect.arrayContaining(['has_role', 'permission', 'data_scope', 'table_def']))
+    // A function is not a Table: instance_today (#1772, until when something is given) reads single_value, watched above.
+    const read = [...new Set(asked.flatMap((text) => [...text.matchAll(/featherbase\.(\w+)\b(?!\()/g)].map((found) => found[1]!)))]
+    expect(read).toEqual(expect.arrayContaining(['has_role', 'permission', 'data_scope', 'table_def', 'app_grant', 'app_level_duty']))
     expect(read.filter((name) => !RIGHTS_TABLES.includes(name))).toEqual([])
   })
 

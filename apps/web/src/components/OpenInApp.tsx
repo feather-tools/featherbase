@@ -3,7 +3,7 @@ import { adminRecordAt, openRecordIn, tableSlug, withOpenRecord } from 'shared'
 import { buttonClasses, ExternalLink, pageOffered, type RecordPageFor } from '@featherbase/ui-kit'
 import { CATALOG_ASKED_LATELY, fetchAppCatalog, type CatalogApp } from '../lib/app-catalog'
 import { useBarAddress } from '../lib/bar-address'
-import { ownPage } from '../lib/own-page'
+import { keptInAdmin, ownPage } from '../lib/own-page'
 import type { RecentEntry } from '../lib/recents'
 import { useCapabilities, useWhoAmI } from '../lib/session'
 
@@ -27,10 +27,11 @@ const pageIn = (app: CatalogApp, table: string, row: string) =>
 
 function useAppRecordPages(): (table: string, row: string) => { app: string; href: string } | undefined {
   const catalog = useCatalog()
+  const admin = !!useCapabilities()?.admin
   return (table, row) => {
     for (const app of catalog) {
       const href = pageIn(app, table, row)
-      if (href) return { app: app.title, href }
+      if (href && !keptInAdmin(app, href, admin)) return { app: app.title, href }
     }
     return undefined
   }
@@ -64,7 +65,7 @@ export function useOwnRecordPages(): RecordPageFor {
   const can = useCapabilities()
   const catalog = useCatalog()
   const pageFor = useAppRecordPages()
-  return (table, row) => ownPage(catalog, table, row) || (can && !can.manage && pageFor(table, row)?.href) || (can?.admin ? undefined : null)
+  return (table, row) => ownPage(catalog, table, row, !!can?.admin) || (can && !can.manage && pageFor(table, row)?.href) || (can?.admin ? undefined : null)
 }
 
 /** #1954: where a remembered address leads, off an app's page: a record's, to where the record opens; any other, as it is. */
