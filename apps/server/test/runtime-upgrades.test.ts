@@ -831,6 +831,25 @@ describe('An app an older platform installed upgrades', () => {
     } finally { vi.unstubAllEnvs(); await rm(installed, { recursive: true, force: true }); await rm(target, { recursive: true, force: true }) }
   })
 
+  // #2030: the release check, the upgrade and what it records agree on a version reached by other steps.
+  test('a site that reached the version by other steps the app names is upgraded by a deploy', async ({ admin }) => {
+    const installed = await packageOf(otherVersion('0.0.2'))
+    const target = await packageOf({ ...otherVersion('0.0.3'), otherHistories: [{ version: '0.0.2', steps: ['log_their_way'] }] })
+    vi.stubEnv('FEATHERBASE_APP_PATHS', JSON.stringify([installed, target]))
+    try {
+      await installedByAnOlderPlatform(admin, installed)
+      await sql`update installed_app set migration_ledger = ${sql.json([{ id: 'log_their_way', checksum: 'a'.repeat(64) }])} where name = 'other'`
+      expect(await preflightRelease({ environment: 'test', instanceDeploy: true })).toContain('every shipped app upgrade keeps the steps this instance applied')
+      await discoverPackages([installed, target])
+      await loadInstalledApps()
+      const plan = await admin.post<{ planId: string; migrations: { id: string }[] }>('/api/preview_app_upgrade', { name: 'other', version: '0.0.3' })
+      expect(plan.migrations.map(step => step.id)).toEqual(['add_notes'])
+      await admin.post('/api/upgrade_app', { name: 'other', version: '0.0.3', planId: plan.planId })
+      const [{ migration_ledger }] = await sql`select migration_ledger from installed_app where name = 'other'`
+      expect((migration_ledger as { id: string }[]).map(step => step.id)).toEqual(['add_log', 'add_notes'])
+    } finally { vi.unstubAllEnvs(); await rm(installed, { recursive: true, force: true }); await rm(target, { recursive: true, force: true }) }
+  })
+
   // #1694: a step's written form is kept only on what parseManifest returns. A real install and a real upgrade
   // both record it, for a step with a field the parser does not know, so no copy of a step on the way loses it.
   test('a real install and a real upgrade record each step as written, a field the parser does not know included', async ({ admin }) => {

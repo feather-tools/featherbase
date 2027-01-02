@@ -30,7 +30,7 @@ import { linkOptionalColumns } from './optional-links'
 import { appDeclaring, registerAppTables } from './app-own-tables'
 import { adoptionLine, type Adoption } from './table-adoption'
 import { getMeta, invalidateMeta } from './meta'
-import { migrationSchema, migrationLedger, recordWritten, recordsStep, packageVersion, validateMigrations, canonical, checksum, compareVersions, applyMigrations, countLosses, describeLoss, refuse, replayForward, sameDeclaration, declaredTableSchema, type DeclaredTable, type Loss, type Operation } from './runtime-migrations'
+import { migrationSchema, migrationLedger, recordWritten, recordsStep, packageVersion, validateMigrations, canonical, checksum, compareVersions, applyMigrations, countLosses, describeLoss, refuse, replayForward, sameDeclaration, declaredTableSchema, type DeclaredTable, type MigrationEntry, type Loss, type Operation } from './runtime-migrations'
 import { syncDeclaredRows } from './app-reference-rows'
 import { neededColumnProblems } from './needs-column'
 import { workedOutProblems } from './worked-out-columns'
@@ -280,6 +280,9 @@ const manifestSchema = z.object({
   // only the grants it declares.
   jobs: jobsDeclaration.optional(),
   migrations: z.array(migrationSchema).default([]),
+  // #2030: versions an instance may also hold by other steps, where copies of the app grew apart and were joined
+  // again: the version, and the ids of the steps taken after the ones both histories share.
+  otherHistories: z.array(z.object({ version: packageVersion, steps: z.array(z.string().min(1)).min(1) }).strict()).optional(),
   // #938: what changed in each version, newest first, written by hand and
   // shown to System Managers on Admin → Apps. "#123" in a change links to
   // that issue.
@@ -512,6 +515,9 @@ export async function readPackageDeclaration(directory: string) {
   if ((RESERVED_APP_ROOTS as readonly string[]).includes(manifest.name))
     throw new Error(`App name ${manifest.name} is reserved for Featherbase`)
   validateMigrations(manifest.name, pkg.version, manifest.tables, manifest.migrations)
+  for (const other of manifest.otherHistories ?? [])
+    if (!manifest.migrations.some(step => step.toVersion === other.version))
+      refuse(`otherHistories names version ${other.version}, which no upgrade step reaches`)
   validateRoleDefaults(manifest.roleDefaults, manifest.roles)
   validateGlossary(manifest.glossary, manifest.tables, manifest.permissions)
   const names = new Set(manifest.tables.map((t) => t.name))
@@ -1013,18 +1019,32 @@ export function parseManifest(value: unknown) {
 /** One side of an upgrade, as its declaration alone says it: the version, the parsed manifest and the npm name. */
 export interface DeclaredVersion { version: string; manifest: z.infer<typeof manifestSchema>; packageName: string }
 
+/** Where an installed ledger stands in a newer version's history: the steps still to run, and the recorded steps
+ *  that history no longer describes as they were applied. It is the start of the history, or (#2030) shares a start
+ *  with it and then took exactly the steps `otherHistories` names for the installed version. The release check and
+ *  the upgrade both ask here, so a deploy is never stopped by one and let through by the other. */
+function standingIn(manifest: DeclaredVersion['manifest'], installedVersion: string, ledger: MigrationEntry[]) {
+  const history = manifest.migrations
+  const differs = (entry: MigrationEntry, index: number) => !history[index] || !recordsStep(entry, history[index])
+  const shared = ledger.findIndex(differs)
+  if (shared < 0) return { pending: history.slice(ledger.length), changed: [] }
+  const taken = ledger.slice(shared).map(entry => entry.id)
+  const joinedAt = history.findIndex(step => step.toVersion === installedVersion)
+  if (joinedAt >= 0 && manifest.otherHistories?.some(other => other.version === installedVersion && canonical(other.steps) === canonical(taken)))
+    return { pending: history.slice(joinedAt + 1), changed: [] }
+  return { pending: [], changed: ledger.filter(differs).map(entry => entry.id) }
+}
+
 /** #1465: what an upgrade checks on the two declarations alone, with no database: the version moves forward, the
- *  installed migration ledger is the start of the target's, the pending steps replay the installed Tables into the
+ *  installed migration ledger is the start of the target's (or a history it names, #2030), the pending steps replay the installed Tables into the
  *  target's, no dataset is widened, and the package is the same one. Refuses as the upgrade would; a client's
  *  repository runs it in CI from each of its apps' released version to the branch's. */
-export function checkUpgradeDeclarations(name: string, prior: DeclaredVersion, target: DeclaredVersion, installedLedger: { id: string; checksum: string; written?: true }[]) {
+export function checkUpgradeDeclarations(name: string, prior: DeclaredVersion, target: DeclaredVersion, installedLedger: MigrationEntry[]) {
   if (compareVersions(target.version, prior.version) <= 0) refuse('Target must be newer than installed version; downgrades are unsupported')
-  const history = target.manifest.migrations
-  const ledger = migrationLedger(history)
+  const ledger = migrationLedger(target.manifest.migrations)
   // #1694: an entry an older platform recorded is accepted for the same step, unedited, as its parser took it.
-  if (installedLedger.length > history.length || !installedLedger.every((entry, index) => recordsStep(entry, history[index])))
-    refuse('Migration checksum history changed or was omitted')
-  const pending = history.slice(installedLedger.length)
+  const { pending, changed } = standingIn(target.manifest, prior.version, installedLedger)
+  if (changed.length) refuse('Migration checksum history changed or was omitted')
   if (!pending.length || pending[0].fromVersion !== prior.version)
     refuse('Migration history skips the installed version')
   // #651: the installed declaration with the pending history replayed must be
@@ -1095,7 +1115,7 @@ async function planUpgrade(name: string, version: string, preview: boolean) {
   const declared = (pkg: { version: string; manifest: z.infer<typeof manifestSchema>; app: { runtime_manifest?: unknown } }): DeclaredVersion =>
     ({ version: pkg.version, manifest: pkg.manifest, packageName: (pkg.app.runtime_manifest as { packageName: string }).packageName })
   const { ledger, pending, operations, added, priorGrants, held } =
-    checkUpgradeDeclarations(name, declared(prior), declared(target), row.migration_ledger as { id: string; checksum: string; written?: true }[])
+    checkUpgradeDeclarations(name, declared(prior), declared(target), row.migration_ledger as MigrationEntry[])
   // #1192: a role this version declares and the installed one did not is
   // created by the upgrade, with its declared grants (#1169: writes too, on
   // any of the app's Tables), and starts with no holders. #1589: a role of
@@ -1288,15 +1308,13 @@ export async function shippedUpgrades(installed: Record<string, unknown>[], path
     const newest = shipped.filter(pkg => pkg.name === row.name && compareVersions(pkg.version, String(row.package_version)) > 0)
       .sort((a, b) => compareVersions(b.version, a.version))[0]
     if (!newest) return []
+    const { pending, changed } = standingIn(newest.manifest, String(row.package_version), row.migration_ledger as MigrationEntry[])
     return [{ name: String(row.name), from: String(row.package_version), to: newest.version,
       ownsClient: typeof newest.manifest.client === 'string',
       featherbase: Object.keys(newest.manifest.records ?? {}),
-      migrations: newest.manifest.migrations.slice((row.migration_ledger as unknown[]).length),
+      migrations: pending,
       // #1694: the installed steps the shipped version no longer describes as they were applied.
-      changedSteps: (row.migration_ledger as { id: string; checksum: string; written?: true }[]).filter((entry, index) => {
-        const step = newest.manifest.migrations[index]
-        return !step || !recordsStep(entry, step)
-      }).map(entry => entry.id),
+      changedSteps: changed,
       rows: { version: newest.version, target: newest.manifest.tables, prior: (row.manifest as { tables?: DeclaredTable[] } | null)?.tables } }]
   })
 }
