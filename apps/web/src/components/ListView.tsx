@@ -159,7 +159,8 @@ export function ListView({
   const isSystemManager = useIsSystemManager()
   const caps = useCapabilities()
   // #410: New is offered only to someone the server would let create a row here.
-  const canAddRows = Boolean(caps?.manage || caps?.creatable.includes(table))
+  // #1977: an app's declaration adds a dataset, never a person.
+  const canAddRows = table !== 'Dataset' && Boolean(caps?.manage || caps?.creatable.includes(table))
   // #910: a list narrowed to the rows linking to one row (a drill pane group
   // opened as a list) starts its new rows linked to that row too.
   const newRowPrefill = meta.data ? linkPrefill(meta.data, filters) : undefined

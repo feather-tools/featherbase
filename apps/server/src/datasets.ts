@@ -4,7 +4,7 @@
 // loader writes. `chosen` tells a choice from the app's suggestion, so an
 // update of the app may change a suggestion and never a choice.
 import { sql } from './db'
-import { nextDailyRun } from './jobs'
+import { DAILY_RUNS_AT, nextDailyRun } from './jobs'
 import { datasetKey } from './dataset-snapshot'
 import type { DatasetDeclaration } from './app-datasets'
 
@@ -17,16 +17,16 @@ const HOUR = 60 * 60_000
 const EVERY: Partial<Record<Loads, number>> = { 'Every Hour': HOUR, 'Every 4 Hours': 4 * HOUR }
 
 /** When a dataset loads until somebody chooses: its app's suggestion, or what its kind always did. */
-function suggested(dataset: DatasetDeclaration): { loads: Loads; runs_at: string | null } {
+function suggested(dataset: DatasetDeclaration): { loads: Loads; runs_at: string } {
   return {
     loads: dataset.loads ? SUGGESTED[dataset.loads] : dataset.store === 'json' ? 'Every 4 Hours' : 'By Hand',
-    runs_at: dataset.loadsAt ?? null,
+    runs_at: dataset.loadsAt ?? DAILY_RUNS_AT,
   }
 }
 
 /** The next time the clock loads it: none by hand; a daily one at its time of
  *  day; any other a whole number of intervals after `last`, skipping times missed. */
-export async function nextLoad(loads: Loads, runsAt: string | null, last: Date = new Date()): Promise<Date | null> {
+export async function nextLoad(loads: Loads, runsAt: string, last: Date = new Date()): Promise<Date | null> {
   if (loads === 'Daily') return nextDailyRun(runsAt)
   const every = EVERY[loads]
   if (!every) return null

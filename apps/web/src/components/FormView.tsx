@@ -53,7 +53,7 @@ import { useNavigation } from '../lib/navigation'
 import { GlossaryHelp } from './GlossaryHelp'
 import { ReadingPresentation } from './ReadingPresentation'
 import { ChangeRecord } from './ChangeRecord'
-import { DatasetLoads } from './DatasetLoads'
+import { DatasetLoads, DatasetPastLoads } from './DatasetLoads'
 import { refreshWaitingAfterSave } from '../pages/WaitingForAccess'
 import { INSTANCE_HEALTH_QUERY_KEY } from '../pages/InstanceHealth'
 import { ArchivedBanner } from './ArchiveTable'
@@ -635,6 +635,7 @@ export function FormView({
         </div>
       )}
       </div>
+      {!isNew && table === 'Dataset' && <DatasetPastLoads dataset={name} />}
       {/* #1267 layout A: under a Person's details, how they sign in, then their identifiers. */}
       {personPage && (
         <div className="mt-2 flex max-w-3xl flex-col gap-6" data-testid="person-left-column">

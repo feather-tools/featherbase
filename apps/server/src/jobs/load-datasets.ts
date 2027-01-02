@@ -25,7 +25,7 @@ export async function datasetsDue(): Promise<string[]> {
     const entry = declaredDataset(key)
     // Not now: it loads when its app is back, without waiting another interval.
     if (!entry || !(await appServing(entry.app))) continue
-    await sql`update dataset set next_load_at = ${await nextLoad(row.loads as Loads, row.runs_at as string | null, new Date(row.next_load_at as string))} where row_id = ${key}`
+    await sql`update dataset set next_load_at = ${await nextLoad(row.loads as Loads, row.runs_at as string, new Date(row.next_load_at as string))} where row_id = ${key}`
     // A JSON dataset nobody has opened is left alone: it follows demand.
     if (row.kept_as === 'JSON' && !asked.has(key) && !(await activeSnapshot(key))) continue
     due.push(key)

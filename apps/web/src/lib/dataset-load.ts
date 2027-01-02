@@ -39,7 +39,7 @@ const KEY = 'dataset-load-state'
 
 /** When a dataset loads, as a sentence ends: "by hand", "daily at 06:00". */
 export const loadsWords = (s: Pick<DatasetLoadState, 'loads' | 'runs_at'>) =>
-  s.loads === 'Daily' ? `daily at ${s.runs_at || '06:00'}` : s.loads?.toLowerCase() ?? null
+  s.loads === 'Daily' ? `daily at ${s.runs_at}` : s.loads?.toLowerCase() ?? null
 
 /** `path` answers the state: of a copy as its Table's reader, or of a Dataset row. */
 export function useDatasetLoad(dataset: string, path: string) {

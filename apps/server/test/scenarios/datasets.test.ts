@@ -242,7 +242,7 @@ describe('what may be changed on a dataset', () => {
     await setLoads(admin, PLAN, { title: 'Another name', row_count: 5 })
     expect(await dataset(PLAN)).toMatchObject({ title: 'Plan By Month', row_count: null, chosen: false })
     await setLoads(admin, PLAN, { loads: 'By Hand' })
-    expect(await dataset(PLAN)).toMatchObject({ loads: 'By Hand', runs_at: null, next_load_at: null, chosen: true })
+    expect(await dataset(PLAN)).toMatchObject({ loads: 'By Hand', runs_at: '05:15', next_load_at: null, chosen: true })
     await expectRefused(admin.post('/api/save_row', { table: 'Dataset', row: { row_id: 'made.up', title: 'Made up', loads: 'By Hand' } }), 417)
   })
 
