@@ -5,6 +5,7 @@ import { describe, expect } from 'vitest'
 import type { CreateUserFn, TestClient } from 'feather-testing-postgres'
 import { test } from './pg-test'
 import { sql } from '../src/db'
+import { retireDoc } from '../src/document'
 import { hasPermission } from '../src/permissions'
 import { storedTable } from '../src/views'
 import { QueryCount, countingQueries } from '../src/query-count'
@@ -89,6 +90,23 @@ describe('the links a person sees on the home pages', () => {
     expect(await seen('someone admitted with no grant')).toEqual([])
     expect(await seen('someone with no role')).toEqual([])
     expect(await seen('someone whose role was taken away')).toEqual([])
+  }, LONG)
+
+  // A Role row may be retired, and who holds it is not read through that (heldRoleRows): it still counts, today.
+  // Pinned as it is: the links stay what one Table at a time says.
+  test('someone whose only role is a retired Role row sees the Tables they may read, judged one at a time', async ({ admin, createUser }) => {
+    await site(admin)
+    const holder = await createUser({ email: 'hb-retired-role@example.test', roles: [READER] })
+    await retireDoc('Role', READER, 'no longer used')
+    expect(await sql`select retired_at is not null as retired from role where row_id = ${READER}`).toEqual([{ retired: true }])
+    const everyLink = await pages(admin)
+    const theirs = await pages(holder)
+    for (const page of everyLink) {
+      const expected: string[] = []
+      for (const table of linksOf(page)) if (await hasPermission(holder.user!, await storedTable(table), 'read')) expected.push(table)
+      expect({ page: page.row_id, links: linksOf(theirs.find((p) => p.row_id === page.row_id)) }).toEqual({ page: page.row_id, links: expected })
+    }
+    expect(linksOf(theirs.find((p) => p.row_id === PAGE))).toEqual(['Hb Granted', 'Hb Own Rows', 'Hb Granted View'])
   }, LONG)
 
   test('a grant taken away is gone from the very next answer', async ({ admin, createUser }) => {

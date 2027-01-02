@@ -10,6 +10,7 @@ import type { CreateUserFn, TestClient } from 'feather-testing-postgres'
 import { test } from './pg-test'
 import { discoverPackages, hasContentHash } from '../src/runtime-packages'
 import { sql } from '../src/db'
+import { retireDoc } from '../src/document'
 import { atMostQueries, expectRefused } from './fixtures'
 
 const BAR_PROOF = resolve('../..', 'test-apps/fixtures/bar-proof')
@@ -103,6 +104,19 @@ describe("who is answered an app's bar, its page and its files, and which apps w
     expect(await answers(refusedByGate)).toEqual(closed(403))
     expect(await answers(noRole)).toEqual(closed(403))
     expect(await answers(noteOnly)).toEqual(closed(403))
+  }, LONG)
+
+  // A Role row may be retired, and who holds it is not read through that (heldRoleRows): it still counts, today.
+  // Pinned as it is, so that each way of asking keeps saying what the catalog says.
+  test('someone whose only role is a retired Role row is answered as the app catalog answers them', async ({ admin, createUser }) => {
+    await site(admin, createUser)
+    const holder = await createUser({ email: 'frame-retired-role@example.test', roles: ['Bar Reader'] })
+    await opensNote(admin, holder.user!)
+    await retireDoc('Role', 'Bar Reader', 'no longer used')
+    expect(await sql`select retired_at is not null as retired from role where row_id = 'Bar Reader'`).toEqual([{ retired: true }])
+    const theirs = await answers(holder)
+    expect(theirs.apps).toEqual(theirs.catalog)
+    expect(theirs).toEqual(open)
   }, LONG)
 
   test('a role taken away, and a gate that closes, count on the very next request', async ({ admin, createUser }) => {
