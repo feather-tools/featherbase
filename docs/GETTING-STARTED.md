@@ -152,7 +152,9 @@ It needs what `pnpm dev` needs (Node, pnpm, a local Postgres). It starts a
 scratch site of this checkout's own, with its own database
 (`featherbase_prototype_<checkout>`) and its own two ports, fills it with the
 site's made-up data, and prints the address. From nothing that takes about half
-a minute. Sign in once as Administrator / admin. Run it again while the site is
+a minute. Sign in once as Administrator / admin. A client site's
+own sign-in methods (a staff service, Google) are switched off on this scratch
+site, so nothing typed there reaches a real service. Run it again while the site is
 up and it only prints the address. Ctrl-C stops the site.
 
 **A platform screen** is one file: copy `apps/web/src/prototypes/starter.tsx` to

@@ -35,7 +35,9 @@ for (const state of states) {
   const address = new URL(path, web)
   if (state !== 'populated') address.searchParams.set('state', state)
   await page.goto(address.href)
-  await page.waitForLoadState('networkidle')
+  // A quiet network is waited for but not required: the site keeps a live connection open, so on a busy machine it
+  // may never come. What is required is below: the state the page says it drew.
+  await page.waitForLoadState('networkidle', { timeout: 10_000 }).catch(() => {})
   // A platform prototype says which state it drew; an app's page is simply waited for.
   if (states.length > 1) await page.waitForSelector(`[data-prototype-state="${state}"]`, { timeout: 15_000 })
   await page.waitForTimeout(400)
