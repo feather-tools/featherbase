@@ -10,7 +10,9 @@ import { makePerson, makeTable } from '../fixtures'
 import { configureDelegated, configureGoogle } from '../identity-fixtures'
 import { googleSignIn } from '../google-mock'
 import { describingApp, said } from '../describing-app'
+import { read } from '../bell-world'
 import { sql } from '../../src/db'
+import { noticesOf } from '../../src/notice-list'
 import { discoverPackages } from '../../src/runtime-packages'
 
 const scenario = scenarioFor(test, 'sign-in-and-accounts')
@@ -56,8 +58,9 @@ scenario('A consultant asks for an account', async ({ admin, api }, step) => {
     divya = (await res.json()).user.row_id
   })
   await step(/^Ravi is told/, async () => {
-    expect(await sql`select for_user, subject, ref_name from notification_log where created_by = ${divya}`)
-      .toEqual([{ for_user: ravi, subject: 'Named you when asking for an account: Divya R · Consultant, Data engineer at Outside Example', ref_name: divya }])
+    // #1669: he reads it in the bell as every other notice, and though he may not open her Person, what she does is there.
+    const { notices } = await noticesOf(ravi)
+    expect(notices.map(read)).toEqual(['Divya R: Named you when asking for an account | Consultant, Data engineer at Outside Example'])
     // Saying it again, from a page left open, tells nobody twice.
     await notStaff(api, cookie(first), { they_are: 'Vendor', what_they_do: 'Other', told: [ravi] })
     expect(await sql`select 1 from notification_log where created_by = ${divya}`).toHaveLength(1)

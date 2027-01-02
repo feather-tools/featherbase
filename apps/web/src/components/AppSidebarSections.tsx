@@ -8,6 +8,8 @@ import { onHistoryWrite } from '../lib/bar-address'
 import { rememberRows, rememberedRows } from '../lib/frame-memory'
 import { iconFor } from '../lib/app-icons'
 import { useAppVisits } from '../lib/app-visits'
+import { usePageTitle } from '../lib/page-title'
+import { sidebarWords } from '../lib/sidebar-rail'
 import { SidebarSections, type ShownItem, type ShownSection } from './SidebarSections'
 
 // #1385 (slice 4): an app's own sections in its sidebar: the ones its manifest
@@ -119,5 +121,8 @@ export function AppSidebarSections({ app, title = app }: { app: string; title?: 
   // #1549: the page open now is a recent place. Read from the rows the app gave on this page (never the ones
   // remembered from the last), once its declared rows are known.
   useAppVisits({ name: app, title }, catalog.data ? openRows(shownAppSections(declared, given, here)) : [])
-  return <SidebarSections sections={shownAppSections(declared, rows, here)} links={rows?.followsAddress ? 'app' : 'page'} />
+  const sections = shownAppSections(declared, rows, here)
+  // #1669: what the platform's frame calls this page (the bell's Back To); the app keeps its document's own title.
+  usePageTitle(openRows(sections).map((row) => sidebarWords(row.label)).join(' \u00b7 ') || undefined)
+  return <SidebarSections sections={sections} links={rows?.followsAddress ? 'app' : 'page'} />
 }

@@ -49,7 +49,7 @@ scenario('Choose one of two people with the same name', async ({ admin, createUs
     await say(w.asha, w.racks, words)
   })
   await step('that person is notified and the other is not', async () => {
-    expect(await toldOf(other)).toEqual(['Asha Rao mentioned you in a comment'])
+    expect(await toldOf(other)).toEqual(['Asha Rao mentioned you in a comment on a record'])
     expect(await toldOf(w.dev)).toEqual([])
   })
   await step('the comment reads "@Dev Pillai"', async () => {

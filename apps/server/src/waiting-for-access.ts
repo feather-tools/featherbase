@@ -4,12 +4,15 @@
 // System Managers list them, get one email per person and app, and one
 // reminder a day later. A request goes once the person can open that app,
 // however they came to.
+import { FEATHERBASE_ADMIN_DESTINATION, appHref } from 'shared'
 import { onOneConnection, sql, withTransaction } from './db'
 import { nameIn } from './person-name'
 import { logActivity } from './audit'
 import { acceptIntroduction } from './introductions'
 import { queueEmail, type MailMessage } from './email'
-import { recordUndeliveredNotice, systemManagerEmails } from './system-notice'
+import { actionTransaction } from './action-transaction'
+import { writeNotices } from './notices'
+import { addresses, recipient, recordUndeliveredNotice, systemManagerEmails, systemManagers, type Recipient } from './system-notice'
 import { config } from './config'
 import { adminLinkOrigin } from './instance-addresses'
 import { canUseAdmin } from './landing'
@@ -84,7 +87,7 @@ export async function settleAccessRequests(): Promise<void> {
       coalesce(p.enabled and p.replaced_by is null, false) as live
     from access_request r left join person p on p.row_id = r.person`
   const settled: string[] = []
-  const letIn: string[] = []
+  const letIn = new Map<string, string>()
   // #1970: inside an app's read, everyone's roles come in one round trip; each check then finds its person's there.
   await rememberRolesOf(rows.filter((row) => row.live).map((row) => String(row.person)))
   // #1970: the installed apps are listed once for the whole pass, not again for each request.
@@ -93,14 +96,21 @@ export async function settleAccessRequests(): Promise<void> {
     const why = row.live ? await whyNotWaiting(String(row.person), String(row.app_name), await (listed ??= listInstalledApps())) : null
     if (row.live && !why) return
     settled.push(String(row.row_id))
-    if (why === 'open') letIn.push(String(row.person))
+    if (why === 'open') letIn.set(String(row.row_id), String(row.person))
   }
   // Inside a transaction (an app listing who waits for it) they take turns.
   const together = onOneConnection() ? 1 : CHECKED_AT_ONCE
   for (let at = 0; at < rows.length; at += together) await Promise.all(rows.slice(at, at + together).map(check))
   // Given on their Person, or by the app itself: somebody has let them in, as an approval does.
-  for (const person of letIn) await acceptIntroduction(person, 'Administrator')
-  if (settled.length) await sql`delete from access_request where row_id in ${sql(settled)}`
+  for (const person of letIn.values()) await acceptIntroduction(person, 'Administrator')
+  // #1669: told by whoever's removal it was, so once, however they came to have it.
+  if (settled.length) await actionTransaction(async () => {
+    const gone = await sql`delete from access_request where row_id in ${sql(settled)} returning row_id, person, app_name`
+    await writeNotices(gone.filter((row) => letIn.has(String(row.row_id))).map((row) => {
+      const app = String(row.app_name)
+      return { to: String(row.person), by: 'Administrator', from: null, kind: 'Access Given', app, page: app === FEATHERBASE_APP.name ? FEATHERBASE_ADMIN_DESTINATION.href : appHref(app) }
+    }))
+  })
 }
 
 export async function countWaitingForAccess(): Promise<number> {
@@ -146,13 +156,17 @@ export async function requestAccess(person: string, app: string): Promise<Access
   // it asks for nothing, and an app's address shows it as unavailable.
   const [{ built_in: builtIn }] = await sql`select coalesce(built_in, false) as built_in from person where row_id = ${person}`
   if (builtIn) return null
-  const made = await sql`
+  const made = await actionTransaction(async () => {
+    const [request] = await sql`
     insert into access_request (row_id, person, email, app, app_name, created_by, updated_by)
     select substr(md5(random()::text || clock_timestamp()::text), 1, 10), p.row_id, p.email, ${target.title}, ${target.name}, p.row_id, p.row_id
     from person p where p.row_id = ${person}
     on conflict (person, app_name) do nothing
     returning row_id`
-  if (made.length) await alertAccessRequest(person, target)
+    if (request) await tellDeciders(person, target)
+    return request !== undefined
+  })
+  if (made) await alertAccessRequest(person, target)
   else {
     const [held] = await sql`select declined_at from access_request where person = ${person} and app_name = ${target.name}`
     if (held?.declined_at) return { state: 'declined', title: target.title }
@@ -173,20 +187,29 @@ export function _setAlertSender(fn: Sender | null): void {
 const linkOrigin = () => adminLinkOrigin(config.instanceAddresses, config.environment) ?? ''
 const pageLink = () => `${linkOrigin()}${WAITING_PATH}`
 
-/** #1046: the enabled people with an address who hold one of `roles`
- *  directly or through an App Role Binding of `app`, System Managers left
- *  out (they get the System Managers' mail). */
-async function approverEmails(app: string, roles: readonly string[]): Promise<string[]> {
+/** #1669: whoever can give the access reads of a new request in the bell, on the page where they give it. */
+async function tellDeciders(person: string, target: AccessTarget): Promise<void> {
+  const { roles, page } = accessApprovers(target.name)
+  const asked = { by: person, kind: 'Access Asked', app: target.name } as const
+  await writeNotices([
+    ...(await systemManagers()).map((to) => ({ ...asked, to: to.person, page: WAITING_PATH })),
+    ...(await approvers(target.name, roles)).map((to) => ({ ...asked, to: to.person, page: page ?? appHref(target.name) })),
+  ])
+}
+
+/** #1046: the enabled people who hold one of `roles` directly or through an App Role Binding of `app`, System
+ *  Managers left out (they are told as such). */
+async function approvers(app: string, roles: readonly string[]): Promise<Recipient[]> {
   if (!roles.length) return []
   const rows = await sql`
-    select distinct lower(trim(p.email)) as email from person p
+    select distinct p.row_id, p.email from person p
     join has_role r on r.parent = p.row_id and r.parenttype = 'Person'
-    where p.enabled and p.replaced_by is null and coalesce(trim(p.email), '') <> ''
+    where p.enabled and p.replaced_by is null
       and (r.role in ${sql([...roles])} or r.role in (
         select b.bound_role from app_role_binding b where b.app = ${app} and b.app_role in ${sql([...roles])}))
       and not exists (select 1 from has_role s where s.parent = p.row_id and s.parenttype = 'Person' and s.role = 'System Manager')
     order by 1`
-  return rows.map((r) => String(r.email))
+  return rows.map(recipient)
 }
 
 /** A name that is still an address shows as its domain only (#429). */
@@ -217,8 +240,8 @@ export async function alertAccessRequest(person: string, target: AccessTarget): 
         return
       }
       const managers = await systemManagerEmails()
-      const approvers = accessApprovers(target.name)
-      const others = (await approverEmails(target.name, approvers.roles)).filter((to) => !managers.includes(to))
+      const { roles, page } = accessApprovers(target.name)
+      const others = addresses(await approvers(target.name, roles)).filter((to) => !managers.includes(to))
       if (!managers.length && !others.length) {
         await recordUndeliveredNotice('waiting-for-access alert')
         delivered = 'no recipients'
@@ -238,7 +261,7 @@ export async function alertAccessRequest(person: string, target: AccessTarget): 
         await sender({ to, subject: ALERT_SUBJECT, body, ref_table: 'Person', reference_name: person })
       // #1046: an app's approvers give access on the app's own page.
       const theirs = body.replace(`Give them a role from the Waiting for access page: ${pageLink()}`,
-        approvers.page ? `See who is waiting, and give them access: ${linkOrigin()}${approvers.page}` : `Give them access in ${target.title}.`)
+        page ? `See who is waiting, and give them access: ${linkOrigin()}${page}` : `Give them access in ${target.title}.`)
       for (const to of others)
         await sender({ to, subject: ALERT_SUBJECT, body: theirs, ref_table: 'Person', reference_name: person })
       delivered = managers.length + others.length

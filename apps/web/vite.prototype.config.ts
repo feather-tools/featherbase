@@ -67,7 +67,7 @@ function syntheticApi(): Plugin {
                 system: false, system_written: false, kind: 'table' as const, can_create: true })),
               pages: [],
             } satisfies CommandDestinations,
-            '/api/events/summary': { entries: [] }, '/api/unread_count': { count: 0 }, '/api/people/waiting_for_access/count': { count: 0 },
+            '/api/events/summary': { entries: [] }, '/api/unread_count': { count: 0 }, '/api/notices': { notices: [], unread: 0, earlier: false, may_mark: true }, '/api/people/waiting_for_access/count': { count: 0 },
             '/api/instance-health': { checks: [], failing: 0, setup_needed: 0, worst: null, setup: { administrator_ready: true, installed_apps: 0, environment: 'prototype', configuration: 'ui' } },
             '/api/settings': { app_name: 'UI Lab', currency: 'INR', currency_precision: 2, float_precision: 2, date_format: 'dd-mon-yyyy' },
             '/api/translations/en': {}, '/api/glossary': { canEdit: false, canAdd: false, terms: [] },

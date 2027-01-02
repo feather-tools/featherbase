@@ -111,6 +111,15 @@ export interface ChangeProposalsHelper extends ChangeProposalsReader {
   undo(id: string, decision: ReviewUndo): Promise<ChangeProposal>
 }
 
+/** What an app tells a person: the subject in the bell, the body as its second line and as the email's text. It opens
+ *  `path`, by the rule of the app's sidebar rows (`?…` or `#…` on the app's page, `/…` on this site), or else the record.
+ *  Plain words: leave a record's name to the link, which knows its name today and who may see it. */
+export interface AppNotice { subject: string; body: string; email?: boolean; path?: string; ref_table?: string; reference_name?: string }
+/** False: there is nobody to tell (unknown, turned off, built in). Otherwise they have it in the bell, and `emailed` says
+ *  whether it also leaves for their inbox: never true where no email was asked for, they have no address, or this site
+ *  has no mail server. Say "emailed" on a page only when it is true. */
+export type AppTold = false | { readonly emailed: boolean }
+
 // Structural package API: no core exception, SQL handle or identity override.
 export interface RuntimeActionContext {
   readonly user: string
@@ -145,6 +154,9 @@ export interface RuntimeActionContext {
     /** #1046: who is waiting for access to this app, oldest first. Only a
      *  System Manager or one of the app's access approvers is told. */
     waitingForAccess(): Promise<readonly { person: string; name: string | null; asked_at: string }[]>
+    /** #1669: tell one person, by Person ID or email, in the bell and by email if asked, as a job does. The notice is
+     *  saved with this action and the email leaves after it: neither, if it is refused; once, if it is repeated. */
+    notify(person: string, notice: AppNotice): Promise<AppTold>
   }
   readonly payload: unknown
   readonly authorization: AppAuthorizationContext
@@ -211,7 +223,8 @@ export interface DatasetAnswer {
   readonly rows: DatasetRow[]
 }
 
-export interface RuntimeReadContext extends Omit<RuntimeActionContext, 'documents' | 'mail' | 'changeProposals'> {
+export interface RuntimeReadContext extends Omit<RuntimeActionContext, 'documents' | 'mail' | 'changeProposals' | 'people'> {
+  readonly people: Omit<RuntimeActionContext['people'], 'notify'>
   readonly documents: Pick<RuntimeActionContext['documents'], 'get' | 'list' | 'count' | 'activity' | 'isReader'>
   /** #1829: a read may ask whether email leaves this site, or reaches a person; it sends none. */
   readonly mail: Pick<RuntimeActionContext['mail'], 'leavesSite' | 'reaches'>
@@ -316,12 +329,8 @@ export interface RuntimeJobContext {
     /** `disable_people`: disable one person. False when they are already
      *  disabled, gone, or privileged (never disabled by a job). */
     disable(person: string, reason: string): Promise<boolean>
-    /** #1418 `notify_people`: tell one person, by Person ID or email, in the
-     *  app's bell (the subject, linking to `ref_table`/`reference_name` when
-     *  given, one of the app's own Tables) and, with `email: true`, by email
-     *  too (the body; `path` follows the app's address in a link). False,
-     *  and nothing sent, for someone unknown, turned off or built in. */
-    notify(person: string, message: { subject: string; body: string; email?: boolean; path?: string; ref_table?: string; reference_name?: string }): Promise<boolean>
+    /** #1418 `notify_people`: tell one person, exactly as an action's `people.notify`. */
+    notify(person: string, notice: AppNotice): Promise<AppTold>
   }
   readonly email: {
     /** #1829: as an action's `mail.leavesSite`. */

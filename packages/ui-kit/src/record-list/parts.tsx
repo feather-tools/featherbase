@@ -1,5 +1,5 @@
 // #1819: the small pieces a list and an app's own parts beside it are drawn with.
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type ComponentPropsWithRef, type ReactNode, type RefObject } from 'react'
 import { useRowSelection } from '../BulkBar'
 import { buttonClasses, iconButtonClasses } from '../Button'
 import { cx } from '../cx'
@@ -10,9 +10,12 @@ import { rowsBetween } from './rules'
 export const smallButtonClasses = (className = '', variant: 'secondary' | 'quiet' | 'danger' = 'secondary') =>
   buttonClasses({ variant, className: cx('min-h-8 px-3 !text-sm whitespace-nowrap', className) })
 
-/** A button that is only a drawing, with its name for whoever cannot see it. */
-export function IconButton({ label, testid, menu, onClick, children }: { label: string; testid?: string; menu?: boolean; onClick: (at: Element) => void; children: ReactNode }) {
-  return <button type="button" aria-label={label} title={label} aria-haspopup={menu ? 'menu' : undefined} data-testid={testid} className={iconButtonClasses('size-8 shrink-0')} onClick={(e) => onClick(e.currentTarget)}>{children}</button>
+/** A button that is only a drawing, with its name for whoever cannot see it. `title`: what resting on it says, where that
+ *  is not the name; empty, nothing. The rest is a button's own: its size (`className`), whether what it opens is open. */
+export function IconButton({ label, title = label, testid, menu, onClick, className, children, ...rest }: {
+  label: string; testid?: string; menu?: boolean; onClick: (at: Element) => void; children: ReactNode
+} & Omit<ComponentPropsWithRef<'button'>, 'onClick' | 'children' | 'type' | 'aria-label'>) {
+  return <button {...rest} type="button" aria-label={label} title={title || undefined} aria-haspopup={menu ? 'menu' : rest['aria-haspopup']} data-testid={testid} className={iconButtonClasses(cx('shrink-0', className ?? 'size-8'))} onClick={(e) => onClick(e.currentTarget)}>{children}</button>
 }
 
 /** An icon and its words, level with each other. */

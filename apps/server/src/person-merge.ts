@@ -40,7 +40,7 @@ export const MERGE_FATE: Record<string, Record<string, 'move' | 'stays'>> = {
   change_proposal_approver: { person: 'move' },
   comment: { asked_of: 'move' },
   conversation_follow: { person: 'move' },
-  notification_log: { for_user: 'move' },
+  notification_log: { for_user: 'move', from_id: 'stays', acted_by: 'stays' },
   starred_record: { person: 'move' },
   todo: { allocated_to: 'move' },
   // The role rows move by their `parent`; these two are generated from it.

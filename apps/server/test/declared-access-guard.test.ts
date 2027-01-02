@@ -207,7 +207,6 @@ const SIGNED_IN_NOT_DECLARED = [
   'GET /api/command_destinations',
   'GET /api/home_pages',
   'GET /api/navigable_tables',
-  'GET /api/unread_count',
   'GET /api/table/:table',
   'POST /api/table/:table',
   'GET /api/table/:table/:name',

@@ -2,7 +2,7 @@
   "manifestVersion": 1,
   "platformVersion": "2026-10",
   "name": "tickets",
-  "version": "0.2.39",
+  "version": "0.2.40",
   "title": "Tickets",
   "summary": "Ask for help or a change, and follow it to done",
   "icon": "ticket",
@@ -175,7 +175,8 @@
     {"id": "one_dropdown", "fromVersion": "0.2.35", "toVersion": "0.2.36", "operations": []},
     {"id": "saved_choice", "fromVersion": "0.2.36", "toVersion": "0.2.37", "operations": []},
     {"id": "ticket_icon", "fromVersion": "0.2.37", "toVersion": "0.2.38", "operations": []},
-    {"id": "open_in_featherbase", "fromVersion": "0.2.38", "toVersion": "0.2.39", "operations": []}
+    {"id": "open_in_featherbase", "fromVersion": "0.2.38", "toVersion": "0.2.39", "operations": []},
+    {"id": "tells_in_the_bell", "fromVersion": "0.2.39", "toVersion": "0.2.40", "operations": []}
   ],
   "baseTables": {"read": {"Data Quality Row": ["ticket", "affected_table", "affected_row", "fixed_on", "note"]}},
   "permissions": [

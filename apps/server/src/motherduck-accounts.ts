@@ -17,7 +17,7 @@
 //   reviewer is told, once a run, to say who asked and why.
 // - #1945: an account that will never have a Person says why (`outside_kind`), and is settled like a linked one. Resigned
 //   also says why the account went, and holds only until MotherDuck has it active again.
-import { createHash, randomBytes } from 'node:crypto'
+import { createHash } from 'node:crypto'
 import { z } from 'zod'
 import { sql } from './db'
 import { nameIn } from './person-name'
@@ -31,7 +31,7 @@ import { createServiceAccount } from './service-accounts'
 import { personLines, type FoundPerson } from './people-directory'
 import { DESCRIBE_MS } from './person-standing'
 import { recordBeside } from './record-history'
-import { publishUserEvent } from './realtime'
+import { writeNotices } from './notices'
 
 export const MOTHERDUCK_ACCOUNT_TABLE = 'MotherDuck Account'
 export const MOTHERDUCK_CHANGE_TABLE = 'MotherDuck Account Change'
@@ -186,11 +186,8 @@ const reviewerNow = async (): Promise<string | null> => {
 async function tellReviewer(actor: string, changes: string[]): Promise<void> {
   const reviewer = changes.length ? await reviewerNow() : null
   if (!reviewer) return
-  const [first] = await sql`select summary from motherduck_account_change where row_id = ${changes[0]!}`
-  const subject = `Say who asked and why: ${changes.length === 1 ? `MotherDuck account ${String(first!.summary)}` : `${changes.length} MotherDuck accounts changed`}`.slice(0, 140)
-  await sql`insert into notification_log ${sql({ row_id: randomBytes(5).toString('hex'), created_by: actor, updated_by: actor, for_user: reviewer, subject,
-    ref_table: MOTHERDUCK_CHANGE_TABLE, ref_name: changes[0]!, read: false })}`
-  publishUserEvent(reviewer, 'notification', { subject })
+  await writeNotices([{ kind: 'Explain', to: reviewer, by: actor, from: null, record: { table: MOTHERDUCK_CHANGE_TABLE, row_id: changes[0]! },
+    more: changes.length === 1 ? null : `${changes.length} MotherDuck accounts changed` }])
 }
 
 /** A change to an account, as the Link screen lists it: with what has been said of it so far. */

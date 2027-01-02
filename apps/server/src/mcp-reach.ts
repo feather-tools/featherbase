@@ -109,6 +109,8 @@ export const REACH: Readonly<Record<string, Reach>> = {
   'GET /api/questions_and_notes/waiting': out('screen'),
   'GET /api/activity_feed': out('later'),
   'GET /api/unread_count': out('screen'),
+  'GET /api/notices': out('later'),
+  'PUT /api/notices/read': out('personal'),
 
   // The person's own screen.
   'GET /api/stars': out('personal'),

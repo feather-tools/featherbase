@@ -543,6 +543,18 @@ describe('View as on the platform', () => {
     expect(Object.values(viewed).every((allowed) => allowed === false)).toBe(true)
   })
 
+  // #1669: the one exception to a notice being its person's alone.
+  test("while viewing, the unread count is the person's; before and after, the tester's own", async ({ admin, createUser }) => {
+    const { tester, person } = await install(admin, createUser)
+    const row = await admin.post<{ row_id: string }>('/api/save_row', { table: 'ToDo', row: { description: 'a row', allocated_to: 'Administrator' } })
+    await admin.post('/api/assign', { table: 'ToDo', row_id: row.row_id, assign_to: person.user })
+    expect(await tester.get('/api/unread_count')).toEqual({ count: 0 })
+    expect((await status(start(tester, person.user)))[0]).toBe(200)
+    expect(await tester.get('/api/unread_count')).toEqual({ count: 1 })
+    await tester.fetch('/api/view_as/exit', { method: 'POST' })
+    expect(await tester.get('/api/unread_count')).toEqual({ count: 0 })
+  })
+
   test('what is read while viewing is logged under the tester, marked with whom', async ({ admin, createUser }) => {
     const { tester, person } = await install(admin, createUser)
     await runViewingAs({ tester: tester.user!, person: person.user!, name: 'Made-up' }, () => logAccess(person.user!, 'view_report', { table: 'barproof.x', scope: 'store=9901' }))

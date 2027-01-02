@@ -1,6 +1,7 @@
 // #1469: Act as, as its spec promises it (openspec act-as). The write paths, one by one, are in
 // test/act-as.test.ts; the bar and the button in apps/web/test/scenarios/act-as.test.tsx.
 import { afterEach, describe, expect } from 'vitest'
+import type { Notices } from 'shared'
 import type { TestClient } from 'feather-testing-postgres'
 import { test } from '../pg-test'
 import { scenarioFor } from '../scenario'
@@ -225,7 +226,9 @@ describe('act-as', () => {
     })
     await step('Arun\'s notice says Priya, acting as Meena, mentioned him', async () => {
       expect(await sql`select for_user, subject, created_by from notification_log`).toEqual([
-        { for_user: arun.user, subject: 'Priya Tester, acting as Meena Leader, mentioned you in a comment', created_by: meena.user }])
+        { for_user: arun.user, subject: 'Priya Tester, acting as Meena Leader, mentioned you in a comment on a record', created_by: meena.user }])
+      // Each of the two is a person the reader may open (#1669).
+      expect((await arun.get<Notices>('/api/notices')).notices[0]!.from).toMatchObject({ id: meena.user, name: 'Meena Leader', can_open: true, tester: { id: priya.user, name: 'Priya Tester', can_open: true } })
     })
   })
 

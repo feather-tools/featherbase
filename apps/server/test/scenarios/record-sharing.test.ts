@@ -80,7 +80,7 @@ describe('record-sharing', () => {
     })
     await step('Suresh is notified', async () =>
       expect(await sql`select subject, ref_name from notification_log where for_user = ${suresh.user}`)
-        .toEqual([{ subject: 'Lakshmi shared “Northline” with you', ref_name: NORTH }]))
+        .toEqual([{ subject: 'Lakshmi shared a record with you', ref_name: NORTH }]))
     await step('Suresh cannot open "Southgate"', () => closed(suresh, SOUTH))
   })
 

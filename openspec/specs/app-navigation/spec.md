@@ -155,35 +155,6 @@ Every signed-in page with a sidebar, the Admin's and every app's, SHALL offer th
 - **WHEN** someone presses Ctrl+Shift+K
 - **THEN** the command bar stays closed
 
-### Requirement: Every sidebar carries the platform's defaults
-
-The Admin's sidebar, the account pages' and every app's SHALL carry the platform's defaults, drawn by the platform, each opening by address. No app SHALL hide them. Everyone signed in SHALL get Recently Opened and Frequent. Only someone who can use the Admin SHALL get the bell and Saved Views; for anyone else the page SHALL ask for neither (#1385, #1549).
-
-#### Scenario: Recently Opened on an app's page
-
-```gherkin
-Given someone who can use the Admin has opened a Table
-When they open an app's page
-Then its sidebar lists that Table under Recently Opened, above the app's own rows
-And choosing it loads the Table's page
-```
-
-#### Scenario: No defaults without the Admin
-
-```gherkin
-Given someone who can open only an app
-When they open its page
-Then its sidebar has no bell and no Saved Views, and the page asks for neither
-```
-
-#### Scenario: Recently Opened without the Admin
-
-```gherkin
-Given someone who can open only an app
-When they open one of its pages that a sidebar row names
-Then the app's sidebar lists that page under Recently Opened
-```
-
 ### Requirement: An app gives its sidebar rows as data
 
 An app SHALL give its own sidebar rows as data, never markup: fixed sections in its manifest's `sidebar`, and
@@ -686,4 +657,33 @@ Then the Admin's page for it shows, and stays
 ```gherkin
 Given someone who can't use the Admin is on the page of their ticket in Tickets
 Then Open in Featherbase is not offered
+```
+
+### Requirement: The platform's defaults are in every sidebar
+
+The Admin's sidebar, the account pages' and every app's SHALL carry the platform's defaults, drawn by the platform, each opening by address. No app SHALL hide them. Everyone signed in SHALL get the bell, Recently Opened and Frequent. Only someone who can use the Admin SHALL get Saved Views; for anyone else the page SHALL not ask for them (#1385, #1549, #1669).
+
+#### Scenario: Recently Opened on an app's page
+
+```gherkin
+Given someone who can use the Admin has opened a Table
+When they open an app's page
+Then its sidebar lists that Table under Recently Opened, above the app's own rows
+And choosing it loads the Table's page
+```
+
+#### Scenario: Saved Views need the Admin
+
+```gherkin
+Given someone who can open only an app
+When they open its page
+Then its sidebar has the bell and no Saved Views, and the page does not ask for them
+```
+
+#### Scenario: Recently Opened without the Admin
+
+```gherkin
+Given someone who can open only an app
+When they open one of its pages that a sidebar row names
+Then the app's sidebar lists that page under Recently Opened
 ```

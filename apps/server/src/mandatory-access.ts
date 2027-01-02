@@ -14,11 +14,15 @@ const recordedReferences: Record<string, readonly [string, string]> = {
   'Access Log': ['ref_table', 'reference_name'],
 }
 
+/** #1669: Tables whose rows are there only for the person each is for, named in this column. No role is an exception. */
+const personalRows: Record<string, string> = { 'Notification Log': 'for_user' }
+const personalColumn = (table: string) => Object.hasOwn(personalRows, table) ? personalRows[table] : undefined
+
 /** #1863: an entry of it names every row its import wrote, in its column `touched`. */
 const IMPORT_LOG = 'Import Log'
 
 export async function needsMandatoryRowRead(table: string): Promise<boolean> {
-  if (ROW_ATTACHED_TABLES.has(table) || Object.hasOwn(recordedReferences, table) || table === IMPORT_LOG) return true
+  if (personalColumn(table) || ROW_ATTACHED_TABLES.has(table) || Object.hasOwn(recordedReferences, table) || table === IMPORT_LOG) return true
   const [row] = await sql`select kind, to_jsonb(d)->'access_policy' as policy from table_def d where name = ${await policyHolder(table)}`
   return !!row?.policy || row?.kind === 'sub_table'
 }
@@ -64,6 +68,8 @@ export async function admittedHolding(roles: string[], table: string): Promise<b
 
 export async function assertMandatoryAccess(user: string, meta: TableMeta, row: Record<string, unknown>, depth = 0): Promise<void> {
   if (depth > 8) throw new AppError('PermissionError', 'This work is not available to you')
+  const personal = personalColumn(meta.name)
+  if (personal && row[personal] !== user) throw new AppError('PermissionError', 'This work is not available to you')
   if (meta.kind === 'sub_table' && row.parenttype && row.parent) {
     const parent = await getMeta(String(row.parenttype))
     const [value] = await sql`select * from ${sql(await tableRelation(parent.name))} where ${sql(parent.row_key)} = ${String(row.parent)}`
@@ -102,6 +108,8 @@ export async function assertMandatoryAccess(user: string, meta: TableMeta, row: 
 // Box the SQL fragment: returning a bare thenable would execute it.
 export async function mandatoryWhere(meta: TableMeta, user: string, alias?: string, depth = 0): Promise<{ frag: ReturnType<typeof sql> }> {
   const policy = meta.access_policy
+  const personal = personalColumn(meta.name)
+  if (personal) return { frag: sql`${sql(alias ?? await tableRelation(meta.name))}.${sql(personal)} = ${user}` }
   if (!policy) {
     if (meta.name === IMPORT_LOG) return importLogWhere(user, alias)
     const reference = Object.hasOwn(recordedReferences, meta.name) ? recordedReferences[meta.name] : undefined

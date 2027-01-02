@@ -7,15 +7,20 @@ import { sql } from './db'
 
 export const NO_RECIPIENTS = 'no System Manager has an email address'
 
-/** Distinct, lower-cased addresses of enabled, current System Managers. */
-export async function systemManagerEmails(): Promise<string[]> {
-  const rows = await sql`
-    select distinct lower(trim(p.email)) as email from person p
+/** Someone to tell: by the bell, and by email where they have an address (lower-cased). */
+export interface Recipient { person: string; email: string | null }
+export const recipient = (row: Record<string, unknown>): Recipient => ({ person: String(row.row_id), email: String(row.email ?? '').trim().toLowerCase() || null })
+/** Their distinct addresses. */
+export const addresses = (people: readonly Recipient[]) => [...new Set(people.flatMap(({ email }) => email ?? []))].sort()
+
+/** The enabled, current System Managers. */
+export async function systemManagers(): Promise<Recipient[]> {
+  return (await sql`
+    select distinct p.row_id, p.email from person p
     join has_role r on r.parent = p.row_id and r.parenttype = 'Person' and r.role = 'System Manager'
-    where p.enabled and p.replaced_by is null and coalesce(trim(p.email), '') <> ''
-    order by 1`
-  return rows.map((r) => String(r.email))
+    where p.enabled and p.replaced_by is null order by 1`).map(recipient)
 }
+export const systemManagerEmails = async (): Promise<string[]> => addresses(await systemManagers())
 
 /** Record that `notice` reached nobody. `notice` names the kind of notice,
  *  never a person or an address. */

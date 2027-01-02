@@ -7,6 +7,7 @@ import { test } from './pg-test'
 import { sql } from '../src/db'
 import { overrideVariable } from '../src/env'
 import { _setMotherDuckUsersFetch, fileReviewTicketsUnderUmbrella, listMotherDuckUsers, motherDuckSyncAccount, MotherDuckSyncStop, syncMotherDuckAccounts, type MotherDuckUser } from '../src/motherduck-accounts'
+import { listed } from './bell-world'
 import { makePerson, patchDoc, searchLines } from './fixtures'
 import { resolve } from 'node:path'
 import { scenarioFor } from './scenario'
@@ -346,10 +347,10 @@ describe('motherduck-accounts', () => {
   const today = new Date().toISOString().slice(0, 10)
   const asha = { id: 'md-asha', username: 'asha_reports' }, ravi = { id: 'md-ravi', username: 'ravi_md' }
 
-  scenario('One account goes and another comes', async ({ admin: _admin }, step) => {
+  scenario('One account goes and another comes', async ({ admin: _admin, createUser }, step) => {
     overrideVariable('MOTHERDUCK_TOKEN', 'md-read-token')
-    const reviewer = await makePerson({ email: 'reviewer-1919@example.test', full_name: 'Reviewer Person' })
-    await sql`insert into single_value (table_name, field, value) values ('System Settings', 'motherduck_reviewer', ${reviewer}) on conflict (table_name, field) do update set value = excluded.value`
+    const reviewer = await createUser({ email: 'reviewer-1919@example.test', fullName: 'Reviewer Person', roles: ['System Manager'] })
+    await sql`insert into single_value (table_name, field, value) values ('System Settings', 'motherduck_reviewer', ${reviewer.user!}) on conflict (table_name, field) do update set value = excluded.value`
     await step(/^MotherDuck listed "asha_reports" and "ravi_md" yesterday/, async () => {
       motherduck([[asha, ravi]])
       expect((await syncMotherDuckAccounts()).changes).toEqual([])
@@ -365,8 +366,8 @@ describe('motherduck-accounts', () => {
       expect(await changes('nila_new')).toEqual([{ change_kind: 'Added', reason: null, found_on: today }])
       expect(await changes('asha_reports')).toEqual([])
     })
-    await step(/^the reviewer has one notice/, async () => expect((await sql`select subject from notification_log where for_user = ${reviewer}`).map((n) => n.subject))
-      .toEqual(['Say who asked and why: 2 MotherDuck accounts changed']))
+    await step(/^the reviewer has one notice/, async () => expect(await listed(reviewer))
+      .toEqual(['Featherbase: Say who asked and why: [nila_new · Added] | 2 MotherDuck accounts changed']))
   })
 
   scenario('An account is switched off and comes back', async ({ admin: _admin }, step) => {

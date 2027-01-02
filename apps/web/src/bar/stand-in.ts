@@ -1,5 +1,6 @@
 import { getSessionUser } from '../lib/api'
 import { hadSidebar, rememberSidebar } from '../lib/frame-memory'
+import { withPanel } from './sidebar'
 import { SIDEBAR_DRAWER_QUERY } from '../lib/sidebar-collapsed'
 
 // #1768: an app draws its page, `<featherbase-sidebar>` in it, once its own script has come, and until then the page had
@@ -17,6 +18,8 @@ featherbase-sidebar[data-stand-in] { position:fixed !important; left:0; top:var(
 @media not ${SIDEBAR_DRAWER_QUERY} {
   body:has(> featherbase-sidebar[data-stand-in]) { padding-left:240px !important; }
   body:has(> featherbase-sidebar[data-stand-in][data-collapsed]) { padding-left:56px !important; }
+  body:has(> featherbase-sidebar[data-stand-in][data-panel]) { padding-left:${withPanel(240)} !important; }
+  body:has(> featherbase-sidebar[data-stand-in][data-panel][data-collapsed]) { padding-left:${withPanel(56)} !important; }
 }`
 
 export function standIn(): void {

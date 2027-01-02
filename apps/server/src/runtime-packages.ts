@@ -1360,6 +1360,12 @@ export function packageTitle(name: string): string | undefined {
   return packages.get(name)?.title
 }
 
+/** What a loaded app's sidebar calls the page at `address`, whoever asks; undefined where no row of it goes there. */
+export function sidebarLabel(app: string, address: string): string | undefined {
+  const sections = sidebarSectionsUnder(appHref(app), packages.get(app)?.manifest.sidebar?.sections ?? [])
+  return sections.flatMap((section) => section.items).flatMap((item) => [item, ...(item.children ?? [])]).find((row) => row.address === address)?.label
+}
+
 /** The Table that opens an app (its catalog gate), for a loaded app. */
 export function appEntryTable(name: string): string | undefined {
   return packages.get(name)?.entryTable

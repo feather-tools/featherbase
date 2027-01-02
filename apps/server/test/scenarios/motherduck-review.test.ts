@@ -121,7 +121,7 @@ scenario('Asking a colleague', async ({ admin, createUser }, step) => {
     await admin.post('/api/save_row', { table: 'Comment', row: { ref_table: 'MotherDuck Account', ref_name: 'md-nila', kind: 'Question', asked_of: bala.user, content: 'Is this a consultant?' } })
   })
   await step(/^Bala Kumar is told/, async () => {
-    expect((await sql`select subject, ref_name from notification_log where for_user = ${bala.user!}`).map((n) => ({ ...n }))).toEqual([{ subject: expect.stringContaining('has a question for you'), ref_name: 'md-nila' }])
+    expect((await sql`select subject, ref_name from notification_log where for_user = ${bala.user!}`).map((n) => ({ ...n }))).toEqual([{ subject: expect.stringContaining('asked you a question'), ref_name: 'md-nila' }])
     expect((await reviewed(admin, 'md-nila')).open_questions).toBe(1)
     const [question] = await sql`select row_id from comment where ref_name = 'md-nila'`
     await bala.post('/api/save_row', { table: 'Comment', row: { ref_table: 'MotherDuck Account', ref_name: 'md-nila', reply_to: question!.row_id, content: 'Yes' } })

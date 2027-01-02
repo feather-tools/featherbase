@@ -66,6 +66,14 @@ export function useOwnRecordPages(): RecordPageFor {
   return (table, row) => ownPage(catalog, table, row) || (can && !can.manage && pageFor(table, row)?.href) || (can?.admin ? undefined : null)
 }
 
+/** Where the platform's own frame opens a record, for all the links in one of its parts: inside the app whose page this
+ *  is, else on the record's own page. For a RecordPagesProvider. */
+export function useRecordPagesInTheFrame(): RecordPageFor {
+  const onAppPage = useBarAddress() !== null
+  const here = useRecordPagesHere(), own = useOwnRecordPages()
+  return onAppPage ? here : own
+}
+
 /** #1954: where a remembered address leads, off an app's page: a record's, to where the record opens; any other, as it is. */
 export function useOwnAddress(): (address: string) => string {
   const pages = useOwnRecordPages()

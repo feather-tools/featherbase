@@ -37,6 +37,8 @@ export type {
   AppScopeProvider,
   AppScopeProviderContext,
   ResolvedAppScope,
+  AppNotice,
+  AppTold,
   RuntimeActionContext,
   RuntimeActionHandler,
   RuntimeJobContext,

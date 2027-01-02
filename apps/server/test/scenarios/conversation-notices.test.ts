@@ -4,6 +4,7 @@ import { test } from '../pg-test'
 import { scenarioFor } from '../scenario'
 import { sql } from '../../src/db'
 import { drainJobs, enqueue } from '../../src/jobs'
+import { listed } from '../bell-world'
 import { activity, answer, ask, closeUnanswered, conversationWorld, follow, loseAccess, one, say, toldOf, yesterday } from '../conversation-world'
 
 const scenario = scenarioFor(test, 'notifications-email-and-webhooks')
@@ -18,8 +19,8 @@ describe('notifications-email-and-webhooks', () => {
     await step('Ravi muted the conversation on the order "Racks"', async () => { w = await conversationWorld(admin, createUser); await follow(w.ravi, w.racks, 'Muted') })
     await step('Asha asks Ravi "Which supplier?" on "Racks" and Ravi answers it', async () =>
       answer(w.ravi, w.racks, await ask(w.asha, w.racks, w.ravi, 'Which supplier?'), 'The second one'))
-    await step('Ravi was told that Asha has a question for him', async () => expect(await toldOf(w.ravi)).toEqual(['Asha Rao has a question for you']))
-    await step('Asha was told that Ravi answered her question', async () => expect(await toldOf(w.asha)).toEqual(['Ravi Nair answered your question']))
+    await step('Ravi was told that Asha has a question for him', async () => expect(await toldOf(w.ravi)).toEqual(['Asha Rao asked you a question on a record']))
+    await step('Asha was told that Ravi answered her question', async () => expect(await toldOf(w.asha)).toEqual(['Ravi Nair answered your question on a record']))
   })
 
   scenario('Asha is answered on a record she muted', async ({ admin, createUser }, step) => {
@@ -34,7 +35,7 @@ describe('notifications-email-and-webhooks', () => {
       await say(w.dev, w.racks, 'They arrived, @asha-1654'); await answer(w.ravi, w.racks, question, 'The second one')
     })
     await step("Asha is told that Ravi answered her question, and nothing about Dev's comment", async () =>
-      expect(await toldOf(w.asha)).toEqual(['Ravi Nair answered your question']))
+      expect(await toldOf(w.asha)).toEqual(['Ravi Nair answered your question on a record']))
   })
 
   scenario('The day passes', async ({ admin, createUser }, step) => {
@@ -46,8 +47,8 @@ describe('notifications-email-and-webhooks', () => {
     })
     await step('the daily work of the system runs twice', dailyWorkTwice)
     await step('Asha and Ravi each have one reminder about it', async () => {
-      expect(await reminders(w.asha)).toEqual(['Ravi Nair has not answered your question yet'])
-      expect(await reminders(w.ravi)).toEqual(['Asha Rao still waits for your answer to a question'])
+      expect(await reminders(w.asha)).toEqual(['Ravi Nair has not answered your question on a record yet'])
+      expect(await reminders(w.ravi)).toEqual(['Asha Rao still waits for your answer on a record'])
     })
   })
 
@@ -59,8 +60,10 @@ describe('notifications-email-and-webhooks', () => {
       await follow(w.ravi, w.racks, 'Muted')
     })
     await step(/^Asha closes the question/, () => closeUnanswered(w.asha, question, 'Found it on the bill'))
-    await step('Ravi is told that no answer is needed, and why', async () =>
-      expect(await toldOf(w.ravi)).toEqual(['Asha Rao closed a question to you. No answer is needed: Found it on the bill', 'Asha Rao has a question for you']))
+    await step('Ravi is told that no answer is needed, and why', async () => {
+      expect(await toldOf(w.ravi)).toEqual(['Asha Rao asked you a question on a record', 'Asha Rao closed a question to you on a record. No answer is needed.'])
+      expect(await listed(w.ravi)).toContain('Asha Rao: Closed a question to you on [Racks]. No answer is needed. | Found it on the bill')
+    })
     await step('the daily work of the system reminds nobody', async () => {
       await dailyWorkTwice()
       expect([...await reminders(w.asha), ...await reminders(w.ravi)]).toEqual([])
@@ -81,7 +84,7 @@ describe('notifications-email-and-webhooks', () => {
     let w!: World
     await step('Ravi commented on the order "Racks"', async () => { w = await conversationWorld(admin, createUser); await say(w.ravi, w.racks, 'When?') })
     await step('Asha comments "They arrived" on "Racks"', () => say(w.asha, w.racks, 'They arrived'))
-    await step('Ravi is told, once, that Asha commented', async () => expect(await toldOf(w.ravi)).toEqual(['Asha Rao commented on a record you follow']))
+    await step('Ravi is told, once, that Asha commented', async () => expect(await toldOf(w.ravi)).toEqual(['Asha Rao commented on a record']))
   })
 
   scenario('Ravi mutes it', async ({ admin, createUser }, step) => {

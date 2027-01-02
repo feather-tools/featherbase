@@ -132,6 +132,7 @@ const HANDLERS: Record<string, string> = {
     ctx.setResult(JSON.stringify({ all: all.map((r) => [r.body, r.created_by]), one: one.body, some: some.map((r) => r.body), none, errors, writes: typeof ctx.documents.create }))
   }`,
   read_other: `async read_other(ctx) { await ctx.documents.list('Person') }`,
+  read_notices: `async read_notices(ctx) { await ctx.documents.list('Notification Log') }`,
   read_shelf: `async read_shelf(ctx) { ctx.setResult(JSON.stringify((await ctx.documents.list('Shop Shelf')).map((r) => r.label))) }`,
   read_base: `async read_base(ctx) {
     const stores = await ctx.baseTables.list('Shop Store', { fields: ['row_id', 'code', 'manager'], filters: [['code', '=', 'LKS']] })
@@ -143,7 +144,7 @@ const HANDLERS: Record<string, string> = {
   }`,
   notify_them: `async notify_them(ctx) {
     const told = []
-    told.push(await ctx.people.notify('lead@example.test', { subject: 'GJ01 moved 12%', body: 'Your line went back to waiting.', email: true, path: '/review', ref_table: '${APP}.note', reference_name: 'n1' }))
+    told.push(await ctx.people.notify('lead@example.test', { subject: 'GJ01 moved 12%', body: 'Your line went back to waiting.', email: true, path: '?day=today', ref_table: '${APP}.note', reference_name: 'n1' }))
     told.push(await ctx.people.notify(globalThis.__fbjobsManager, { subject: 'GJ01 moved 12%', body: 'In the bell only.', ref_table: 'other.note', reference_name: 'n9' }))
     told.push(await ctx.people.notify('gone@example.test', { subject: 'Not sent', body: 'Turned off.' }))
     told.push(await ctx.people.notify('nobody@example.test', { subject: 'Not sent', body: 'Unknown.' }))
@@ -620,15 +621,16 @@ describe('a job that reads every row of its app\'s Tables', () => {
     expect(await discoverPackages([await writeApp({ jobs: [job], extra })])).toEqual([expect.objectContaining({ error: expect.stringContaining(`The job read_all may read every row only of stored Tables, not ${APP}.settings`) })])
   })
 
-  test('a platform system Table it names is refused when it asks, and recorded', async ({ admin }) => {
-    const readPeople: Job = { name: 'read_other', cadence: 'daily', description: 'Reads people.', readsAllRows: ['Person'] }
+  // Notification Log: an app's own code can't read people's notices (#1669).
+  test.for([['Person', 'read_other'], ['Notification Log', 'read_notices']] as const)('the platform\'s own %s, named by a job, is refused when it asks, and recorded', async ([table, name], { admin }) => {
+    const readPeople: Job = { name, cadence: 'daily', description: 'Reads every row.', readsAllRows: [table] }
     expect(await discoverPackages([await writeApp({ jobs: [readPeople], extra: PRIVATE })])).toEqual([])
     await admin.post('/api/install_app', { name: APP })
     await runDue()
-    const [run] = await sql`select outcome, error from job_execution where method = ${`${APP}.read_other`} order by started_at desc limit 1`
-    expect(run).toMatchObject({ outcome: 'error', error: `The job ${APP}.read_other may read every row only of stored Tables, not Person` })
-    expect(await sql`select method from access_log where "user" = ${`${APP}.read_other`} and operation = 'app_access_denied'`)
-      .toEqual([{ method: `${APP}.read_other:reads_all_rows` }])
+    const [run] = await sql`select outcome, error from job_execution where method = ${`${APP}.${name}`} order by started_at desc limit 1`
+    expect(run).toMatchObject({ outcome: 'error', error: `The job ${APP}.${name} may read every row only of stored Tables, not ${table}` })
+    expect(await sql`select method from access_log where "user" = ${`${APP}.${name}`} and operation = 'app_access_denied'`)
+      .toEqual([{ method: `${APP}.${name}:reads_all_rows` }])
   })
 
   test('a Table it did not name is refused when it asks, and recorded', async ({ admin }) => {
@@ -688,16 +690,18 @@ describe('a job granted notify_people', () => {
     await runDue()
     const [run] = await sql`select outcome, result from job_execution where method = ${`${APP}.notify_them`} order by started_at desc limit 1`
     expect(run.outcome).toBe('success')
-    expect(JSON.parse(String(run.result))).toEqual({ told: [true, true, false, false, false], refusals: [
-      'notify needs a person', 'A notice needs a subject and a body', "A notice's email is true or false", "A notice's path starts with /",
+    expect(JSON.parse(String(run.result))).toEqual({ told: [{ emailed: false }, { emailed: false }, false, false, false], refusals: [
+      'notify needs a person', 'A notice needs a subject and a body', "A notice's email is true or false", "A path is an address on this site, starting with /, or one on the app's page, starting with ? or #",
       'A notice links to a row of a Table, by ref_table and reference_name together'] })
     expect(await sql`select for_user, subject, ref_table, ref_name, read, created_by from notification_log where created_by = ${`${APP}.notify_them`} order by for_user`)
       .toEqual([lead.user, manager.user].sort().map((person) => ({ for_user: person, subject: 'GJ01 moved 12%', created_by: `${APP}.notify_them`, read: false,
         // ADR 0037: a link may name another app's Table; opening it is the reader's permissions' call.
         ref_table: person === lead.user ? `${APP}.note` : 'other.note', ref_name: person === lead.user ? 'n1' : 'n9' })))
     expect(await sql`select recipient, subject from email_queue where subject = 'GJ01 moved 12%'`).toEqual([{ recipient: 'lead@example.test', subject: 'GJ01 moved 12%' }])
-    expect((await sql`select body from email_queue where subject = 'GJ01 moved 12%'`)[0].body).toMatch(/^Your line went back to waiting\.\n\nOpen it here: .+\/review$/)
-    expect((await sql`select count(*)::int as n from activity_log where operation like 'notified %'`)[0].n).toBe(2)
+    expect((await sql`select body from email_queue where subject = 'GJ01 moved 12%'`)[0].body).toMatch(/^Your line went back to waiting\.\n\nOpen it here: .+\/fbjobsa\/\?day=today$/)
+    // #1669: whom it told, never what: a notice is read only by the person it is for.
+    expect((await sql`select operation from activity_log where operation like 'notified %'`).map((a) => a.operation).sort())
+      .toEqual([lead.user, manager.user].sort().map((person) => `notified ${person}`))
   })
 
   test('a job without the grant cannot notify anyone', async ({ admin }) => {
