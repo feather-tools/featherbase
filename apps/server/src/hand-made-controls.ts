@@ -4,8 +4,8 @@
 import { withoutComments } from './browser-writes'
 
 /** What is counted, and the kit's parts to use in its place. A kind is here only once the kit has a part for it: not
- *  yet ticks, radio buttons, file choosers, sliders (NOT_TYPED_IN), nor tables, whose look the kit gives out for a page
- *  to draw its own while the one list is being built (#1819). */
+ *  yet ticks, radio buttons, file choosers, sliders (NOT_TYPED_IN). `use`: where which part to take depends on what is
+ *  shown. A table is a Record List or a Data List (#1819, ADR 0039). */
 export const KIT_PARTS = {
   button: { drawn: '<button>', parts: ['Button', 'ChipButton', 'Segmented'] },
   input: { drawn: '<input>', parts: ['TextInput', 'SearchInput', 'PasswordInput', 'ColumnField'] },
@@ -14,13 +14,16 @@ export const KIT_PARTS = {
   window: { drawn: 'window', parts: ['ConfirmDialog', 'Dialog', 'DrillPane', 'PeekCard'] },
   menu: { drawn: 'menu or pick list', parts: ['Dropdown', 'RecordPicker', 'PersonPicker', 'ActionDisclosure'] },
   tabs: { drawn: 'row of tabs', parts: ['ContentTabs', 'TabBar'] },
-} as const satisfies Record<string, { drawn: string; parts: readonly string[] }>
+  table: { drawn: 'table', parts: ['RecordList', 'DataList'], use: 'RecordList for records, or DataList for what is not a record,' },
+} as const satisfies Record<string, { drawn: string; parts: readonly string[]; use?: string }>
 export type ControlKind = keyof typeof KIT_PARTS
 
 const NOT_TYPED_IN = /\stype=\{?\s*['"](?:checkbox|radio|file|range|color|hidden)['"]/
 /** A role given in the markup, as it is or chosen in braces; not one in a selector, `[role="dialog"]`. */
 const role = (names: string) => new RegExp(`(?<!\\[)\\brole=(?:\\{[^{}]*?)?['"](?:${names})['"]`, 'g')
-const ROLES: Partial<Record<ControlKind, RegExp>> = { window: role('dialog|alertdialog'), menu: role('menu|listbox|combobox'), tabs: role('tablist') }
+const ROLES: Partial<Record<ControlKind, RegExp>> = { window: role('dialog|alertdialog'), menu: role('menu|listbox|combobox'), tabs: role('tablist'),
+  // A <table> that says its role as well is one table.
+  table: new RegExp(`(?<!<table\\b[^>]*)${role('table|grid').source}`, 'g') }
 
 /** One opening tag's text, from its `<` to the `>` that ends it: not one inside braces or quotes. Empty when
  *  no end is found, so that the element is counted. */
@@ -44,7 +47,7 @@ export function handMadeControls(source: string): Partial<Record<ControlKind, nu
   const code = withoutComments(source)
   const found: Partial<Record<ControlKind, number>> = {}
   const add = (kind: ControlKind, count: number) => { if (count) found[kind] = (found[kind] ?? 0) + count }
-  for (const match of code.matchAll(/<(button|input|select|textarea|dialog)(?=[\s/>])/g)) {
+  for (const match of code.matchAll(/<(button|input|select|textarea|dialog|table)(?=[\s/>])/g)) {
     if (match[1] === 'input' && NOT_TYPED_IN.test(openingTag(code, match.index))) continue
     add(match[1] === 'dialog' ? 'window' : match[1] as ControlKind, 1)
   }
@@ -63,8 +66,8 @@ export function stockImports(source: string): string[] {
 
 /** What to use in place of a hand-made control of this kind. */
 export function inPlaceOf(kind: ControlKind): string {
-  const { parts } = KIT_PARTS[kind]
-  return `use ${parts.length > 1 ? `${parts.slice(0, -1).join(', ')} or ` : ''}${parts.at(-1)} of @featherbase/ui-kit`
+  const { parts, use }: { parts: readonly string[]; use?: string } = KIT_PARTS[kind]
+  return `use ${use ?? `${parts.length > 1 ? `${parts.slice(0, -1).join(', ')} or ` : ''}${parts.at(-1)}`} of @featherbase/ui-kit`
 }
 
 /** What `featherbase validate` says of an app's screens, by file: one line for each kind drawn by hand, and one for
