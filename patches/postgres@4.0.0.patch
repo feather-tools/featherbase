@@ -1,5 +1,5 @@
 diff --git a/src/connection.js b/src/connection.js
-index 7267206be7375632836321377353d38d56c8c4e0..872d354133d9302bcfde7257fffd02a56bf6371c 100644
+index 7267206be7375632836321377353d38d56c8c4e0..9ecad96a7702171a767d3bccf94834543d515f75 100644
 --- a/src/connection.js
 +++ b/src/connection.js
 @@ -17,6 +17,10 @@ const text = p.text
@@ -64,7 +64,7 @@ index 7267206be7375632836321377353d38d56c8c4e0..872d354133d9302bcfde7257fffd02a5
        p.parse(out, '', statement.text, built.oids)
        p.describe(out, 'S', '')
        p.flush(out)
-@@ -320,22 +340,100 @@ export function Connection(ready, options, events) {
+@@ -320,22 +340,103 @@ export function Connection(ready, options, events) {
      }
  
      const typed = !inferred(built)
@@ -113,7 +113,8 @@ index 7267206be7375632836321377353d38d56c8c4e0..872d354133d9302bcfde7257fffd02a5
 +  //   other text             written as it is, no type declared; only JSON would write it otherwise, so not text that
 +  //                          JSON or a list could read
 +  //   a date                 as other text: every type but JSON writes it the same way, and JSON cannot read it
-+  //   true or false          for boolean only, declared: nothing but text takes a boolean, and as 'true' or 'false'
++  //   true or false          as 'true' or 'false', no type declared: what every type but boolean is sent in two trips,
++  //                          and boolean reads it as it reads the 't' or 'f' it was sent
 +  //   a list                 for text[] only, declared
 +  // JSON, bytes, a bigint, an object, a list of anything else: null.
 +  function recall(key, built) {
@@ -153,7 +154,9 @@ index 7267206be7375632836321377353d38d56c8c4e0..872d354133d9302bcfde7257fffd02a5
 +      } else if (v instanceof Date) {
 +        if ((out[i] = events.serializer(oid)(v)) !== events.serializer(25)(v) || jsonish(out[i]))
 +          return null
-+      } else if ((kind === 'boolean' && oid === 16) || (oid === 1009 && Array.isArray(v))) {
++      } else if (kind === 'boolean') {
++        out[i] = v ? 'true' : 'false'
++      } else if (oid === 1009 && Array.isArray(v)) {
 +        oids[i] = oid
 +        out[i] = events.serializer(oid)(v)
 +      } else {
@@ -168,7 +171,7 @@ index 7267206be7375632836321377353d38d56c8c4e0..872d354133d9302bcfde7257fffd02a5
    function parse(x, name, text, oids) {
      p.parse(out, name, text, oids)
      x.parses.push(name)
-@@ -398,6 +496,8 @@ export function Connection(ready, options, events) {
+@@ -398,6 +499,8 @@ export function Connection(ready, options, events) {
          , params = x.params || []
          , columns = x.columns || []
  
@@ -177,7 +180,7 @@ index 7267206be7375632836321377353d38d56c8c4e0..872d354133d9302bcfde7257fffd02a5
      try {
        if (x.verify) {
          const previous = x.previous
-@@ -519,6 +619,7 @@ export function Connection(ready, options, events) {
+@@ -519,6 +622,7 @@ export function Connection(ready, options, events) {
      blocker = null
      fence = null
      notables = 0
@@ -185,7 +188,7 @@ index 7267206be7375632836321377353d38d56c8c4e0..872d354133d9302bcfde7257fffd02a5
      closed = Errors.connection(closing ? 'CONNECTION_DESTROYED' : 'CONNECTION_CLOSED', options, ready.host, ready.port)
      closed.cause = connection.fatal || error || undefined
      const head = sent[0]
-@@ -789,6 +890,7 @@ export function Connection(ready, options, events) {
+@@ -789,6 +893,7 @@ export function Connection(ready, options, events) {
  
    function ReadyForQuery(x, start) {
      status = p.readyForQuery(x, start)
@@ -193,7 +196,7 @@ index 7267206be7375632836321377353d38d56c8c4e0..872d354133d9302bcfde7257fffd02a5
      frames.own(false)
      const item = sent.shift()
      options.scheduler && timed(item)
-@@ -850,6 +952,16 @@ export function Connection(ready, options, events) {
+@@ -850,6 +955,16 @@ export function Connection(ready, options, events) {
  
    function failed(x) {
      const entry = x.kind === 'query' ? x.entry : null
@@ -210,7 +213,7 @@ index 7267206be7375632836321377353d38d56c8c4e0..872d354133d9302bcfde7257fffd02a5
      const parsing = x.fresh || (entry && entry.owner === x && entry.state === 'parsing')
  
      if (x.error.code === '42P05' && x.kind === 'query' && x.statement.name && parsing) {
-@@ -1136,6 +1248,9 @@ function Exchange(kind, query, lease, write) {
+@@ -1136,6 +1251,9 @@ function Exchange(kind, query, lease, write) {
      alone: !!(query && query.alone),
      describing: false,
      learn: false,
@@ -220,7 +223,7 @@ index 7267206be7375632836321377353d38d56c8c4e0..872d354133d9302bcfde7257fffd02a5
      verify: false,
      synced: false,
      bound: false,
-@@ -1159,6 +1274,21 @@ function Exchange(kind, query, lease, write) {
+@@ -1159,6 +1277,21 @@ function Exchange(kind, query, lease, write) {
    }
  }
  
