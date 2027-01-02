@@ -1,5 +1,5 @@
 diff --git a/src/connection.js b/src/connection.js
-index 7267206be7375632836321377353d38d56c8c4e0..91c508e63efe7f2c37f74dbd48bd37ae1a9779fa 100644
+index 7267206be7375632836321377353d38d56c8c4e0..acf6e60ba44c4f83a2ed99f8a84d8e198ff50247 100644
 --- a/src/connection.js
 +++ b/src/connection.js
 @@ -17,6 +17,10 @@ const text = p.text
@@ -60,22 +60,23 @@ index 7267206be7375632836321377353d38d56c8c4e0..91c508e63efe7f2c37f74dbd48bd37ae
  
      if (x.retried) {
        x.verify = true
-+      memory && !name && (memory.asked++, x.gen = memory.gen)
++      memory && !name && (memory.asked++, x.gen = memory.gen, x.key = keyed(statement.text, built))
        p.parse(out, '', statement.text, built.oids)
        p.describe(out, 'S', '')
        p.flush(out)
-@@ -320,22 +340,89 @@ export function Connection(ready, options, events) {
+@@ -320,22 +340,100 @@ export function Connection(ready, options, events) {
      }
  
      const typed = !inferred(built)
 +        , remembers = !typed && !!memory && !name
-+        , known = remembers && !query.cursorFn && !x.streaming ? recall(statement.text, built) : null
++        , key = remembers ? keyed(statement.text, built) : ''
++        , known = remembers && !query.cursorFn && !x.streaming ? recall(key, built) : null
      name && (x.fresh = Entry(name, x, typed ? built.oids : null))
      current && p.close(out, 'S', name)
 -    parse(x, name, statement.text, built.oids)
 +    parse(x, name, statement.text, known ? known.oids : built.oids)
      p.describe(out, 'S', name)
-+    remembers && (memory.sent++, x.gen = memory.gen)
++    remembers && (memory.sent++, x.gen = memory.gen, x.key = key)
  
 -    if (!typed) {
 +    if (!typed && !known) {
@@ -92,6 +93,16 @@ index 7267206be7375632836321377353d38d56c8c4e0..91c508e63efe7f2c37f74dbd48bd37ae
      run(x, name)
    }
  
++  // featherbase #2025: what the server gives a text depends on the types its caller declared (sql.typed, sql.json), so
++  // a use is remembered under its text and those types, and learns only from a use that declared the same.
++  function keyed(text, built) {
++    for (let i = 0; i < built.oids.length; i++) {
++      if (built.oids[i])
++        return built.types + '\0' + text
++    }
++    return text
++  }
++
 +  // featherbase #2025: the statement and its values in one trip, from the types the server gave this text before. They
 +  // may be out of date (another server changed the column), so this answers only where what is sent does not depend on
 +  // them being right: the server then gives what two trips give, or refuses. Otherwise null, and the types are asked.
@@ -105,8 +116,8 @@ index 7267206be7375632836321377353d38d56c8c4e0..91c508e63efe7f2c37f74dbd48bd37ae
 +  //   true or false          for boolean only, declared: nothing but text takes a boolean, and as 'true' or 'false'
 +  //   a list                 for text[] only, declared
 +  // JSON, bytes, a bigint, an object, a list of anything else: null.
-+  function recall(text, built) {
-+    const known = memory.get(text)
++  function recall(key, built) {
++    const known = memory.get(key)
 +        , given = built.oids
 +        , values = built.values
 +
@@ -157,16 +168,16 @@ index 7267206be7375632836321377353d38d56c8c4e0..91c508e63efe7f2c37f74dbd48bd37ae
    function parse(x, name, text, oids) {
      p.parse(out, name, text, oids)
      x.parses.push(name)
-@@ -398,6 +485,8 @@ export function Connection(ready, options, events) {
+@@ -398,6 +496,8 @@ export function Connection(ready, options, events) {
          , params = x.params || []
          , columns = x.columns || []
  
-+    memory && !name && x.gen === memory.gen && memory.set(x.statement.text, params)
++    x.key && x.gen === memory.gen && memory.set(x.key, params)
 +
      try {
        if (x.verify) {
          const previous = x.previous
-@@ -519,6 +608,7 @@ export function Connection(ready, options, events) {
+@@ -519,6 +619,7 @@ export function Connection(ready, options, events) {
      blocker = null
      fence = null
      notables = 0
@@ -174,7 +185,7 @@ index 7267206be7375632836321377353d38d56c8c4e0..91c508e63efe7f2c37f74dbd48bd37ae
      closed = Errors.connection(closing ? 'CONNECTION_DESTROYED' : 'CONNECTION_CLOSED', options, ready.host, ready.port)
      closed.cause = connection.fatal || error || undefined
      const head = sent[0]
-@@ -789,6 +879,7 @@ export function Connection(ready, options, events) {
+@@ -789,6 +890,7 @@ export function Connection(ready, options, events) {
  
    function ReadyForQuery(x, start) {
      status = p.readyForQuery(x, start)
@@ -182,7 +193,7 @@ index 7267206be7375632836321377353d38d56c8c4e0..91c508e63efe7f2c37f74dbd48bd37ae
      frames.own(false)
      const item = sent.shift()
      options.scheduler && timed(item)
-@@ -850,6 +941,14 @@ export function Connection(ready, options, events) {
+@@ -850,6 +952,14 @@ export function Connection(ready, options, events) {
  
    function failed(x) {
      const entry = x.kind === 'query' ? x.entry : null
@@ -190,23 +201,24 @@ index 7267206be7375632836321377353d38d56c8c4e0..91c508e63efe7f2c37f74dbd48bd37ae
 +    // featherbase #2025: refused before it ran, when sent from remembered types: they are forgotten, and outside a
 +    // transaction the statement is asked the old way, so a type that went out of date is never the caller's error.
 +    if (x.recalled && !x.bound) {
-+      memory.delete(x.statement.text)
++      memory.delete(x.key)
 +      if (retryable(x))
 +        return again(x, null)
 +    }
      const parsing = x.fresh || (entry && entry.owner === x && entry.state === 'parsing')
  
      if (x.error.code === '42P05' && x.kind === 'query' && x.statement.name && parsing) {
-@@ -1136,6 +1235,8 @@ function Exchange(kind, query, lease, write) {
+@@ -1136,6 +1246,9 @@ function Exchange(kind, query, lease, write) {
      alone: !!(query && query.alone),
      describing: false,
      learn: false,
 +    recalled: false,
 +    gen: -1,
++    key: '',
      verify: false,
      synced: false,
      bound: false,
-@@ -1159,6 +1260,21 @@ function Exchange(kind, query, lease, write) {
+@@ -1159,6 +1272,21 @@ function Exchange(kind, query, lease, write) {
    }
  }
  
