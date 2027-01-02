@@ -36,7 +36,7 @@ export function TicketsPage({ s, list, type }: { s: Screen; list?: List; /** One
     if (by === 'status') void work.place(ticket, String(value), title, from)
     else if (by === 'person') {
       if (!work.mayGive(ticket) || (!value && !s.session.capabilities.support)) work.tell('Only support assigns tickets, and whoever has one may hand it over')
-      else void work.giveTo([ticket], value ? String(value) : null, title)
+      else void work.giveTo([ticket], value ? String(value) : null, title, from)
     } else if (by === 'urgent') void work.urgent([ticket], Boolean(value))
     else if (by === 'type') work.tell('A new type starts the status again, so change it on the ticket: … then Edit Request')
     else work.tell(s.session.capabilities.change_raiser ? 'Who raised a ticket is changed on the ticket, with a reason: … then Change Who Raised It' : 'Who raised a ticket does not change')
@@ -46,7 +46,7 @@ export function TicketsPage({ s, list, type }: { s: Screen; list?: List; /** One
   const columns: RecordColumn<Ticket>[] = [
     { name: 'number', label: 'No.', width: '5.75rem', shows: (room) => room.width >= 520, cell: (t) => <span className="text-[13px] whitespace-nowrap text-ink-subtle" data-testid="number">{t.row_id}</span> },
     { name: 'title', label: 'Ticket', sort: (t) => t.title, cell: (t, room) => <span className="flex min-w-0 items-center gap-2"><TitleLink ticket={t} />{t.sub_tickets && <span className="shrink-0 text-[13px] text-ink-subtle" title="Sub-tickets">{t.sub_tickets.open} of {t.sub_tickets.count} open</span>}{showsUrgent(t, room) && <UrgentMark few={room.width < 560} />}</span> },
-    { name: 'type', label: 'Type', icon: <Icon of="type" size={14} />, width: '11rem', shows: (room) => !type && !room.beside && room.width >= 900, sort: (t) => kindLabel(t.kind), cell: (t) => <span className="block truncate text-ink-muted">{kindLabel(t.kind)}</span> },
+    { name: 'type', label: 'Type', icon: <Icon of="type" size={14} />, width: '11rem', shows: (room) => !type && !room.beside && room.width >= 1150, sort: (t) => kindLabel(t.kind), cell: (t) => <span className="block truncate text-ink-muted">{kindLabel(t.kind)}</span> },
     { name: 'raiser', label: 'Raised By', icon: <Icon of="raiser" size={14} />, width: '10rem', shows: (room) => !room.beside && list !== 'raised' && room.width >= 760, sort: (t) => nameOf(t.owner), cell: (t) => <Who id={t.owner} /> },
     { name: 'person', label: 'Assigned To', icon: <Icon of="person" size={14} />, width: (room) => (room.beside ? '2.75rem' : '10rem'), small: (room) => room.beside, shows: () => list !== 'mine' && list !== 'nobody', sort: (t) => t.assigned_to && nameOf(t.assigned_to), cell(t, { beside }) {
       const gives = work.mayGive(t), person = !t.assigned_to ? <span className="text-ink-subtle">{gives ? beside ? '+' : 'Assign' : beside ? '' : 'Nobody Yet'}</span> : beside ? <Avatar id={t.assigned_to} /> : <Who id={t.assigned_to} />

@@ -123,12 +123,21 @@ export function useWork(session: Session = NOTHING, readAgain: () => Promise<voi
   const urgent = (tickets: Ticket[], yes: boolean) => run(() => each(tickets, (t) => on(t, 'set_urgent', { urgent: yes }), (t) => `${named(t)} ${yes ? 'marked urgent' : 'is not urgent now'}`,
     yes ? 'marked urgent' : 'not urgent now', (now, was) => on(now, 'set_urgent', { urgent: Boolean(was.urgent) }, true)))
   /** Gives it to somebody, or with null to nobody. Whoever gets it is told, so taking it back is offered only where
-   *  that would not tell another. It says so where an email reaches them (`reached`), and not how: a site may send no
-   *  email, and cannot say so yet (feather-tools/featherbase#1829). Once it can, these messages may say "by email". */
-  const giveTo = (tickets: Ticket[], id: string | null, name: string) => {
+   *  that would not tell another. It says that they are told only where an email reaches them (`reached`). */
+  const giveNow = (tickets: Ticket[], id: string | null, name: string) => {
     const quiet = tickets.every((t) => !t.assigned_to || t.assigned_to === me), told = async () => (id && id !== me && (await reached([id])).size ? ', and told' : '')
     return run(() => each(tickets, (t) => on(t, support ? 'edit' : 'hand_over', support ? { assigned_to: id } : { to: id }), async (t) => (id ? `${named(t)} assigned to ${name}${await told()}` : `${named(t)} is with nobody now`),
       id ? async () => `assigned to ${name}${await told()}` : 'with nobody now', support && quiet ? (now, was) => on(now, 'edit', { assigned_to: was.assigned_to ?? null }, true) : undefined))
+  }
+  /** Asks first, unless it can be taken back with nobody the wiser: a ticket nobody else has, taken or let go by oneself. */
+  async function giveTo(tickets: Ticket[], id: string | null, name: string, anchor: Element | Anchor) {
+    const where = at(anchor), others = [...new Set(tickets.map((t) => t.assigned_to).filter((x): x is string => Boolean(x) && x !== me))]
+    if (tickets.every((t) => (t.assigned_to ?? null) === id)) return setMenu(null)
+    if (!others.length && (id === me || !id)) return void giveNow(tickets, id, name)
+    const email = id && id !== me && (await reached([id])).size ? ' and email them' : '', many = tickets.length > 1, them = many ? `${tickets.length} tickets ` : '', from = others.length === 1 ? nameOf(others[0]) : `${others.length} people`
+    const [title, button] = !id ? [many ? `Remove the assignee from ${tickets.length} tickets?` : 'Remove the assignee?', 'Remove']
+      : id === me ? [`Take ${many ? them : 'it '}from ${from}?`, 'Take It'] : support ? [`Assign ${them}to ${name}${email}?`, 'Assign'] : [`Hand it over to ${name}${email}?`, 'Hand Over']
+    setMenu({ kind: 'ask', anchor: where, title, button, fields: [], bad: !id, onDone: () => giveNow(tickets, id, name) })
   }
   /** Support gives a ticket to anyone who handles them; whoever has one may hand it over. */
   async function give(tickets: Ticket[], anchor: Element | Anchor) {
@@ -211,7 +220,7 @@ export function useWork(session: Session = NOTHING, readAgain: () => Promise<voi
 
   const close = useCallback(() => setMenu(null), [])
   const menus = menu && (menu.kind === 'person' ? <PeopleMenu anchor={menu.anchor} people={menu.people} me={me} now={menu.tickets.length === 1 ? menu.tickets[0]!.assigned_to : null} label={menu.hands ? 'Hand it over to' : 'Find a person'}
-    onPick={(p) => void giveTo(menu.tickets, p.row_id, p.full_name)} onNobody={support && menu.tickets.some((t) => t.assigned_to) ? () => void giveTo(menu.tickets, null, '') : undefined} onClose={close} />
+    onPick={(p) => void giveTo(menu.tickets, p.row_id, p.full_name, menu.anchor)} onNobody={support && menu.tickets.some((t) => t.assigned_to) ? () => void giveTo(menu.tickets, null, '', menu.anchor) : undefined} onClose={close} />
     : menu.kind === 'ask' ? <AskMenu key={menu.title} {...menu} onClose={close} />
       : menu.record ? <RecordMenu key={menu.record.row} anchor={menu.anchor} label={menu.label} options={menu.options} record={menu.record} onPick={menu.pick} onClose={close} />
       : <ChoiceMenu width={208} key={menu.label} anchor={menu.anchor} label={menu.label} options={menu.options} onPick={menu.pick} onClose={close} />)

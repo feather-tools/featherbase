@@ -60,7 +60,7 @@ export function AskMenu({ anchor, title, button = title, note, fields, bad, onDo
         <Fields fields={fields} values={values} focus onChange={(name, value) => setValues((v) => ({ ...v, [name]: value }))} />
         <div className="flex justify-end gap-2">
           <Button disabled={busy} onClick={onClose} variant="quiet" className="min-h-8 !text-sm">Close</Button>
-          <Button type="submit" disabled={busy || missing} variant={bad ? 'danger' : 'primary'} className="min-h-8 !text-sm" data-testid="asks-done">{busy ? 'Saving…' : button}</Button>
+          <Button type="submit" disabled={busy || missing} autoFocus={!fields.length} variant={bad ? 'danger' : 'primary'} className="min-h-8 !text-sm" data-testid="asks-done">{busy ? 'Saving…' : button}</Button>
         </div>
       </form>
     </PickMenu>

@@ -34,13 +34,15 @@ interface ReadContext {
     isReader(table: string, id: string): Promise<boolean>
     activity(table: string, id: string): Promise<{ versions: { created_by: string; created_at: string; data: { sharing?: Sharing } }[] }>
   }
+  /** #1829: whether an email sent now would reach this person: yes or no, never the address. */
+  mail: { reaches(person: string): Promise<boolean> }
   /** #1230: instance Tables the manifest declares under baseTables.read, read as the app, only those columns. */
   baseTables?: { list(table: string, args: ListArgs & { fields: string[] }): Promise<Row[]>; available?(table: string): Promise<boolean> }
 }
 /** #1661: what the platform's history says of a share. */
 interface Sharing { action: 'shared' | 'changed' | 'stopped'; person: string; person_name: string; may: string; ends_on: string | null }
 interface Context extends ReadContext {
-  mail: {
+  mail: ReadContext['mail'] & {
     mayRead(person: string, table: string, rowId: string): Promise<boolean>
     toPerson(person: string, message: { subject: string; body: string; path?: string; ref_table?: string; reference_name?: string }): Promise<void>
   }
@@ -1093,6 +1095,13 @@ export const reads = {
       .map(ticket => { const d = requests.get(String(ticket.row_id))!; return { row_id: ticket.row_id, title: ticket.title, ticket_state: ticket.ticket_state,
         updated_at: ticket.updated_at, problem: d.problem ?? null, about: d.about ?? null } })
     return { answer: { tickets, count: tickets.length } }
+  },
+  /** Which of these people an email from Tickets reaches, so that a page never says that somebody is told who is not. */
+  async reached(ctx: ReadContext) {
+    const { people } = input(ctx, ['people'])
+    if (!Array.isArray(people) || people.length > 100 || !people.every((id) => typeof id === 'string')) return ctx.reject('Name at most 100 people')
+    const reached = await Promise.all(people.map((id) => ctx.mail.reaches(id)))
+    return { answer: { people: people.filter((_, i) => reached[i]) } }
   },
   // #1196: how many rows a rule being written would match, as the caller.
   async rule_preview(ctx: ReadContext) {

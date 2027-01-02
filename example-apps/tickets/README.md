@@ -39,6 +39,9 @@ Then in a browser, on a local Featherbase started with `--made-up-data`:
 FEATHERBASE_API_URL=http://127.0.0.1:8000 node scripts/seed-made-up.mts
 ```
 
+Start that Featherbase with `SMTP_HOST=127.0.0.1 SMTP_PORT=2`: the app says that somebody is told only where the site sends
+email, and nothing answers there, so none leaves.
+
 ```bash
 SITE=http://localhost:5173/tickets/ npm run test:browser
 ```

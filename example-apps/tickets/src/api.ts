@@ -72,14 +72,10 @@ export const act = (name: string, payload: Record<string, unknown>) => client.ac
 export const outOfDate = (error: unknown) => error instanceof ApiError && /was upgraded/.test(error.message)
 export const changedMeanwhile = (error: unknown) => error instanceof ApiError && !outOfDate(error) && (error.status === 409 || /changed; reload/.test(error.message))
 
-/** Which of these people an email reaches: they sign in, are not a built-in account, and have an address. Somebody whose
- *  record this viewer may not read that far is left out, so that nothing is claimed that is not known. */
-export const reached = async (ids: string[]): Promise<Set<string>> => {
-  if (!ids.length) return new Set()
-  const asked = new URLSearchParams({ filters: JSON.stringify([['row_id', 'in', ids]]), fields: '["row_id","email","enabled","built_in"]', limit_page_length: String(ids.length) })
-  const { data } = await pageCalls.get<{ data: { row_id: string; email?: string | null; enabled?: boolean; built_in?: boolean }[] }>(`/api/table/Person?${asked}`).catch(() => ({ data: [] }))
-  return new Set(data.filter((p) => p.enabled && p.built_in === false && p.email?.trim()).map((p) => p.row_id))
-}
+/** Which of these people an email from Tickets reaches now. Where that cannot be asked, nobody: nothing is claimed that is
+ *  not known. */
+export const reached = async (ids: string[]): Promise<Set<string>> =>
+  new Set(ids.length ? await read<{ people: string[] }>('reached', { people: ids.slice(0, 100) }).then((r) => r.people, () => []) : [])
 
 /** Who a person is, in the platform's words: the same line as everywhere. */
 export type Described = { id: string; name: string; label?: Parameters<typeof RowPersonLabel>[0]['person']['label'] }

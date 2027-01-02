@@ -66,6 +66,8 @@ const press = async (page, id, words) => { const one = by(page, 'selection-bar')
 const more = async (page, what) => { await by(page, 'actions').getByTestId('more').click(); await choose(page, what) }
 const visit = async (page, to) => { await page.goto(`${SITE}${to}`); await by(page, 'tickets-page').or(by(page, 'title')).or(page.getByText('This ticket is not here')).first().waitFor() }
 const fill = async (page, values) => { for (const [k, v] of Object.entries(values)) await by(page, `field-${k}`).fill(v); await by(page, 'asks-done').click() }
+/** Yes to the question that is asked before a ticket is given to somebody, which says `asks`. */
+const yes = async (page, asks) => { const box = by(page, 'asks'); await box.getByText(asks).waitFor(); await by(box, 'asks-done').click() }
 /** The comment box is one line until it is pressed. */
 const writeComment = async (page, words) => { await button(page, 'Write a comment').click(); await page.getByPlaceholder(/Write a comment/).fill(words) }
 const opened = (page, title) => until(async () => { const t = by(page, 'title'); assert.equal(await t.evaluate((e) => e.value ?? e.textContent), title) }, `${title} is open`)
@@ -137,7 +139,7 @@ it('assign from the row, take it back, and mark urgent and undo', async (page) =
   const t = await make(page)
   await visit(page, '?all')
   await row(page, t.title).getByTestId('cell-person').click()
-  await by(page, 'pick-person').fill('arj'); await page.keyboard.press('Enter')
+  await by(page, 'pick-person').fill('arj'); await page.keyboard.press('Enter'); await yes(page, 'Assign to Arjun Rao and email them?')
   await until(async () => assert.equal((await now(page, t.row_id)).assigned_to, people.arjun.row_id), 'Arjun has it')
   await button(page, 'Undo').click()
   await until(async () => assert.equal((await now(page, t.row_id)).assigned_to ?? null, null), 'nobody has it')
@@ -147,6 +149,31 @@ it('assign from the row, take it back, and mark urgent and undo', async (page) =
   await until(async () => assert.equal((await now(page, t.row_id)).urgent, true), 'urgent')
   await button(page, 'Undo').click()
   await until(async () => assert.equal(Boolean((await now(page, t.row_id)).urgent), false), 'not urgent')
+})
+it('asks before a ticket is given away or taken from somebody, and not before one nobody has is taken', async (page) => {
+  const t = await make(page), has = (who, what) => until(async () => assert.equal((await now(page, t.row_id)).assigned_to ?? null, who), what)
+  const person = async (words) => { await by(page, 'facts').getByTestId('assign').click(); await by(page, 'pick-person').fill(words); await page.keyboard.press('Enter') }
+  await visit(page, `?all&ticket=${t.row_id}`); await opened(page, t.title)
+  await person('arj'); await by(page, 'asks').getByText('Assign to Arjun Rao and email them?').waitFor()
+  await button(by(page, 'asks'), 'Close').click(); await by(page, 'asks').waitFor({ state: 'detached' }); await has(null, 'still nobody')
+  await more(page, 'Take It'); await has(people.admin.row_id, 'taken at once'); assert.equal(await by(page, 'asks').count(), 0)
+  await person('arj'); await yes(page, 'Assign to Arjun Rao and email them?'); await has(people.arjun.row_id, 'Arjun has it')
+  await visit(page, `?all&ticket=${t.row_id}`); await opened(page, t.title)
+  await more(page, 'Take It'); await yes(page, 'Take it from Arjun Rao?'); await has(people.admin.row_id, 'taken from Arjun')
+  await change(page, t.row_id, 'edit', { assigned_to: people.arjun.row_id }); await visit(page, `?all&ticket=${t.row_id}`); await opened(page, t.title)
+  await by(page, 'facts').getByTestId('assign').click(); await by(page, 'person-option').filter({ hasText: 'Nobody' }).click()
+  await yes(page, 'Remove the assignee?'); await has(null, 'nobody has it')
+})
+it('a list shows only one status, also the finished ones, until the filter is taken away', async (page) => {
+  const fresh = await make(page), done = await make(page); await change(page, done.row_id, 'cancel', { reason: 'Not needed' })
+  const only = async (by_, value) => { await by(page, 'filter-by').click(); await choose(page, by_); await page.getByRole('menuitem', { name: new RegExp(`^${value}\\s*\\d+$`) }).click() }
+  await visit(page, '?all'); await row(page, fresh.title).waitFor()
+  await only('Status', 'New'); await by(page, 'filters').getByText('Status: New').waitFor()
+  await row(page, fresh.title).waitFor(); assert.equal(await row(page, done.title).count(), 0)
+  await only('Status', 'Cancelled'); await row(page, done.title).waitFor(); assert.equal(await row(page, fresh.title).count(), 0)
+  assert.equal(await by(page, 'filter-chip').count(), 1, 'one status at a time')
+  await by(page, 'layout-board').click(); await by(page, 'tile').filter({ hasText: done.title }).waitFor(); assert.equal(await by(page, 'tile').filter({ hasText: fresh.title }).count(), 0)
+  await page.getByRole('button', { name: 'Remove Status filter' }).click(); await by(page, 'tile').filter({ hasText: fresh.title }).waitFor()
 })
 it('many at once: pick, mark urgent, assign, resolve; one changed meanwhile is said', async (page) => {
   const all = [await make(page), await make(page), await make(page)]
@@ -159,7 +186,7 @@ it('many at once: pick, mark urgent, assign, resolve; one changed meanwhile is s
   await by(page, 'said').getByText('3 tickets marked urgent').waitFor()
   await pick()
   await press(page, 'assign', 'Assign To')
-  await by(page, 'pick-person').fill('rohan'); await page.keyboard.press('Enter')
+  await by(page, 'pick-person').fill('rohan'); await page.keyboard.press('Enter'); await yes(page, /^Assign 3 tickets to Rohan .* and email them\?$/)
   await until(async () => { for (const t of all) assert.equal((await now(page, t.row_id)).assigned_to, people.rohan.row_id) }, 'all given')
   await by(page, 'said').getByText('3 tickets assigned').waitFor()
   await pick()
@@ -209,12 +236,12 @@ it('Assigned To describes people as everywhere, finds them by what it says, and 
     await visit(page, '?all')
     await row(page, all[0].title).getByTestId('cell-person').click(); await line()
     await by(page, 'pick-person').fill('stock contr'); await line()
-    await page.keyboard.press('Enter')
+    await page.keyboard.press('Enter'); await yes(page, new RegExp(`^Assign to .*${code}`))
     await until(async () => assert.equal((await now(page, all[0].row_id)).assigned_to, here.row_id), 'they have it')
     for (const t of all) await row(page, t.title).getByTestId('pick').click()
     await press(page, 'assign', 'Assign To'); await line()
     await by(page, 'person-option').filter({ hasText: 'Nobody' }).waitFor()
-    await by(page, 'pick-person').fill(`${code} menon`); await line(); await option.click()
+    await by(page, 'pick-person').fill(`${code} menon`); await line(); await option.click(); await yes(page, /^Assign 2 tickets to/)
     await until(async () => assert.equal((await now(page, all[1].row_id)).assigned_to, here.row_id), 'both')
   } finally { const now = await setting(); await save(page, 'App Setting', { row_id: now.row_id, updated_at: now.updated_at, value: JSON.stringify(list) }) }
 })
@@ -241,7 +268,7 @@ it('the Board: a drop makes the move that leads there, asks what it needs, or sa
   await tile.dragTo(lane('New')); await page.getByText(/can go to .*, not to New/).first().waitFor()
   await tile.dragTo(lane('On Hold')); await fill(page, { reason: 'Waiting' }); await state(page, t.row_id, 'On hold')
   await by(page, 'group-by').click(); await choose(page, 'Assigned To')
-  await tile.dragTo(lane('Arjun Rao')); await until(async () => assert.equal((await now(page, t.row_id)).assigned_to, people.arjun.row_id), 'Arjun has it')
+  await tile.dragTo(lane('Arjun Rao')); await yes(page, /^Assign to Arjun Rao/); await until(async () => assert.equal((await now(page, t.row_id)).assigned_to, people.arjun.row_id), 'Arjun has it')
 })
 it('the sidebar: its rows change the list without loading the page again, and Back goes back', async (page) => {
   await page.evaluate(() => { window.same = true })
@@ -351,7 +378,7 @@ it('whoever has a ticket hands it over, and reads its details', async (page, oth
   await visit(page, `?mine&ticket=${t.row_id}`)
   await by(page, 'message').getByText('Please look at this').waitFor()
   await by(page, 'facts').getByTestId('assign').click()
-  await by(page, 'pick-person').fill('rohan'); await page.keyboard.press('Enter')
+  await by(page, 'pick-person').fill('rohan'); await page.keyboard.press('Enter'); await yes(page, /^Hand it over to Rohan/)
   await until(async () => assert.equal((await now(admin, t.row_id)).assigned_to, people.rohan.row_id), 'Rohan has it')
 }, { who: 'arjun' })
 it('somebody else sees that a ticket is there, and nothing that is private, and can change nothing', async (page, other) => {
@@ -642,6 +669,12 @@ it('the owner of a rule is chosen as everywhere: the same words, the same people
     const said = by(page, 'rule-owner'); await until(async () => assert.match((await said.innerText()).replace(/\s+/g, ' '), /^Owner: Arjun Rao · Regional Stock and Replenishment Controller at Lakeside Fashions/), 'on the saved rule too'); assert.equal(await crowded(said), false, 'and it can be read')
     const none = await add('Has none', async (owner) => { await owner.click(); await by(page, 'pick-person').fill('rohan'); await page.keyboard.press('Enter'); await owner.click(); await by(page, 'person-option').filter({ hasText: 'assignee' }).click(); await until(async () => assert.match(await owner.innerText(), /assignee/), 'let go') })
     assert.equal(none.owner ?? null, null)
+    const rules = by(page, 'rules')
+    await button(rules, 'Table').click(); await rules.getByRole('row').filter({ hasText: 'Has an owner' }).getByText('Arjun Rao').waitFor()
+    for (const cell of await rules.getByRole('cell').all()) assert.equal(await crowded(cell), false, 'the table can be read')
+    await button(rules, 'Tiles').click(); await rules.getByRole('article', { name: 'Has none' }).waitFor(); assert.equal(await rules.getByRole('progressbar').count(), 2)
+    await until(async () => assert.equal((await chosen(page))['rules.layout'], 'Tiles'), 'kept')
+    await visit(page, `?all&ticket=${t.row_id}`); await rules.getByRole('article', { name: 'Has none' }).waitFor()
   } finally { await arjun({ external_label: null, external_position: null, external_company: null }); const r = await ask(page, `/api/table/tickets.ticket_type/${type.row_id}`), now = r.data ?? r; await save(page, 'tickets.ticket_type', { row_id: now.row_id, updated_at: now.updated_at, enabled: false }) }
 })
 const pickPerson = async (page, column, words) => { await by(page, `field-${column}`).click(); await by(page, 'link-search').fill(words); await by(page, 'link-option').filter({ hasText: words }).first().click() }
@@ -706,7 +739,7 @@ it('resolving somebody else\u2019s ticket tells them by email, and the page says
 })
 it('assigning a ticket says that they are told, not how', async (page) => {
   const t = await make(page)
-  await visit(page, `?all&ticket=${t.row_id}`); await by(page, 'facts').getByTestId('assign').click(); await by(page, 'pick-person').fill('arj'); await page.keyboard.press('Enter')
+  await visit(page, `?all&ticket=${t.row_id}`); await by(page, 'facts').getByTestId('assign').click(); await by(page, 'pick-person').fill('arj'); await page.keyboard.press('Enter'); await yes(page, /^Assign to Arjun Rao/)
   await by(page, 'said').getByText(/assigned to Arjun Rao, and told/).waitFor(); assert.doesNotMatch(await by(page, 'said').innerText(), /email/)
 })
 /** Every one of `who`, where they are named in `scope`: a link to them that looks like one, or plain words where the platform says this person may not open them. */

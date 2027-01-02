@@ -27,7 +27,7 @@ function context(user: string, payload: Row) {
   return {
     user, userName: NAMES[user], roles: user === 'boss' ? ['System Manager'] : [], payload, settings: SETTINGS, reject,
     people: { names: async () => ({}), actorNames: async (ids: string[]) => Object.fromEntries(ids.map((id) => [id, NAMES[id] ?? null])), enabled: async (ids: string[]) => ids.filter((id) => id in NAMES) },
-    mail: { mayRead: async (person: string, table: string, id: string) => readsPrivately(person, table, id), toPerson: async (to: string, message: Row) => { mails.push({ to, ...message } as (typeof mails)[number]) } },
+    mail: { leavesSite: true, reaches: async (id: string) => id !== 'rohan', mayRead: async (person: string, table: string, id: string) => readsPrivately(person, table, id), toPerson: async (to: string, message: Row) => { mails.push({ to, ...message } as (typeof mails)[number]) } },
     documents: {
       list, get, count: async () => 0, isReader: async (table: string, id: string) => (readers[`${table}/${id}`] ?? []).includes(user), activity: async () => ({ versions: [] }),
       create: async (table: string, values: Row) => save(table, { row_id: `${table}-${++seq}`, created_by: user, created_at: '2026-12-24T05:00:00Z', kept_by: user, ...values }),

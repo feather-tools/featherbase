@@ -9,8 +9,9 @@
 - [x] 2.1 The pages, their words and their made-up data, with made-up names only
 - [ ] 2.2 The platform's own tests, tours and guards read the new pages
 - [x] 2.3 The app's own tests run where the app is built by itself
+- [x] 2.4 What the owner wants kept: show only one status, rules as a table or tiles, a question before assigning
 
 ## 3. Verify
 
 - [ ] 3.1 In a real browser at 1280, headless, by someone who did not build it, against the issue's checklist
-- [ ] 3.2 The owner has agreed what the redesigned pages leave out
+- [x] 3.2 The owner has agreed what the redesigned pages leave out
