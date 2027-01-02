@@ -92,7 +92,7 @@ Then the forecast lines show the quantity for store "LKS", subcategory "GJ01" on
 ```
 
 ### Requirement: A load runs when someone asks
-Nothing SHALL load a read-only copy on its own. A System Manager, or a person the app lets load it, SHALL be able to check for a new run, which loads only when the warehouse names a new run, or load it now, whatever the run. A script SHALL be able to ask the same after the warehouse's build.
+A read-only copy SHALL load on its own only on a schedule a System Manager or its app has chosen; it starts by hand. A System Manager, or a person the app lets load it, SHALL be able to check for a new run, which loads only when the warehouse names a new run, or load it now, whatever the run. A script SHALL be able to ask the same after the warehouse's build.
 
 #### Scenario: An unchanged run loads nothing
 
