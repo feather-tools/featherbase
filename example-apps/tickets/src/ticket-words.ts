@@ -1,16 +1,16 @@
-import { REPORT_FEEDBACK_FIELDS } from './report-feedback'
+import { REPORT_FEEDBACK_FIELDS } from './report-feedback.ts'
 export const kinds: Record<string, string> = {
-  generic: 'General request',
-  access: 'Access request',
-  freshness: 'Stale / missing data',
-  quality: 'Wrong data / reconciliation',
-  report: 'Report / export',
-  source: 'New source',
-  schema: 'New column / model',
-  pipeline: 'Pipeline failure',
+  generic: 'General Request',
+  access: 'Access Request',
+  freshness: 'Stale Or Missing Data',
+  quality: 'Wrong Data',
+  report: 'Report Or Export',
+  source: 'New Source',
+  schema: 'New Column Or Model',
+  pipeline: 'Pipeline Failure',
   backfill: 'Backfill',
   // #1240: raised from a report (Dash's "Report an issue"), never from the New ticket form.
-  report_feedback: 'Feedback on a report',
+  report_feedback: 'Feedback On A Report',
 }
 export const fields: Record<string, [string, string, string?][]> = {
   generic: [],
@@ -73,23 +73,16 @@ export const fields: Record<string, [string, string, string?][]> = {
     ['expected', 'Expected result'],
   ],
 }
-export const connectionNames: Record<string, string> = {
-  employee: 'Employee lookup',
-  email: 'Inbound email',
-  investigation: 'Automated investigation',
-}
 export const stateLabel = (state: string) =>
   state.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase())
-export const short = (id: string) =>
-  id === 'Administrator'
-    ? id
-    : id.length > 24
-      ? `${id.slice(0, 8)}…${id.slice(-4)}`
-      : id
+/** A state that ends a ticket without doing what it asks: it was not needed, or it was refused. An administrator names
+ *  a type's states freely, so whole words are matched: "Won't do" is one, "Won the bid" is not. */
+const UNDONE = /\b(cancel(l?ed)?|cancellation|reject(ed|ion)?|declined?|refus(e|ed|al)|den(y|ied|ial)|disapproved|withdrawn?|withdrew|abandoned|not (approved|accepted|agreed|granted|needed|required|done)|won['\u2019]?t)\b/i
+export const endsUndone = (state: string) => UNDONE.test(state.replace(/_/g, ' '))
 // Ticket types the instance configured (Tickets configuration Tables), with
 // their fields and the options their links and people offer this viewer.
-export type ConfiguredField = { name: string; label: string; type: string; required: boolean; choices?: string[]; options?: { value: string; label: string }[]; asked_by_action?: boolean }
-type ConfiguredType = { key: string; label: string; states: string[]; done: string[]; fields: ConfiguredField[]; transitions?: boolean; details_visible_to?: 'everyone' | 'private'; enabled?: boolean }
+export type ConfiguredField = { name: string; label: string; type: string; required: boolean; choices?: string[]; options?: { value: string; label: string }[]; asked_by_action?: boolean; /** What it starts with. */ value?: string }
+export type ConfiguredType = { key: string; label: string; states: string[]; done: string[]; reopen?: string; fields: ConfiguredField[]; transitions?: boolean; details_visible_to?: 'everyone' | 'private'; enabled?: boolean }
 // #918: an action the viewer may take now, and what it asks them to record.
 export type TicketAction = { action: string; next_state: string; fields: ConfiguredField[] }
 export const configuredTypes: Record<string, ConfiguredType> = {}
@@ -104,7 +97,8 @@ const knownNames: Record<string, string> = {}
 export const learnNames = (names: unknown) => {
   if (names && typeof names === 'object') Object.assign(knownNames, names)
 }
-export const isPersonId = (value: string) => value === 'Administrator' || /^(psn|sa)_[a-z0-9]{8,}$/.test(value)
+const isPersonId = (value: string) => value === 'Administrator' || /^(psn|sa)_[a-z0-9]{8,}$/.test(value)
+export const isPerson = (value: unknown): value is string => typeof value === 'string' && (isPersonId(value) || Object.hasOwn(knownNames, value))
 export const person = (id: unknown): string =>
   typeof id !== 'string' || !id
     ? '—'

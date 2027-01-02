@@ -1,10 +1,15 @@
 // #1196: a ticket's data quality rules. Each is one gap a filter describes,
-// counted live as the viewer; the card shows them as a list, a table or tiles.
-import { useEffect, useState, type ReactNode } from 'react'
-import { Dropdown, useSavedChoice } from '@featherbase/ui-kit'
+// counted live as the viewer.
+import { useEffect, useState } from 'react'
+import { PersonById, Select, StatusPill, TextArea, buttonClasses, pageCalls } from '@featherbase/ui-kit'
+import { Part } from './layouts/TicketView'
+import { small } from './layouts/parts'
 import { read, type RecordData } from './api'
 import { person } from './ticket-words'
-import { Label } from './ticket-fields'
+import { box, boxSize } from './ticket-fields'
+import { PersonField } from './custom/PickMenu'
+
+const Label = ({ title, children }: { title: string; children: React.ReactNode }) => <label className="grid gap-1.5 text-[13px] text-ink-subtle">{title}{children}</label>
 
 export type Filter = [string, string, unknown]
 export type Rule = {
@@ -19,8 +24,7 @@ export type Rule = {
   rows_left: number | null
 }
 type Mutate = (name: string, payload: RecordData) => Promise<boolean>
-export const LAYOUTS = ['List', 'Table', 'Tiles'] as const
-const SEVERITY_TONE: Record<string, string> = { High: 'tone-negative', Medium: 'tone-caution', Low: 'tone-neutral' }
+const SEVERITY_TONE = { High: 'negative', Medium: 'caution', Low: 'neutral' } as Record<string, 'negative' | 'caution' | 'neutral'>
 const OPERATORS: [string, string][] = [['=', 'is'], ['!=', 'is not'], ['is blank', 'is blank'], ['is not blank', 'is not blank']]
 const valueless = (op: string) => op.includes('blank')
 
@@ -34,160 +38,60 @@ export function rowsHref(rule: Pick<Rule, 'table' | 'filters'>) {
 export function describeFilters(filters: Filter[]) {
   return filters.map(([column, op, value]) => `${column} ${OPERATORS.find(([key]) => key === op)?.[1] ?? op}${valueless(op) ? '' : ` "${String(value)}"`}`).join(' and ')
 }
-
 function Severity({ value }: { value: string }) {
-  return <span className={`pill severity ${SEVERITY_TONE[value]}`}>{value}</span>
+  return <StatusPill tone={SEVERITY_TONE[value] ?? 'neutral'}>{value}</StatusPill>
 }
 function Left({ rule }: { rule: Rule }) {
-  if (rule.rows_left === null) return <span className="rule-left muted" title="You can't read this Table's rows, so they aren't counted for you">No access (raised with {count(rule.rows_when_raised)})</span>
-  if (rule.rows_left === 0) return <span className="rule-left tone-text-positive">All clear (was {count(rule.rows_when_raised)})</span>
-  return <span className="rule-left"><b>{count(rule.rows_left)}</b> of {count(rule.rows_when_raised)} left</span>
+  if (rule.rows_left === null) return <span className="text-[13px] text-ink-subtle" title="You can't read this Table's rows, so they aren't counted for you">No access (raised with {count(rule.rows_when_raised)})</span>
+  if (rule.rows_left === 0) return <span className="text-[13px] text-positive">All clear (was {count(rule.rows_when_raised)})</span>
+  return <span className="text-[13px] text-ink-muted"><b>{count(rule.rows_left)}</b> of {count(rule.rows_when_raised)} left</span>
 }
 function Open({ rule }: { rule: Rule }) {
-  return rule.rows_left ? <a className="rule-open" href={rowsHref(rule)} target="_blank" rel="noreferrer">Open these rows →</a> : null
+  return rule.rows_left ? <a className="text-[13px] text-action" href={rowsHref(rule)} target="_blank" rel="noreferrer">Open these rows →</a> : null
 }
-function Remove({ rule, mutate, busy }: { rule: Rule; mutate: Mutate; busy: boolean }) {
-  const [open, setOpen] = useState(false)
-  if (!open) return <button type="button" className="link-button" disabled={busy} onClick={() => setOpen(true)} aria-label={`Remove ${rule.title}`}>Remove</button>
-  return (
-    <form className="rule-remove" aria-label={`Remove ${rule.title}`} onSubmit={async (e) => {
-      e.preventDefault()
-      const reason = String(new FormData(e.currentTarget).get('reason') ?? '')
-      if (await mutate('remove_rule', { rule: rule.row_id, reason })) setOpen(false)
-    }}>
-      <fieldset disabled={busy}>
-        <Label title="Why remove it?"><input name="reason" required autoFocus /></Label>
-        <div className="actions">
-          <button type="button" onClick={() => setOpen(false)}>Cancel</button>
-          <button className="primary">Remove rule</button>
-        </div>
-      </fieldset>
-    </form>
-  )
-}
-
-function ListLayout({ rules, edit }: { rules: Rule[]; edit?: (rule: Rule) => ReactNode }) {
-  return (
-    <ul className="rule-list">
-      {rules.map((rule) => (
-        <li key={rule.row_id} className={rule.rows_left === 0 ? 'clear' : ''}>
-          <Severity value={rule.severity} />
-          <div className="rule-what">
-            <b>{rule.title}</b>
-            <small className="rule-table-name">{rule.table}</small>
-            {rule.how_to_fix && <small>{rule.how_to_fix}</small>}
-          </div>
-          <Left rule={rule} />
-          <span className="rule-links"><Open rule={rule} />{edit?.(rule)}</span>
-        </li>
-      ))}
-    </ul>
-  )
-}
-function TableLayout({ rules, edit }: { rules: Rule[]; edit?: (rule: Rule) => ReactNode }) {
-  return (
-    <table className="rule-table">
-      <colgroup><col className="col-severity" /><col /><col className="col-rows" /><col className="col-actions" /></colgroup>
-      <thead><tr><th>Severity</th><th>Rule</th><th>Rows</th><th><span className="sr-only">Actions</span></th></tr></thead>
-      <tbody>
-        {rules.map((rule) => (
-          <tr key={rule.row_id}>
-            <td><Severity value={rule.severity} /></td>
-            <td><b>{rule.title}</b>
-              <small>{rule.table}{rule.owner ? ` · owner ${person(rule.owner)}` : ''}</small>
-              <small>Where {describeFilters(rule.filters)}</small>
-              {rule.how_to_fix && <small>{rule.how_to_fix}</small>}</td>
-            <td><Left rule={rule} /></td>
-            <td><span className="rule-links stacked"><Open rule={rule} />{edit?.(rule)}</span></td>
-          </tr>
-        ))}
-      </tbody>
-    </table>
-  )
-}
-function TilesLayout({ rules, edit }: { rules: Rule[]; edit?: (rule: Rule) => ReactNode }) {
-  return (
-    <div className="rule-tiles">
-      {rules.map((rule) => {
-        const fixed = rule.rows_left === null ? 0 : rule.rows_when_raised - rule.rows_left
-        const done = Math.max(0, Math.min(100, Math.round((fixed / rule.rows_when_raised) * 100)))
-        return (
-          <article key={rule.row_id} className="rule-tile" aria-label={rule.title}>
-            <div className="rule-tile-top"><Severity value={rule.severity} /><span className="muted">{rule.table}</span></div>
-            <h4>{rule.title}</h4>
-            <Left rule={rule} />
-            {rule.rows_left !== null && (
-              <div className="rule-bar" role="progressbar" aria-label={`${rule.title} fixed`} aria-valuenow={done} aria-valuemin={0} aria-valuemax={100}>
-                <span style={{ width: `${done}%` }} />
-              </div>
-            )}
-            {rule.how_to_fix && <small>{rule.how_to_fix}</small>}
-            <div className="rule-links"><Open rule={rule} />{edit?.(rule)}</div>
-          </article>
-        )
-      })}
-    </div>
-  )
+function Remove({ rule, mutate }: { rule: Rule; mutate: Mutate }) {
+  const [reason, setReason] = useState<string | null>(null)
+  if (reason === null) return <button type="button" className={small('!min-h-7 px-2', 'quiet')} onClick={() => setReason('')} aria-label={`Remove ${rule.title}`}>Remove</button>
+  return <form className="flex w-full gap-2" aria-label={`Remove ${rule.title}`} onSubmit={(e) => { e.preventDefault(); void mutate('remove_rule', { rule: rule.row_id, reason }) }}>
+    <input required autoFocus value={reason} placeholder="Why remove it?" aria-label="Why remove it?" onChange={(e) => setReason(e.target.value)} className={box()} /><button className={small('', 'danger')}>Remove</button><button type="button" className={small('', 'quiet')} onClick={() => setReason(null)}>Cancel</button></form>
 }
 
 /** The rules on a ticket; `tables` is given to those who may add and remove them. */
-export function RulesCard({ rules, tables, owners, mutate, busy }: {
-  rules: Rule[]
-  tables?: string[]
-  owners: { row_id: string; full_name: string }[]
-  mutate: Mutate
-  busy: boolean
-}) {
-  const [layout, choose] = useSavedChoice('rules.layout', 'List', { valid: LAYOUTS })
-  const [adding, setAdding] = useState(false)
-  const editable = Array.isArray(tables)
+export function RulesCard({ rules, tables, owners, me, mutate, busy }: { rules: Rule[]; tables?: string[]; owners: { row_id: string; full_name: string }[]; me: string; mutate: Mutate; busy: boolean }) {
+  const [adding, setAdding] = useState(false), editable = Array.isArray(tables)
   if (!rules.length && !editable) return null
   const left = rules.reduce((sum, rule) => sum + (rule.rows_left ?? 0), 0)
   // All clear only when every rule was counted: an uncounted one may still have rows.
-  const summary = left ? `${rows(left)} still to fix` : rules.every((rule) => rule.rows_left === 0) ? 'All clear' : null
-  const edit = editable ? (rule: Rule) => <Remove rule={rule} mutate={mutate} busy={busy} /> : undefined
-  const Shown = layout === 'Table' ? TableLayout : layout === 'Tiles' ? TilesLayout : ListLayout
+  const summary = !rules.length ? 'none yet' : left ? `${rows(left)} still to fix` : rules.every((rule) => rule.rows_left === 0) ? 'all clear' : String(rules.length)
   return (
-    <section className="card rules" aria-label="Rules">
-      <div className="rules-heading">
-        <h3>Rules · {rules.length}</h3>
-        {rules.length > 0 && summary && <span className={left ? 'rules-left' : 'rules-left tone-text-positive'}>{summary}</span>}
-        {rules.length > 0 && (
-          <div className="segmented" role="group" aria-label="Rules layout">
-            {LAYOUTS.map((name) => (
-              <button key={name} type="button" aria-pressed={layout === name} className={layout === name ? 'active' : ''} onClick={() => choose(name)}>{name}</button>
-            ))}
-          </div>
-        )}
-      </div>
-      {rules.length > 0 ? <Shown rules={rules} edit={edit} /> : <p className="fine">No rules yet. A rule counts the rows one filter describes, such as every buyer whose person is blank.</p>}
-      {editable && (adding
-        ? <AddRule tables={tables} owners={owners} mutate={mutate} busy={busy} close={() => setAdding(false)} />
-        : <button type="button" className="secondary" disabled={busy} onClick={() => setAdding(true)}>Add a rule</button>)}
-    </section>
+    <Part title="Rules" note={summary} testid="rules">
+      {!rules.length && <p className="m-0 text-[13px] text-ink-subtle">A rule counts the rows one filter describes, such as every buyer whose person is blank.</p>}
+      {rules.map((rule) => <div key={rule.row_id} className="flex flex-wrap items-center gap-2 py-1 text-sm">
+        <Severity value={rule.severity} />
+        <span className="grid min-w-0 flex-1"><b className="font-medium text-ink">{rule.title}</b><span className="text-[13px] text-ink-subtle">{rule.table}, where {describeFilters(rule.filters)}</span>{rule.how_to_fix && <span className="text-[13px] text-ink-muted">{rule.how_to_fix}</span>}</span>
+        <Left rule={rule} /><Open rule={rule} />{editable && <Remove rule={rule} mutate={mutate} />}{rule.owner && <span className="basis-full text-[13px] text-ink-subtle" data-testid="rule-owner">Owner: <PersonById id={rule.owner} given={person(rule.owner)} layout="inline" className="[container-type:normal]" /></span>}</div>)}
+      {editable && (adding ? <AddRule tables={tables} owners={owners} me={me} mutate={mutate} busy={busy} close={() => setAdding(false)} /> : <button type="button" className={small('justify-self-start')} onClick={() => setAdding(true)}>Add A Rule</button>)}
+    </Part>
   )
 }
 
 type Column = { column_name: string; label?: string; column_type?: string; hidden?: boolean | number }
 async function columnsOf(table: string): Promise<Column[] | null> {
-  const token = localStorage.getItem('fc_token')
-  const response = await fetch(`/api/table/${encodeURIComponent(table)}:meta`, {
-    credentials: 'same-origin', headers: token ? { Authorization: `Bearer ${token}` } : {},
-  })
-  if (!response.ok) return null
-  const meta = (await response.json()) as { columns: Column[] }
+  const meta = await pageCalls.get<{ columns: Column[] }>(`/api/table/${encodeURIComponent(table)}:meta`).catch(() => null)
+  if (!meta) return null
   return meta.columns.filter((c) => !c.hidden && c.column_type !== 'Sub-table')
 }
 type Preview = { state: 'idle' } | { state: 'counting' } | { state: 'counted'; count: number | null }
 
-export function AddRule({ tables, owners, mutate, busy, close }: {
+export function AddRule({ tables, owners, me, mutate, busy, close }: {
   tables: string[]
   owners: { row_id: string; full_name: string }[]
+  me: string
   mutate: Mutate
   busy: boolean
   close: () => void
 }) {
-  const [table, setTable] = useState('')
+  const [table, setTable] = useState(''), [owner, setOwner] = useState<string | null>(null)
   // null: this person may not read the Table's columns.
   const [columns, setColumns] = useState<Column[] | null>([])
   const [conditions, setConditions] = useState<Filter[]>([['', '=', '']])
@@ -214,63 +118,60 @@ export function AddRule({ tables, owners, mutate, busy, close }: {
     setConditions((list) => list.map((c, k) => (k === i ? (Object.assign([...c], { [at]: value }) as Filter) : c)))
   const matches = preview.state === 'counted' ? preview.count : undefined
   return (
-    <form id="action-add-rule" className="add-rule" onSubmit={async (e) => {
+    <form id="action-add-rule" className="rounded-lg bg-subtle p-4" onSubmit={async (e) => {
       e.preventDefault()
       const data = Object.fromEntries(new FormData(e.currentTarget))
       if (await mutate('add_rule', { title: data.title, table, filters: complete.map(([c, op, v]) => [c, op, valueless(op) ? null : v]),
-        severity: data.severity, owner: data.owner || null, how_to_fix: data.how_to_fix || null })) close()
+        severity: data.severity, owner, how_to_fix: data.how_to_fix || null })) close()
     }}>
-      <fieldset disabled={busy}>
-        <h4>Add a rule</h4>
+      <fieldset disabled={busy} className="m-0 grid gap-3 border-0 p-0">
+        <h4 className="m-0 text-sm font-semibold text-ink">Add A Rule</h4>
         <Label title="Table">
-          <Dropdown required value={table} onChange={(e) => setTable(e.target.value)}>
+          <Select className={boxSize} required value={table} onChange={(e) => setTable(e.target.value)}>
             <option value="">Choose a linked Table</option>
             {tables.map((name) => <option key={name} value={name}>{name}</option>)}
-          </Dropdown>
+          </Select>
         </Label>
-        {table && columns === null && <p className="rule-preview">You may not read {table}, so its columns can't be offered and no rule can be counted on it.</p>}
+        {table && columns === null && <p className="m-0 text-[13px] text-ink-muted">You may not read {table}, so its columns can't be offered and no rule can be counted on it.</p>}
         {table && columns !== null && (
-          <div className="conditions" role="group" aria-label="Conditions">
+          <div className="grid gap-2" role="group" aria-label="Conditions">
             {conditions.map(([column, op, value], i) => (
-              <div className="condition" key={i}>
-                <Dropdown aria-label={`Column ${i + 1}`} value={column} onChange={(e) => change(i, 0, e.target.value)}>
+              <div className="grid grid-cols-[1fr_1fr_1fr_auto] gap-2" key={i}>
+                <Select className={boxSize} aria-label={`Column ${i + 1}`} value={column} onChange={(e) => change(i, 0, e.target.value)}>
                   <option value="">Column</option>
                   {columns.map((c) => <option key={c.column_name} value={c.column_name}>{c.label || c.column_name}</option>)}
-                </Dropdown>
-                <Dropdown aria-label={`Operator ${i + 1}`} value={op} onChange={(e) => change(i, 1, e.target.value)}>
+                </Select>
+                <Select className={boxSize} aria-label={`Operator ${i + 1}`} value={op} onChange={(e) => change(i, 1, e.target.value)}>
                   {OPERATORS.map(([key, label]) => <option key={key} value={key}>{label}</option>)}
-                </Dropdown>
-                {valueless(op) ? <span /> : <input aria-label={`Value ${i + 1}`} value={String(value ?? '')} onChange={(e) => change(i, 2, e.target.value)} />}
-                {conditions.length > 1 && <button type="button" className="link-button" aria-label={`Remove condition ${i + 1}`} onClick={() => setConditions((list) => list.filter((_, k) => k !== i))}>Remove</button>}
+                </Select>
+                {valueless(op) ? <span /> : <input className={box()} aria-label={`Value ${i + 1}`} value={String(value ?? '')} onChange={(e) => change(i, 2, e.target.value)} />}
+                {conditions.length > 1 && <button type="button" className={small('', 'quiet')} aria-label={`Remove condition ${i + 1}`} onClick={() => setConditions((list) => list.filter((_, k) => k !== i))}>Remove</button>}
               </div>
             ))}
-            {conditions.length < 10 && <button type="button" className="link-button" onClick={() => setConditions((list) => [...list, ['', '=', '']])}>Add a condition</button>}
+            {conditions.length < 10 && <button type="button" className={small('', 'quiet')} onClick={() => setConditions((list) => [...list, ['', '=', '']])}>Add a condition</button>}
           </div>
         )}
         {columns !== null && (<>
-        <p className="rule-preview" aria-live="polite">
+        <p className="m-0 text-[13px] text-ink-muted" aria-live="polite">
           {preview.state === 'counting' ? 'Counting…'
             : matches === null ? 'You may not read this Table, so it cannot be counted for you.'
             : matches === 0 ? 'Matches no rows, so there is nothing to fix.'
             : matches !== undefined ? `Matches ${rows(matches)}` : 'Choose a Table and conditions to see how many rows match.'}
         </p>
-        <Label title="Title"><input name="title" required placeholder="For example: Buyer is blank" /></Label>
-        <div className="rule-row">
+        <Label title="Title"><input className={box()} name="title" required placeholder="For example: Buyer is blank" /></Label>
+        <div className="grid grid-cols-2 items-start gap-3">
           <Label title="Severity">
-            <Dropdown name="severity" defaultValue="Medium">{['High', 'Medium', 'Low'].map((s) => <option key={s}>{s}</option>)}</Dropdown>
+            <Select className={boxSize} name="severity" defaultValue="Medium">{['High', 'Medium', 'Low'].map((s) => <option key={s}>{s}</option>)}</Select>
           </Label>
-          <Label title="Owner">
-            <Dropdown name="owner" defaultValue="">
-              <option value="">The ticket's assignee</option>
-              {owners.map((p) => <option key={p.row_id} value={p.row_id}>{p.full_name}</option>)}
-            </Dropdown>
-          </Label>
+          <div className="grid content-start gap-1.5 text-[13px] text-ink-subtle">Owner
+            <PersonField label="Owner" people={owners} me={me} value={owner} nobody="The ticket’s assignee" onChange={setOwner} />
+          </div>
         </div>
-        <Label title="How to fix (optional)"><textarea name="how_to_fix" rows={2} /></Label>
+        <Label title="How to fix (optional)"><TextArea className="!text-sm" name="how_to_fix" rows={2} /></Label>
         </>)}
-        <div className="actions">
-          <button type="button" onClick={close}>Cancel</button>
-          {columns !== null && <button className="primary" disabled={!matches}>Save rule</button>}
+        <div className="flex justify-end gap-2">
+          <button type="button" className={small('', 'quiet')} onClick={close}>Cancel</button>
+          {columns !== null && <button className={buttonClasses({ variant: 'primary', className: 'min-h-8 !text-sm' })} disabled={!matches}>Save rule</button>}
         </div>
       </fieldset>
     </form>

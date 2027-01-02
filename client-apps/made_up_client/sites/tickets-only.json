@@ -8,5 +8,6 @@
     "dev": { "settings": {} },
     "staging": { "settings": {} },
     "production": { "settings": {} }
-  }
+  },
+  "madeUpData": "platform:example-apps/tickets/scripts/seed-made-up.mts"
 }
