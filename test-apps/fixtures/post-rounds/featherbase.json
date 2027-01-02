@@ -1,0 +1,138 @@
+{
+  "manifestVersion": 1,
+  "platformVersion": "2026-10",
+  "name": "postrounds",
+  "version": "1.0.0",
+  "title": "Post rounds proof",
+  "entryTable": "postrounds.round",
+  "server": "server.mjs",
+  "tables": [
+    {
+      "name": "postrounds.round",
+      "label": "round",
+      "id_pattern": "prompt",
+      "columns": [
+        {
+          "column_name": "body",
+          "column_type": "Data"
+        }
+      ]
+    },
+    {
+      "name": "postrounds.stop",
+      "label": "stop",
+      "id_pattern": "prompt",
+      "columns": [
+        {
+          "column_name": "body",
+          "column_type": "Data"
+        }
+      ]
+    },
+    {
+      "name": "postrounds.store_post",
+      "label": "store post",
+      "id_pattern": "prompt",
+      "decides_scope": true,
+      "columns": [
+        {
+          "column_name": "person",
+          "column_type": "Data"
+        },
+        {
+          "column_name": "store",
+          "column_type": "Data"
+        }
+      ]
+    },
+    {
+      "name": "postrounds.section_post",
+      "label": "section post",
+      "id_pattern": "prompt",
+      "decides_scope": true,
+      "columns": [
+        {
+          "column_name": "person",
+          "column_type": "Data"
+        },
+        {
+          "column_name": "store",
+          "column_type": "Data"
+        },
+        {
+          "column_name": "section",
+          "column_type": "Data"
+        }
+      ]
+    },
+    {
+      "name": "postrounds.cover",
+      "label": "cover",
+      "id_pattern": "prompt",
+      "decides_scope": true,
+      "columns": [
+        {
+          "column_name": "person",
+          "column_type": "Data"
+        },
+        {
+          "column_name": "store",
+          "column_type": "Data"
+        }
+      ]
+    }
+  ],
+  "roles": [
+    "Round Reader"
+  ],
+  "permissions": [
+    {
+      "table": "postrounds.round",
+      "role": "Round Reader",
+      "can_read": true
+    },
+    {
+      "table": "postrounds.stop",
+      "role": "Round Reader",
+      "can_read": true
+    }
+  ],
+  "reads": {
+    "version": 1,
+    "tables": [
+      "postrounds.round",
+      "postrounds.stop"
+    ],
+    "operations": {
+      "rounds": {
+        "policy": {
+          "kind": "person_scope",
+          "readRoles": [
+            "Round Reader"
+          ],
+          "actionRoles": []
+        },
+        "authorization": {
+          "kind": "generic"
+        }
+      },
+      "sent": {
+        "policy": {
+          "kind": "table"
+        },
+        "authorization": {
+          "kind": "generic"
+        },
+        "outbound": true
+      }
+    }
+  },
+  "scopeProvider": {
+    "name": "posts",
+    "tables": [
+      "postrounds.store_post",
+      "postrounds.section_post",
+      "postrounds.cover"
+    ]
+  }
+}
