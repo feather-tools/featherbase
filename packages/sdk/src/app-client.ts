@@ -8,7 +8,7 @@
 //   await orders.act('ship', { order })
 //   const lines = await orders.table('orders.order_line').rows<Line>(['qty'], { filters: [['order', '=', order]] })
 
-import { signPageCallsAs } from '@featherbase/ui-kit'
+import { appVersionsOfThisPage, signPageCallsAs } from '@featherbase/ui-kit'
 import { CUT_OFF_ANSWER } from 'shared'
 import { openView, type OpenView } from './open-view'
 
@@ -201,11 +201,16 @@ function clientOf(app: string, version: string, storedSignIn: boolean): AppClien
  *  empty, and the page says "you have no access", never "nothing is loaded yet". A failed answer is thrown. */
 export const myPlaces = async (): Promise<number> => (await platformGet<{ places: number }>('/api/my_places')).places
 
-/** #1240: another app on this instance, at the version the instance runs now (a browser must name the version of
- *  the app it calls). The page stays the calling app's (#1656). Null when that app isn't running here. */
+/** #1240: another app on this instance, at the version the instance ran when this page first asked (a browser must
+ *  name the version of the app it calls), which is asked once for the page, with the bar and the UI kit (#2026). The
+ *  page stays the calling app's (#1656). Null when that app isn't running here. */
 export async function runningApp(app: string): Promise<AppClient | null> {
-  const versions = await platformGet<unknown>('/api/runtime_app_versions').catch(() => [])
-  const identity = Array.isArray(versions) ? versions.find((v): v is string => typeof v === 'string' && v.startsWith(`${app}@`)) : undefined
+  const versions = await appVersionsOfThisPage(async () => {
+    const answer = await platformGet<unknown>('/api/runtime_app_versions')
+    if (!Array.isArray(answer)) throw new ApiError('The platform did not say which app versions it runs')
+    return answer.filter((v): v is string => typeof v === 'string')
+  }).catch((): string[] => [])
+  const identity = versions.find((v) => v.startsWith(`${app}@`))
   return identity ? clientOf(app, identity.slice(app.length + 1), false) : null
 }
 
