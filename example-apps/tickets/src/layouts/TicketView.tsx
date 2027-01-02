@@ -84,8 +84,9 @@ function Actions({ s, ticket, open, at }: { s: Screen; ticket: Ticket; open: Ope
       {next && <Small data-testid="next" onClick={made(next)}>{next.label}</Small>}
       {cancel && <Small variant="danger" data-testid="cancel" onClick={made(cancel)}>Cancel Ticket</Small>}
       <span className="relative flex">{detail && (detail.details || detail.involved || raises) && <More label="More" onOpen={more} />}
-        {/* Featherbase's own Share, opened from "…": its button stays out of sight, its panel opens where it stands. */}
-        {detail?.private && detail.details && <span ref={share} className="absolute right-0 bottom-0 flex h-0 w-0 justify-end [&_[data-testid=share-button]]:invisible [&_[data-testid=share-button]]:!h-0 [&_[data-testid=share-button]]:!min-h-0 [&_[data-testid=share-button]]:overflow-hidden"><ShareButton table={REQUEST} row={ticket.row_id} words={shareWords(ticket)} onChange={() => void s.reload()} /></span>}</span>
+        {/* Featherbase's own Share, opened from "…": its button stays out of sight, its panel opens where it stands.
+          The platform says who may share it: an administrator may, without reading it. */}
+        {detail?.private && <span ref={share} className="absolute right-0 bottom-0 flex h-0 w-0 justify-end [&_[data-testid=share-button]]:invisible [&_[data-testid=share-button]]:!h-0 [&_[data-testid=share-button]]:!min-h-0 [&_[data-testid=share-button]]:overflow-hidden"><ShareButton table={REQUEST} row={ticket.row_id} words={shareWords(ticket)} onChange={() => void s.reload()} /></span>}</span>
       {!at.phone && (at.full ? <Sign label="Show beside the list" testid="half" onClick={() => at.setFull(false)}>{drawn('M2.5 3.5h11v9h-11zM8.5 3.5v9')}</Sign>
         : <Sign label="Open the full page" testid="full" onClick={() => at.setFull(true)}>{drawn('M9.5 2.5h4v4M13.5 2.5l-5 5M6.5 13.5h-4v-4M2.5 13.5l5-5')}</Sign>)}
       <Sign label="Close" testid="close" onClick={at.close}><X size={17} aria-hidden /></Sign>
