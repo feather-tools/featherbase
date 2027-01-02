@@ -72,7 +72,7 @@ describe('tickets-configurable-types', () => {
       await openNewTicket(session, x.key)
         .step('search for that person', async ({ user }) => { await user.type(screen.getByTestId('field-raised_for'), x.outsiderName) })
       // An option, by role: the name must be offered as a choice, not only written somewhere.
-      expect(await screen.findByRole('option', { name: new RegExp(x.outsiderName) })).toBeInTheDocument()
+      expect(await within(await screen.findByTestId('link-options-raised_for')).findByRole('button', { name: new RegExp(x.outsiderName) })).toBeInTheDocument()
     })
     await step('the same issue is refused once that person is switched off', async () => {
       const now = await admin.get<{ updated_at: string }>(`/api/table/Person/${x.outsiderId}`)

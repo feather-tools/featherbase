@@ -18,6 +18,7 @@ const scenario = scenarioFor(test, 'tickets-workspace')
 const SIDEBAR = 'featherbase-sidebar, [data-testid=app-sidebar-rows]'
 const BAR = 'featherbase-bar'
 const NOBODY = 'nobody is named in the settings to handle tickets'
+const NO_STAFF = { support_users: [], verification_admins: [], fulfillment_admins: [], approval_routes: {} }
 const SETTINGS_LINK = /\/featherbase\/admin\/table\/app-setting/
 type Titled = Ticket & { title: string }
 
@@ -117,13 +118,15 @@ describe('tickets-workspace', () => {
       // No introductory text sits above the work: the first heading is the list's own.
       expect(within(screen.getByRole('main')).getAllByRole('heading')[0]).toHaveTextContent('All Tickets')
     })
-    await step('the actions the user can take on it now are offered beside them', () =>
-      expect(within(openTicket()!).getByTestId('next')).toBeEnabled())
+    await step('the actions the user can take on it now are offered beside them', async () => {
+      fireEvent.click(within(within(openTicket()!).getByTestId('actions')).getByTestId('more'))
+      expect(await screen.findByRole('menuitem', { name: 'Take It' })).toBeEnabled()
+    })
   })
 
   scenario('The people who set up Tickets are told that nobody handles them', async ({ admin, createUser }, step) => {
     const t = new Tickets(admin, createUser)
-    await step(NOBODY, async () => { await t.setup(); await t.configure({ support_users: [] }) })
+    await step(NOBODY, async () => { await t.setup(); await t.configure(NO_STAFF) })
     await step('a System Manager opens Tickets', () => openTickets(admin as TestClient))
     await step('they are told that no ticket can be assigned yet, and led to the settings', () => {
       expect(notStaffed()).toHaveTextContent('Nobody is set up to handle tickets yet')
@@ -133,7 +136,7 @@ describe('tickets-workspace', () => {
 
   scenario('Someone who cannot change the settings is not led to them', async ({ admin, createUser }, step) => {
     const t = new Tickets(admin, createUser)
-    await step(NOBODY, async () => { await t.setup(); await t.configure({ support_users: [] }) })
+    await step(NOBODY, async () => { await t.setup(); await t.configure(NO_STAFF) })
     await step('Anjali opens Tickets', () => openTickets(t.people.Anjali!))
     await step('nothing leads her to the settings', () => {
       expect(notStaffed()).toBeNull()

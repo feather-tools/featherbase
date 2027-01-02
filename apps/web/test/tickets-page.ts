@@ -36,7 +36,7 @@ export async function openTickets(as: TestClient, query = ''): Promise<{ session
   await import(/* @vite-ignore */ `${MAIN}?page=${++copy}`)
   // #1385 (slice 4): the rows Tickets gives the shared sidebar, drawn beside the page as links.
   act(() => createRoot(screen.getByTestId('app-sidebar-rows')).render(createElement(AppSidebarRows, { label: 'Ticket views' })))
-  await waitFor(() => expect(page().queryByTestId('tickets-page') ?? page().queryByText('This ticket is not here')).toBeInTheDocument(), SLOW)
+  await waitFor(() => expect(page().queryByTestId('tickets-page') ?? openTicket() ?? page().queryByText('This ticket is not here')).toBeInTheDocument(), SLOW)
   // In an object: a Session is thenable, so an async function returning it bare would run it instead.
   return { session: createSession({ timeout: SESSION_TIMEOUT }) }
 }

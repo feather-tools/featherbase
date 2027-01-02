@@ -44,7 +44,9 @@ async function giftApp(change: (manifest: Record<string, any>) => void, server =
   return directory
 }
 const TICKETS_ENTRY = { name: 'tickets', title: 'Tickets', href: '/tickets/', summary: 'Ask for help or a change, and follow it to done', icon: 'ticket',
-  accent: 'green', recordPages: { 'tickets.ticket': '/tickets/?ticket={row}', 'tickets.request': '/tickets/?ticket={row}' } }
+  accent: 'green', recordPages: { 'tickets.ticket': '/tickets/?ticket={row}', 'tickets.request': '/tickets/?ticket={row}' },
+  sidebar: [{ id: 'work', title: 'Work', items: [{ id: 'all', label: 'All Tickets', address: '/tickets/?all', icon: 'inbox' }] },
+    { id: 'types', title: 'Types', icon: 'tag', items: [] }] }
 
 describe('Rejected runtime artifacts never become applications', () => {
   type PackageFiles = { root: string; manifest: Record<string, any>; npm: Record<string, any> }

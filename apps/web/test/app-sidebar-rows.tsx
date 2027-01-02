@@ -3,6 +3,7 @@
 // platform's own shownAppSections; how the frame draws them (rail, folds, badges) is app-sidebar-rail.test.tsx's.
 import { useEffect } from 'react'
 import { SIDEBAR_ROWS_GLOBAL, sidebarSectionsUnder, type SidebarSection } from 'shared'
+import { moveInApp } from '../src/lib/app-moves'
 import { shownAppSections, useAppSidebarRows } from '../src/components/AppSidebarSections'
 
 /** `declared`: the app's manifest sections, resolved under this page as the catalog resolves them under the app's root. */
@@ -15,7 +16,9 @@ export function AppSidebarRows({ label = 'App sidebar', declared = [] }: { label
   return (
     <nav aria-label={label}>
       {all.map((row) => (
-        <a key={row.address + row.label} href={row.address} aria-current={row.current ? 'page' : undefined}>
+        <a key={row.address + row.label} href={row.address} aria-current={row.current ? 'page' : undefined}
+          // As the shared sidebar does (#1768): a page that follows its address is moved, never loaded again.
+          onClick={(e) => { if (moveInApp(window.location.pathname.split('/')[1]!, row.address, (move) => move())) e.preventDefault() }}>
           {row.label}
           {row.count !== undefined && <span data-sidebar-count>{row.count}</span>}
         </a>

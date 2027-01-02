@@ -111,7 +111,8 @@ describe('Tickets: assigning a ticket emails the person assigned (#1001)', () =>
     const assigned = await assign(support, ticket, worker.user)
     const same = await assign(support, assigned, worker.user)
     await act(support, 'edit', { ...revision(same), title: 'Plant address is still wrong', state: 'Closed' })
-    expect(await recipients(ticket)).toEqual(['worker@tickets.example.test'])
+    // Closing it tells whoever raised it, and the worker nothing more.
+    expect((await recipients(ticket)).filter(to => to === 'worker@tickets.example.test')).toHaveLength(1)
   })
 
   test('clearing the assignee sends nothing', async ({ admin, createUser }) => {

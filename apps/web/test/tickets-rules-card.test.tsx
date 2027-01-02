@@ -27,7 +27,7 @@ describe('the Rules card (#1196)', () => {
       .within('[data-testid=rules]', (rules) => rules.clickButton('Remove Buyer is blank'))
       .fillIn('Why remove it?', 'Raised on the wrong ticket')
       .step('remove it', async () => { fireEvent.click(within(screen.getByRole('form', { name: 'Remove Buyer is blank' })).getByRole('button', { name: 'Remove' })) })
-      .until('the rule is gone', () => !screen.queryByText('Buyer is blank'))
+      .until('the rule is gone', () => !within(card()).queryByText('Buyer is blank'))
     expect(card()).toHaveTextContent('none yet')
     expect(await x.rules()).toEqual([])
   })
@@ -77,7 +77,7 @@ describe('the Rules card (#1196)', () => {
       .fillIn('Title', 'Role is not Nobody')
       .fillIn('How to fix (optional)', 'Check each row')
       .clickButton('Save rule')
-      .until('the rule is on the card', () => screen.queryByText('Role is not Nobody'))
+      .until('the rule is on the card', () => within(card()).queryByText('Role is not Nobody'))
     expect(await x.ruleNamed('Role is not Nobody')).toMatchObject({ owner: x.t.ids.Bala, how_to_fix: 'Check each row', rows_when_raised: 5 })
   })
 
