@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { adminPageTitle, jobTitle } from 'shared'
 import { ApiError, api, listResource } from '../lib/api'
-import { fmtInstantIST } from '@featherbase/ui-kit'
+import { fmtCount, fmtInstantIST } from '@featherbase/ui-kit'
 import { JobMonitor } from '../components/JobMonitor'
 import { Button, DataList, Notice, RecordLink, StatusPill, cx, useMediaQuery, type DataColumn, type StatusTone } from '@featherbase/ui-kit'
 
@@ -137,7 +137,7 @@ function LastRun({ job }: { job: JobView }) {
       {job.last_result && <p className="text-ink wrap-anywhere">{job.last_result}</p>}
       {/* #1978: a scheduled run with nothing to do leaves no record of its own; the job counts them. */}
       {Number(job.quiet_runs) > 0 && (
-        <p className="text-ink-muted">{Number(job.quiet_runs).toLocaleString('en-IN')} {Number(job.quiet_runs) === 1 ? 'run' : 'runs'} with nothing to do since the last recorded run</p>
+        <p className="text-ink-muted">{fmtCount(Number(job.quiet_runs))} {Number(job.quiet_runs) === 1 ? 'run' : 'runs'} with nothing to do since the last recorded run</p>
       )}
     </div>
   )
