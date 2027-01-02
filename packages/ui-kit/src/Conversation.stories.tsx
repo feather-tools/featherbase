@@ -17,7 +17,7 @@ import { Conversation, type ConversationComment, type ConversationPeople, type C
  *   viewing as someone the server offers next to nothing, and what still shows explains itself.
  * - `people` adds who each person is beside the name, and draws whoever the viewer may not open as plain text.
  * - "Turn Into A Ticket" is offered only where the server says a ticket can be made.
- * - The agreed design is in `docs/design/mockups/comments/`. Not yet exported from the kit. Made-up people.
+ * - Not yet exported from the kit. Made-up people.
  */
 const meta = {
   title: 'Shop floor/Conversation',
