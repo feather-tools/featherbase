@@ -67,10 +67,11 @@ where not exists (select 1 from featherbase.column_def d where d.parent = 'Datas
 
 -- What installed apps declare today, each loading when it does today: a copy
 -- by hand, a JSON dataset as Refresh Datasets was set on this site.
-insert into featherbase.dataset (row_id, title, app, app_title, data_source, kept_as, loads, next_load_at, new_run_check, chosen, run_key,
+insert into featherbase.dataset (row_id, title, app, app_title, data_source, kept_as, loads, runs_at, next_load_at, new_run_check, chosen, run_key,
   last_loaded_at, row_count, last_outcome, last_tried_at)
-select k.key, initcap(replace(d->>'name', '_', ' ')), a.name, coalesce(a.manifest->>'title', a.name), d->>'source', case when s.store = 'json' then 'JSON' else 'Table' end, l.loads,
-  case l.loads when 'By Hand' then null when 'Every Hour' then now() + interval '1 hour' when 'Every 4 Hours' then now() + interval '4 hours' else now() + interval '1 day' end,
+select k.key, initcap(replace(d->>'name', '_', ' ')), a.name, coalesce(a.manifest->>'title', a.name), d->>'source', case when s.store = 'json' then 'JSON' else 'Table' end, l.loads, case when l.loads = 'Daily' then coalesce(j.runs_at, '06:00') else '06:00' end,
+  -- The next load is when Refresh Datasets would next have run.
+  case when l.loads <> 'By Hand' then coalesce((select min(run_at) from featherbase.background_job where method = 'refresh_datasets' and job_status = 'queued'), now() + interval '1 hour') end,
   d->>'runKey' is not null, s.store = 'json' and l.loads <> 'Every 4 Hours', c.last_run_key,
   active.activated_at, active.row_count, case when active.row_id is null then null else 'Loaded' end, active.activated_at
 from featherbase.installed_app a
