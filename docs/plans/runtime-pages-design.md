@@ -31,7 +31,8 @@ A `<button data-header>` is drawn by Featherbase in the page's header.
 
 The list and the form a tag places are the same React components the Admin and every app use. Nothing is
 rewritten, and a fix to the list reaches every page. Only the page around them is HTML, because HTML needs no build,
-an agent writes it well, and the agreed prototype can be the page itself: pages load the look kit's classes.
+an agent writes it well, and it is drawn in Featherbase's look: pages load the page look's classes
+(`packages/ui-kit/page-look`).
 
 ## Pages are trusted
 

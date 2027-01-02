@@ -17,7 +17,7 @@ export function ChipButton({ className, children, type = 'button', ...rest }: Bu
 
 /**
  * One choice of several that can be picked together (a reason, "What happened here?"). Not picked, it is a grey
- * ChipButton; picked, it is the blue chip with an × (the look kit's chosen chip), and pressing it again
+ * ChipButton; picked, it is the blue chip with an ×, and pressing it again
  * unpicks it. The state is aria-pressed, so the look is never the only signal.
  */
 export function ChoiceChip({ picked, onToggle, className, children }: { picked: boolean; onToggle: () => void; className?: string; children: ReactNode }) {

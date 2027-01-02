@@ -72,7 +72,7 @@ test('every source file a types-only package reaches is a root of the declaratio
   const missing = [...new Set(entries.flatMap(reachedSources))].filter((file) => !roots.includes(file)).map((file) => path.relative(root, file))
   assert.deepEqual(missing, [], 'a file reached only through an import is not always written by TypeScript 7')
   assert.ok(roots.includes(path.join(root, 'packages/ui-kit/hierarchy/index.ts')), 'a folder beside src is covered')
-  assert.ok(!roots.some((file) => /[/\\](look-kit|node_modules)[/\\]/.test(file)), 'no look kit, no installed packages')
+  assert.ok(!roots.some((file) => /[/\\]node_modules[/\\]/.test(file)), 'no installed packages')
 })
 
 test('a checksum of a platform file reads the same whatever line endings the checkout has', () => {
@@ -130,7 +130,7 @@ test('the server ships what runs it and its test harness, not its own tests', ()
 })
 
 test('source ships; tests, stories, installed modules and build output do not', () => {
-  for (const f of ['src/index.ts', 'src/Button.tsx', 'src/styles.css', 'hierarchy/index.ts', 'look-kit/README.md', 'package.json']) assert.ok(shipsFile(f), f)
+  for (const f of ['src/index.ts', 'src/Button.tsx', 'src/styles.css', 'hierarchy/index.ts', 'package.json']) assert.ok(shipsFile(f), f)
   for (const f of ['src/Button.stories.tsx', 'src/a.test.ts', 'test/a.test.ts', 'node_modules/x/index.js', 'dist/a.js', 'coverage/x', 'vitest.config.ts', 'tsconfig.json']) assert.ok(!shipsFile(f), f)
 })
 

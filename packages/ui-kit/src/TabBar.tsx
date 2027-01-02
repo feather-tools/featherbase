@@ -33,7 +33,7 @@ export function TabBar({
   label: string
   tabs: TabBarItem[]
   testId?: string
-  /** The gallery's specimen: drawn in place, at any width, instead of fixed to a phone's screen. */
+  /** A specimen (a story): drawn in place, at any width, instead of fixed to a phone's screen. */
   preview?: boolean
 }) {
   const nav = useRef<HTMLElement>(null)

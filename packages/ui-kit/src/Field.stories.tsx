@@ -86,7 +86,7 @@ export const LongLabelAndHint: Story = {
   },
 }
 
-/** The gallery's form: a two-column grid of fields. */
+/** A form: a two-column grid of fields. */
 export const FormGrid: Story = {
   decorators: [(Story) => <div className="max-w-none"><Story /></div>],
   render: () => (

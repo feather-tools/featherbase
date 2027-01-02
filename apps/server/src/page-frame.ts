@@ -6,7 +6,7 @@ import { MODULES_ROUTE, modulesManifest, platformModulesMarkup, type ModulesMani
 
 function pageFrameDocument(manifest: ModulesManifest): string {
   const file = (name: string) => `${MODULES_ROUTE}/${manifest.version}/${name}`
-  // The look kit's classes sit above the kit's own layer, whose reset would otherwise undo them, and below the page's own style.
+  // The page look's classes sit above the kit's own layer, whose reset would otherwise undo them, and below the page's own style.
   return `<!doctype html><html lang="en" data-theme="light"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width">`
     + `${platformModulesMarkup(manifest)}<style>@import url("${file('page-look.css')}") layer(look);`
     + `body{background:transparent;color:var(--color-ink);font-family:var(--font-sans);padding:4px}`

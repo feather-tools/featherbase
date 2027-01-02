@@ -508,7 +508,7 @@ pnpm --filter web coverage:merged  # → apps/web/coverage-merged/index.html
   refuses incompatible statement, function or branch inventories. The merge
   command first runs a regression test using genuine instrumented executions.
   It requires both suites and refuses missing executable source files,
-  including the SPA and gallery entries.
+  including the SPA entry.
 - CI partitions component and browser files across isolated runners, each
   with one worker and its own PostgreSQL. `tools/ci-shards.mjs` records actual
   successful file execution and artifact hashes. The collecting jobs reject

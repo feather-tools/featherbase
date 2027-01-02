@@ -15,7 +15,7 @@ import { useSavedChoice } from './saved-choice'
 import type { UnsentWords } from './unsent-words'
 
 // #1654: the comments and history of one record, the same panel on every page: what was asked, noted, decided and
-// changed, in the order it happened, and the box to write the next. The agreed design: docs/design/mockups/comments/.
+// changed, in the order it happened, and the box to write the next.
 //
 // It draws and asks; it fetches nothing but how the person likes to read a history (#1793). The page gives what the server answered and what to call. A call's promise
 // settles once the page has the new state (it refreshes `comments`, `follow` itself); one that rejects with an Error

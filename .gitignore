@@ -48,3 +48,7 @@ apps/server/test/.*/
 apps/web/tours-report/
 # pnpm check:scenarios: which runner proves each spec scenario
 scenarios-report/
+
+# pnpm prototype (tools/prototype.mjs): where the local prototype site is running, pictures of each state, one-file copies
+.prototypes/
+apps/web/prototype-file/dist/

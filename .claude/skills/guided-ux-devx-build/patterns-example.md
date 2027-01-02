@@ -19,8 +19,8 @@ In one shared box of parts, the **UI kit**. Every app's page takes its parts fro
 | Pick a person | `PersonPicker` |
 | Show any record as a link | `RecordLink` |
 
-You can see many of them on one page, the component gallery (`/gallery.html`). So first look there and ask: **do we already have
-this?**
+You can see each of them, with its states, in Storybook (`pnpm --filter web storybook`). So first look there and ask: **do we
+already have this?**
 
 ## 3. Now the new thing: the Visits page needs tags
 
