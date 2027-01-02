@@ -1,13 +1,13 @@
-// The look kit's script (#1408) writes amounts, counts and dates in a prototype
-// as the components write them in the app. It restates format.ts in plain
-// JavaScript, because a prototype opened from disk has no build step; this
+// The page look's script (#1410) writes amounts, counts and dates in a runtime
+// page as the components write them in the app. It restates format.ts in plain
+// JavaScript, because a runtime page is one HTML file with no build step; this
 // test runs both on the same values, so the two cannot drift apart.
 import { describe, expect, it } from 'vitest'
 import { fmtCount, fmtDate, fmtExact, fmtINR, fmtMonthYear, fmtPct } from '@featherbase/ui-kit/format'
 // A plain browser script: loading it sets `fbLook` on the global object.
-import '../../../packages/ui-kit/look-kit/featherbase-look.js'
+import '../../../packages/ui-kit/page-look/page-look.js'
 
-interface KitFormats {
+interface LookFormats {
   inr(x: number | null | undefined, options?: { signed?: boolean }): string
   exact(x: number | null | undefined): string
   count(x: number | null | undefined, decimals?: number): string
@@ -16,11 +16,11 @@ interface KitFormats {
   date(iso: string | null | undefined): string
   donut(shares: number[]): string
 }
-const fbLook = (globalThis as unknown as { fbLook: KitFormats }).fbLook
+const fbLook = (globalThis as unknown as { fbLook: LookFormats }).fbLook
 
 const AMOUNTS = [0, 1, -1, 850, 999.4, 1000, 12345, 99999.6, 100000, 248000, -41000, 9950000, 17400000, 1234567890, 12345678901, 0.004, null, undefined, NaN, Infinity]
 
-describe('the look kit’s formats are the components’ formats', () => {
+describe('the page look’s formats are the components’ formats', () => {
   it.each(AMOUNTS)('rupees, counts and percentages of %s', (x) => {
     expect(fbLook.inr(x)).toBe(fmtINR(x))
     expect(fbLook.inr(x, { signed: true })).toBe(fmtINR(x, { signed: true }))

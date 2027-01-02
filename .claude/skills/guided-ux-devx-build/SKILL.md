@@ -63,8 +63,8 @@ Then say it back in two or three sentences, with one example, and have them corr
 
 ## 2. The screen: three mockups
 
-When there is a real choice on the screen, draw three that differ in how they work, not only in how they look. Use the
-look kit (`packages/ui-kit/look-kit/README.md`), the same made-up data in all three, and a real screen around them. Skip
+When there is a real choice on the screen, draw three that differ in how they work, not only in how they look. Draw each
+as a prototype page in a real local Featherbase (`CLAUDE.md`, UI rules), with the same made-up data in all three. Skip
 this when there is nothing to choose, such as a wording fix.
 
 Ask in this order: What do you see here, and what would you click first? Which one would you pick, and why? What would

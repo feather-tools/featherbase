@@ -24,7 +24,7 @@ export function PartsBar({ parts, shape = 'bar', className }: { parts: Part[]; s
     )
   }
   return (
-    // the look kit's small share bar: rounded, its parts set apart by 2px, each part at least 2px
+    // the small share bar: rounded, its parts set apart by 2px, each part at least 2px
     <span role="img" aria-label={text} title={text} data-parts="bar" className={cx('ml-auto flex h-2 w-[78px] gap-[2px] overflow-hidden rounded-full', className)}>
       {shown.map((p) => <i key={p.label} className="block h-full min-w-[2px]" style={{ flex: `${p.share} 1 0`, background: p.color }} />)}
     </span>

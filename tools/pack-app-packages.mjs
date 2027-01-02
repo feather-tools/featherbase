@@ -220,7 +220,7 @@ export function typesManifest(pkg, types, imported, workspace) {
 export function declarationRoots() {
   const folders = ['packages/shared', ...APP_PACKAGES.filter((p) => p.types).map((p) => p.folder)]
   // The whole package, not only src: a folder beside it (the kit's hierarchy/) is reached through an import too.
-  const source = (file) => /\.tsx?$/.test(file) && !/\.d\.ts$/.test(file) && !/(^|\/)(look-kit|test|e2e)\//.test(file) && !NOT_SHIPPED.some((rule) => rule.test(file))
+  const source = (file) => /\.tsx?$/.test(file) && !/\.d\.ts$/.test(file) && !/(^|\/)(test|e2e)\//.test(file) && !NOT_SHIPPED.some((rule) => rule.test(file))
   return folders.flatMap((folder) => walk(path.join(root, folder), source).map((file) => path.join(root, folder, file))).sort()
 }
 

@@ -79,17 +79,14 @@ function manifest(): Plugin {
   }
 }
 
-/** #1410: what a runtime page's frame loads besides the kit: the look kit's classes and its helper script. The kit's
- *  stylesheet already gives the reset, the tokens and the font, so only the classes are taken. */
+/** #1410: what a runtime page's frame loads besides the kit: the page look's icons and classes (packages/ui-kit/page-look)
+ *  and its helper script. The kit's stylesheet already gives the reset, the tokens and the font. */
 function pageLook(): Plugin {
   return {
     name: 'featherbase-page-look',
     generateBundle() {
-      const look = readFileSync(join(uiKit, 'look-kit/featherbase-look.css'), 'utf8')
-      const from = look.indexOf('/* ==== 2.'), base = look.indexOf('/* ---- Base'), classes = look.indexOf('/* ---- The shell and the page'), font = look.indexOf('/* ==== 4.')
-      if ([from, base, classes, font].some((at) => at < 0)) this.error('The look kit is laid out differently: featherbase-look.css needs its icon, base, class and font headings')
-      this.emitFile({ type: 'asset', fileName: PAGE_LOOK.stylesheet, source: look.slice(from, base) + look.slice(classes, font) })
-      this.emitFile({ type: 'asset', fileName: PAGE_LOOK.script, source: readFileSync(join(uiKit, 'look-kit/featherbase-look.js'), 'utf8') })
+      this.emitFile({ type: 'asset', fileName: PAGE_LOOK.stylesheet, source: readFileSync(join(uiKit, 'page-look/page-look.css'), 'utf8') })
+      this.emitFile({ type: 'asset', fileName: PAGE_LOOK.script, source: readFileSync(join(uiKit, 'page-look/page-look.js'), 'utf8') })
     },
   }
 }

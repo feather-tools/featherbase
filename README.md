@@ -365,7 +365,7 @@ flowchart TB
 |---|---|
 | `apps/server` | Hono API: Table engine, auth, permissions, jobs, printing, imports; `/mcp` for agents |
 | `apps/web` | React UI: the one list view and form view, admin, import wizard |
-| `packages/ui-kit` | Shared UI components for the platform and apps ([gallery](apps/web/gallery.html), [look kit](packages/ui-kit/look-kit)) |
+| `packages/ui-kit` | Shared UI components for the platform and apps ([gallery](apps/web/gallery.html)); `page-look/` holds the plain classes a runtime page is drawn with |
 | `packages/shared` | Contracts and types shared by server and web |
 | `example-apps` · `client-apps` | Apps shipped with the platform · apps built for one client |
 | `openspec/specs` | What the system promises: the sole authority on behaviour |

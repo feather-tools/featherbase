@@ -1,5 +1,5 @@
-// Featherbase look kit (#1408): the few things a plain-HTML prototype needs beside
-// the stylesheet. No build step and no dependency: <script src="featherbase-look.js">.
+// The page look's script (#1410): the few things a runtime page needs beside the
+// stylesheet. The frame a page is drawn in loads it; it has no dependency.
 //
 //   fbLook.data()            the page's rows, read from its one data slot
 //   fbLook.inr / exact / count / pct / date / month
@@ -10,13 +10,13 @@
 // On the address: ?theme=dark paints dark; ?full lets the page grow instead of
 // scrolling inside its panel, for a full-page screenshot.
 //
-// It also makes the kit's three toggling controls work by themselves: a Segmented,
+// It also makes the three toggling controls work by themselves: a Segmented,
 // ContentTabs, and a table row that opens in place. A page that redraws itself
 // from its own state listens for their events (fb:change, fb:toggle), keeps the
 // choice in that state, and draws aria-pressed, aria-selected and aria-expanded
 // from it, because a redraw replaces what a click changed.
 //
-// The formats restate packages/ui-kit/src/format.ts; tools/look-kit.test.mjs
+// The formats restate packages/ui-kit/src/format.ts; apps/web/test/page-look-formats.test.ts
 // runs both on the same values and fails when they differ.
 ;(function (root) {
   'use strict'
@@ -81,8 +81,8 @@
 
   /**
    * The page's data: the JSON inside <script type="application/json" id="fb-data">.
-   * Every name and figure a prototype shows comes from this one slot, so the same
-   * file can later be fed real rows by filling the slot and changing nothing else.
+   * A page that keeps its names and figures in this one slot can be fed other rows
+   * by filling the slot and changing nothing else.
    */
   function data(id) {
     const slot = document.getElementById(id || 'fb-data')
@@ -133,7 +133,7 @@
     const target = event.target instanceof Element ? event.target : null
     if (!target) return
 
-    // A prototype's record links go nowhere yet; a click must not jump to the top of the page.
+    // A link to nowhere (href="#") must not jump to the top of the page.
     const nowhere = target.closest('a[href="#"]')
     if (nowhere) event.preventDefault()
 
